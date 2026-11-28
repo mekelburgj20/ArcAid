@@ -1,11 +1,11 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ShieldCheck, AlertTriangle } from 'lucide-react';
+import { ShieldCheck, AlertTriangle, Users } from 'lucide-react';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import {
     CHANGE_HREF, ROOM_TOAST_HINT, ROOM_TOAST_LABEL, START_ATTEMPTS_NEEDED, attemptStartsNeeded, firstRoomToast,
-    homeLines, roomLines, roomToastKeys, roomToastLines, roomToastMs,
-    type Device, type Line, type Routing,
+    homeLines, playingLines, roomLines, roomToastKeys, roomToastLines, roomToastMs,
+    type Device, type Line, type PlayingLine, type Routing,
 } from '../lib/witnessScoresGoTo';
 import { useToast } from './Toast';
 import {
@@ -13,7 +13,7 @@ import {
     type RoomAttemptStart,
 } from '../lib/attemptStarts';
 import {
-    ROOM_NOTICE_DISMISSED_EVENT, deviceNoticeKey, dismissNotice, isNoticeDismissed, practiceNoticeKey, startsNoticeKey,
+    ROOM_NOTICE_DISMISSED_EVENT, deviceNoticeKey, dismissNotice, isNoticeDismissed, playingNoticeKey, practiceNoticeKey, startsNoticeKey,
 } from '../lib/roomNotices';
 import DismissibleNotice from './DismissibleNotice';
 
@@ -44,6 +44,10 @@ import DismissibleNotice from './DismissibleNotice';
  *   on (their attempts are paused there), from the same list, so a player who
  *   forgot to resume sees it on every room page before a game they meant to
  *   count. Dismissing it hides that pause only; the next pause shows it again.
+ *   W131.7 (ADR 0045): a SHARED device (several people on it) gets a line saying
+ *   who its games go to now, with a Playing as switch and "I'm playing", so it
+ *   can be switched from the room being played in (amber when someone else is
+ *   playing; dismissing it hides it until someone else starts playing).
  * - **Home page** (no `roomId`): where each device sends.
  *
  * W83 - on a ROOM page every line (each amber device line and the "Start
@@ -68,6 +72,10 @@ export default function WitnessScoresGoTo({
     const [attemptStarts, setAttemptStarts] = useState<{ roomId: string; games: RoomAttemptStart[] } | null>(null);
     // W83 - bumped to re-read dismissals when any room notice is dismissed.
     const [, setDismissTick] = useState(0);
+    // W131.7 - bumped after a Playing as switch, to re-read the routing.
+    const [routingTick, setRoutingTick] = useState(0);
+    const [switching, setSwitching] = useState(false);
+    const [switchError, setSwitchError] = useState<string | null>(null);
     // Read through a ref so the routing read below never re-runs for a new `toast` function.
     const { toast } = useToast();
     const toastRef = useRef(toast);
@@ -100,7 +108,30 @@ export default function WitnessScoresGoTo({
             })
             .catch(() => { if (live) { setLines([]); setRouting([]); } });
         return () => { live = false; };
-    }, [playerToken, roomId]);
+    }, [playerToken, roomId, routingTick]);
+
+    /** W131.7 - switch who is playing on a shared device. */
+    const switchTo = async (deviceId: string, userId: string) => {
+        if (!playerToken) return;
+        setSwitching(true);
+        setSwitchError(null);
+        try {
+            const res = await fetch(`/api/me/witness/devices/${encodeURIComponent(deviceId)}/session`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${playerToken}`, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ userId }),
+            });
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                setSwitchError(body.error || "Couldn't switch who is playing.");
+            }
+        } catch {
+            setSwitchError("Couldn't switch who is playing.");
+        } finally {
+            setSwitching(false);
+            setRoutingTick(n => n + 1);
+        }
+    };
 
     // W56 — the room's Start attempts list; re-read after a card press.
     useEffect(() => {
@@ -122,6 +153,10 @@ export default function WitnessScoresGoTo({
     }, [roomId]);
 
     if (!playerToken || lines.length === 0) return null;
+    // W131.7 - shared devices: who is playing, with the switch.
+    const playing: PlayingLine[] = roomId
+        ? playingLines(routing).filter(p => !isNoticeDismissed(roomId, playingNoticeKey(p.deviceId, p.playingUserId)))
+        : [];
     const needed = roomId && attemptStarts?.roomId === roomId ? attemptStartsNeeded(routing, attemptStarts.games) : null;
 
     // Room mode: each device line's dismissal key is built from its routing answer.
@@ -145,7 +180,7 @@ export default function WitnessScoresGoTo({
         ? practiceNoticeKey(practicing.map(g => ({ gameId: g.gameId, pausedTs: g.practice?.pausedTs ?? null })))
         : null;
     const showPractice = !!practicing && !(roomId && practiceKey && isNoticeDismissed(roomId, practiceKey));
-    if (shownLines.length === 0 && !showNeeded && !showPractice) return null;
+    if (shownLines.length === 0 && !showNeeded && !showPractice && playing.length === 0) return null;
 
     const dismissible = (noticeKey: string | null, node: ReactNode, reactKey: string) => (roomId && noticeKey
         ? <DismissibleNotice key={reactKey} noticeKey={noticeKey} onDismiss={() => dismissNotice(roomId, noticeKey)} className="w-fit max-w-full sm:max-w-2xl">{node}</DismissibleNotice>
@@ -167,6 +202,36 @@ export default function WitnessScoresGoTo({
                     </span>
                 </p>
             ), line.key))}
+            {playing.map(p => dismissible(playingNoticeKey(p.deviceId, p.playingUserId), (
+                <div className={`flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs ${p.you ? 'text-muted' : 'text-neon-amber'}`} data-testid="witness-playing-as">
+                    {p.you
+                        ? <Users size={13} aria-hidden="true" className="shrink-0" />
+                        : <AlertTriangle size={13} aria-hidden="true" className="shrink-0" />}
+                    <span>{p.text}</span>
+                    <select
+                        aria-label={`Playing as on ${p.device.charAt(0).toLowerCase()}${p.device.slice(1)}`}
+                        value={p.playingUserId}
+                        disabled={switching}
+                        onChange={e => void switchTo(p.deviceId, e.target.value)}
+                        className="bg-raised border border-border rounded px-1.5 py-0.5 text-xs text-primary cursor-pointer"
+                    >
+                        {p.people.map(person => (
+                            <option key={person.userId} value={person.userId}>{person.label || 'A player'}{person.isYou ? ' (you)' : ''}</option>
+                        ))}
+                    </select>
+                    {!p.you && (
+                        <button
+                            type="button"
+                            disabled={switching}
+                            onClick={() => { const me = p.people.find(x => x.isYou); if (me) void switchTo(p.deviceId, me.userId); }}
+                            className="underline hover:text-primary cursor-pointer disabled:opacity-50"
+                        >
+                            I'm playing
+                        </button>
+                    )}
+                    {switchError && <span className="basis-full ink-danger" role="alert">{switchError}</span>}
+                </div>
+            ), `playing-${p.deviceId}`))}
             {showNeeded && needed && dismissible(neededKey, (
                 <p className="flex items-start gap-1.5 text-xs text-neon-amber" data-testid="attempt-starts-needed">
                     <AlertTriangle size={13} aria-hidden="true" className="mt-px shrink-0" />

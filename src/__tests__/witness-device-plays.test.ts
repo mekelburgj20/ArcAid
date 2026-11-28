@@ -149,4 +149,19 @@ describe('W131.3 plays on this device', () => {
         const after = await request(app).get(`/api/me/witness/devices/${CAB}/players`).set('Authorization', bearer(WIFE));
         expect(after.body.defaultPlayerId).toBe(HUSBAND);
     });
+    it('W131.7: the room routing read says who is playing on a shared device, and lists the people', async () => {
+        const { createTestRoom } = await import('./helpers.js');
+        const roomId = await createTestRoom();
+        // One person on the device: not shared, nothing to switch.
+        const solo = await request(app).get('/api/me/witness/routing').query({ roomId }).set('Authorization', bearer(WIFE));
+        expect(solo.body[0]).toMatchObject({ playerCount: 1, playingAs: null, people: [] });
+
+        await household();
+        const { S } = await svc();
+        await S.switchTo({ deviceId: CAB, targetUserId: HUSBAND, actorId: HUSBAND, via: 'web' });
+        const res = await request(app).get('/api/me/witness/routing').query({ roomId }).set('Authorization', bearer(WIFE));
+        expect(res.body[0]).toMatchObject({ deviceId: CAB, playerCount: 2, playingAs: { userId: HUSBAND, isYou: false } });
+        expect(res.body[0].people.map((p: { userId: string; isYou: boolean }) => [p.userId, p.isYou]).sort())
+            .toEqual([[WIFE, true], [HUSBAND, false]].sort());
+    });
 });

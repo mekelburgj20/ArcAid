@@ -10,6 +10,7 @@ paths:
   - "admin-ui/src/components/WitnessMoveRequests.tsx"
   - "admin-ui/src/lib/witnessPlays.ts"
   - "admin-ui/src/pages/WitnessInvite.tsx"
+  - "admin-ui/src/components/WitnessScoresGoTo.tsx"
 ---
 # Shared Witness devices (W131) — rules
 
@@ -21,6 +22,7 @@ Several players on one cabinet or Castcade PC: players and co-owners, invites, P
 - **Invites** (`witness_device_invites`, SHA-256 of the code only, single use, 7 days, 10 open per device) through `/api/me/witness/devices/:id/invites` and `/api/me/witness/device-invites/:code[/accept]`; at most `MAX_PLAYERS_PER_DEVICE` (6) people per device. Being added counts toward no pairing cap. **Refused `DEVICE_NOT_READY` until the device has sent a `clock_offset`** (`witness_devices.clock_offset_at`, ruling 5).
 - **Whose a play is (W131.2, v2.287.0): `WitnessPlaySessionService.resolve`, called once per device report by `WitnessService.attribute`** right after `authenticateDevice`; every path then uses that account where it used the pairing account. One person on the device = that person (`only`). Shared: device `player=<slot>` → the game's own attempt (`attempt=<key>`) → the `witness_play_sessions` row open at the game's START + `clock_offset` (server clock) → the session open on arrival (`fallback`). No session = `defaultPlayer`. Stored on the trail as `witness_evidence.attribution` / `play_session_id`. The corrected time is for attribution only: verdicts and windows keep raw device times. Heartbeat / check-in / tile answer `now` (server unix seconds) and, on a SHARED device only, the SERVER's session (`playingAs`, `playerSlot`), so a web switch reaches the device; `/witness/players` + `/witness/play-as?slot=` are the cabinet's picker.
 - **Screens (W131.3, v2.288.0):** `WitnessDevicePeople`, `WitnessDevicePlays` (`GET .../devices/:id/plays` = `WitnessEvidenceService.playsOnDevice`: since the viewer's `added_at`, in sittings) and `/witness-invite/:code`.
+- **Playing as on room pages (W131.7, v2.292.0):** `GET /api/me/witness/routing` (`WitnessService.routingForRoom`) carries `playerCount`, `playingAs` and `people` for a SHARED device (null / empty otherwise); `WitnessScoresGoTo` draws one line per shared device (`playingLines`: quiet when the viewer is playing, amber otherwise) with a Playing as select and "I'm playing", through the same `POST .../devices/:id/session`. Dismissed per `playingNoticeKey(device, player)`, so it comes back when someone else starts playing.
 
 ## Moving a play (W131.4, v2.291.0, plan §6)
 - **A move is not an edit, and both players agree** (owner rulings 2026-11-27). `WitnessPlayMoveService`: either side asks (`POST /api/me/witness/devices/:id/moves` with `plays` = trail row ids; your own plays need `toUserId`, someone else's are claimed for you), the OTHER side answers (`/api/me/witness/moves/:id/accept|decline`; the asker may `cancel`). A device owner has no extra say. Requests: `witness_play_moves` + `witness_play_move_items` (one row per trail row, `play_key` groups a play), migration 229.

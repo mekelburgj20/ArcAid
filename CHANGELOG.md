@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.292.0] - 2026-11-28 - Playing as on room pages
+
+### Added
+- **Switch who is playing on a shared Arcaid Witness device from the room you are playing in** (W131.7, ADR 0045, `docs/shared-device-plan.md` §4). Under the room's header, a device with several people on it gets one line: "You are playing on your cabinet." or, in amber, "Bob is playing on your cabinet, so games started there go to Bob.", with a Playing as list and an "I'm playing" button. The line can be dismissed and comes back when someone else starts playing. A device with one person on it shows nothing new.
+- `GET /api/me/witness/routing` carries `playerCount`, `playingAs` and `people` for a shared device.
+
 ## [2.291.0] - 2026-11-28 - Moving a Witness play to the person who really played it
 
 ### Added

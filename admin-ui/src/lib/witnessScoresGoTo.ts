@@ -15,7 +15,54 @@ export type Routing = {
     targetTournamentName: string | null;
     /** W103: is the Witness watching now; absent on an older server. */
     watching?: 'yes' | 'no' | 'unknown';
+    /** W131.7: people on the device (1 = not shared); absent on an older server. */
+    playerCount?: number;
+    /** W131.7: who is playing now, on a shared device only. */
+    playingAs?: { userId: string; label: string | null; isDefault: boolean; isYou: boolean } | null;
+    /** W131.7: everyone on a shared device, for the switch. */
+    people?: PlayingPerson[];
 };
+
+/** W131.7 - someone on a shared device. */
+export type PlayingPerson = { userId: string; label: string | null; isYou: boolean };
+
+/** W131.7 - the Playing as line of one shared device on a room page. */
+export type PlayingLine = {
+    deviceId: string;
+    /** "Your cabinet" (numbered when there are two of a kind, as the routing lines are). */
+    device: string;
+    text: string;
+    /** The viewer is the one playing (a quiet line); otherwise it is amber. */
+    you: boolean;
+    playingUserId: string;
+    people: PlayingPerson[];
+};
+
+/**
+ * W131.7 (ADR 0045, docs/shared-device-plan.md §4) - one line per SHARED
+ * device: who its games go to now. Names only, never a pronoun.
+ */
+export function playingLines(rows: Routing[]): PlayingLine[] {
+    const counts = new Map<string, number>();
+    for (const r of rows) counts.set(r.deviceType, (counts.get(r.deviceType) ?? 0) + 1);
+    const seen = new Map<string, number>();
+    const out: PlayingLine[] = [];
+    for (const r of rows) {
+        const i = seen.get(r.deviceType) ?? 0;
+        seen.set(r.deviceType, i + 1);
+        const p = r.playingAs;
+        if (!p || (r.playerCount ?? 1) < 2 || !r.people || r.people.length < 2) continue;
+        const device = deviceName(r.deviceType, (counts.get(r.deviceType) ?? 0) > 1, i);
+        const name = p.label || 'another player';
+        const text = p.isYou
+            ? `You are playing on ${device.charAt(0).toLowerCase()}${device.slice(1)}.`
+            : p.isDefault
+                ? `Nobody has chosen who is playing on ${device.charAt(0).toLowerCase()}${device.slice(1)}, so games started there go to ${name}.`
+                : `${name} is playing on ${device.charAt(0).toLowerCase()}${device.slice(1)}, so games started there go to ${name}.`;
+        out.push({ deviceId: r.deviceId, device, text, you: p.isYou, playingUserId: p.userId, people: r.people });
+    }
+    return out;
+}
 
 /** W103 - the words appended to a line whose device is not watching now. */
 export const NOT_WATCHING = 'not watching now';

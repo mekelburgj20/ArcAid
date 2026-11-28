@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import WitnessScoresGoTo from '../WitnessScoresGoTo';
 import {
-    attemptStartsNeeded, firstRoomToast, forgetRoomToasts, homeLines, roomLines, roomToastKeys, roomToastLines,
+    attemptStartsNeeded, firstRoomToast, forgetRoomToasts, homeLines, playingLines, roomLines, roomToastKeys, roomToastLines,
     roomToastMs, type Routing,
 } from '../../lib/witnessScoresGoTo';
 import { ATTEMPT_STARTS_CHANGED_EVENT } from '../../lib/attemptStarts';
@@ -482,5 +482,43 @@ describe('WitnessScoresGoTo dismissal (W83)', () => {
         expect(await screen.findByText(/sends its scores to every room you belong to/)).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
         expect(screen.queryByTestId('dismissible-notice')).toBeNull();
+    });
+});
+
+// W131.7 (ADR 0045) - a shared device's Playing as switch on the room page.
+describe('Playing as on a room page (W131.7)', () => {
+    const PEOPLE = [{ userId: 'a', label: 'Alice', isYou: true }, { userId: 'b', label: 'Bob', isYou: false }];
+    const shared = (playing: { userId: string; label: string; isYou: boolean; isDefault?: boolean }) => row({
+        playerCount: 2, people: PEOPLE, playingAs: { isDefault: false, ...playing },
+    });
+
+    it('words who a shared device\'s games go to, and nothing for a device that is not shared', () => {
+        expect(playingLines([row({})])).toEqual([]);
+        expect(playingLines([shared({ userId: 'a', label: 'Alice', isYou: true })])[0])
+            .toMatchObject({ you: true, text: 'You are playing on your cabinet.' });
+        expect(playingLines([shared({ userId: 'b', label: 'Bob', isYou: false })])[0])
+            .toMatchObject({ you: false, text: 'Bob is playing on your cabinet, so games started there go to Bob.' });
+        expect(playingLines([shared({ userId: 'b', label: 'Bob', isYou: false, isDefault: true })])[0]!.text)
+            .toBe('Nobody has chosen who is playing on your cabinet, so games started there go to Bob.');
+    });
+
+    it('"I\'m playing" switches the device to the viewer and re-reads the line', async () => {
+        let playing = { userId: 'b', label: 'Bob', isYou: false };
+        const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+            if (init?.method === 'POST') {
+                playing = { userId: 'a', label: 'Alice', isYou: true };
+                return Promise.resolve({ ok: true, json: () => Promise.resolve({ success: true }) });
+            }
+            return Promise.resolve({ ok: true, json: () => Promise.resolve(url.includes('/attempt-starts/me') ? { games: [] } : [shared(playing)]) });
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        render(<MemoryRouter><WitnessScoresGoTo roomId="room-1" /></MemoryRouter>);
+        const line = await screen.findByTestId('witness-playing-as');
+        expect(line).toHaveTextContent('Bob is playing on your cabinet');
+        fireEvent.click(within(line).getByRole('button', { name: "I'm playing" }));
+        await waitFor(() => expect(screen.getByTestId('witness-playing-as')).toHaveTextContent('You are playing on your cabinet.'));
+        const post = fetchMock.mock.calls.find(c => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+        expect(post[0]).toBe('/api/me/witness/devices/dev/session');
+        expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ userId: 'a' });
     });
 });
