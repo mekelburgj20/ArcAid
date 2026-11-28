@@ -139,6 +139,7 @@ Lane: `src/services/{ScoreHistory,ScoreRank,ScoreProvenance,ScoreReport,Communit
   - **B32.5** `ready` Country / state / birth-decade fields (each optional, off by default, 30-day change limit, the typed year never stored), their slices, Privacy page, account deletion · needs: B32.2, B31.3 · touches: admin-ui/src/pages/AccountSettings.tsx, admin-ui/src/pages/Privacy.tsx, src/services/AccountDeletionService.ts · spec: docs/global-standings-plan.md §6
   - **B32.6** `idea` A room "Members" slice (its members' scores from anywhere), then lightweight groups (invite code, Discord role, room mirror; nobody added without accepting) · needs: B32.2 · spec: docs/global-standings-plan.md §8
   - **B32.7** `idea` Year champions frozen on 7 January, Hall of Fame, titles on the player page (5-player minimum), Discord `/standings` and a monthly champions post · needs: B32.2 · touches: src/discord/commands/** · spec: docs/global-standings-plan.md §9
+- **B33** `bug` (found 2026-11-28 by the W132 render test) A Global Scoreboard top row is labelled with a raw id (`google:<digits>`) in prod: a name not resolved through the label chain (owner 2026-10-18 ruling). Find the read that renders it (`GlobalLeaderboardService` hydration for a Google-linked player with no profile name?) and resolve or fall back to a neutral label
 
 ## C. Catalogue, importers, library, My Tables, availability facts
 
@@ -471,6 +472,7 @@ Lane: `src/services/{Witness,WitnessVerify,WitnessEvidence,VpxScoreIngest,EventL
   - **W132.3** `claimed` Web: the `/cabinet-frame` page that draws every screen with the kit (port of the lab's studio.html), and the device's **Cabinet screens** panel in Account Settings (switches, seconds, live preview) · spec: docs/cabinet-frames-plan.md "Web" · owner: opus@harmonic-mapping-fairy (agent) · since: 2026-11-28
   - **W132.4** `claimed` Cabinet 1.2.0: the lab's ScreenOut/DmdCanvas/DmdLines in the tile, manifest + picture download to /tmp, JPEG, fallback screens, `check-sdl.sh`; owner test from the stick, then the signed release · spec: docs/cabinet-frames-plan.md "Cabinet" · owner: opus@harmonic-mapping-fairy (agent) · since: 2026-11-28 · branch: cabinet-frames (arcaid-witness)
   - **W132.5** `ready` Research: can the launcher menu show something of ours when the Witness tile is highlighted (the SDK's local `data/leaderboard.json` on the backglass, written by the beacon; anything else CE reads)? Test on the owner's 4KP via Table Manager
+  - **W132.6** `idea` Renderer circuit breaker: if `/cabinet-frame` is broken after a deploy, every queued picture waits its 20 s budget in turn (up to 200); after a few consecutive timeouts, pause the queue for some minutes and log once. Harmless without it (measured in the W132 integration test)
 
 ## X. Ops, infra, deploy, dependencies, tests, tech debt
 
