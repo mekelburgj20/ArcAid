@@ -1718,6 +1718,12 @@ export class WitnessService {
         targetRoomName: string | null; targetTournamentName: string | null;
         /** W103 - the device's `watching` (see `WitnessDevice`). */
         watching: WitnessWatching;
+        /** W131.7 (ADR 0045) - how many people are on the device (1 = not shared). */
+        playerCount: number;
+        /** W131.7 - who is playing now; null on a device that is not shared. */
+        playingAs: WitnessDevice['playingAs'];
+        /** W131.7 - everyone on a SHARED device (the room page's Playing as switch); empty otherwise. */
+        people: Array<{ userId: string; label: string | null; isYou: boolean }>;
     }>> {
         const db = await getDatabase();
         const devices = await WitnessService.listDevices(canonicalUserId);
@@ -1749,11 +1755,22 @@ export class WitnessService {
                 : target.roomId ? 'other_room' as const
                 : target.globalOnly ? 'global_only' as const
                 : 'not_member' as const;
+            // W131.7 - a shared device's Playing as switch on the room page.
+            const shared = d.playerCount > 1;
+            let people: Array<{ userId: string; label: string | null; isYou: boolean }> = [];
+            if (shared) {
+                const { WitnessDevicePlayersService } = await import('./WitnessDevicePlayersService.js');
+                const list = await WitnessDevicePlayersService.listPlayers(canonicalUserId, d.atgamesUniqueId);
+                people = (list ?? []).map(p => ({ userId: p.userId, label: p.label, isYou: p.isYou }));
+            }
             out.push({
                 deviceId: d.atgamesUniqueId, deviceType: d.deviceType, sendsHere, why,
                 targetRoomName: d.targetRoomName,
                 targetTournamentName: target.tournamentId ? d.targetTournamentName : null,
                 watching: d.watching,
+                playerCount: d.playerCount,
+                playingAs: shared ? d.playingAs : null,
+                people,
             });
         }
         return out;

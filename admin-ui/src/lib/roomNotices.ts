@@ -88,6 +88,11 @@ export function deviceNoticeKey(r: {
     return `device:${r.deviceId}:${r.sendsHere}:${r.why ?? ''}:${r.targetTournamentName ?? ''}`;
 }
 
+/** W131.7 - the Playing as line of a shared device: back when someone else starts playing. */
+export function playingNoticeKey(deviceId: string, playingUserId: string): string {
+    return `playing:${deviceId}:${playingUserId}`;
+}
+
 export function startsNoticeKey(gameNames: string[]): string {
     return `starts:${[...gameNames].sort().join('|')}`;
 }
