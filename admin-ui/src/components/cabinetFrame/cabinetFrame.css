@@ -47,7 +47,13 @@
 
 .cf-board { margin-top: calc(28 * var(--u)); }
 .cf-board .aw-board-row { padding-top: calc(22 * var(--u)); padding-bottom: calc(22 * var(--u)); }
-.cf-board .aw-board-row__name { overflow: visible; white-space: nowrap; }
+/* Rank and name shrink to fit (FitTitle, down to 50%); a name still too long
+   at that is cut at its cell edge (never an ellipsis, never over the score). */
+.cf-board .aw-board-row__name { overflow: hidden; text-overflow: clip; white-space: nowrap; }
+.cf-board .aw-board-row__rank { min-width: 0; white-space: nowrap; padding-right: calc(28 * var(--u)); }
+.cf-footer { gap: calc(48 * var(--u)); align-items: flex-end; }
+.cf-footer__left { flex: none; white-space: nowrap; }
+.cf-footer__right { flex: 1 1 0; min-width: 0; text-align: right; }
 .cf-board .aw-board-row--current .aw-board-row__name { color: var(--aw-cyan); }
 .cf-where { font-weight: 600; font-size: calc(40 * var(--u)); letter-spacing: .12em; color: var(--aw-chrome); padding-right: calc(48 * var(--u)); }
 .cf-board--where .aw-board-row { grid-template-columns: calc(150 * var(--u)) 1fr auto auto; }
@@ -71,14 +77,17 @@
 .cf-dmd-head { position: absolute; left: 72px; right: 72px; top: 46px; text-align: center; }
 .cf-dmd-head .aw-label { display: block; margin-bottom: 6px; white-space: nowrap; }
 .cf-dmd-title { font-size: calc(88 * var(--u)); }
-.cf-dmd-foot .aw-chip { max-width: 100%; box-sizing: border-box; }
-.cf-dmd-foot { position: absolute; left: 72px; right: 72px; top: 830px; display: flex; justify-content: center; gap: 34px; flex-wrap: wrap; }
+/* One row: chips that do not fit side by side shrink together (Dmd.tsx Foot
+   measures the row's overflow, so chips never flex-shrink or cap themselves),
+   never wrap to a second row below the panel's edge. */
+.cf-dmd-foot .aw-chip { flex: none; }
+.cf-dmd-foot { position: absolute; left: 72px; right: 72px; top: 830px; display: flex; justify-content: center; gap: 34px; flex-wrap: nowrap; }
 
 .cf-qr { background: var(--aw-ice); border-radius: 24px; padding: 34px; display: block; }
 .cf-qr path { fill: var(--aw-canvas); }
 
 .cf-feed-row {
-  display: grid; grid-template-columns: 132px minmax(190px, auto) 1fr auto; gap: 30px; align-items: center;
+  display: grid; grid-template-columns: 132px minmax(190px, auto) minmax(0, 1fr) auto; gap: 30px; align-items: center;
   padding: 16px 0; border-bottom: 2px solid color-mix(in srgb, var(--aw-gunmetal) 25%, transparent);
 }
 .cf-feed-row:last-child { border-bottom: none; }
@@ -88,8 +97,9 @@
 }
 .cf-when { font-weight: 700; letter-spacing: .14em; font-size: calc(40 * var(--u)); color: var(--aw-chrome); }
 .cf-when--hot { color: var(--aw-pink); }
-.cf-feed-text { font-weight: 600; font-size: calc(56 * var(--u)); color: var(--aw-ice); min-width: 0; }
-.cf-feed-room { font-weight: 600; font-size: calc(38 * var(--u)); letter-spacing: .14em; color: var(--aw-gunmetal); }
+.cf-feed-text { font-weight: 600; font-size: calc(56 * var(--u)); color: var(--aw-ice); min-width: 0; overflow-wrap: anywhere; }
+/* A long room name wraps in its own narrow column instead of starving the item's text. */
+.cf-feed-room { font-weight: 600; font-size: calc(38 * var(--u)); letter-spacing: .14em; color: var(--aw-gunmetal); max-width: 360px; text-align: right; }
 
 .cf-attract { position: absolute; inset: 0; display: flex; align-items: center; gap: 80px; padding: 0 110px; }
 .cf-badge { width: 600px; height: 600px; flex-shrink: 0; filter: drop-shadow(0 0 40px color-mix(in srgb, var(--aw-cyan) 35%, transparent)); }

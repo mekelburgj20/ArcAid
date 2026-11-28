@@ -71,4 +71,33 @@ describe('DMD header band', () => {
         expect(CABINET_DMD_DOT_RECT.y + CABINET_DMD_DOT_RECT.h).toBeLessThan(830); // the footer's top (css) is below the window
         expect(foot).toBeTruthy();
     });
+
+    it('footer chips stay on one row and shrink together; an empty footer line draws no chip', () => {
+        // The row is 1776 px; its chips need 2400 px at scale 1 (a long table name beside "YOU ARE CHECKED IN").
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1776);
+        vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
+            const f = parseFloat(this.style.getPropertyValue('--cf-foot-fit') || '1');
+            return this.classList.contains('cf-dmd-foot') ? 2400 * f : 0;
+        });
+        const { container } = render(
+            <Dmd input={{ kind: 'dmd', screen: 'event', data: {
+                eventName: 'E', stateLabel: 'LIVE', roundLabel: 'ROUND 2', table: 'BACK TO THE FUTURE: THE PINBALL (DATA EAST 1990)', artUrl: null,
+                startText: '8:30 PM', endText: '9:00 PM', checkedIn: true, footerLeft: '', footerRight: '',
+            } }} />,
+        );
+        const foot = container.querySelector('.cf-dmd-foot') as HTMLElement;
+        const k = parseFloat(foot.style.getPropertyValue('--cf-foot-fit'));
+        expect(2400 * k).toBeLessThanOrEqual(1777);
+        expect(k).toBeGreaterThan(0.7); // the largest scale that fits, not the floor
+        const chips = Array.from(foot.querySelectorAll('.aw-chip')) as HTMLElement[];
+        expect(chips).toHaveLength(2);
+        for (const c of chips) expect(c.style.fontSize).toContain('var(--cf-foot-fit, 1)');
+
+        const standings = render(
+            <Dmd input={{ kind: 'dmd', screen: 'standings', data: {
+                roomName: 'R', title: 'SEASON 6', subtitle: null, rows: [], footerLeft: '', footerRight: '',
+            } }} />,
+        );
+        expect(standings.container.querySelectorAll('.cf-dmd-foot .aw-chip')).toHaveLength(0);
+    });
 });

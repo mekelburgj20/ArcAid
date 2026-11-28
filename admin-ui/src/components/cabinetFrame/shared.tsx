@@ -93,14 +93,28 @@ export function BoardRows({ rows, where = false }: { rows: CabinetBoardRow[]; wh
                 if (r.me) cls.push('aw-board-row--current');
                 return (
                     <div key={`${r.rank}-${i}`} className={cls.join(' ')}>
-                        <span className="aw-board-row__rank">{r.rank}</span>
-                        <span className="aw-board-row__name">{nameOf(r.name)}</span>
+                        {/* A 4-digit rank ("1,214") and a 32-character name shrink to their cells, never into the score. */}
+                        <FitTitle oneLine minScale={0.5} base="var(--aw-fs-row)" className="aw-board-row__rank">{r.rank}</FitTitle>
+                        <FitTitle oneLine minScale={0.5} base="var(--aw-fs-row)" className="aw-board-row__name">{nameOf(r.name)}</FitTitle>
                         {where && <span className="cf-where">{r.region ?? ''}</span>}
                         <span className="aw-board-row__score">{r.score}</span>
                     </div>
                 );
             })}
         </>
+    );
+}
+
+/**
+ * The kit footer with a gap between its two ends; the right end (which can
+ * carry a player's name) shrinks, then wraps, instead of running into the left.
+ */
+export function FrameFooter({ left, right }: { left: string; right: string }) {
+    return (
+        <div className="aw-footer cf-footer">
+            <span className="cf-footer__left">{left}</span>
+            <FitTitle base="calc(44 * var(--u))" className="cf-footer__right">{right}</FitTitle>
+        </div>
     );
 }
 

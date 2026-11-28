@@ -2,7 +2,7 @@ import type {
     CabinetActivityData, CabinetAttractData, CabinetCardData, CabinetEventData,
     CabinetFrameInput, CabinetGlobalData, CabinetPairData, CabinetStandingsData,
 } from '../../lib/cabinetFrameTypes';
-import { ArtCard, BoardRows, FitTitle, QrCode } from './shared';
+import { ArtCard, BoardRows, FitTitle, FrameFooter, QrCode } from './shared';
 import { artStyle, nameOf } from './helpers';
 
 /**
@@ -28,7 +28,7 @@ function CardFace({ d }: { d: CabinetCardData }) {
             </div>
             <FitTitle className="aw-title cf-title">{d.table}</FitTitle>
             <div className="cf-board"><BoardRows rows={d.rows} /></div>
-            <div className="aw-footer"><span>{d.playersText}</span><span>{d.footerRight}</span></div>
+            <FrameFooter left={d.playersText} right={d.footerRight} />
         </ArtCard>
     );
 }
@@ -42,7 +42,7 @@ function GlobalFace({ d }: { d: CabinetGlobalData }) {
             </div>
             <FitTitle className="aw-title cf-title">{d.table}</FitTitle>
             <div className="cf-board cf-board--where"><BoardRows rows={d.rows} where /></div>
-            <div className="aw-footer"><span>ARCAID.APP/SCOREBOARD</span><span>{d.footerRight}</span></div>
+            <FrameFooter left="ARCAID.APP/SCOREBOARD" right={d.footerRight} />
         </ArtCard>
     );
 }
@@ -63,14 +63,15 @@ function EventFace({ d }: { d: CabinetEventData }) {
             <div className="cf-center cf-center--flow">
                 <div className="aw-label" style={{ fontSize: 'calc(58 * var(--u))' }}>{d.roundLabel} {verb}</div>
                 <div className="aw-score" style={{ fontSize: 'calc(300 * var(--u))', lineHeight: 1 }}>{big}</div>
-                <FitTitle className="aw-title cf-glass cf-cyan" style={{ marginTop: 'calc(30 * var(--u))' }}>{d.table}</FitTitle>
+                {/* Stretched to the card's width, so a long name shrinks and wraps instead of widening past both edges. */}
+                <FitTitle className="aw-title cf-glass cf-cyan" style={{ marginTop: 'calc(30 * var(--u))', alignSelf: 'stretch' }}>{d.table}</FitTitle>
                 <div style={{ display: 'flex', gap: 24, marginTop: 'calc(10 * var(--u))' }}>
                     <span className="aw-chip aw-chip--neutral">START {d.startText}</span>
                     <span className="aw-chip aw-chip--neutral">END {d.endText}</span>
                     {d.checkedIn && <span className="aw-chip">YOU ARE CHECKED IN</span>}
                 </div>
             </div>
-            <div className="aw-footer"><span>{d.footerLeft}</span><span>{d.footerRight}</span></div>
+            <FrameFooter left={d.footerLeft} right={d.footerRight} />
         </ArtCard>
     );
 }
@@ -79,9 +80,12 @@ function AttractFace({ d }: { d: CabinetAttractData }) {
     return (
         <div className="cf-attract">
             <img className="cf-badge" src={BADGE_SVG} alt="" />
-            <div className="aw-panel" style={{ flex: 1 }}>
+            <div className="aw-panel" style={{ flex: 1, minWidth: 0 }}>
                 <div className="aw-label">{d.player ? 'PLAYING AS' : 'WAITING FOR A PLAYER'}</div>
-                {d.player && <div className="aw-name cf-glass" style={{ fontSize: 'calc(150 * var(--u))', lineHeight: 1 }}>{nameOf(d.player)}</div>}
+                {/* A long name shrinks, then takes two lines at most: the panel stays inside the frame. */}
+                {d.player && (
+                    <FitTitle className="aw-name cf-glass" base="calc(150 * var(--u))" style={{ lineHeight: 1, overflowWrap: 'anywhere' }} minScale={0.35} maxLines={2}>{nameOf(d.player)}</FitTitle>
+                )}
                 <div className="aw-chip">WITNESS ON</div>
                 <hr className="aw-divider" />
                 <div className="aw-body">Sending to <b>{d.sendingTo}</b></div>
@@ -133,7 +137,7 @@ function StandingsFace({ d }: { d: CabinetStandingsData }) {
                     <div><BoardRows rows={left} /></div>
                     <div><BoardRows rows={right} /></div>
                 </div>
-                <div className="aw-footer"><span>{d.footerLeft}</span><span>{d.footerRight}</span></div>
+                <FrameFooter left={d.footerLeft} right={d.footerRight} />
             </div>
         </div>
     );

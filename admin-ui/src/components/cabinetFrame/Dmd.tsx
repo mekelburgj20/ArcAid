@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { CABINET_DMD_DOT_RECT, type CabinetFrameInput } from '../../lib/cabinetFrameTypes';
 import { FitTitle } from './shared';
 import { artStyle, nameOf } from './helpers';
@@ -28,16 +28,43 @@ function Head({ label, title, titleStyle }: { label: string; title: string; titl
     );
 }
 
-/** A footer chip that shrinks to one line inside the panel (never wraps into the dot window or off the bottom). */
+/** A footer chip on one line; the footer scales its chips together (`--cf-foot-fit`). */
 function Chip({ children, tone = '', loud = false }: { children: string; tone?: string; loud?: boolean }) {
+    const base = loud ? 'calc(var(--aw-fs-chip) * 1.3)' : 'var(--aw-fs-chip)';
     return (
-        <FitTitle oneLine minScale={0.4} className={`aw-chip ${tone}`.trim()} base={loud ? 'calc(var(--aw-fs-chip) * 1.3)' : 'var(--aw-fs-chip)'}>
+        <div className={`aw-chip ${tone}`.trim()} style={{ fontSize: `calc(${base} * var(--cf-foot-fit, 1))`, whiteSpace: 'nowrap' }}>
             {children}
-        </FitTitle>
+        </div>
     );
 }
 
-const Foot = ({ children }: { children: ReactNode }) => <div className="cf-dmd-foot">{children}</div>;
+const FOOT_MIN = 0.4;
+
+/**
+ * The footer row: its chips stay on one row inside the panel (never a second
+ * row off the bottom) and shrink TOGETHER, so a long table name does not leave
+ * a tiny chip beside a full-size one.
+ */
+function Foot({ children }: { children: ReactNode }) {
+    const ref = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (!el) return;
+        const fit = () => {
+            for (let f = 1; ; f = Math.round((f - 0.04) * 100) / 100) {
+                const k = Math.max(f, FOOT_MIN);
+                el.style.setProperty('--cf-foot-fit', String(k));
+                if (k === FOOT_MIN || el.scrollWidth <= el.clientWidth + 1) return;
+            }
+        };
+        fit();
+        // The chip face loads late: measure again once the fonts are in.
+        let live = true;
+        void document.fonts?.ready?.then(() => { if (live) fit(); });
+        return () => { live = false; };
+    }, [children]);
+    return <div ref={ref} className="cf-dmd-foot">{children}</div>;
+}
 
 function ArtBack({ artUrl }: { artUrl: string | null }) {
     return (
@@ -97,7 +124,7 @@ export default function Dmd({ input }: { input: CabinetFrameInput }) {
                     <Head label={d.roomName} title={d.title} />
                     <DotsBox />
                     <Foot>
-                        <Chip>{d.footerRight}</Chip>
+                        {d.footerRight && <Chip>{d.footerRight}</Chip>}
                         {d.subtitle && <Chip tone="aw-chip--neutral">{d.subtitle}</Chip>}
                     </Foot>
                 </>
