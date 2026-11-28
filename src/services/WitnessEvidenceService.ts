@@ -61,6 +61,8 @@ export type EvidenceRecordInput = {
     signature?: { ok: 0 | 1; signedBy: string | null; reason: string | null } | null;
     /** W131.2 (ADR 0045) - how the play's player was decided on its device, and the session that did. */
     attribution?: { kind: string; sessionId: number | null } | null;
+    /** W131.4 - this row was written by the receiver's landing of an accepted move. */
+    movedFromMoveId?: number | null;
 };
 
 export type EvidenceRow = {
@@ -111,7 +113,9 @@ export type EvidenceRow = {
 
 /** W27.2 — one place a play went (or did not), as the player's "Where your plays went" list shows it. */
 export type PlayDestination = {
-    status: 'counted' | 'already_counted' | 'global' | 'already_global' | 'not_counted' | 'deleted' | 'not_recorded';
+    status: 'counted' | 'already_counted' | 'global' | 'already_global' | 'not_counted' | 'deleted' | 'not_recorded'
+        /** W131.4 - the play was moved to another player (both agreed); `reason` names them. */
+        | 'moved';
     tournamentName: string | null;
     roundNo: number | null;
     roomName: string | null;
@@ -138,6 +142,13 @@ export type RecentPlay = {
     /** W72 — the launcher's signed record covered a DIFFERENT game of this sitting (no badge; the play still counted). */
     signedOtherGame: boolean;
     destinations: PlayDestination[];
+    /**
+     * W131.4 - the newest trail row of the play: what a move request names
+     * (the server finds the play's other rows from it).
+     */
+    playId: number;
+    /** W131.4 - the play was moved, both agreeing: `in` = to this player from `label`, `out` = from this player to `label`. */
+    moved: { direction: 'in' | 'out'; label: string | null; at: string | null } | null;
 };
 
 /** W131.3 - one play on a shared device: a RecentPlay plus who it went to and what decided it. */
@@ -151,6 +162,12 @@ export type DevicePlay = RecentPlay & {
     sessionId: number | null;
     /** When the server received it (server clock). */
     receivedAt: string;
+    /**
+     * W131.4 - a move request holds this play: it stays where it is until the
+     * other side agrees. `toLabel` is who it would go to, `waitingForLabel`
+     * who has to answer, `byYou` = the viewer asked.
+     */
+    pending: { moveId: number; toLabel: string | null; waitingForLabel: string | null; waitingForYou: boolean; byYou: boolean } | null;
 };
 
 /** W131.3 - the session that decided a sitting's plays, as "Plays on this device" names it. */
@@ -186,13 +203,15 @@ type PlayFoldRow = {
     global_score_id: string | null; global_game_id: string | null;
     quit: number | null; quit_ball: number | null;
     signature_ok: number | null; signed_by: string | null; signature_reason: string | null;
+    id: number; moved_to_move_id: number | null; moved_from_move_id: number | null;
 };
 
 const PLAY_FOLD_COLUMNS = `e.id, e.device_id, e.outcome, e.reasons, e.table_name, e.score, e.played_at,
                     g.name AS game_name, g.round_no, t.name AS tournament_name,
                     gr.name AS room_name, gr.slug AS room_slug,
                     e.global_score_id, gs.global_game_id, e.quit, e.quit_ball,
-                    e.signature_ok, e.signed_by, e.signature_reason`;
+                    e.signature_ok, e.signed_by, e.signature_reason,
+                    e.moved_to_move_id, e.moved_from_move_id`;
 
 const PLAY_FOLD_JOINS = `LEFT JOIN games g ON g.id = e.game_id
                LEFT JOIN tournaments t ON t.id = e.tournament_id
@@ -215,13 +234,28 @@ async function foldPlays<R extends PlayFoldRow, P extends RecentPlay>(
 ): Promise<P[]> {
     const { ATTEMPT_REFUSAL_TEXT } = await import('./AttemptService.js');
     const plays = new Map<string, P>();
+    const movedIds = new Map<RecentPlay, number>();
     for (const r of rows) {
         const key = `${r.device_id}|${r.played_at}|${r.score}|${r.table_name}`;
         let play = plays.get(key);
         if (!play) {
             if (plays.size >= cap) continue;
-            play = onNew({ key, playedAt: r.played_at, tableName: r.table_name, score: r.score, deviceId: r.device_id, quit: null, quitBall: null, signedBy: null, signedOtherGame: false, destinations: [] }, r);
+            play = onNew({ key, playedAt: r.played_at, tableName: r.table_name, score: r.score, deviceId: r.device_id, quit: null, quitBall: null, signedBy: null, signedOtherGame: false, destinations: [], playId: r.id, moved: null }, r);
             plays.set(key, play);
+        }
+        // W131.4 - a play moved away is no longer this player's: one "moved" line
+        // instead of where it had landed for them (`attachMoves` names who has it).
+        if (r.moved_to_move_id != null) {
+            if (!play.moved) {
+                play.moved = { direction: 'out', label: null, at: null };
+                movedIds.set(play, r.moved_to_move_id);
+                play.destinations = [{ status: 'moved', tournamentName: null, roundNo: null, roomName: null, roomSlug: null, gameName: null, globalGameId: null, reason: null }];
+            }
+            continue;
+        }
+        if (r.moved_from_move_id != null && !play.moved) {
+            play.moved = { direction: 'in', label: null, at: null };
+            movedIds.set(play, r.moved_from_move_id);
         }
         // W72 — the record was verified once per report; any row saying so marks the play.
         if (r.signature_ok === 1 && r.signed_by) play.signedBy = r.signed_by;
@@ -265,7 +299,35 @@ async function foldPlays<R extends PlayFoldRow, P extends RecentPlay>(
                 play.destinations.push({ status: 'not_recorded', ...board, reason: reasons[0] ?? null });
         }
     }
+    await attachMoves(movedIds);
     return [...plays.values()];
+}
+
+/**
+ * W131.4 - name the other side of each moved play and when it was agreed,
+ * resolved at read (`resolveUserLabels`; never a raw id).
+ */
+async function attachMoves(movedIds: Map<RecentPlay, number>): Promise<void> {
+    if (movedIds.size === 0) return;
+    const db = await getDatabase();
+    const ids = [...new Set(movedIds.values())];
+    const moves = await db.all<Array<{ id: number; from_user_id: string; to_user_id: string; decided_at: string | null }>>(
+        `SELECT id, from_user_id, to_user_id, decided_at FROM witness_play_moves WHERE id IN (${ids.map(() => '?').join(',')})`,
+        ...ids,
+    );
+    const byId = new Map(moves.map(m => [m.id, m]));
+    const { resolveUserLabels } = await import('./PlayerProfileResolver.js');
+    const labels = await resolveUserLabels(moves.flatMap(m => [m.from_user_id, m.to_user_id]));
+    for (const [play, id] of movedIds) {
+        const m = byId.get(id);
+        if (!m || !play.moved) continue;
+        const other = play.moved.direction === 'out' ? m.to_user_id : m.from_user_id;
+        play.moved.label = labels[other] ?? null;
+        play.moved.at = m.decided_at;
+        if (play.moved.direction === 'out' && play.destinations[0]?.status === 'moved') {
+            play.destinations[0].reason = play.moved.label;
+        }
+    }
 }
 
 export type TournamentIntegrity = {
@@ -293,7 +355,7 @@ export type TournamentIntegrity = {
     practiceGames: number | null;
 };
 
-type DbRow = {
+export type DbRow = {
     id: number; device_id: string; canonical_user_id: string; outcome: string;
     game_id: string | null; game_name: string | null; tournament_id: string | null; game_room_id: string | null;
     score_history_id: number | null; global_score_id: string | null;
@@ -322,7 +384,7 @@ function parseJson<T>(s: string | null, fallback: T): T {
     try { return JSON.parse(s) as T; } catch { return fallback; }
 }
 
-function rowToEvidence(r: DbRow): EvidenceRow {
+export function rowToEvidence(r: DbRow): EvidenceRow {
     const hasEvidence = r.vps_game || r.vps_table || r.table_sha256 || r.fingerprint || r.ini || r.adjustments || r.build || r.engine;
     // score_plausibility is deliberately not in hasEvidence: it never makes a score "evidenced" (W41).
     return {
@@ -378,8 +440,8 @@ export class WitnessEvidenceService {
                 vps_game, vps_table, table_sha256, table_save_rev, fingerprint, ini, adjustments, build, engine,
                 score_plausibility, ball_points, quit, quit_ball,
                 signature_ok, signed_by, signature_reason,
-                attribution, play_session_id
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                attribution, play_session_id, moved_from_move_id
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             input.deviceId, input.canonicalUserId, input.outcome,
             input.gameId ?? null, input.tournamentId ?? null, input.gameRoomId ?? null,
             input.scoreHistoryId ?? null, input.globalScoreId ?? null,
@@ -402,6 +464,7 @@ export class WitnessEvidenceService {
             input.signature?.signedBy ?? null,
             input.signature?.ok === 0 && input.signature.reason ? input.signature.reason.slice(0, 500) : null,
             input.attribution?.kind ?? null, input.attribution?.sessionId ?? null,
+            input.movedFromMoveId ?? null,
         );
         return typeof res.lastID === 'number' ? res.lastID : null;
     }
@@ -454,6 +517,7 @@ export class WitnessEvidenceService {
                FROM witness_evidence e
                ${PLAY_FOLD_JOINS}
               WHERE e.device_id = ? AND e.created_at >= ?
+                AND e.moved_to_move_id IS NULL
               ORDER BY e.id DESC
               LIMIT ?`,
             deviceId, member.added_at, cap * 4,
@@ -467,7 +531,23 @@ export class WitnessEvidenceService {
             attribution: r.attribution && KINDS.has(r.attribution) ? r.attribution as DevicePlay['attribution'] : null,
             sessionId: r.play_session_id ?? null,
             receivedAt: r.created_at,
+            pending: null,
         }));
+
+        // W131.4 - the plays a pending move request holds.
+        const pendingRows = await db.all<Array<{
+            id: number; from_user_id: string; to_user_id: string; initiated_by: string;
+            device_id: string; played_at: string; score: number; table_name: string;
+        }>>(
+            `SELECT DISTINCT m.id, m.from_user_id, m.to_user_id, m.initiated_by,
+                    e.device_id, e.played_at, e.score, e.table_name
+               FROM witness_play_moves m
+               JOIN witness_play_move_items i ON i.move_id = m.id
+               JOIN witness_evidence e ON e.id = i.evidence_id
+              WHERE m.device_id = ? AND m.status = 'pending'`,
+            deviceId,
+        );
+        const pendingByKey = new Map(pendingRows.map(p => [`${p.device_id}|${p.played_at}|${p.score}|${p.table_name}`, p]));
 
         const sessionIds = [...new Set(plays.map(p => p.sessionId).filter((id): id is number => id != null))];
         const sessions = new Map<number, { started_at: string; ended_at: string | null; started_by: string | null; started_via: string }>();
@@ -482,6 +562,7 @@ export class WitnessEvidenceService {
         const { resolveUserLabels } = await import('./PlayerProfileResolver.js');
         const labels = await resolveUserLabels([
             ...plays.map(p => p.userId),
+            ...pendingRows.flatMap(p => [p.from_user_id, p.to_user_id]),
             ...[...sessions.values()].map(s => s.started_by).filter((id): id is string => !!id),
         ]);
 
@@ -489,6 +570,15 @@ export class WitnessEvidenceService {
         let last: DevicePlay | null = null;
         for (const play of plays) {
             play.label = labels[play.userId] ?? null;
+            const p = pendingByKey.get(play.key);
+            if (p && p.from_user_id === play.userId) {
+                const answerer = p.initiated_by === p.from_user_id ? p.to_user_id : p.from_user_id;
+                play.pending = {
+                    moveId: p.id, toLabel: labels[p.to_user_id] ?? null,
+                    waitingForLabel: labels[answerer] ?? null, waitingForYou: answerer === viewerId,
+                    byYou: p.initiated_by === viewerId,
+                };
+            }
             const current = sittings[sittings.length - 1];
             const sameSitting = current && last
                 && last.userId === play.userId

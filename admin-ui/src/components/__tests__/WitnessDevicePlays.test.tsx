@@ -57,6 +57,59 @@ describe('WitnessDevicePlays', () => {
     expect(await screen.findByText("Couldn't load the plays. Try Refresh.")).toBeTruthy();
   });
 
+  it('W131.4: ticks your plays and asks the one who played them to take them', async () => {
+    const PEOPLE = [{ userId: 'a', label: 'Alice', isYou: true }, { userId: 'b', label: 'Bob', isYou: false }];
+    const mine = [{
+      userId: 'a', label: 'Alice', isYou: true, session: null,
+      plays: [
+        play({ key: 'm1', playId: 11, userId: 'a', label: 'Alice', isYou: true }),
+        play({ key: 'm2', playId: 12, userId: 'a', label: 'Alice', isYou: true, tableName: 'Twilight Zone',
+          pending: { moveId: 3, toLabel: 'Bob', waitingForLabel: 'Bob', waitingForYou: false, byYou: true } }),
+      ],
+    }];
+    const fn = vi.fn((url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ success: true }) });
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ sittings: mine, people: PEOPLE }) });
+    });
+    vi.stubGlobal('fetch', fn);
+    const onMoveRequested = vi.fn();
+    render(<MemoryRouter><WitnessDevicePlays deviceId="cab" deviceType="atgames" playerToken="tok" onMoveRequested={onMoveRequested} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Plays on this cabinet' }));
+    // A play a request already holds says who has to answer, and cannot be ticked.
+    expect(await screen.findByTestId('witness-play-pending')).toHaveTextContent('waiting for Bob to agree');
+    const boxes = screen.getAllByRole('checkbox');
+    expect(boxes[1]).toBeDisabled();
+    fireEvent.click(boxes[0]!);
+    const bar = screen.getByTestId('witness-move-bar');
+    expect(bar).toHaveTextContent('1 play ticked');
+    fireEvent.change(screen.getByLabelText('Who played them'), { target: { value: 'b' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Ask them to take it' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('until Bob agrees');
+    const post = fn.mock.calls.find(c => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+    expect(post[0]).toBe('/api/me/witness/devices/cab/moves');
+    expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ plays: [11], toUserId: 'b' });
+    expect(onMoveRequested).toHaveBeenCalled();
+  });
+
+  it('W131.4: someone else\'s play offers "That was me"; a refusal is shown', async () => {
+    const PEOPLE = [{ userId: 'a', label: 'Alice', isYou: true }, { userId: 'b', label: 'Bob', isYou: false }];
+    const theirs = [{ ...SITTINGS[0]!, plays: [play({ key: 't1', playId: 21 })] as DeviceSitting['plays'] }];
+    const fn = vi.fn((_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        return Promise.resolve({ ok: false, status: 409, json: () => Promise.resolve({ error: 'The table it counted on has closed, so that board is settled.' }) });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ sittings: theirs, people: PEOPLE }) });
+    });
+    vi.stubGlobal('fetch', fn);
+    render(<MemoryRouter><WitnessDevicePlays deviceId="cab" playerToken="tok" /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Plays on this cabinet' }));
+    fireEvent.click((await screen.findAllByRole('checkbox'))[0]!);
+    fireEvent.click(screen.getByRole('button', { name: 'That was me' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('board is settled');
+    const post = fn.mock.calls.find(c => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+    expect(JSON.parse(String((post[1] as RequestInit).body))).toEqual({ plays: [21] });
+  });
+
   it('names what decided a sitting with no session', () => {
     const base = { userId: 'a', label: 'Alice', isYou: true, session: null };
     expect(sittingCause({ ...base, plays: [play({ attribution: 'device' })] } as DeviceSitting, 'cabinet')).toBe('The cabinet said who was playing');

@@ -191,6 +191,13 @@ export type VpxScoreInput = {
      * forwarded none. See `checkSignature`: a badge only, never a refusal.
      */
     forwardedRecord?: string | null;
+    /**
+     * W131.4 (ADR 0045) - this landing is an accepted MOVE of a play to the
+     * player who really played it (`WitnessPlayMoveService.accept`): every trail
+     * row it writes carries `moved_from_move_id`, and it posts nothing (no lobby
+     * feed, toast or Discord post; the play was announced when it first landed).
+     */
+    move?: { id: number } | null;
 };
 
 /**
@@ -958,7 +965,7 @@ export class VpxScoreIngestService {
         // (`landReinstated`) is a correction, not a new play, and stays quiet.
         const roomId = target.game_room_id;
         const announceKey = roomId ? `${roomId}|${target.name.toLowerCase()}` : null;
-        if (roomId && announceKey && !announced.has(announceKey)) {
+        if (roomId && announceKey && !announced.has(announceKey) && !input.move) {
             announced.add(announceKey);
             trackBackground(
                 import('./LobbyFeedGenerator.js')
@@ -1542,6 +1549,7 @@ export class VpxScoreIngestService {
                 quit: input.quit ?? null,
                 signature: VpxScoreIngestService.signatures.get(input) ?? null,
                 attribution: input.attribution ?? null,
+                movedFromMoveId: input.move?.id ?? null,
             });
         } catch (err) {
             logWarn(`VPX ingest: evidence trail not written (${err instanceof Error ? err.message : String(err)})`);

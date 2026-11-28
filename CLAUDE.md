@@ -19,6 +19,7 @@ Guidance for Claude Code working in this Arcaid repository. This file is the alw
 |---|---|
 | `scores-identity.md` | score submission, `score_history`/`submissions`, leaderboards, score correction/moderation, tombstones, identity tables, name/avatar resolution, platform rules |
 | `witness.md` | Arcaid Witness devices, `GET /witness/*`, VPX/cabinet score ingest, routing, integrity mode, invite-only rosters, witness flag mode |
+| `shared-devices.md` | several players on one Witness device (W131): players and co-owners, invites, Playing as, whose a play is, moving a play between players |
 | `attempts.md` | limited attempts (`AttemptService`, counting, void/reinstate, Start attempts) and Practice mode (pause/resume, `practice_games`) |
 | `atgames.md` | AtGames private-tournament sync, `AtGamesPrivateClient`, the `atgames:<id>` account link |
 | `events.md` | Live Event format, `EventScheduler`, check-in lobby, Throwdowns, Seasons, Pick by poll |

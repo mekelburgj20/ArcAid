@@ -32,11 +32,13 @@ export interface NotificationPrefs {
     endingSoon: boolean;
     inactiveReminder: boolean;
     podiumLost: boolean;
+    /** W131.4 - a player on a shared Witness device asks to move plays to or from you, or answered your request. */
+    witnessPlayMove: boolean;
 }
 
 export type NotificationType = keyof NotificationPrefs;
 
-/** The twelve per-type opt-in keys — the ONLY keys external writers may set. */
+/** The per-type opt-in keys — the ONLY keys external writers may set. */
 export const PREF_TYPE_KEYS: readonly NotificationType[] = [
     'tournamentWin',
     'turnToPick',
@@ -50,6 +52,7 @@ export const PREF_TYPE_KEYS: readonly NotificationType[] = [
     'endingSoon',
     'inactiveReminder',
     'podiumLost',
+    'witnessPlayMove',
 ];
 
 /**
@@ -131,6 +134,8 @@ export const WEB_PUSH_TYPES: ReadonlySet<NotificationType> = new Set<Notificatio
     'endingSoon',
     'inactiveReminder',
     'podiumLost',
+    // W131.4 - a move request waits on your answer and expires in 7 days.
+    'witnessPlayMove',
 ]);
 
 /** Notification-tray titles per push-eligible type; body carries the detail. */
@@ -145,6 +150,7 @@ const PUSH_TITLES: Partial<Record<NotificationType, string>> = {
     endingSoon: '\u{23F0} 3 days left',
     inactiveReminder: '\u{1F44B} It\u2019s been a few days',
     podiumLost: '\u{1F949} You\u2019ve been knocked off the podium',
+    witnessPlayMove: 'Arcaid Witness: whose plays?',
 };
 
 /**
@@ -449,6 +455,7 @@ export class NotificationService {
             endingSoon: false,
             inactiveReminder: false,
             podiumLost: false,
+            witnessPlayMove: false,
         };
         try {
             const db = await getDatabase();

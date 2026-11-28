@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Globe, AlertTriangle, XCircle, Trash2, RefreshCw } from 'lucide-react';
+import { CheckCircle2, Globe, AlertTriangle, XCircle, Trash2, RefreshCw, ArrowRightLeft } from 'lucide-react';
 import { formatScore, scoreTitle } from '../lib/format';
 import { SIGNED_OTHER_GAME_TEXT, signedTitleFor } from '../lib/integrityBadge';
 import { reasonLines, whenText, type PlayDestination, type RecentPlay } from '../lib/witnessPlays';
@@ -62,6 +62,12 @@ export function Destination({ d, whose }: { d: PlayDestination; whose?: string }
             return (
                 <span className={`${chip} bg-neon-amber/10 text-neon-amber`}>
                     <AlertTriangle size={12} aria-hidden="true" /> Not counted · {boardText(d)}
+                </span>
+            );
+        case 'moved':
+            return (
+                <span className={`${chip} bg-raised text-muted`}>
+                    <ArrowRightLeft size={12} aria-hidden="true" /> Moved to another player
                 </span>
             );
         case 'deleted':
