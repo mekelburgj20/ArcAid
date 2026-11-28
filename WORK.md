@@ -139,7 +139,7 @@ Lane: `src/services/{ScoreHistory,ScoreRank,ScoreProvenance,ScoreReport,Communit
   - **B32.5** `ready` Country / state / birth-decade fields (each optional, off by default, 30-day change limit, the typed year never stored), their slices, Privacy page, account deletion · needs: B32.2, B31.3 · touches: admin-ui/src/pages/AccountSettings.tsx, admin-ui/src/pages/Privacy.tsx, src/services/AccountDeletionService.ts · spec: docs/global-standings-plan.md §6
   - **B32.6** `idea` A room "Members" slice (its members' scores from anywhere), then lightweight groups (invite code, Discord role, room mirror; nobody added without accepting) · needs: B32.2 · spec: docs/global-standings-plan.md §8
   - **B32.7** `idea` Year champions frozen on 7 January, Hall of Fame, titles on the player page (5-player minimum), Discord `/standings` and a monthly champions post · needs: B32.2 · touches: src/discord/commands/** · spec: docs/global-standings-plan.md §9
-- **B33** `bug` (found 2026-11-28 by the W132 render test) A Global Scoreboard top row is labelled with a raw id (`google:<digits>`) in prod: a name not resolved through the label chain (owner 2026-10-18 ruling). Find the read that renders it (`GlobalLeaderboardService` hydration for a Google-linked player with no profile name?) and resolve or fall back to a neutral label
+- **B33** `ready` (bug found 2026-11-28 by the W132 render test) A Global Scoreboard top row is labelled with a raw id (`google:<digits>`) in prod: a name not resolved through the label chain (owner 2026-10-18 ruling). Find the read that renders it (`GlobalLeaderboardService` hydration for a Google-linked player with no profile name?) and resolve or fall back to a neutral label
 
 ## C. Catalogue, importers, library, My Tables, availability facts
 
