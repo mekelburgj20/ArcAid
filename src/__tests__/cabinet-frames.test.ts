@@ -479,7 +479,10 @@ describe('the player\'s choices and preview', () => {
         expect(attract).toMatchObject({ key: 'attract', label: 'Attract', secs: 10, ready: false });
         expect(attract.backglassUrl).toMatch(new RegExp(`^${base}/cabinet-frames/[0-9a-f]{32}\\.jpg$`));
         expect(attract.dmdUrl).toMatch(new RegExp(`^${base}/cabinet-frames/[0-9a-f]{32}\\.jpg$`));
-        expect((await request(app).get(attract.backglassUrl).set(asPlayer(USER))).status).toBe(404);
+        // A picture not drawn yet is a 404. Asked with an id that is never
+        // rendered: the queued render of the real one may already have
+        // finished by now (it raced on CI).
+        expect((await request(app).get(`${base}/cabinet-frames/${'0'.repeat(32)}.jpg`).set(asPlayer(USER))).status).toBe(404);
         await CabinetFrameRenderer.whenIdle();
         expect((await request(app).get(`${base}/cabinet-frames`).set(asPlayer(USER))).body.screens[0].ready).toBe(true);
         const pic = await request(app).get(attract.backglassUrl).set(asPlayer(USER));
