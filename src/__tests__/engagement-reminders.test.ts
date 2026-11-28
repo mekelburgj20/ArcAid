@@ -308,12 +308,12 @@ describe('preference plumbing', () => {
         expect(playReminderHoursOf(undefined)).toBe(24);
     });
 
-    it('typedPrefUpdates accepts the five new keys and PREF_TYPE_KEYS has twelve', () => {
+    it('typedPrefUpdates accepts the five new keys and PREF_TYPE_KEYS has thirteen (W131.4 added witnessPlayMove)', () => {
         const body = { playReminder: true, halfwayReminder: false, endingSoon: true, inactiveReminder: true, podiumLost: false, playReminderHours: 48 };
         expect(NotificationService.typedPrefUpdates(body)).toEqual({
             playReminder: true, halfwayReminder: false, endingSoon: true, inactiveReminder: true, podiumLost: false,
         });
-        expect(PREF_TYPE_KEYS).toHaveLength(12);
+        expect(PREF_TYPE_KEYS).toHaveLength(13);
         expect(PREF_TYPE_KEYS).not.toContain('playReminderHours');
     });
 });

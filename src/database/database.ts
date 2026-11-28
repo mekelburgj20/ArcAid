@@ -3933,6 +3933,12 @@ async function doInitDatabase(): Promise<Database> {
         // W132.2 (ADR 0046) - each player's cabinet screen choices on a device
         // (JSON, NULL = every screen, 10 s); read only through `parseCabinetScreens`.
         { name: '228_witness_device_players_cabinet_screens', sql: `ALTER TABLE witness_device_players ADD COLUMN cabinet_screens TEXT` },
+        // W131.4 (ADR 0045, docs/shared-device-plan.md §6) - moving a play to the
+        // player who really played it, when both agree.
+        { name: '229_witness_play_moves', handler: async (db) => {
+            const { witnessPlayMoves } = await import('./migrations/witnessPlayMoves.js');
+            await witnessPlayMoves(db);
+        } },
     ];
 
     for (const migration of migrations) {

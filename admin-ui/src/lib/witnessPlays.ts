@@ -5,7 +5,9 @@
  */
 
 export type PlayDestination = {
-    status: 'counted' | 'already_counted' | 'global' | 'already_global' | 'not_counted' | 'deleted' | 'not_recorded';
+    status: 'counted' | 'already_counted' | 'global' | 'already_global' | 'not_counted' | 'deleted' | 'not_recorded'
+        /** W131.4 - moved to another player, both agreeing; `reason` is who has it now. */
+        | 'moved';
     tournamentName: string | null;
     roundNo: number | null;
     roomName: string | null;
@@ -29,6 +31,10 @@ export type RecentPlay = {
     /** W72 - the launcher's signed record covered a different game of this sitting (no badge; it still counted). */
     signedOtherGame?: boolean;
     destinations: PlayDestination[];
+    /** W131.4 - the trail row a move request names. */
+    playId?: number;
+    /** W131.4 - moved, both agreeing: `in` = to this player from `label`, `out` = from this player to `label`. */
+    moved?: { direction: 'in' | 'out'; label: string | null; at: string | null } | null;
 };
 
 /** W131.3 - one play on a shared device, with who it went to and what decided it. */
@@ -39,6 +45,39 @@ export type DevicePlay = RecentPlay & {
     attribution: 'only' | 'device' | 'attempt' | 'session' | 'fallback' | null;
     sessionId: number | null;
     receivedAt: string;
+    /** W131.4 - a move request holds this play until the other side answers. */
+    pending?: { moveId: number; toLabel: string | null; waitingForLabel: string | null; waitingForYou: boolean; byYou: boolean } | null;
+};
+
+/** W131.4 - someone on a device, as a move names them. */
+export type DevicePerson = { userId: string; label: string | null; isYou: boolean };
+
+/** W131.4 - one move request as `GET /api/me/witness/moves` lists it. */
+export type MoveRequest = {
+    id: number;
+    deviceId: string;
+    deviceKind: 'cabinet' | 'pc';
+    status: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired' | 'failed';
+    createdAt: string;
+    decidedAt: string | null;
+    expiresAt: string;
+    reason: string | null;
+    fromLabel: string | null;
+    toLabel: string | null;
+    byYou: boolean;
+    answerByYou: boolean;
+    toYou: boolean;
+    plays: Array<{
+        playId: number;
+        tableName: string;
+        score: number;
+        playedAt: string;
+        preview: {
+            counts: Array<{ gameName: string; tournamentName: string | null; roomName: string | null }>;
+            global: boolean;
+            reason: string | null;
+        } | null;
+    }>;
 };
 
 /** W131.3 - a run of plays credited to one person by one session. */
@@ -67,12 +106,57 @@ export function whenText(playedAt: string): string {
 /** The "why" lines under a play: one per destination that carries a reason. */
 export function reasonLines(play: RecentPlay): string[] {
     const out: string[] = [];
+    // W131.4 - who it was moved to or from, and that both agreed.
+    if (play.moved) out.push(movedText(play.moved));
     for (const d of play.destinations) {
-        if (!d.reason) continue;
+        if (!d.reason || d.status === 'moved') continue;
         if (d.status === 'global' || d.status === 'already_global') out.push(`Didn't count in a tournament: ${d.reason}`);
         else out.push(d.reason.charAt(0).toUpperCase() + d.reason.slice(1));
     }
     return [...new Set(out)];
+}
+
+/** W131.4 - "Moved here from Alice (both agreed, Nov 27)" / "Moved to Bob (both agreed, ...)". */
+export function movedText(moved: NonNullable<RecentPlay['moved']>): string {
+    const who = moved.label || 'another player';
+    const when = moved.at ? `, ${whenText(moved.at).split(',')[0]}` : '';
+    return moved.direction === 'in'
+        ? `Moved here from ${who} (both agreed${when})`
+        : `Moved to ${who} (both agreed${when})`;
+}
+
+function plays(n: number): string {
+    return n === 1 ? '1 play' : `${n} plays`;
+}
+
+/**
+ * W131.4 - a request in a player's words, from the viewer's side: "Bob says
+ * 4 plays credited to you were Bob's." / "You said 2 plays credited to you
+ * were Bob's." (never a pronoun for anyone).
+ */
+export function moveHeadline(m: MoveRequest): string {
+    const n = plays(m.plays.length);
+    const from = m.fromLabel || 'another player';
+    const to = m.toLabel || 'another player';
+    const was = m.plays.length === 1 ? 'was' : 'were';
+    if (m.byYou) {
+        return m.toYou
+            ? `You said ${n} credited to ${from} ${was} yours.`
+            : `You said ${n} credited to you ${was} ${to}'s.`;
+    }
+    return m.toYou
+        ? `${from} says ${n} credited to ${from} ${was} yours.`
+        : `${to} says ${n} credited to you ${was} ${to}'s.`;
+}
+
+/** W131.4 - where a moved play would count for the one receiving it. */
+export function previewText(p: NonNullable<MoveRequest['plays'][number]['preview']>, toYou: boolean, toLabel: string | null): string {
+    const whose = toYou ? 'your' : `${toLabel || 'their'}${toLabel ? "'s" : ''}`;
+    if (p.counts.length) {
+        return 'Would count on ' + p.counts.map(c => [c.tournamentName, c.roomName].filter(Boolean).join(', ') || c.gameName).join('; ');
+    }
+    if (p.global) return `Would go to ${whose} Global Scoreboard${p.reason ? ` (${p.reason})` : ''}`;
+    return p.reason ? `Would count nowhere: ${p.reason}` : 'Would count nowhere';
 }
 
 /** W131.3 - why a sitting's plays went to this person, in a player's words. */

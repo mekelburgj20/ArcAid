@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.291.0] - 2026-11-28 - Moving a Witness play to the person who really played it
+
+### Added
+- **Move plays between the players on a shared Arcaid Witness device, when both agree** (W131.4, ADR 0045, `docs/shared-device-plan.md` §6). Under Account Settings → Arcaid Witness devices → Plays on this cabinet, tick plays: your own ones offer "Not me. It was …" (choose who), someone else's offer "That was me". The other player sees the request at the top of the Arcaid Witness devices panel, with where each play would count for the one receiving it, and accepts or declines; the asker can cancel. Until then the plays stay where they are and say who has to answer.
+- Accepting lands each play for the receiver through the Witness ingest itself (their device settings, rooms, entry and checks, as if their device had reported it) and only then removes it from the giver through the normal delete (so a cabinet replay cannot bring it back to them, and their best score and the board's caches are recomputed). The score never changes. Nothing is announced again.
+- Refused in Sanctioned and Limited-attempts tournaments, once a table it counted on has closed, for a deleted play, for a play already moved once, for a player who joined the device after the game, and for a play that counted on no board after 30 days. A request expires after 7 days, or as soon as a table one of its plays counted on closes.
+- "Where your plays went" and "Plays on this device" say "Moved to …" / "Moved here from … (both agreed, date)". Room Admin → Activity gets a row for each request, acceptance, decline and expiry in every room the play left or reached; `audit_log` `witness_play_move` on acceptance.
+- Notification type **Witness Play Moves** (Account Settings, `/arcaid-notifications`, web push), off by default like the others.
+- Migration 229: `witness_play_moves`, `witness_play_move_items`, `witness_evidence.moved_to_move_id` / `moved_from_move_id`.
+
+### Changed
+- The shared-device rules moved out of `.claude/rules/witness.md` (near its size budget) into `.claude/rules/shared-devices.md`.
+
 ## [2.290.0] - 2026-11-28 - The cabinet-frame page and the Cabinet screens panel
 
 ### Added

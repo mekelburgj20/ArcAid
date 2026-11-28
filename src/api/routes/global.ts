@@ -524,12 +524,70 @@ router.get('/me/witness/devices/:deviceId/plays', requireDiscordUser, async (req
             Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 60,
         );
         if (!sittings) return res.status(404).json({ error: 'No such device on your account', code: 'NOT_FOUND' });
-        res.json({ sittings });
+        // W131.4 - who a play can be moved to ("Not me - move to ...").
+        const { WitnessDevicePlayersService } = await import('../../services/WitnessDevicePlayersService.js');
+        const players = await WitnessDevicePlayersService.listPlayers(req.user!.discordId!, req.params.deviceId as string);
+        const people = (players ?? []).map(p => ({ userId: p.userId, label: p.label, isYou: p.isYou }));
+        res.json({ sittings, people });
     } catch (error) {
         logError('API Error (GET /api/me/witness/devices/:deviceId/plays):', error);
         res.status(500).json({ error: 'Internal Server Error' });
     }
 });
+
+// W131.4 (ADR 0045, docs/shared-device-plan.md §6) - moving plays between the
+// players on a shared device. Either side asks, the other agrees; refused in
+// Sanctioned and Limited-attempts tournaments and once the card is locked.
+async function sendMoveError(res: express.Response, err: unknown, route: string): Promise<void> {
+    const { WitnessPlayMoveError } = await import('../../services/WitnessPlayMoveService.js');
+    if (err instanceof WitnessPlayMoveError) {
+        const status = err.code === 'NOT_FOUND' ? 404 : err.code === 'NOT_ALLOWED' ? 403 : err.code === 'INVALID' ? 400 : 409;
+        res.status(status).json({ error: err.message, code: err.code, reasons: err.reasons });
+        return;
+    }
+    logError(`API Error (${route}):`, err);
+    res.status(500).json({ error: 'Internal Server Error' });
+}
+
+router.get('/me/witness/moves', requireDiscordUser, async (req, res) => {
+    try {
+        const { WitnessPlayMoveService } = await import('../../services/WitnessPlayMoveService.js');
+        res.json(await WitnessPlayMoveService.listForUser(req.user!.discordId!));
+    } catch (error) {
+        await sendMoveError(res, error, 'GET /api/me/witness/moves');
+    }
+});
+
+router.post('/me/witness/devices/:deviceId/moves', writeLimiter, requireDiscordUser, async (req, res) => {
+    try {
+        const body = req.body ?? {};
+        const plays = Array.isArray(body.plays) ? body.plays.map(Number) : [];
+        const toUserId = typeof body.toUserId === 'string' && body.toUserId ? body.toUserId : null;
+        const { WitnessPlayMoveService } = await import('../../services/WitnessPlayMoveService.js');
+        const move = await WitnessPlayMoveService.request({
+            actorId: req.user!.discordId!, deviceId: req.params.deviceId as string, playIds: plays, toUserId,
+        });
+        res.json({ success: true, move });
+    } catch (error) {
+        await sendMoveError(res, error, 'POST /api/me/witness/devices/:deviceId/moves');
+    }
+});
+
+for (const action of ['accept', 'decline', 'cancel'] as const) {
+    router.post(`/me/witness/moves/:moveId/${action}`, writeLimiter, requireDiscordUser, async (req, res) => {
+        try {
+            const moveId = Number(req.params.moveId);
+            if (!Number.isInteger(moveId) || moveId <= 0) {
+                return res.status(404).json({ error: 'No such move request.', code: 'NOT_FOUND' });
+            }
+            const { WitnessPlayMoveService } = await import('../../services/WitnessPlayMoveService.js');
+            const move = await WitnessPlayMoveService[action](moveId, req.user!.discordId!);
+            res.json({ success: true, move });
+        } catch (error) {
+            await sendMoveError(res, error, `POST /api/me/witness/moves/:moveId/${action}`);
+        }
+    });
+}
 
 router.patch('/me/witness/devices/:deviceId/default-player', writeLimiter, requireDiscordUser, async (req, res) => {
     try {

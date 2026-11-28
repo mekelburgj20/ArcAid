@@ -19,6 +19,7 @@ import WitnessModelLabel from '../components/WitnessModelLabel';
 import WitnessDeviceSupport from '../components/WitnessDeviceSupport';
 import WitnessDevicePeople from '../components/WitnessDevicePeople';
 import WitnessDevicePlays from '../components/WitnessDevicePlays';
+import WitnessMoveRequests from '../components/WitnessMoveRequests';
 import WitnessDeviceHealth from '../components/WitnessDeviceHealth';
 import WitnessCabinetScreens from '../components/WitnessCabinetScreens';
 import WitnessKitDownload from '../components/WitnessKitDownload';
@@ -127,6 +128,7 @@ const NOTIF_TYPES: { key: string; label: string; helper: string }[] = [
   { key: 'endingSoon', label: '3 Days Left', helper: 'Three days before a table closes, with where you stand.' },
   { key: 'inactiveReminder', label: '3 Days Without a Score', helper: "When you haven't posted a score in one of your rooms for three days." },
   { key: 'podiumLost', label: 'Knocked Off the Podium', helper: "About a day after you drop out of a table's top three." },
+  { key: 'witnessPlayMove', label: 'Witness Play Moves', helper: 'When someone on a shared Arcaid Witness device asks to move plays to or from you, or answers your request.' },
 ];
 
 // PushManager.subscribe wants the VAPID public key as raw bytes, but the
@@ -185,6 +187,8 @@ export default function AccountSettings() {
   // `links` list the Google section uses; these fields are only the form.
   // v2.142.0 (P8) — Arcaid Witness cabinet pairing.
   const [witnessCode, setWitnessCode] = useState<string | null>(null);
+  // W131.4 - bumped when a move request is sent, so the requests list reloads.
+  const [moveRequestsVersion, setMoveRequestsVersion] = useState(0);
   const [witnessDevices, setWitnessDevices] = useState<{
     atgamesUniqueId: string; atgamesUsername: string | null; lastSeenAt: string | null;
     /** 'atgames' (cabinet) or 'desktop' (Castcade companion, v2.163.0); absent = cabinet. */
@@ -1481,6 +1485,8 @@ export default function AccountSettings() {
               >
                 <div className={witnessDevices.length > 0 ? 'lg:grid lg:grid-cols-2 lg:gap-x-10 lg:items-start' : 'max-w-3xl'}>
                 <div className="min-w-0">
+                {/* W131.4 (ADR 0045): plays to move between players on a shared device. */}
+                <WitnessMoveRequests playerToken={playerToken} reloadKey={moveRequestsVersion} />
                 <p className="text-xs text-muted mb-3">
                   Pair Arcaid Witness on your cabinet, or the Castcade companion on your Windows VPX PC,
                   so your tournament scores are backed by when you actually started each table. Get a
@@ -1589,7 +1595,12 @@ export default function AccountSettings() {
                         {/* W131.3 (ADR 0045): who is on the device and who is playing. */}
                         <WitnessDevicePeople device={d} playerToken={playerToken} onChanged={() => void loadWitnessDevices()} />
                         {(d.playerCount ?? 1) > 1 && (
-                          <WitnessDevicePlays deviceId={d.atgamesUniqueId} deviceType={d.deviceType} playerToken={playerToken} />
+                          <WitnessDevicePlays
+                            deviceId={d.atgamesUniqueId}
+                            deviceType={d.deviceType}
+                            playerToken={playerToken}
+                            onMoveRequested={() => setMoveRequestsVersion(v => v + 1)}
+                          />
                         )}
                         {/* Logs and update switches are the device's, so an owner's (W131.1). */}
                         {d.role !== 'player' && (

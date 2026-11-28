@@ -374,6 +374,13 @@ export class Scheduler {
             } catch (error) {
                 logError('Activity log device sweep error:', error);
             }
+            // W131.4 (ADR 0045) - Witness play move requests that are due to expire.
+            try {
+                const { WitnessPlayMoveService } = await import('../services/WitnessPlayMoveService.js');
+                await WitnessPlayMoveService.expireDue();
+            } catch (error) {
+                logError('Witness play move expiry error:', error);
+            }
         }, { timezone });
 
         this.tasks.set('__event_scheduler__', task);
