@@ -7,7 +7,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
  *     and persist so the admin page shows real times.
  *   - Explicit times must close before the rotation they feed, ≥ 1 h long.
  *   - A paused season is skipped entirely; polls stop at the bound.
- *   - The one-day reminder is idempotent (its empty draft is the guard).
+ *   - No tables prepared: the room admins are DMed once a day before the open
+ *     and once if it passes (A49); no placeholder draft, nothing in the channel.
  *   - A Discord post that keeps failing leaves the poll a draft, then cancels.
  */
 
@@ -34,6 +35,7 @@ const { SeasonScheduler } = await import('../engine/SeasonScheduler.js');
 const { createSeason, addCatalogueGame, refreshSeason, SEASON_CHANNEL } = await import('./seasonHelpers.js');
 const { _resetChannelTypeCacheForTests } = await import('../utils/discord.js');
 const { Routes } = await import('discord.js');
+const { GameRoomSettingsService } = await import('../services/GameRoomSettingsService.js');
 
 // Friday 00:00 America/New_York (EDT) = 04:00Z.
 const WED_NOON = new Date('2026-10-14T12:00:00.000Z');
@@ -280,25 +282,109 @@ describe('SeasonScheduler.tick', () => {
         expect((await SeasonPollService.getPoll(next.id))!.opens_at).toBe('2026-10-19T04:00:00.000Z');
     });
 
-    it('sends ONE reminder a day before a derived open with no draft prepared', async () => {
-        const { tournamentId } = await createSeason();
-        const db = await getDatabase();
+    describe('no tables prepared (A49): DMs to the room admins, never the channel', () => {
+        const ADMIN_A = '300000000000000001';
+        const OWNER_B = '300000000000000002';
+        const SUNDAY = new Date('2026-10-11T05:00:00.000Z'); // < 24 h before the Monday 04:00Z open
 
-        await SeasonScheduler.getInstance().tick(new Date('2026-10-10T12:00:00.000Z')); // > 24h before Monday
-        expect(await db.all('SELECT id FROM season_polls WHERE tournament_id = ?', tournamentId)).toHaveLength(0);
+        async function withAdmins(opts: Parameters<typeof createSeason>[0] = {}) {
+            const ctx = await createSeason(opts);
+            const db = await getDatabase();
+            await db.run(`INSERT INTO game_room_admins (game_room_id, discord_user_id, role) VALUES (?, ?, 'admin')`, ctx.roomId, ADMIN_A);
+            await db.run(`INSERT INTO game_room_admins (game_room_id, discord_user_id, role) VALUES (?, ?, 'owner')`, ctx.roomId, OWNER_B);
+            post.mockImplementation(async (route: string, o?: { body?: any }) => {
+                if (route === Routes.userChannels()) return { id: `dm-${o?.body?.recipient_id}` };
+                if (o?.body?.poll) {
+                    return { id: `msg-${++messageCounter}`, poll: { answers: o.body.poll.answers.map((_: unknown, i: number) => ({ answer_id: i + 1 })) } };
+                }
+                return {};
+            });
+            return ctx;
+        }
 
-        const sunday = new Date('2026-10-11T05:00:00.000Z');
-        await SeasonScheduler.getInstance().tick(sunday);
-        await SeasonScheduler.getInstance().tick(new Date(sunday.getTime() + 60_000));
-        const drafts = await db.all('SELECT * FROM season_polls WHERE tournament_id = ?', tournamentId);
-        expect(drafts).toHaveLength(1);
-        expect(drafts[0]).toMatchObject({ status: 'draft', opens_at: DERIVED_OPEN, closes_at: DERIVED_CLOSE });
-        const reminders = post.mock.calls.map(c => c[1]?.body?.content).filter((t: unknown) => typeof t === 'string' && t.includes('no candidates prepared'));
-        expect(reminders).toHaveLength(1);
+        /** Every DM body, by recipient. */
+        const dms = () => post.mock.calls
+            .filter(c => typeof c[0] === 'string' && c[0].startsWith('/channels/dm-'))
+            .map(c => ({ to: (c[0] as string).split('/')[2]!.slice(3), text: c[1]?.body?.content as string }));
+        const channelTexts = () => post.mock.calls
+            .filter(c => !(typeof c[0] === 'string' && (c[0].startsWith('/channels/dm-') || c[0] === Routes.userChannels())))
+            .map(c => c[1]?.body?.content).filter((t): t is string => typeof t === 'string');
+        const activity = async (tournamentId: string) => (await getDatabase()).all<Array<{ event_type: string; severity: string; summary: string }>>(
+            'SELECT event_type, severity, summary FROM activity_log WHERE tournament_id = ? AND event_type LIKE ? ORDER BY id', tournamentId, 'poll_%',
+        );
 
-        // The empty draft is never posted when it comes due.
-        await SeasonScheduler.getInstance().tick(WED_NOON);
-        expect(pollPosts()).toHaveLength(0);
+        it('a day before the open: one DM per admin, no placeholder draft, nothing in the poll channel', async () => {
+            const { tournamentId } = await withAdmins();
+            const db = await getDatabase();
+
+            await SeasonScheduler.getInstance().tick(new Date('2026-10-10T12:00:00.000Z')); // > 24 h before
+            expect(dms()).toHaveLength(0);
+
+            await SeasonScheduler.getInstance().tick(SUNDAY);
+            await SeasonScheduler.getInstance().tick(new Date(SUNDAY.getTime() + 60_000));
+            expect(dms().map(d => d.to).sort()).toEqual([ADMIN_A, OWNER_B]);
+            expect(dms()[0]!.text).toContain('the next pick poll has no tables yet');
+            expect(dms()[0]!.text).toContain(`<t:${Date.parse(DERIVED_OPEN) / 1000}:F>`);
+            expect(dms()[0]!.text).not.toMatch(/week \d/);
+            expect(await db.all('SELECT id FROM season_polls WHERE tournament_id = ?', tournamentId)).toHaveLength(0);
+            expect(channelTexts()).toHaveLength(0);
+            expect(await activity(tournamentId)).toEqual([
+                expect.objectContaining({ event_type: 'poll_reminder', severity: 'info', summary: expect.stringContaining('2 of 2 room admins told') }),
+            ]);
+        });
+
+        it('the open time passes with no tables: one "did not open" DM per admin, once', async () => {
+            const { tournamentId } = await withAdmins();
+            await SeasonScheduler.getInstance().tick(SUNDAY);
+            await SeasonScheduler.getInstance().tick(WED_NOON);
+            await SeasonScheduler.getInstance().tick(new Date(WED_NOON.getTime() + 60_000));
+
+            const missed = dms().filter(d => d.text.includes('did not open'));
+            expect(missed.map(d => d.to).sort()).toEqual([ADMIN_A, OWNER_B]);
+            expect(missed[0]!.text).toContain(`voting still closes <t:${Date.parse(DERIVED_CLOSE) / 1000}:F>`);
+            expect(missed[0]!.text).toContain(`<t:${Date.parse(NEXT_ROTATION) / 1000}:F>`);
+            expect(dms()).toHaveLength(4); // the reminder + the missed alert, each to both
+            expect((await activity(tournamentId)).map(r => [r.event_type, r.severity])).toEqual([
+                ['poll_reminder', 'info'], ['poll_not_opened', 'problem'],
+            ]);
+            expect(pollPosts()).toHaveLength(0);
+            expect(channelTexts()).toHaveLength(0);
+        });
+
+        it('an empty draft gets the same alerts, and posts within a minute once tables are added', async () => {
+            const { season, tournamentId } = await withAdmins();
+            await addCatalogueGame('Attack from Mars');
+            const draft = await SeasonPollService.createDraft(season, {});
+
+            await SeasonScheduler.getInstance().tick(WED_NOON);
+            expect(dms().filter(d => d.text.includes('did not open'))).toHaveLength(2);
+            expect((await SeasonPollService.getPoll(draft.id))!.status).toBe('draft');
+
+            await SeasonPollService.updatePoll(season, draft.id, { candidates: [{ game_name: 'Attack from Mars' }] }, WED_NOON);
+            await SeasonScheduler.getInstance().tick(new Date(WED_NOON.getTime() + 60_000));
+            expect((await SeasonPollService.getPoll(draft.id))!).toMatchObject({ status: 'open', closes_at: DERIVED_CLOSE });
+            expect(pollPosts()).toHaveLength(1);
+            expect(dms()).toHaveLength(2);
+            expect((await activity(tournamentId)).map(r => r.event_type)).toEqual(['poll_not_opened', 'poll_opened']);
+        });
+
+        it('a prepared draft sends no alert', async () => {
+            const { season } = await withAdmins();
+            await addCatalogueGame('Attack from Mars');
+            await SeasonPollService.createDraft(season, { candidates: [{ game_name: 'Attack from Mars' }] });
+            await SeasonScheduler.getInstance().tick(SUNDAY);
+            expect(dms()).toHaveLength(0);
+        });
+
+        it('a room with Discord off sends no DM but still records a problem row', async () => {
+            const { roomId, tournamentId } = await withAdmins();
+            await GameRoomSettingsService.set(roomId, 'DISCORD_ENABLED', 'false');
+            await SeasonScheduler.getInstance().tick(SUNDAY);
+            expect(dms()).toHaveLength(0);
+            expect(await activity(tournamentId)).toEqual([
+                expect.objectContaining({ event_type: 'poll_reminder', severity: 'problem', summary: expect.stringContaining('0 of 0') }),
+            ]);
+        });
     });
 
     it('a failing post leaves a draft, and the third failure cancels it with an explanation', async () => {

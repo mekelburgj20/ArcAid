@@ -3939,6 +3939,15 @@ async function doInitDatabase(): Promise<Database> {
             const { witnessPlayMoves } = await import('./migrations/witnessPlayMoves.js');
             await witnessPlayMoves(db);
         } },
+        // A49 - the "this poll has no tables" alerts go to the room's admins by
+        // DM. Each stamp holds the poll open time it was sent for, so it goes
+        // once per poll across restarts (the empty placeholder draft that used
+        // to be the guard is gone).
+        { name: '230_tournaments_poll_reminder_stamps', handler: async (db) => {
+            const cols = new Set((await db.all<Array<{ name: string }>>('PRAGMA table_info(tournaments)')).map(c => c.name));
+            if (!cols.has('poll_reminded_opens_at')) await db.exec('ALTER TABLE tournaments ADD COLUMN poll_reminded_opens_at TEXT');
+            if (!cols.has('poll_missed_opens_at')) await db.exec('ALTER TABLE tournaments ADD COLUMN poll_missed_opens_at TEXT');
+        } },
     ];
 
     for (const migration of migrations) {

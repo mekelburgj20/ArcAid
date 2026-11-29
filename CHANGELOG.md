@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.293.0] - 2026-11-29 - Poll "no tables" alerts go to the room's admins
+
+### Changed
+- **When the next pick poll has no tables, Arcaid tells the room's admins by Discord DM instead of posting in the poll channel** (A49, owner 2026-11-29). In a forum poll channel (Mox's lu-polls) every reminder became its own public post that looked like a poll and went stale ("it opens 14 days ago"; a forum title also cannot show the time, so it read "it opens ."). Each Discord admin and owner of the room now gets a DM a day before the poll is due to open, and a second one if it reaches its open time with no tables ("the pick poll did not open … add tables now and it opens within a minute; voting still closes …"). Each goes once per poll, kept across restarts by two stamps on the tournament (migration 230). The DM names no week number (A48: cancelled polls still count toward it).
+- **No empty placeholder poll.** The reminder used to create an empty draft as its "already sent" marker; those drafts cluttered the Polls panel and pushed the week numbers ahead. An admin who adds tables after the reminder simply creates the poll as before; added after the open time, it posts within a minute and closes at the usual time.
+- **Room Admin → Activity** gets a `poll_reminder` row (info) and a `poll_not_opened` row (problem) for each alert, with how many admins were told; a room with Discord off or no Discord admins records the row as a problem with "0 of 0".
+
 ## [2.292.4] - 2026-11-29 - Table art for AtGames-only tables and merged-away names
 
 ### Fixed

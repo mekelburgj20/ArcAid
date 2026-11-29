@@ -5,8 +5,9 @@ import { logInfo, logWarn, logError } from '../utils/logger.js';
 import { nextRotationIso } from '../utils/cronUtils.js';
 import {
     resolveAnnouncementChannelId, isDiscordEnabledForRoom, sendChannelEmbed, sendChannelMessage, getTournamentColor,
-    getChannelType, isForumChannelType,
+    getChannelType, isForumChannelType, sendDirectMessage,
 } from '../utils/discord.js';
+import { isDiscordUserId } from '../utils/identityProvider.js';
 import {
     postPoll, fetchAnswerVoters, expirePoll, editMessageContent, pollDurationHours,
     _resetUnknownPollWarningsForTests,
@@ -1060,33 +1061,92 @@ export class SeasonPollService {
     }
 
     /**
-     * Reminder (plan §5.2 last bullet): one day before a derived opens_at with
-     * no draft prepared, create an EMPTY draft (that row is the idempotency
-     * guard) and post one channel message.
+     * The next poll has no tables (A49, v2.293.0). Called by the scheduler when
+     * there is no draft, or the lowest draft has no candidates. It tells the
+     * room's admins by Discord DM, never the poll channel (a forum turned each
+     * reminder into a public post that looked like a poll), and creates no
+     * placeholder draft. Two alerts, each sent once per poll open time:
+     *
+     *   - `reminder` — from one day before the open time until it;
+     *   - `missed`   — at/after the open time (the poll did not go out).
+     *
+     * The guard is a stamp on the tournament holding the open time it was sent
+     * for (`poll_reminded_opens_at` / `poll_missed_opens_at`, migration 230),
+     * claimed with `UPDATE … WHERE` + `changes === 1` so a restart or a
+     * concurrent tick never sends twice. The alert names no week number:
+     * `nextSlotNo` counts cancelled polls (A48), so it could be wrong.
      */
-    static async maybeRemind(t: SeasonTournamentRow, now: Date): Promise<boolean> {
-        const times = this.deriveTimes(t, now);
-        if (!times) return false;
-        if (now.getTime() < Date.parse(times.opensAt) - REMINDER_LEAD_MS) return false;
+    static async remindUnprepared(t: SeasonTournamentRow, draft: SeasonPollRow | null, now: Date): Promise<'reminder' | 'missed' | null> {
+        let opensAt: string;
+        let closesAt: string;
+        if (draft?.opens_at && draft.closes_at) {
+            opensAt = draft.opens_at;
+            closesAt = draft.closes_at;
+        } else {
+            const times = this.deriveTimes(t, now);
+            if (!times) return null; // no cron — nothing to derive from
+            opensAt = times.opensAt;
+            closesAt = times.closesAt;
+        }
+        const opensMs = Date.parse(opensAt);
+        if (now.getTime() < opensMs - REMINDER_LEAD_MS) return null;
+        const kind: 'reminder' | 'missed' = now.getTime() >= opensMs ? 'missed' : 'reminder';
+        const column = kind === 'missed' ? 'poll_missed_opens_at' : 'poll_reminded_opens_at';
+
         const db = await getDatabase();
-        const slotNo = await this.nextSlotNo(t.id);
-        const id = crypto.randomUUID();
-        try {
-            await db.run(
-                `INSERT INTO season_polls (id, tournament_id, slot_no, status, opens_at, closes_at) VALUES (?, ?, ?, 'draft', ?, ?)`,
-                id, t.id, slotNo, times.opensAt, times.closesAt,
-            );
-        } catch {
-            return false; // a concurrent tick took the slot — it sends the reminder
+        const claim = await db.run(
+            `UPDATE tournaments SET ${column} = ? WHERE id = ? AND (${column} IS NULL OR ${column} <> ?)`,
+            opensAt, t.id, opensAt,
+        );
+        if (claim.changes !== 1) return null;
+
+        const room = t.game_room_id
+            ? await db.get<{ name: string; slug: string }>('SELECT name, slug FROM game_rooms WHERE id = ?', t.game_room_id)
+            : undefined;
+        const unix = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+        const rotationAt = nextRotationIso(t.cadence, new Date(closesAt));
+        const where = room ? `**${t.name}** in **${room.name}**` : `**${t.name}**`;
+        const link = room ? `\nPolls page: ${roomUrl(room.slug)}/admin/tournaments` : '';
+        const content = kind === 'reminder'
+            ? `🗳️ ${where}: the next pick poll has no tables yet. It opens <t:${unix(opensAt)}:F> (<t:${unix(opensAt)}:R>). `
+              + `Add tables before then and it goes out on time.${link}`
+            : `⚠️ ${where}: the pick poll did not open because it has no tables. `
+              + `Add tables now and it opens within a minute; voting still closes <t:${unix(closesAt)}:F>.`
+              + (rotationAt ? ` If no poll closes before the rotation at <t:${unix(rotationAt)}:F>, it waits for an admin to choose the next table.` : '')
+              + link;
+
+        const { sent, total } = await this.dmRoomAdmins(t, content);
+        const told = `${sent} of ${total} room admin${total === 1 ? '' : 's'} told by DM`;
+        await ActivityLogService.record({
+            roomId: t.game_room_id, category: 'lifecycle',
+            eventType: kind === 'reminder' ? 'poll_reminder' : 'poll_not_opened',
+            severity: kind === 'missed' || sent === 0 ? 'problem' : 'info',
+            tournamentId: t.id, tournamentName: t.name,
+            summary: kind === 'reminder'
+                ? `Pick poll has no tables yet; it opens ${opensAt} (${told})`
+                : `Pick poll did not open: no tables (${told})`,
+            details: { pollId: draft?.id ?? null, opensAt, closesAt, sent, total },
+        });
+        logInfo(`Season '${t.name}': next poll has no tables (${kind}, opens ${opensAt}) — ${told}.`);
+        return kind;
+    }
+
+    /**
+     * DM every Discord admin and owner of the tournament's room. Returns how
+     * many were sent. Nothing is sent when the room has Discord turned off.
+     */
+    private static async dmRoomAdmins(t: SeasonTournamentRow, content: string): Promise<{ sent: number; total: number }> {
+        if (!t.game_room_id || !(await isDiscordEnabledForRoom(t.game_room_id))) return { sent: 0, total: 0 };
+        const db = await getDatabase();
+        const rows = await db.all<Array<{ discord_user_id: string }>>(
+            'SELECT discord_user_id FROM game_room_admins WHERE game_room_id = ?', t.game_room_id,
+        );
+        const ids = [...new Set(rows.map(r => r.discord_user_id))].filter(isDiscordUserId);
+        let sent = 0;
+        for (const id of ids) {
+            if (await sendDirectMessage(id, content, { type: 'pollReminder' })) sent++;
         }
-        const channelId = await resolveAnnouncementChannelId(t.game_room_id, t.discord_channel_id, 'polls', t.discord_announce_routes);
-        logInfo(`Season '${t.name}': no candidates prepared for the week ${slotNo} poll — reminder sent.`);
-        if (channelId) {
-            const adminUrl = t.room_slug ? ` ${roomUrl(t.room_slug)}/admin/tournaments` : '';
-            await sendChannelMessage(channelId,
-                `**${t.name}** — no candidates prepared for the week ${slotNo} poll — it opens <t:${Math.floor(Date.parse(times.opensAt) / 1000)}:R>.${adminUrl}`);
-        }
-        return true;
+        return { sent, total: ids.length };
     }
 
     // ------------------------------------------------------------------

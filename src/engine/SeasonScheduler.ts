@@ -12,8 +12,8 @@ import { SeasonPollService, type SeasonPollRow, type SeasonTournamentRow } from 
  * every active, poll-picked tournament (a Season additionally unpaused and
  * unfinished) it: mirrors Discord votes into
  * open polls, closes + resolves polls whose `closes_at` has passed, derives
- * and posts the next draft, and sends the one-day reminder when no draft is
- * prepared.
+ * and posts the next draft, and DMs the room's admins when the next poll has
+ * no tables (a day before it opens, and again if it fails to open; A49).
  *
  * Stateless and at-least-once safe like `EventScheduler`: it reads the queue
  * from the DB each minute, and every flip (`draft → open`, `open → resolved`)
@@ -119,8 +119,9 @@ export class SeasonScheduler {
             `SELECT * FROM season_polls WHERE tournament_id = ? AND status = 'draft' ORDER BY slot_no LIMIT 1`, t.id,
         );
         if (!draft) {
-            // 5. No draft prepared: the one-day reminder (creates the empty draft).
-            await SeasonPollService.maybeRemind(t, now);
+            // 5. No draft prepared: DM the room's admins (A49) — a day before
+            //    the derived open time, and again if it passes. No placeholder.
+            await SeasonPollService.remindUnprepared(t, null, now);
             return;
         }
 
@@ -135,6 +136,12 @@ export class SeasonScheduler {
             );
             poll = { ...poll, opens_at: times.opensAt, closes_at: times.closesAt };
         }
+        // A draft with no tables never posts (`postDraft` refuses it): the same
+        // DMs as no draft at all, keyed on this draft's own open time.
+        const hasCandidates = await db.get(
+            'SELECT 1 FROM season_poll_candidates WHERE poll_id = ? LIMIT 1', poll.id,
+        );
+        if (!hasCandidates) await SeasonPollService.remindUnprepared(t, poll, now);
         if (poll.opens_at && Date.parse(poll.opens_at) <= nowMs) {
             await SeasonPollService.postDraft(t, poll, now);
         }
