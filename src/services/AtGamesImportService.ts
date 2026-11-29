@@ -80,6 +80,8 @@ export interface AtGamesSyncResult {
     /** Non-game rows the exclusion list dropped (AtGames' own test fixtures). */
     excluded: number;
     manufacturerFilled: number;
+    /** AtGames-only rows that had no art and got AtGames' box art. */
+    artFilled: number;
 }
 
 export class AtGamesImportService {
@@ -99,6 +101,7 @@ export class AtGamesImportService {
         const overrides = buildOverrideIndex(atgamesMatchKey);
         let excluded = 0;
         let manufacturerFilled = 0;
+        let artFilled = 0;
         const errors: string[] = [];
 
         try {
@@ -217,6 +220,15 @@ export class AtGamesImportService {
                         );
                         if (filled) manufacturerFilled++;
                     }
+
+                    // Box art, likewise out-of-band and only into a row with
+                    // NO art: VPS / Steam / Wizard art always wins, so this
+                    // only ever reaches tables AtGames alone knows about
+                    // (which otherwise rendered as a blank card).
+                    const boxart = game.boxart_480w || game.boxart;
+                    if (boxart && await GlobalGameService.fillMissingArt(result.id, boxart, 'atgames')) {
+                        artFilled++;
+                    }
                 } catch (err) {
                     errors.push(`${game.name} (#${game.game_id}): ${err instanceof Error ? err.message : String(err)}`);
                 }
@@ -257,7 +269,7 @@ export class AtGamesImportService {
                 `studio: ${studioFromPack} from packs, ${studioFromSeries} from series, ` +
                 `${studioFromPrefix} from prefix, ${studioFromBrand} from brand, ${studioFromOverride} from overrides, `
                 + `${studioMissing} unattributed · ` +
-                `manufacturer filled: ${manufacturerFilled}`,
+                `manufacturer filled: ${manufacturerFilled} · art filled: ${artFilled}`,
             );
 
             return {
@@ -268,6 +280,7 @@ export class AtGamesImportService {
                 studioFromPack, studioFromSeries, studioFromPrefix, studioFromBrand, studioFromOverride, studioMissing,
                 excluded,
                 manufacturerFilled,
+                artFilled,
             };
         } catch (err) {
             logError('AtGames Import failed:', err);

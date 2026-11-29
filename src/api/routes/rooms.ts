@@ -534,6 +534,12 @@ router.get('/:roomId/leaderboard/:gameId', async (req, res) => {
             LEFT JOIN global_games gg ON LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved'
             WHERE g.id = ?
         `, gameId);
+        // v2.292.4: a name no catalogue row holds exactly gets the card's own
+        // fallback art (one normalized-name or alias match).
+        if (game && !game.image_url && game.game_name) {
+            const { GameArtService } = await import('../../services/GameArtService.js');
+            game.image_url = (await GameArtService.artForNames([game.game_name])).get(GameArtService.key(game.game_name)) ?? null;
+        }
 
         res.json({
             gameId,

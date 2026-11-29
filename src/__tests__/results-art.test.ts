@@ -70,6 +70,102 @@ describe('GameArtService.artForNames', () => {
     });
 });
 
+describe('GameArtService.catalogueForNames — names no catalogue row holds exactly (v2.292.4)', () => {
+    beforeEach(async () => { await setupTestDb(); });
+
+    async function setCol(id: string, col: 'normalized_name' | 'dedup_aliases', value: string) {
+        const db = await getDatabase();
+        await db.run(`UPDATE global_games SET ${col} = ? WHERE id = ?`, value, id);
+    }
+
+    it('places a merged-away name on the ONE row its normalized key names', async () => {
+        // The Old Wizard Rows merge folded "Star Wars Trilogy" into this row;
+        // "Special Edition" normalizes away, so no alias was recorded.
+        await catalogue('gg-swt', 'Star Wars Trilogy Special Edition', { local: 'data/catalogue-images/vps/swt.webp' });
+        await setCol('gg-swt', 'normalized_name', 'star wars trilogy');
+
+        const m = await GameArtService.catalogueForNames(['Star Wars Trilogy']);
+
+        expect(m.get('star wars trilogy')).toEqual({ globalGameId: 'gg-swt', art: '/api/catalogue-images/vps/swt.webp' });
+        expect((await GameArtService.artForNames(['Star Wars Trilogy'])).get('star wars trilogy'))
+            .toBe('/api/catalogue-images/vps/swt.webp');
+    });
+
+    it('normalizes rows that carry no stored key too', async () => {
+        await catalogue('gg-swt', 'Star Wars Trilogy Special Edition', { remote: 'https://cdn.example/swt.jpg' });
+
+        const m = await GameArtService.catalogueForNames(['Star Wars Trilogy']);
+
+        expect(m.get('star wars trilogy')?.globalGameId).toBe('gg-swt');
+    });
+
+    it('falls back to a dedup alias', async () => {
+        await catalogue('gg-shadow', 'The Shadow', { remote: 'https://cdn.example/shadow.jpg' });
+        await setCol('gg-shadow', 'normalized_name', 'shadow');
+        await setCol('gg-shadow', 'dedup_aliases', JSON.stringify(['Shadow, The']));
+
+        const m = await GameArtService.catalogueForNames(['Shadow, The']);
+
+        expect(m.get('shadow, the')).toEqual({ globalGameId: 'gg-shadow', art: 'https://cdn.example/shadow.jpg' });
+    });
+
+    it('resolves nothing when two rows share the normalized key', async () => {
+        await catalogue('gg-b1', 'Bond 60th (Limited Edition)', { remote: 'https://cdn.example/b1.jpg' });
+        await catalogue('gg-b2', 'Bond 60th (Limited Edition) (Original, 2023)', { remote: 'https://cdn.example/b2.jpg' });
+        await setCol('gg-b1', 'normalized_name', 'bond 60th');
+        await setCol('gg-b2', 'normalized_name', 'bond 60th');
+
+        const m = await GameArtService.catalogueForNames(['Bond 60th - Limited Edition']);
+
+        expect(m.has('bond 60th - limited edition')).toBe(false);
+    });
+
+    it('never overrides an exact match, even one without art', async () => {
+        await catalogue('gg-exact', 'Secrets of Croft Manor', {});
+        await catalogue('gg-other', 'Secrets of Croft Manor (Original)', { remote: 'https://cdn.example/o.jpg' });
+        await setCol('gg-other', 'normalized_name', 'secrets of croft manor');
+
+        const m = await GameArtService.catalogueForNames(['Secrets of Croft Manor']);
+
+        expect(m.get('secrets of croft manor')).toEqual({ globalGameId: 'gg-exact', art: null });
+    });
+
+    it('the score card takes the fallback\'s art and catalogue link', async () => {
+        const a = await app();
+        const roomId = await createTestRoom();
+        const tId = await createTestTournament(roomId, { name: 'Weekly Grind - VPX', type: 'WG' });
+        await createTestGame(tId, { name: 'Star Wars Trilogy', status: 'ACTIVE' });
+        await catalogue('gg-swt', 'Star Wars Trilogy Special Edition', { local: 'data/catalogue-images/vps/swt.webp' });
+
+        const res = await request(a).get(`/api/rooms/${roomId}/leaderboard`);
+
+        expect(res.status).toBe(200);
+        const card = (res.body.leaderboards ?? res.body).find((c: any) => c.gameName === 'Star Wars Trilogy');
+        expect(card.imageUrl).toBe('/api/catalogue-images/vps/swt.webp');
+        expect(card.globalGameId).toBe('gg-swt');
+    });
+});
+
+describe('GlobalGameService.fillMissingArt (AtGames box art, v2.292.4)', () => {
+    beforeEach(async () => { await setupTestDb(); });
+
+    it('fills a row with no art and leaves any row with art alone', async () => {
+        const { GlobalGameService } = await import('../services/GlobalGameService.js');
+        await catalogue('gg-bare', 'AtGames Only', {});
+        await catalogue('gg-vps', 'Has Art', { local: 'data/catalogue-images/vps/x.webp' });
+
+        expect(await GlobalGameService.fillMissingArt('gg-bare', 'https://assets.atgames.net/b_480w.png', 'atgames')).toBe(true);
+        expect(await GlobalGameService.fillMissingArt('gg-vps', 'https://assets.atgames.net/v_480w.png', 'atgames')).toBe(false);
+
+        const db = await getDatabase();
+        const bare = await db.get<{ image_url: string; field_sources: string }>('SELECT image_url, field_sources FROM global_games WHERE id = ?', 'gg-bare');
+        expect(bare?.image_url).toBe('https://assets.atgames.net/b_480w.png');
+        expect(JSON.parse(bare!.field_sources).artwork).toBe('atgames');
+        const vps = await db.get<{ image_url: string | null }>('SELECT image_url FROM global_games WHERE id = ?', 'gg-vps');
+        expect(vps?.image_url).toBeNull();
+    });
+});
+
 describe('results pages carry art and avatars', () => {
     it('History rows carry the table art and the winner\'s avatar', async () => {
         const a = await app();

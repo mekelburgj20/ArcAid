@@ -1136,6 +1136,23 @@ export class LeaderboardService {
             }
         }
 
+        // v2.292.4: a card whose name no catalogue row holds exactly (the
+        // name join above found nothing) gets its art and catalogue link from
+        // `GameArtService`'s fallback (one normalized-name or alias match), or
+        // a merge/rename that left the room's name behind blanks the card's
+        // art and game info. Rows are patched in place, so `activeGames` sees it.
+        const unlinked = [...activeGames, ...retainedGames].filter(g => !g.global_game_id && g.game_name);
+        if (unlinked.length > 0) {
+            const { GameArtService } = await import('./GameArtService.js');
+            const matches = await GameArtService.catalogueForNames(unlinked.map(g => g.game_name as string));
+            for (const g of unlinked) {
+                const m = matches.get(GameArtService.key(g.game_name));
+                if (!m) continue;
+                g.global_game_id = m.globalGameId;
+                if (!g.image_url) g.image_url = m.art;
+            }
+        }
+
         // Combine and sort: active first, then retained completed
         const allGames = [...activeGames, ...retainedGames]
             .sort((a, b) => (a.display_order - b.display_order) || 0);

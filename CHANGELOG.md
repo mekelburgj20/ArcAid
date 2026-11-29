@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.292.4] - 2026-11-29 - Table art for AtGames-only tables and merged-away names
+
+### Fixed
+- **AtGames-only tables get art.** The AtGames sync read each game's box art from AtGames' catalogue feed and dropped it, so the 61 catalogue tables only AtGames lists (Tomb Raider Pinball: Secrets of Croft Manor on RTX Pinball's Daily Grind, for one) rendered as blank cards. The sync now fills `boxart_480w` (else `boxart`) into a row that has NO art at all (`GlobalGameService.fillMissingArt`, out-of-band like `fillMissingManufacturer`), so VPS / Steam / Wizard art always wins; the summary line counts "art filled". Takes effect on the next AtGames sync (nightly, or Global Catalogue → Sync AtGames).
+- **A card whose name the catalogue no longer holds keeps its art and game info.** Room games are keyed by name, so a catalogue merge stranded them: the Old Wizard Rows merge folded "Star Wars Trilogy" into "Star Wars Trilogy Special Edition", and RTX's live Weekly Grind - VPX card lost its art and its game info link. `GameArtService.catalogueForNames` now falls back, for a name no approved row holds exactly, to the ONE row its `normalizeGameName` key names, then the ONE row carrying it in `dedup_aliases`; two candidates resolve nothing. The score cards (art + `globalGameId`, which drives game info), the single-game board, and every `artForNames` list (History, tournament, player, Stats, room tiles, cabinet frames) use it. On production this placed 9 queued or live cards (Star Wars Trilogy, The Shadow, Jack·Bot, The Who's Tommy Pinball Wizard, Star Trek 25th Anniversary) plus archived ones; "Bond 60th - Limited Edition" and "Star Trek LE" stay blank as ambiguous (rename them through Game Names).
+- Pushed with `[skip tests]` at the owner's request; the backend build and the touched suites were run (13 files, 247 tests).
+
 ## [2.292.3] - 2026-11-28 - "Switch to me" instead of "I'm playing"
 
 ### Changed

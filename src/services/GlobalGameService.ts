@@ -1236,6 +1236,28 @@ export class GlobalGameService {
     }
 
     /**
+     * Sets `image_url` on a row that has NO art at all (no local file, no
+     * wheel, no remote URL), and does nothing otherwise.
+     *
+     * For an importer whose art is a fallback, not an authority: AtGames'
+     * box art. In the upsert input it would be supplied-wins and replace the
+     * VPS / Steam art on every row AtGames dedups onto; here it only ever
+     * fills an empty row (the AtGames-only tables, which had no art at all).
+     */
+    static async fillMissingArt(id: string, imageUrl: string, sourceLabel: string): Promise<boolean> {
+        if (!imageUrl.trim()) return false;
+        const db = await getDatabase();
+        const result = await db.run(
+            `UPDATE global_games
+                SET image_url = ?,
+                    field_sources = json_set(COALESCE(field_sources, '{}'), '$.artwork', ?)
+              WHERE id = ? AND image_url IS NULL AND local_image_path IS NULL AND wheel_image_path IS NULL`,
+            imageUrl, sourceLabel, id,
+        );
+        return (result.changes ?? 0) > 0;
+    }
+
+    /**
      * Searches the catalogue by name (partial, case-insensitive).
      */
     static async search(query: string, options?: {
