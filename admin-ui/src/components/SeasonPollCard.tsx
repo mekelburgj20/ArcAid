@@ -85,7 +85,7 @@ export function SeasonPollCard({ summary, now, loggedIn, busy, error, showLogin,
                                 onClick={() => onTap(c.position)}
                                 disabled={busy}
                                 aria-pressed={mine}
-                                aria-label={`${c.game_name}, ${c.votes} vote${c.votes === 1 ? '' : 's'}${mine ? ', your vote — tap to withdraw' : ''}`}
+                                aria-label={`${c.label ?? c.game_name}, ${c.votes} vote${c.votes === 1 ? '' : 's'}${mine ? ', your vote — tap to withdraw' : ''}`}
                                 className={`relative w-full min-h-11 text-left rounded border px-3 py-2 overflow-hidden transition-colors cursor-pointer disabled:cursor-wait ${
                                     mine
                                         ? 'border-neon-cyan/60 bg-neon-cyan/10'
@@ -104,7 +104,7 @@ export function SeasonPollCard({ summary, now, loggedIn, busy, error, showLogin,
                                         {mine && <Check size={14} className="text-neon-cyan" aria-hidden />}
                                     </span>
                                     <span className={`flex-1 min-w-0 text-sm break-words ${mine ? 'text-neon-cyan font-medium' : leading ? 'text-primary font-medium' : 'text-primary'}`}>
-                                        {c.game_name}
+                                        {c.label ?? c.game_name}
                                     </span>
                                     <span className="flex-shrink-0 text-xs text-muted tabular-nums pt-0.5">
                                         {c.votes}

@@ -15,6 +15,7 @@ import {
 import { parsePlatformsList, parseTournamentRules, passesplatformRules, hasAnyPlatformRules } from '../utils/platformRules.js';
 import { catalogueTypesForTournamentMode } from '../utils/tournamentMode.js';
 import { roomUrl } from '../utils/publicLinks.js';
+import { pollOptionLabel } from '../utils/pollOptionLabel.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
 import { RoomGameTagsService } from './RoomGameTagsService.js';
 import { GameRoomSettingsService } from './GameRoomSettingsService.js';
@@ -101,6 +102,8 @@ export interface SeasonPollCandidateRow {
     game_name: string;
     global_game_id: string | null;
     discord_answer_id: number | null;
+    /** What players read (A50): the name plus the catalogue's maker and year. Display only; `game_name` is what gets queued. */
+    label: string;
 }
 
 export interface CandidateInput {
@@ -192,9 +195,13 @@ export class SeasonPollService {
 
     static async getCandidates(pollId: string): Promise<SeasonPollCandidateRow[]> {
         const db = await getDatabase();
-        return db.all<SeasonPollCandidateRow[]>(
-            'SELECT * FROM season_poll_candidates WHERE poll_id = ? ORDER BY position ASC', pollId,
+        const rows = await db.all<Array<Omit<SeasonPollCandidateRow, 'label'> & { gg_manufacturer: string | null; gg_year: number | null }>>(
+            `SELECT c.*, g.manufacturer AS gg_manufacturer, g.year AS gg_year
+               FROM season_poll_candidates c
+               LEFT JOIN global_games g ON g.id = c.global_game_id
+              WHERE c.poll_id = ? ORDER BY c.position ASC`, pollId,
         );
+        return rows.map(({ gg_manufacturer, gg_year, ...c }) => ({ ...c, label: pollOptionLabel(c.game_name, gg_manufacturer, gg_year) }));
     }
 
     /** Count per candidate position over the merged votes. */
@@ -744,7 +751,7 @@ export class SeasonPollService {
                 `UPDATE season_polls SET tied = 1, result_game_name = NULL, result_queued_game_id = NULL WHERE id = ?`,
                 poll.id,
             );
-            const names = candidates.filter(c => tiedPositions.includes(c.position)).map(c => c.game_name);
+            const names = candidates.filter(c => tiedPositions.includes(c.position)).map(c => c.label);
             logInfo(`Season poll '${t.name}' week ${week} (${poll.id}) tied between ${names.join(', ')} — holding for an admin to choose.`);
             if (channelId) {
                 const adminUrl = t.room_slug ? `${roomUrl(t.room_slug)}/admin/tournaments` : '';
@@ -948,7 +955,7 @@ export class SeasonPollService {
      */
     static buildContent(t: SeasonTournamentRow, poll: SeasonPollRow, candidates: SeasonPollCandidateRow[], tally: Map<number, number>): string {
         const counted = candidates
-            .map(c => ({ name: c.game_name, n: tally.get(c.position) ?? 0 }))
+            .map(c => ({ name: c.label, n: tally.get(c.position) ?? 0 }))
             .filter(c => c.n > 0)
             .sort((a, b) => b.n - a.n);
         const total = counted.reduce((sum, c) => sum + c.n, 0);
@@ -996,7 +1003,7 @@ export class SeasonPollService {
                 // Forum only: the post's starter message (the poll follows in the thread).
                 starterContent: this.buildHeadline(t, poll),
                 question,
-                answers: candidates.map(c => c.game_name),
+                answers: candidates.map(c => c.label),
                 durationHours: pollDurationHours(poll.closes_at ?? now, now),
             });
             if (!result.ok) {
@@ -1238,6 +1245,7 @@ export class SeasonPollService {
                 candidates: candidates.map(c => ({
                     position: c.position,
                     game_name: c.game_name,
+                    label: c.label,
                     global_game_id: c.global_game_id,
                     votes: tally.get(c.position) ?? 0,
                 })),
@@ -1332,6 +1340,7 @@ export class SeasonPollService {
                 candidates: candidates.map(c => ({
                     position: c.position,
                     game_name: c.game_name,
+                    label: c.label,
                     global_game_id: c.global_game_id,
                     discord_answer_id: c.discord_answer_id,
                     votes: tally.get(c.position) ?? 0,

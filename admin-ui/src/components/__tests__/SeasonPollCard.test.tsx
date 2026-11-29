@@ -31,7 +31,7 @@ function poll(over: Partial<SeasonOpenPoll> = {}): SeasonOpenPoll {
         discord_url: 'https://discord.com/channels/1/2/3',
         candidates: [
             { position: 1, game_name: 'Attack from Mars (Bally 1995)', global_game_id: 'g1', votes: 7 },
-            { position: 2, game_name: 'Medieval Madness', global_game_id: 'g2', votes: 3 },
+            { position: 2, game_name: 'Medieval Madness', label: 'Medieval Madness (Williams 1997)', global_game_id: 'g2', votes: 3 },
         ],
         total_votes: 10,
         my_vote: null,
@@ -86,7 +86,8 @@ describe('SeasonPollCards', () => {
         expect(await screen.findByText('Week 6 table poll')).toBeTruthy();
         expect(screen.getByText('Mox Season 3')).toBeTruthy();
         expect(screen.getByText('Attack from Mars (Bally 1995)')).toBeTruthy();
-        expect(screen.getByText('Medieval Madness')).toBeTruthy();
+        // A50: the option reads the server's label (maker + year); a candidate without one shows its name.
+        expect(screen.getByText('Medieval Madness (Williams 1997)')).toBeTruthy();
         expect(screen.getByText('10 votes')).toBeTruthy();
         expect(screen.getByText('Closes in 2 hr 5 min')).toBeTruthy();
         const link = screen.getByRole('link', { name: /Vote on Discord instead/ });

@@ -6,6 +6,8 @@
 export interface SeasonPollCandidate {
     position: number;
     game_name: string;
+    /** What players read (A50): the name plus the catalogue's maker and year. */
+    label?: string;
     global_game_id: string | null;
     votes: number;
 }

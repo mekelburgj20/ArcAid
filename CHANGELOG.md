@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.294.0] - 2026-11-29 - Poll options show maker and year
+
+### Changed
+- **Each pick-poll option names the maker and year after the table** (A50; GamerDad89 2026-11-29: a player asked whether the week-4 poll's "NASCAR" was the JP or the Stern table, and the catalogue holds NASCAR (Stern 2005) plus three JP's NASCAR tables). The Discord poll answers, the combined-tally line above the poll, the tie message, the Lobby voting card and the admin Polls view now read "NASCAR (Stern 2005)", "JP's Nascar Race (Original 2015)". The maker and year come from the catalogue entry chosen for the candidate. A name that already holds a year ("Aerosmith (Pro) (Stern, 2017)") is left as it is; to fit Discord's 55-character answers the maker is dropped first, then the whole suffix. Display only: the table that wins is still queued, matched and shown on the board under its catalogue name.
+
 ## [2.293.0] - 2026-11-29 - Poll "no tables" alerts go to the room's admins
 
 ### Changed
