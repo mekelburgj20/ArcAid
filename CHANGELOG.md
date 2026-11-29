@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.292.2] - 2026-11-28 - Playing as says when it is already you
+
+### Changed
+- **Account Settings → Arcaid Witness devices → Playing as:** when the device is already playing as you, the place of the "I'm playing" button now says "You're playing now, so there is nothing to switch." The button only ever shows while someone else is selected (owner 2026-11-28: it looked like it had disappeared). The room-page line already said "You are playing on your cabinet". Shipped with `[skip tests]` (owner).
+
 ## [2.292.1] - 2026-11-28 - Bigger text on Account Settings; Add a player in plain sight
 
 ### Changed

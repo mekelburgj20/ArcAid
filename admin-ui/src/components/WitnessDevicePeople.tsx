@@ -174,7 +174,11 @@ export default function WitnessDevicePeople({ device, playerToken, onChanged }: 
                             <option key={p.userId} value={p.userId}>{nameOf(p)}{p.isYou ? ' (you)' : ''}</option>
                         ))}
                     </select>
-                    {!playing.isYou && (
+                    {playing.isYou ? (
+                        <span className="text-xs text-muted" data-testid={`witness-playing-you-${id}`}>
+                            You're playing now, so there is nothing to switch.
+                        </span>
+                    ) : (
                         <Button variant="secondary" size="xs" disabled={busy || !me} onClick={() => me && switchTo(me.userId)}>
                             I'm playing
                         </Button>
