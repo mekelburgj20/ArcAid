@@ -461,6 +461,32 @@
 }
 
 /*
+ * Strip card art (v2.294.1, `smallArtFit` in lib/bgFraming.ts). A strip-shaped
+ * picture cover would enlarge past 2x is drawn whole in the middle of the card (::after)
+ * over a blurred cover copy that fills the rest (::before). Both read the
+ * layer's --bg-art; the layer itself paints nothing and clips the blur.
+ */
+[data-bg-backdrop]::before,
+[data-bg-backdrop]::after {
+  content: '';
+  position: absolute;
+  background-image: var(--bg-art);
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+[data-bg-backdrop]::before {
+  inset: -40px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(24px) saturate(1.15);
+}
+[data-bg-backdrop]::after {
+  inset: 0;
+  background-size: var(--bg-fit-size);
+  background-position: center;
+}
+
+/*
  * .sb-on-art — an art-filled card is a DARK-TOKEN ISLAND.
  *
  * v2.131.1. Banner/Minimal/Arcade paint the game's artwork across the WHOLE

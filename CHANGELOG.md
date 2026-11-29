@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.294.1] - 2026-11-29 - Strip-shaped table art drawn whole, not blown up
+
+### Fixed
+- **A banner-shaped table picture no longer fills a card as a blurry 4x crop.** AtGames' box art (480x192, filled into 61 tables in v2.292.4) and Steam headers (460x215) are strips; covering a tall card enlarged them about 4x and cut off their sides (owner 2026-11-29, Tomb Raider Pinball on RTX Pinball: "looks horrible"). When a picture is at least 1.8 times as wide as tall, cover would enlarge it more than 2x, and the admin has not framed that game, the card draws the WHOLE picture sharp in its middle over a blurred copy that fills the card (`smallArtFit` in `lib/bgFraming.ts`, the `[data-bg-backdrop]` rule in `index.css`, through `useCoverFraming`, so all four card styles). VPS's 4:3 backglass thumbnails, portrait art and every game an admin has zoomed or dragged render exactly as before.
+
 ## [2.294.0] - 2026-11-29 - Poll options show maker and year
 
 ### Changed
