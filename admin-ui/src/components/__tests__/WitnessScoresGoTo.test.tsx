@@ -515,7 +515,7 @@ describe('Playing as on a room page (W131.7)', () => {
         render(<MemoryRouter><WitnessScoresGoTo roomId="room-1" /></MemoryRouter>);
         const line = await screen.findByTestId('witness-playing-as');
         expect(line).toHaveTextContent('Bob is playing on your cabinet');
-        fireEvent.click(within(line).getByRole('button', { name: "I'm playing" }));
+        fireEvent.click(within(line).getByRole('button', { name: 'Switch to me' }));
         await waitFor(() => expect(screen.getByTestId('witness-playing-as')).toHaveTextContent('You are playing on your cabinet.'));
         const post = fetchMock.mock.calls.find(c => (c[1] as RequestInit | undefined)?.method === 'POST')!;
         expect(post[0]).toBe('/api/me/witness/devices/dev/session');

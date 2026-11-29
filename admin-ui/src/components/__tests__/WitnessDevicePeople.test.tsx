@@ -83,7 +83,7 @@ describe('WitnessDevicePeople', () => {
     await screen.findByText('Bob');
     expect(screen.queryByRole('button', { name: /Add a player/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
-    expect(screen.getByRole('button', { name: "I'm playing" })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Switch to me' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Leave' }));
     const buttons = await screen.findAllByRole('button', { name: 'Leave' });
     fireEvent.click(buttons[buttons.length - 1]!);

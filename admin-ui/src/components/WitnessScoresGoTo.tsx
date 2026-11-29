@@ -45,7 +45,7 @@ import DismissibleNotice from './DismissibleNotice';
  *   forgot to resume sees it on every room page before a game they meant to
  *   count. Dismissing it hides that pause only; the next pause shows it again.
  *   W131.7 (ADR 0045): a SHARED device (several people on it) gets a line saying
- *   who its games go to now, with a Playing as switch and "I'm playing", so it
+ *   who its games go to now, with a Playing as switch and "Switch to me", so it
  *   can be switched from the room being played in (amber when someone else is
  *   playing; dismissing it hides it until someone else starts playing).
  * - **Home page** (no `roomId`): where each device sends.
@@ -226,7 +226,9 @@ export default function WitnessScoresGoTo({
                             onClick={() => { const me = p.people.find(x => x.isYou); if (me) void switchTo(p.deviceId, me.userId); }}
                             className="underline hover:text-primary cursor-pointer disabled:opacity-50"
                         >
-                            I'm playing
+                            {/* Owner 2026-11-28: "I'm playing" read as "confirm the name I picked" and
+                                switched back to the signed-in account; picking a name switches at once. */}
+                            Switch to me
                         </button>
                     )}
                     {switchError && <span className="basis-full ink-danger" role="alert">{switchError}</span>}
