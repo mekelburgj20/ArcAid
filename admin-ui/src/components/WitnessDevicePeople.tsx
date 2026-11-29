@@ -190,15 +190,38 @@ export default function WitnessDevicePeople({ device, playerToken, onChanged }: 
                 </p>
             )}
 
-            <button
-                type="button"
-                onClick={() => setOpen(v => !v)}
-                aria-expanded={open}
-                className="mt-2 inline-flex items-center gap-1 text-xs text-muted hover:text-primary cursor-pointer"
-            >
-                <Users size={12} aria-hidden="true" />
-                {open ? 'Hide people on this device' : `People on this device (${device.playerCount ?? 1})`}
-            </button>
+            {/* Owner 2026-11-28: Add a player sits beside the list's toggle, not
+                inside the closed list, so an owner finds it without opening it. */}
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+                <button
+                    type="button"
+                    onClick={() => setOpen(v => !v)}
+                    aria-expanded={open}
+                    className="inline-flex items-center gap-1 text-xs text-muted hover:text-primary cursor-pointer"
+                >
+                    <Users size={12} aria-hidden="true" />
+                    {open ? 'Hide people on this device' : `People on this device (${device.playerCount ?? 1})`}
+                </button>
+                {isOwner && device.householdReady !== false && (
+                    <Button variant="secondary" size="xs" disabled={busy} onClick={() => void makeInvite()}>
+                        <UserPlus size={12} aria-hidden="true" /> Add a player
+                    </Button>
+                )}
+            </div>
+            {invite && (
+                <div className="mt-2 text-xs" data-testid="witness-invite-link">
+                    <p className="text-muted mb-1">
+                        Send this link to the player. It works once, for 7 days. Everyone on this {what} sees
+                        every play on it.
+                    </p>
+                    <div className="flex items-center gap-2">
+                        <code className="font-mono break-all text-primary bg-raised border border-border rounded px-2 py-1 min-w-0">{invite.url}</code>
+                        <Button variant="secondary" size="xs" onClick={() => void copyInvite()} className="shrink-0">
+                            {copied ? <><Check size={12} aria-hidden="true" /> Copied</> : <><Copy size={12} aria-hidden="true" /> Copy</>}
+                        </Button>
+                    </div>
+                </div>
+            )}
 
             {open && (
                 <div className="mt-2 space-y-2" data-testid={`witness-people-list-${id}`}>
@@ -262,33 +285,11 @@ export default function WitnessDevicePeople({ device, playerToken, onChanged }: 
                         </div>
                     )}
 
-                    {isOwner && (
-                        device.householdReady === false ? (
-                            <p className="text-xs text-muted" data-testid="witness-people-not-ready">
-                                To add a player, update Arcaid Witness on this {what} first: sharing a {what} needs a
-                                build that reports its clock, so each game goes to whoever was playing when it started.
-                            </p>
-                        ) : (
-                            <div>
-                                <Button variant="secondary" size="xs" disabled={busy} onClick={() => void makeInvite()}>
-                                    <UserPlus size={12} aria-hidden="true" /> Add a player
-                                </Button>
-                                {invite && (
-                                    <div className="mt-2 text-xs" data-testid="witness-invite-link">
-                                        <p className="text-muted mb-1">
-                                            Send this link to the player. It works once, for 7 days. Everyone on this {what} sees
-                                            every play on it.
-                                        </p>
-                                        <div className="flex items-center gap-2">
-                                            <code className="font-mono break-all text-primary bg-raised border border-border rounded px-2 py-1 min-w-0">{invite.url}</code>
-                                            <Button variant="secondary" size="xs" onClick={() => void copyInvite()} className="shrink-0">
-                                                {copied ? <><Check size={12} aria-hidden="true" /> Copied</> : <><Copy size={12} aria-hidden="true" /> Copy</>}
-                                            </Button>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        )
+                    {isOwner && device.householdReady === false && (
+                        <p className="text-xs text-muted" data-testid="witness-people-not-ready">
+                            To add a player, update Arcaid Witness on this {what} first: sharing a {what} needs a
+                            build that reports its clock, so each game goes to whoever was playing when it started.
+                        </p>
                     )}
                 </div>
             )}

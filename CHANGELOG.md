@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.292.1] - 2026-11-28 - Bigger text on Account Settings; Add a player in plain sight
+
+### Changed
+- **Account Settings text is larger** (owner 2026-11-28: "very tiny even at 100%"). Inside the settings groups, Tailwind's 10-11 px text is 12.5 px, `text-xs` 13.5 px and `text-sm` 15 px (`public/aw-theme/aw-web.css`, scoped to `.aw-settings__groups`, so the Style Guide page shows it too; form controls keep their size so touch inputs stay 16 px). `AW_THEME_VERSION` 7.
+- **Add a player sits beside "People on this device"** on a device card for its owner, instead of inside the closed list; the invite link shows under it. The "update this device first" note stays inside the list.
+- Pushed with `[skip tests]` at the owner's request; the admin-ui build was run, the test suites were not (`ArcaidPage.test` pins the new `?v=7`).
+
 ## [2.292.0] - 2026-11-28 - Playing as on room pages
 
 ### Added

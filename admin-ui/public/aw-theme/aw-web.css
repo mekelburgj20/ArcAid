@@ -70,6 +70,13 @@
    column that stays in view on a wide screen. */
 .aw-settings { display: flex; flex-direction: column; gap: calc(110 * var(--u)); }
 .aw-settings__groups { display: flex; flex-direction: column; gap: calc(140 * var(--u)); min-width: 0; }
+/* Text size on the settings groups (owner 2026-11-28: "very tiny even at
+   100%"). Tailwind's 10-12 px and 14 px sizes step up inside the groups; this
+   sheet is unlayered, so it outranks the utilities. Form controls keep their
+   own size: a touch input stays 16 px (index.css), or iOS zooms on focus. */
+.aw-settings__groups :is(.text-\[10px\], .text-\[11px\]):not(input, select, textarea) { font-size: 12.5px; }
+.aw-settings__groups .text-xs:not(input, select, textarea) { font-size: 13.5px; }
+.aw-settings__groups .text-sm:not(input, select, textarea) { font-size: 15px; }
 .aw-jump { display: flex; flex-wrap: wrap; gap: calc(26 * var(--u)); }
 @media (min-width: 1280px) {
   .aw-settings { display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: calc(110 * var(--u)); align-items: start; }
