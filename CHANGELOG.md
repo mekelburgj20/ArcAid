@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.292.3] - 2026-11-28 - "Switch to me" instead of "I'm playing"
+
+### Changed
+- **The Playing as button reads "Switch to me"** on the Account Settings device card and the room-page line (owner 2026-11-28: they picked the other account in the list, then pressed "I'm playing" to confirm it, which switched back to the signed-in account). Picking a name already switches; the device card now says so ("Picking a name switches right away").
+
 ## [2.292.2] - 2026-11-28 - Playing as says when it is already you
 
 ### Changed

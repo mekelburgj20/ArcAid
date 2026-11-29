@@ -180,7 +180,7 @@ export default function WitnessDevicePeople({ device, playerToken, onChanged }: 
                         </span>
                     ) : (
                         <Button variant="secondary" size="xs" disabled={busy || !me} onClick={() => me && switchTo(me.userId)}>
-                            I'm playing
+                            Switch to me
                         </Button>
                     )}
                 </div>
@@ -190,7 +190,8 @@ export default function WitnessDevicePeople({ device, playerToken, onChanged }: 
                     {playing.isDefault
                         ? `Nobody has chosen, so plays on this ${what} go to ${nameOf(playing)}. `
                         : `Plays on this ${what} go to ${playing.isYou ? 'you' : nameOf(playing)} until someone switches. `}
-                    Switch before you start a game; a game already under way stays with whoever was playing when it began.
+                    Picking a name switches right away. Switch before you start a game; a game already under way stays
+                    with whoever was playing when it began.
                 </p>
             )}
 
