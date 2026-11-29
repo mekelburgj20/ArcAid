@@ -82,6 +82,7 @@ Lane: `src/engine/**`, `src/services/{Tournament,PickQueue,PickDisposition,PickA
 - **A46** `done 2.284.0` A poll tie chosen after its rotation starts the table now (Mox week 4) · shipped: PR #544 squash 0186958f7 · spec: CHANGELOG 2.284.0, docs/decisions/0026 amendment
 - **A47** `done 2.284.0` Admin Activate promotes a same-name queued row instead of inserting a copy · shipped: PR #544 squash 0186958f7 · spec: CHANGELOG 2.284.0 · see: A46
 - **A48** `idea` A cancelled poll keeps its week number: `SeasonPollService.nextSlotNo` is `MAX(slot_no) + 1` over every poll, so a draft cancelled empty still holds its slot and the next poll is labelled one week ahead (Mox's Season 06: an empty week-5 draft cancelled 2026-11-16, so the poll after the week-4 tie reads "week 6"). Decide whether cancelled polls give their number back (relabel on cancel, or number from resolved + open + draft) without breaking `reorder` · spec: this line · see: A46
+- **A49** `claimed` Poll "no tables" reminder goes to the room's admins by Discord DM, not the public polls channel (a forum turns each reminder into a public post that looks like a poll and goes stale); no empty placeholder draft (per-tournament stamp instead, so it sends once across restarts); a second DM when a poll is due to open with no tables; an Activity row for each · owner: opus@main · since: 2026-11-29 · reported: owner 2026-11-29 (Mox lu-polls forum) · see: A48, E10
 
 ## B. Scores, submission, leaderboards, Global Scoreboard, cards, styles, stats
 
