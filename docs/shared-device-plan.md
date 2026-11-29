@@ -225,7 +225,7 @@ A new type, `witness_play_move` **(new)**: `PREF_TYPE_KEYS`, the prefs interface
     (`"1"` / `"0"`); `GET /witness/play-as?slot=<slot>` switches (400 `NO_SUCH_PLAYER`).
 - **Cabinet (arcaid-witness):** the player picker on the tile (`/witness/players`, `/witness/play-as`);
   the offset with monotonic segments; `player` and `clock_offset` as above; show "Playing as". A signed
-  release (ADR 0040). **As built (cabinet 1.2.0 build 2, W131.5):** the anchor is the BOOT clock, not a per-segment
+  release (ADR 0040). **As built (cabinet 1.2.0, released 2026-11-29, W131.5):** the anchor is the BOOT clock, not a per-segment
   offset: one heartbeat answer gives server − boot, and each wall-clock segment's offset is that minus
   the segment's wall − boot, so one measurement serves every game of the boot (offline games before a sync
   included). **No `player=`:** the beacon hears of a web switch only at its next heartbeat (2 min), and a
@@ -256,7 +256,7 @@ A new type, `witness_play_move` **(new)**: `PREF_TYPE_KEYS`, the prefs interface
 | W131.2 | Sessions, Playing as (web + device API), `now`, attribution, the player through every device path and the verify join; gated per build. Also, left by W131.1: `witness_devices.default_player`, then lift `PAIRING_ACCOUNT` (the pairing account may leave once plays follow the session); refuse `createInvite` / `acceptInvite` on a build that does not send the clock offset (ruling 5); `WitnessAdminViewService` and `EventLobbyService.roster` list devices by `canonical_user_id` and must list them by player |
 | W131.3 | Admin UI: players, Playing as, Plays on this device (`WitnessDevicePeople`, `WitnessDevicePlays`, `GET /me/witness/devices/:id/plays`), the invite page `/witness-invite/:code`, the runner's device cards keyed on `deviceId` + `userId`. Done in v2.288.0. The Playing as switch on the room page's "Your scores go to" line (§4) followed as W131.7, done in v2.292.0 |
 | W131.4 | Move requests: request / accept / decline / expire, the landing, notifications, activity. Done in v2.291.0 (migration 229, `WitnessPlayMoveService`, rules in `.claude/rules/shared-devices.md`). Chosen while building: the asker may cancel (status `cancelled`); a play that counted on no board follows the 30-day rule; the giver's attempt rows never need voiding, since any play with an attempt row is refused (attempts exist only in Limited-attempts tournaments) |
-| W131.5 | Cabinet release: picker, clock offset, `player`. Built for Arcaid Witness 1.2.0, build 2, shipped with the cabinet frames (owner ruling 2026-11-28: one 1.2.0 since GA 1.1.1): PLAYING AS + SWITCH PLAYER on the tile, `clock_offset` on every call, no `player=` (§8). Release: the owner's cabinet test, then sign and upload |
+| W131.5 | Cabinet release: picker, clock offset, `player`. Done: Arcaid Witness 1.2.0 (build 3), released to Everyone 2026-11-29 with the cabinet frames (owner ruling 2026-11-28: one 1.2.0 since GA 1.1.1): PLAYING AS + SWITCH PLAYER on the tile, `clock_offset` on every call, no `player=` (§8). Release: the owner's cabinet test, then sign and upload |
 | W131.6 | Castcade: the same fields and picker (castcade ask) |
 
 W131.1 → W131.2 → (W131.3, W131.5, W131.6) → W131.4. Claim migration numbers when a phase is claimed.
