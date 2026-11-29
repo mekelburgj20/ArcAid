@@ -32,5 +32,10 @@ The Legends Pinball backglass and DMD show pictures arcaid.app draws (ADR 0046, 
 - Opened with no frame injected, it shows a sample of each screen with a switcher (`?screen=&kind=`), fed by `lib/cabinetFrameSamples.ts`.
 - **The renderer's browser context must block service workers** (`serviceWorkers: 'block'`): `index.html` registers `sw.js`, which caches `/api/catalogue-images/` and would serve a stale picture. `/cabinet-frame` is in `RESERVED_ROOM_SLUGS` and `lib/routeClass.ts` so it is never read as a room.
 
+## The cabinet (W132.4, Arcaid Witness 1.2.0)
+- The tile (never the beacon) shows the pictures while it is open: `CabinetScreens` fetches the manifest and the JPEGs into `/tmp/aw-beacon/frames`, decodes off the main thread and hands them to `ScreenOut` (backglass image, DMD dots over the picture); the Arcaid badge until a screen can show. Every step writes one `tile: cabinet screens…` / `tile: cabinet frames…` line to `data/witness.log`: read that first when a cabinet shows only the badge.
+- **A screen's two pictures decode in the order `FramePair.h` sets** (backglass, then the DMD when the backglass is not wanted or decoded), covered by `cabinet_test` (build 2 gated the DMD on a result that needed the DMD, so nothing showed).
+- libgbm / libEGL / libGLESv2 are loaded at run time (`GfxDyn`), so the beacon never depends on them; `scripts/check-sdl.sh` fails the build on any SDL symbol the cabinet's SDL lacks (the cabinet SDL predates 2.0.10).
+
 ## The player's panel
 - `components/WitnessCabinetScreens.tsx`, under each cabinet (not a PC) in Account Settings: a switch per `CABINET_SCREEN_CHOICES` item, seconds per screen (6 to 30), saved by `PUT /api/me/witness-devices/:deviceId/cabinet-screens`, and a preview strip from `GET .../cabinet-frames`. At least one screen stays on. The preview pictures need the player token, so they are fetched as blobs (an `<img>` cannot send a header).
