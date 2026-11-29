@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   coverFramingStyle, coverScale, dragFramingPos, bgTransformStyle, resolveFraming,
-  fitWholeImageZoom, BG_ZOOM_MIN,
+  fitWholeImageZoom, BG_ZOOM_MIN, smallArtFit,
 } from '../bgFraming';
 
 /**
@@ -261,5 +261,40 @@ describe('the zoom floor', () => {
   it('resolveFraming clamps to it on read', () => {
     expect(resolveFraming({ bgZoom: 9, bgPosX: 50, bgPosY: 50 }).zoom).toBe(10);
     expect(resolveFraming({ bgZoom: 10, bgPosX: 50, bgPosY: 50 }).zoom).toBe(10);
+  });
+});
+
+describe('smallArtFit (v2.294.1) — small art is drawn whole, not blown up', () => {
+  it('contains an AtGames 480x192 banner on a tall card (cover would enlarge it ~4x)', () => {
+    const fit = smallArtFit(410, 790, 480, 192, null);
+    expect(fit).not.toBeNull();
+    expect(fit!.w).toBeCloseTo(410, 5);
+    expect(fit!.h).toBeCloseTo(164, 5);
+  });
+
+  it('leaves a portrait playfield that covers at about 1x alone', () => {
+    expect(smallArtFit(410, 790, 437, 777, null)).toBeNull();
+  });
+
+  it('keeps a VPS 402x302 backglass thumbnail on cover, even enlarged ~2.6x on a tall card', () => {
+    expect(smallArtFit(376, 800, 402, 302, null)).toBeNull();
+  });
+
+  it('contains a Steam 460x215 header', () => {
+    expect(smallArtFit(376, 800, 460, 215, null)).not.toBeNull();
+  });
+
+  it('leaves a strip alone when the card is short enough to cover it at 2x or less', () => {
+    expect(smallArtFit(400, 300, 480, 192, null)).toBeNull();
+  });
+
+  it('never overrides an admin framing', () => {
+    expect(smallArtFit(410, 790, 480, 192, { bgZoom: 120, bgPosX: 50, bgPosY: 50 })).toBeNull();
+    expect(smallArtFit(410, 790, 480, 192, { bgZoom: 100, bgPosX: 30, bgPosY: 50 })).toBeNull();
+  });
+
+  it('answers nothing for an unmeasured box or image', () => {
+    expect(smallArtFit(0, 790, 480, 192, null)).toBeNull();
+    expect(smallArtFit(410, 790, 0, 0, null)).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { bgTransformStyle, coverFramingStyle, type BgFraming, type CoverFramingGeometry } from '../../lib/bgFraming';
+import { bgTransformStyle, coverFramingStyle, smallArtFit, type BgFraming, type CoverFramingGeometry } from '../../lib/bgFraming';
 
 /**
  * v2.122.1 — the render half of the cover-framing model (the maths lives in
@@ -114,6 +114,26 @@ export function useCoverFraming(
     data['data-bg-card-h'] = Math.round(resolved.geometry.cardH * 100) / 100;
     data['data-bg-disp-w'] = Math.round(resolved.geometry.dispW * 100) / 100;
     data['data-bg-disp-h'] = Math.round(resolved.geometry.dispH * 100) / 100;
+  }
+
+  // v2.294.1 — small art (see `smallArtFit`): the layer paints nothing itself;
+  // its ::before is the blurred fill and its ::after the sharp whole picture,
+  // both from `--bg-art` (CSS `[data-bg-backdrop]`). The published geometry
+  // stays the COVER one, which is what the admin drag frames into.
+  const small = measurable ? smallArtFit(box!.w, box!.h, natural!.w, natural!.h, framing) : null;
+  if (small && imageUrl) {
+    data['data-bg-backdrop'] = '';
+    return {
+      ref: setNode,
+      style: {
+        backgroundImage: 'none',
+        overflow: 'hidden',
+        ['--bg-art' as string]: `url("${imageUrl.replace(/"/g, '%22')}")`,
+        ['--bg-fit-size' as string]: `${Math.round(small.w * 100) / 100}px ${Math.round(small.h * 100) / 100}px`,
+      } as CSSProperties,
+      data,
+      geometry: resolved ? resolved.geometry : null,
+    };
   }
 
   return {

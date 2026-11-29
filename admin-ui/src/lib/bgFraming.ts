@@ -211,3 +211,34 @@ export function fitWholeImageZoom(
   const zoom = clamp(snapped, BG_ZOOM_MIN, BG_ZOOM_MAX);
   return { zoom, exact, clamped: zoom > exact };
 }
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * v2.294.1 — SMALL ART: a sharp whole picture over a blurred fill.
+ *
+ * Cover-fit enlarges a small or strongly landscape picture until it fills the
+ * card: AtGames' box art is a 480x192 banner, and on a ~410x790 card cover
+ * blew it up about 4x and cropped its sides (owner 2026-11-29: "looks
+ * horrible"). Steam headers (460x215) do the same. So when the picture is a
+ * STRIP (at least `STRIP_ART_ASPECT` times as wide as tall) that cover would
+ * enlarge more than `SMALL_ART_COVER_SCALE` times, AND the admin has not
+ * framed this game, the card draws the WHOLE picture contained at the top and
+ * fills the rest with a blurred cover copy of it (the CSS rule
+ * `[data-bg-backdrop]` in `index.css`). Any stored framing still wins: an
+ * admin who zooms or drags gets the cover model exactly as before. The aspect
+ * test is what keeps VPS's 402x302 (4:3) backglass thumbnails on cover: they
+ * are enlarged ~2-2.5x on a tall card too, and crop well.
+ * ──────────────────────────────────────────────────────────────────────────── */
+export const SMALL_ART_COVER_SCALE = 2;
+export const STRIP_ART_ASPECT = 1.8;
+
+/** The contained picture's size, or null when the card should cover as usual. */
+export function smallArtFit(
+  cardW: number, cardH: number, imgW: number, imgH: number, f: BgFraming | null | undefined,
+): { w: number; h: number } | null {
+  if (![cardW, cardH, imgW, imgH].every(n => Number.isFinite(n) && n > 0)) return null;
+  if (hasFraming(f)) return null;
+  if (imgW / imgH < STRIP_ART_ASPECT) return null;
+  if (coverScale(cardW, cardH, imgW, imgH) <= SMALL_ART_COVER_SCALE) return null;
+  const s = Math.min(cardW / imgW, cardH / imgH);
+  return { w: imgW * s, h: imgH * s };
+}
