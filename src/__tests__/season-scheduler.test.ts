@@ -150,6 +150,41 @@ describe('SeasonScheduler.tick', () => {
         expect(pollPosts()).toHaveLength(1);
     });
 
+    it('options show the catalogue maker and year; the queued table keeps its catalogue name (A50)', async () => {
+        const { season, roomId } = await createSeason({ tieRule: 'random' });
+        const db = await getDatabase();
+        const stern = await addCatalogueGame('NASCAR');
+        await db.run(`UPDATE global_games SET manufacturer = 'Stern', year = 2005 WHERE id = ?`, stern);
+        const jp = await addCatalogueGame('JP\'s Nascar Race');
+        await db.run(`UPDATE global_games SET manufacturer = 'Original', year = 2015 WHERE id = ?`, jp);
+        await addCatalogueGame('Viper Night Drivin\''); // no maker/year: bare name
+        const draft = await SeasonPollService.createDraft(season, {
+            candidates: [{ game_name: 'NASCAR' }, { game_name: 'JP\'s Nascar Race' }, { game_name: 'Viper Night Drivin\'' }],
+        });
+
+        await SeasonScheduler.getInstance().tick(WED_NOON);
+        const body = pollPosts()[0]![1].body;
+        expect(body.poll.answers.map((a: any) => a.poll_media.text))
+            .toEqual(['NASCAR (Stern 2005)', 'JP\'s Nascar Race (Original 2015)', 'Viper Night Drivin\'']);
+
+        await SeasonPollService.vote(roomId, draft.id, '100000000000000001', 1);
+        await SeasonScheduler.getInstance().tick(new Date(WED_NOON.getTime() + 60_000));
+        const edited = patch.mock.calls.map(c => c[1]?.body?.content).filter((t): t is string => typeof t === 'string');
+        expect(edited.at(-1)).toContain('combined tally: NASCAR (Stern 2005) 1 — 1 vote');
+
+        const summary = await SeasonPollService.publicSummary(season, null, WED_NOON);
+        expect(summary.open_poll.candidates.map((c: any) => [c.game_name, c.label])).toEqual([
+            ['NASCAR', 'NASCAR (Stern 2005)'],
+            ['JP\'s Nascar Race', 'JP\'s Nascar Race (Original 2015)'],
+            ['Viper Night Drivin\'', 'Viper Night Drivin\''],
+        ]);
+
+        await SeasonPollService.closeNow(season, draft.id, new Date(WED_NOON.getTime() + 120_000));
+        const resolved = (await SeasonPollService.getPoll(draft.id))!;
+        expect(resolved.result_game_name).toBe('NASCAR');
+        expect((await db.get<{ name: string }>('SELECT name FROM games WHERE id = ?', resolved.result_queued_game_id))!.name).toBe('NASCAR');
+    });
+
     it('does not post before the derived open time', async () => {
         const { pollId } = await seasonWithDraft();
         await SeasonScheduler.getInstance().tick(new Date('2026-10-10T12:00:00.000Z'));

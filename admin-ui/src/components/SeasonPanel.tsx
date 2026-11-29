@@ -35,6 +35,8 @@ type PollStatus = 'draft' | 'open' | 'resolved' | 'cancelled';
 interface PollCandidate {
     position: number;
     game_name: string;
+    /** What players read on the poll (A50). */
+    label?: string;
     global_game_id: string | null;
     discord_answer_id: number | null;
     votes: number;
@@ -730,7 +732,7 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                                 <div className="flex items-baseline gap-2">
                                     <span className="font-mono text-xs text-faint w-5 text-right flex-shrink-0">{c.position}</span>
                                     <span className={`min-w-0 flex-1 break-words ${winner ? 'text-neon-green font-medium' : 'text-primary'}`}>
-                                        {c.game_name}
+                                        {c.label ?? c.game_name}
                                     </span>
                                     <span className="tabular-nums text-xs text-muted flex-shrink-0">
                                         {c.votes} vote{c.votes === 1 ? '' : 's'}
