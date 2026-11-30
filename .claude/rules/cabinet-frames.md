@@ -4,6 +4,8 @@ paths:
   - "src/services/cabinetFrameTypes.ts"
   - "src/utils/cabinetDots.ts"
   - "src/utils/cabinetScreens.ts"
+  - "src/services/CabinetMenuBoardService.ts"
+  - "src/utils/cabinetMenuBoard.ts"
   - "admin-ui/src/pages/CabinetFrame.tsx"
   - "admin-ui/src/components/cabinetFrame/**"
   - "admin-ui/src/components/WitnessCabinetScreens.tsx"
@@ -36,6 +38,9 @@ The Legends Pinball backglass and DMD show pictures arcaid.app draws (ADR 0046, 
 - The tile (never the beacon) shows the pictures while it is open: `CabinetScreens` fetches the manifest and the JPEGs into `/tmp/aw-beacon/frames`, decodes off the main thread and hands them to `ScreenOut` (backglass image, DMD dots over the picture); the Arcaid badge until a screen can show. Every step writes one `tile: cabinet screens…` / `tile: cabinet frames…` line to `data/witness.log`: read that first when a cabinet shows only the badge.
 - **A screen's two pictures decode in the order `FramePair.h` sets** (backglass, then the DMD when the backglass is not wanted or decoded), covered by `cabinet_test` (build 2 gated the DMD on a result that needed the DMD, so nothing showed).
 - libgbm / libEGL / libGLESv2 are loaded at run time (`GfxDyn`), so the beacon never depends on them; `scripts/check-sdl.sh` fails the build on any SDL symbol the cabinet's SDL lacks (the cabinet SDL predates 2.0.10).
+
+## The launcher menu (W132.8, v2.295.0; cabinet 1.3.0)
+- `GET /api/witness/menu-board` (device auth, read-only) answers the WHOLE `data/leaderboard.json` the AtGames launcher draws while the tile is highlighted; the cabinet writes it verbatim. The board is the current player's last-played OPEN card (`CabinetMenuBoardService`), or an empty list, never a stale board. Every line goes through `menuBoardJson` (`src/utils/cabinetMenuBoard.ts`): printable ASCII, cut to the launcher's measured widths, never an ellipsis. The launcher re-sorts by score, so one board only, with honest scores. Findings: `docs/cabinet-frames-plan.md` "The launcher menu".
 
 ## The player's panel
 - `components/WitnessCabinetScreens.tsx`, under each cabinet (not a PC) in Account Settings: a switch per `CABINET_SCREEN_CHOICES` item, seconds per screen (6 to 30), saved by `PUT /api/me/witness-devices/:deviceId/cabinet-screens`, and a preview strip from `GET .../cabinet-frames`. At least one screen stays on. The preview pictures need the player token, so they are fetched as blobs (an `<img>` cannot send a header).
