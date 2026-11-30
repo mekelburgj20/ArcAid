@@ -1600,6 +1600,8 @@ router.get('/witness/attempt-start', witnessIngestLimiter, async (req, res) => {
             // score and attempt calls read it.
             evidence: parseWitnessEvidence(req.query as Record<string, unknown>),
             playDevice: parsePlayDevice(req.query.play_device),
+            // W126.3 - one table by id (the tile's per-table menu).
+            gameId: deviceGameIdParam(req.query.game),
         });
         if (!result) return res.status(401).json({ ok: false });
         const sendingTo = await witnessHeartbeatSendingTo(device.trim(), result.canonicalUserId, parsePlayDevice(req.query.play_device));
@@ -1613,6 +1615,47 @@ router.get('/witness/attempt-start', witnessIngestLimiter, async (req, res) => {
         res.status(500).json({ ok: false });
     }
 });
+
+/** W126.3 - a game id from a device (`game=`): ids are UUIDs; anything else is ignored. */
+function deviceGameIdParam(value: unknown): string | null {
+    return typeof value === 'string' && /^[A-Za-z0-9-]{1,64}$/.test(value) ? value : null;
+}
+
+// Device: W126.3 (ADR 0043 amendment, owner 2026-11-29) - the cabinet tile's
+// PAUSE FOR PRACTICE and RESUME ATTEMPTS on one table (`game=<game id>`, from
+// the tile read's `open<N>Game`), the device twins of the web buttons, for
+// whoever is playing now. The pause starts at the SERVER's clock. Every answer
+// to a good token is a 200 with flat strings: `status` paused | resumed |
+// refused, `code` + `reason` (the web's refusal, cabinet-safe) when refused,
+// `practiceLeft` after a pause with a cap. 400 without a valid `game`.
+for (const action of ['pause', 'resume'] as const) {
+    router.get(`/witness/attempt-${action}`, witnessIngestLimiter, requireWitnessDevice(`GET /api/witness/attempt-${action}`), async (req, res) => {
+        try {
+            const gameId = deviceGameIdParam(req.query.game);
+            if (!gameId) return res.status(400).json({ ok: false });
+            const device = typeof req.query.device === 'string' ? req.query.device : '';
+            const token = witnessDeviceToken(req);
+            const { WitnessService } = await import('../../services/WitnessService.js');
+            const result = await WitnessService.practicePressFromDevice({
+                atgamesUniqueId: device, token, action, gameId,
+                player: req.query.player, clockOffset: req.query.clock_offset,
+                playDevice: parsePlayDevice(req.query.play_device),
+            });
+            if (!result) return res.status(401).json({ ok: false });
+            const { cabinetText } = await import('../../utils/witnessCabinetText.js');
+            const reason = result.reason ? cabinetText(result.reason, 120) : null;
+            res.json({
+                ok: true, status: result.status,
+                ...(result.code ? { code: result.code } : {}),
+                ...(reason ? { reason } : {}),
+                ...(result.practiceLeft != null ? { practiceLeft: String(result.practiceLeft) } : {}),
+            });
+        } catch {
+            logError(`API Error (GET /api/witness/attempt-${action})`);
+            res.status(500).json({ ok: false });
+        }
+    });
+}
 
 // Device: W105 (v2.249.0, ADR 0040 addendum) - the cabinet tile's player
 // screen: who the cabinet is paired to, an offered build, the last score kept

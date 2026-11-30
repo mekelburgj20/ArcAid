@@ -494,3 +494,112 @@ describe('attemptsLeftLine with a paused table', () => {
         ])).toBe(' · ATTEMPTS LEFT: BAD CATS PRACTICE, TAXI 4/5');
     });
 });
+
+/**
+ * W126.3 (ADR 0043 amendment, owner 2026-11-29) - the cabinet tile's per-table
+ * presses: START ATTEMPTS on one table, PAUSE FOR PRACTICE, RESUME ATTEMPTS.
+ * The tile read says, per card, which presses are open now (`open<N>Can`) and
+ * names the table (`open<N>Game`); a pause from the cabinet is the web's own,
+ * at the SERVER's clock.
+ */
+describe('the cabinet tile presses (W126.3)', () => {
+    let app: express.Express;
+    let roomId: string;
+    let token: string;
+    const tile = async () => (await request(app).get('/api/witness/tile').query({ device: CABINET, token })).body as Record<string, string>;
+    const press = (action: 'start' | 'pause' | 'resume', game?: string, tok = token) =>
+        request(app).get(`/api/witness/attempt-${action}`).query({ device: CABINET, token: tok, ...(game ? { game } : {}) });
+
+    beforeEach(async () => {
+        app = await createTestApp();
+        roomId = await createTestRoom();
+        await addMember(roomId, USER);
+        token = await pairDevice(app, CABINET);
+    });
+
+    it('the tile names each table and what may be pressed on it: start, then pause, then resume', async () => {
+        const ids = await createGame(roomId, 3, 2);
+        const db = await getDatabase();
+        await db.run('UPDATE tournaments SET require_attempt_start = 1 WHERE id = ?', ids.tournamentId);
+
+        let t = await tile();
+        expect(t.open1Game).toBe(ids.gameId);
+        expect(t.open1Can).toBe('start');
+
+        expect((await press('start', ids.gameId)).body).toMatchObject({ ok: true, status: 'started' });
+        t = await tile();
+        expect(t.open1Can).toBe('pause');
+
+        const paused = await press('pause', ids.gameId);
+        expect(paused.body).toEqual({ ok: true, status: 'paused', practiceLeft: '2' });
+        t = await tile();
+        expect(t.open1Attempts).toBe('practice');
+        expect(t.open1Can).toBe('resume');
+
+        expect((await press('resume', ids.gameId)).body).toEqual({ ok: true, status: 'resumed' });
+        expect((await tile()).open1Can).toBe('pause');
+    });
+
+    it('a table with no practice offered can only be started; one with no attempts left offers nothing', async () => {
+        const ids = await createGame(roomId, 1, null);
+        expect((await tile()).open1Can).toBeUndefined();
+        const refused = await press('pause', ids.gameId);
+        expect(refused.body).toMatchObject({ ok: true, status: 'refused', code: 'NOT_OFFERED' });
+        expect(refused.body.reason).toMatch(/does not offer practice/);
+        expect(await pauseRows(ids.gameId)).toEqual([]);
+    });
+
+    it('a cabinet pause is the web\'s pause: the server\'s clock, source device, idempotent, a forward-only rule', async () => {
+        const ids = await createGame(roomId, 3, 0);
+        const before = Math.floor(Date.now() / 1000);
+        expect((await press('pause', ids.gameId)).body.status).toBe('paused');
+        expect((await press('pause', ids.gameId)).body.status).toBe('paused');
+        const db = await getDatabase();
+        const rows = await db.all<Array<{ paused_ts: number; source: string }>>(
+            'SELECT paused_ts, source FROM attempt_pauses WHERE game_id = ?', ids.gameId,
+        );
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.source).toBe('device');
+        expect(rows[0]!.paused_ts).toBeGreaterThanOrEqual(before);
+        expect(rows[0]!.paused_ts).toBeLessThanOrEqual(Math.floor(Date.now() / 1000));
+
+        // A game reported afterwards that STARTED inside the pause is practice.
+        const inside = await request(app).get('/api/witness/score')
+            .query({ device: CABINET, token, ...scoreQuery({ started: rows[0]!.paused_ts + 5, ended: rows[0]!.paused_ts + 200 }) });
+        expect(inside.body).toMatchObject({ status: 'no_match' });
+        expect((await attemptRows(ids.gameId)).map(r => r.status)).toEqual(['practice']);
+    });
+
+    it('pause refuses a table that is not open to this cabinet; resume still ends a pause on a closed table', async () => {
+        const ids = await createGame(roomId, 3, 0);
+        expect((await press('pause', ids.gameId)).body.status).toBe('paused');
+        const db = await getDatabase();
+        await db.run(`UPDATE games SET status = 'COMPLETED' WHERE id = ?`, ids.gameId);
+        expect((await press('pause', ids.gameId)).body).toMatchObject({ status: 'refused', code: 'NOT_OPEN' });
+        expect((await press('resume', ids.gameId)).body).toEqual({ ok: true, status: 'resumed' });
+        expect((await pauseRows(ids.gameId))[0]!.ended_by).toBe('player');
+        expect((await press('pause', crypto.randomUUID())).body).toMatchObject({ status: 'refused', code: 'NOT_FOUND' });
+    });
+
+    it('Start attempts on one table starts only that table', async () => {
+        const a = await createGame(roomId, 3, null, 'Bad Cats');
+        const b = await createGame(roomId, 3, null, 'Taxi');
+        const db = await getDatabase();
+        await db.run('UPDATE tournaments SET require_attempt_start = 1 WHERE id IN (?, ?)', a.tournamentId, b.tournamentId);
+        const res = await press('start', b.gameId);
+        expect(res.body.status).toBe('started');
+        expect(res.body.started.map((s: { gameId: string }) => s.gameId)).toEqual([b.gameId]);
+        const starts = await db.all<Array<{ game_id: string }>>('SELECT game_id FROM attempt_starts');
+        expect(starts.map(s => s.game_id)).toEqual([b.gameId]);
+        expect((await press('start', b.gameId)).body.started[0].alreadyStarted).toBe(true);
+        expect((await press('start', crypto.randomUUID())).body).toMatchObject({ status: 'no_match' });
+    });
+
+    it('auth: bare 401 for a bad token; 400 without a table id', async () => {
+        const ids = await createGame(roomId, 3, 0);
+        expect((await press('pause', ids.gameId, 'wrong')).status).toBe(401);
+        expect((await press('resume', ids.gameId, 'wrong')).status).toBe(401);
+        expect((await press('pause')).status).toBe(400);
+        expect((await press('pause', 'not a uuid"')).status).toBe(400);
+    });
+});
