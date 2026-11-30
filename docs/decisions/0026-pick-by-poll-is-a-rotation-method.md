@@ -84,3 +84,21 @@ being the poll's `result_queued_game_id` and still QUEUED, kept the next poll fr
    that name to ACTIVE in place (same id, positions and hold cleared, owner's queue compacted). The
    admin page's Activate and Discord `/activate-game` pass it; player picks do not (a player's pick
    must not consume somebody else's queue row).
+
+## Amendment 2026-11-29: "no tables" alerts go to the room's admins, privately (v2.293.0, A49)
+
+Owner, 2026-11-29: the "no candidates prepared" reminder is an alert for whoever runs the tournament,
+not something every player should see. In a forum poll channel (Mox's lu-polls) each reminder became
+its own public post that looked like a poll, stayed up after it was out of date, and could not show its
+time in the post title.
+
+1. **The alert is a Discord DM to every Discord admin and owner of the room** (`game_room_admins`), never
+   a channel post. The tournament records no creator, so the room's admins are who runs it.
+2. **Two alerts, each once per poll open time:** a day before the open time when there is no draft or the
+   next draft has no tables, and again at the open time if it still has none (the poll did not go out;
+   adding tables then posts it within a minute, closing at the usual time). Both write an Activity row
+   (`poll_reminder` info, `poll_not_opened` problem).
+3. **No placeholder draft.** The empty draft that used to be the "already sent" guard is replaced by two
+   stamps on the tournament (`poll_reminded_opens_at`, `poll_missed_opens_at`, migration 230), claimed with
+   a guarded `UPDATE` so restarts and concurrent ticks never double-send. Supersedes plan §5.2's last bullet
+   and §11's "the reminder posts to the channel, not as a DM".
