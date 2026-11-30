@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.295.0] - 2026-11-29 - The launcher menu's list, ready for the next cabinet update
+
+### Added
+- **`GET /api/witness/menu-board` (W132.8, device auth, read-only).** The AtGames launcher draws an External App's `data/leaderboard.json` on the backglass while its tile is highlighted (W132.5, two rounds on the owner's 4KP). This answers that whole file for a cabinet: the current player's LAST-PLAYED open tournament board (owner 2026-11-29), top 10, names through the label chain (never an id), the player's own row marked YOU, the others carrying the table, every line cut to the launcher's measured widths (`src/utils/cabinetMenuBoard.ts`: about 10 capitals beside a 7-digit score, fewer beside a longer one; 12 in the small line); an empty list when none of the player's last landings is on a card still open, so a board never goes stale. `CabinetMenuBoardService` reuses `playingAs`, `openGamesForDevice`, the trail and `LeaderboardService.getForGame`. Nothing uses it until cabinet 1.3.0 (arcaid-witness#14), held for the next update.
+
 ## [2.294.1] - 2026-11-29 - Strip-shaped table art drawn whole, not blown up
 
 ### Fixed

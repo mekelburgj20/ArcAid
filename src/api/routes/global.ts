@@ -1710,6 +1710,25 @@ router.get('/witness/frames/:id.jpg', witnessIngestLimiter, requireWitnessDevice
     }
 });
 
+// Device: W132.8 (docs/cabinet-frames-plan.md "The launcher menu") - the
+// launcher's "HIGH SCORE" list while the Witness tile is highlighted: the
+// SDK's data/leaderboard.json, which the beacon writes VERBATIM (so the body is
+// the whole file: SDK format, printable ASCII, cut to CE's measured widths).
+// The current player's last-played open board, or an empty list. READ-ONLY.
+router.get('/witness/menu-board', witnessIngestLimiter, requireWitnessDevice('GET /api/witness/menu-board'), async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+        const auth = res.locals.witnessDevice as WitnessDeviceAuth;
+        const { CabinetMenuBoardService } = await import('../../services/CabinetMenuBoardService.js');
+        const { menuBoardJson } = await import('../../utils/cabinetMenuBoard.js');
+        const rows = await CabinetMenuBoardService.forDevice(auth.deviceId);
+        res.type('application/json').send(menuBoardJson(rows));
+    } catch {
+        logError('API Error (GET /api/witness/menu-board)');
+        res.status(500).json({ ok: false });
+    }
+});
+
 // Device: W132.2 - the pair screen an UNPAIRED cabinet shows (it has no token,
 // so these two are public, rate-limited per IP). The code must be one the tile
 // can show (6 characters of its pairing alphabet) or 400; the picture carries
