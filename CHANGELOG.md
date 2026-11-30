@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.296.1] - 2026-11-29 - Zen's Tomb Raider off the VPX original "Tomb Raider"
+
+### Fixed
+- **The Steam Pinball sync no longer puts Zen's Tomb Raider on the VPS "Tomb Raider" (Original, 2025), an unrelated VPX table** (owner 2026-11-29: "It's only a VPX original"). Steam lists "Pinball FX - Tomb Raider Pinball" (app 3749300) as one DLC; uncurated, it read as a single table "Tomb Raider Pinball", and the "X" vs "X Pinball" suffix match landed it on the VPX row with `fx`, Steam's header art and the Steam store link. It is a two-table pack, so it is now curated in `PACK_CONTENTS` as "Adventures of Lara Croft" + "Secrets of Croft Manor", like its FX VR twin (4834390), and reaches the AtGames rows through their dedup aliases.
+- Production: the VPX row was put back by hand (platforms `vpx`, VPS link, Steam header and `steam-pinball` source removed; snapshot `pre-tomb-raider-steam-20261130T040138.db`).
+
 ## [2.296.0] - 2026-11-29 - Pause for practice and one-table Start attempts from the cabinet, ready for the next cabinet update
 
 ### Added

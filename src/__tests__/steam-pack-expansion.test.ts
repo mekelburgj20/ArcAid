@@ -235,3 +235,10 @@ describe('cleanTableName — the " Table" suffix from single-DLC names', () => {
         expect(cleanTableName('Table')).toBe('Table');
     });
 });
+
+describe('Pinball FX - Tomb Raider Pinball (v2.296.1)', () => {
+    it('is curated as its two tables, like its FX VR twin, never as one "Tomb Raider Pinball"', () => {
+        expect(PACK_CONTENTS[3749300]).toEqual(['Adventures of Lara Croft', 'Secrets of Croft Manor']);
+        expect(PACK_CONTENTS[3749300]).toEqual(PACK_CONTENTS[4834390]);
+    });
+});

@@ -445,6 +445,15 @@ export const PACK_CONTENTS: Record<number, string[]> = {
         'BANZAI RUN',
         'EARTHSHAKER',
     ],
+    // Pinball FX - Tomb Raider Pinball (v2.296.1) — a TWO-table pack, as its
+    // FX VR twin (4834390) is. Uncurated it read as one table "Tomb Raider
+    // Pinball", and the "X" vs "X Pinball" suffix match put Zen's FX on the
+    // VPS "Tomb Raider" (an unrelated VPX original, 2025). These names reach
+    // the AtGames rows through their dedup aliases.
+    3749300: [
+        'Adventures of Lara Croft',
+        'Secrets of Croft Manor',
+    ],
     // Pinball FX - Williams™ Pinball Volume 9
     3913690: [
         'TAXI',
