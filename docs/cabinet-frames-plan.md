@@ -200,6 +200,33 @@ the code. Rate-limit per IP.
 - Released as 1.2.0 through the signed self-update (witness.md), after the
   owner tests an unsigned build from the stick.
 
+## The launcher menu (W132.5, tested 2026-11-29 on the owner's 4KP, firmware 6.1.20)
+
+While the Witness tile is only HIGHLIGHTED in External Apps, CE draws
+`external/arcaid-witness/data/leaderboard.json` (SDK format: `version`,
+`scores[]` of `name`, `score`, optional `accountName`, `createdAt`) on the
+backglass under its own fixed "HIGH SCORE / LOCAL LEADERBOARD" heading, and the
+DMD shows the XML `<description>`. CE reads the file on selection and on an
+External Apps refresh, never by polling. Two test rounds (Table Manager upload)
+showed:
+
+- **CE sorts by score, highest first**, whatever the file's order; 10 rows,
+  ranks 1-10, rows 1 / 2 / 3 in gold / white / orange; an intro animation
+  shows two staggered columns, then one column.
+- **Nothing is cut:** a long name runs under the score. The name fits by WIDTH:
+  about 10 average capitals beside a 7-digit score (`ABCDEFGHIJ`,
+  `NO ACCOUNT`), 16 narrow `I`s, but only about 8 `W`s or lower-case `m`s,
+  and fewer beside a long score (`BIG SCORE` hits 1,234,567,890).
+- **Scores get thousands commas;** 10 digits fit but eat into the name.
+- **`accountName` is a small right-aligned line under the score**, case kept;
+  about 12-14 characters fit (`Weekly Grind`, `ACCOUNT 14 XXX`), longer runs
+  left under the name. Empty or missing = no line (no "PLAYER" fallback).
+- `createdAt` is never shown.
+
+So the list suits ONE board, honestly scored (CE re-sorts, so rows from several
+tables would interleave): names cut to about 10 characters, `accountName` a
+short context of 12 characters or fewer. What board it shows is W132.8.
+
 ## Order of work
 
 1. W132.2 server and W132.3 web in parallel (the contract above), merged
@@ -213,4 +240,4 @@ the code. Rate-limit per IP.
 
 - Drawing anything while a table is being played (the table owns the screens).
 - Avatars in pictures (remote Discord URLs; later).
-- The launcher-menu research (W132.5).
+- Writing the launcher-menu list (W132.8; findings above, W132.5).
