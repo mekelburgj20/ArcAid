@@ -7,7 +7,7 @@
  * CE draws it in its own fixed style and never cuts a line: a long name runs
  * under the score, a long `accountName` runs left under the name. So every
  * line is cut here, by an estimate of its WIDTH in CE's font, measured on the
- * owner's 4KP (firmware 6.1.20, 2026-11-29): about 10 ordinary capitals beside
+ * owner's 4KP (firmware 6.1.30, 2026-11-29): about 10 ordinary capitals beside
  * a 7-digit score, about 8 W or M, 16 narrow I; fewer beside a longer score;
  * about 12 capitals in the small line under the score. Cut, never an ellipsis.
  */

@@ -200,7 +200,7 @@ the code. Rate-limit per IP.
 - Released as 1.2.0 through the signed self-update (witness.md), after the
   owner tests an unsigned build from the stick.
 
-## The launcher menu (W132.5, tested 2026-11-29 on the owner's 4KP, firmware 6.1.20)
+## The launcher menu (W132.5, tested 2026-11-29 on the owner's 4KP, firmware 6.1.30)
 
 While the Witness tile is only HIGHLIGHTED in External Apps, CE draws
 `external/arcaid-witness/data/leaderboard.json` (SDK format: `version`,
