@@ -292,6 +292,13 @@ export type DeviceAttemptsLeft = {
     practice: boolean;
     /** W126 — practice games left (null = unlimited, or practice is not on). */
     practiceLeft: number | null;
+    /**
+     * W126.3 — Pause would be accepted now: practice offered, not paused, Start
+     * attempts not owed, attempts and practice games left. The same checks as
+     * `pauseForPlayer` (entry and open-ness hold already: these are the
+     * device's open limited games). The tile's per-table menu reads it.
+     */
+    canPause: boolean;
 };
 
 function cleanKey(key: string | null | undefined): string {
@@ -880,6 +887,8 @@ export class AttemptService {
      */
     static async pauseForPlayer(input: {
         roomId: string; tournamentId: string; gameId: string; userId: string; nowSec?: number;
+        /** W126.3 - where the press came from: the web (default) or the cabinet tile. */
+        source?: 'web' | 'device';
     }): Promise<
         | { ok: true; practice: PracticeState }
         | {
@@ -919,8 +928,8 @@ export class AttemptService {
         const now = input.nowSec ?? Math.floor(Date.now() / 1000);
         const inserted = await db.run(
             `INSERT OR IGNORE INTO attempt_pauses (game_id, canonical_user_id, tournament_id, paused_ts, source)
-             VALUES (?, ?, ?, ?, 'web')`,
-            input.gameId, canonical, input.tournamentId, now,
+             VALUES (?, ?, ?, ?, ?)`,
+            input.gameId, canonical, input.tournamentId, now, input.source === 'device' ? 'device' : 'web',
         );
         if (inserted.changes === 1) {
             void ActivityLogService.record({
@@ -1150,16 +1159,20 @@ export class AttemptService {
             AttemptService.startsFor(input.canonicalUserId, ids),
             AttemptService.practiceStateFor(input.canonicalUserId, games),
         ]);
-        return games.map(g => ({
-            gameId: g.gameId, gameName: g.gameName, tournamentId: g.tournamentId, limit: g.limit,
-            used: used[g.gameId] ?? 0,
-            left: Math.max(0, g.limit - (used[g.gameId] ?? 0)),
+        return games.map(g => {
+            const p = practice[g.gameId]!;
+            const left = Math.max(0, g.limit - (used[g.gameId] ?? 0));
             // W38 — a table that needs Start attempts and has none reads NOT STARTED.
-            notStarted: g.requireStart && starts[g.gameId] == null,
-            // W126 — the pause is open: the next play here is practice.
-            practice: practice[g.gameId]!.paused,
-            practiceLeft: practice[g.gameId]!.paused ? practice[g.gameId]!.left : null,
-        }));
+            const notStarted = g.requireStart && starts[g.gameId] == null;
+            return {
+                gameId: g.gameId, gameName: g.gameName, tournamentId: g.tournamentId, limit: g.limit,
+                used: used[g.gameId] ?? 0, left, notStarted,
+                // W126 — the pause is open: the next play here is practice.
+                practice: p.paused,
+                practiceLeft: p.paused ? p.left : null,
+                canPause: p.offered && !p.paused && !notStarted && left > 0 && p.left !== 0,
+            };
+        });
     }
 
     /** The runner's list, newest first, names resolved (never a raw id). */

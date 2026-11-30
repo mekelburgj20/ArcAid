@@ -68,6 +68,8 @@ interface TileCard {
     table: string | null;
     closes: number | null;
     attempts: string | null;
+    /** W126.3 - "start", "pause", "resume", comma-joined; "" for none. */
+    can: string;
     gameId: string;
     tournamentId: string | null;
 }
@@ -267,6 +269,9 @@ export class WitnessTileService {
                     closes: g.endsTs ?? g.nextRotationTs,
                     // W126 — a paused table reads `practice`: the next play there uses no attempt.
                     attempts: a ? (a.notStarted ? 'press start' : a.practice ? 'practice' : `${a.left} of ${a.limit} left`) : null,
+                    // W126.3 - what this player may press on this table from the tile now.
+                    can: a ? [a.notStarted ? 'start' : null, a.canPause ? 'pause' : null, a.practice ? 'resume' : null]
+                        .filter((x): x is string => !!x).join(',') : '',
                     gameId: g.gameId,
                     tournamentId: g.tournamentId,
                 };
@@ -279,6 +284,10 @@ export class WitnessTileService {
                 if (card.table) out[`open${n}Table`] = card.table;
                 if (card.closes != null) out[`open${n}Closes`] = String(card.closes);
                 if (card.attempts) out[`open${n}Attempts`] = card.attempts;
+                // W126.3 (cabinet 1.3.0): the table's id, for the per-table presses
+                // (`/witness/attempt-start|pause|resume?game=`), and what may be pressed.
+                out[`open${n}Game`] = card.gameId;
+                if (card.can) out[`open${n}Can`] = card.can;
             });
             if (attempts.some(a => a.notStarted)) out.needsStart = '1';
             return out;

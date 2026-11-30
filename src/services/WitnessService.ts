@@ -1222,6 +1222,8 @@ export class WitnessService {
         player?: unknown;
         /** W131.2 - `clock_offset` (raw). */
         clockOffset?: unknown;
+        /** W126.3 - one table by its game id (the tile's per-table menu); beats a table name. */
+        gameId?: string | null;
     }): Promise<{
         canonicalUserId: string;
         status: 'started' | 'nothing_to_start' | 'no_match';
@@ -1259,7 +1261,17 @@ export class WitnessService {
         const tableName = (input.tableName || '').trim();
         const named = !!(tableName || (input.rom || '').trim() || (input.slug || '').trim() || input.evidence?.vpsGame);
         let chosen = open;
-        if (named) {
+        if (input.gameId) {
+            // W126.3 - the tile names the table it showed: only that one, and only
+            // while it is still one this device may start.
+            chosen = open.filter(g => g.gameId === input.gameId);
+            if (chosen.length === 0) {
+                return {
+                    canonicalUserId, status: 'no_match', started: [],
+                    reason: 'that table does not need Start attempts now',
+                };
+            }
+        } else if (named) {
             const label = tableName || input.rom || input.slug || input.evidence?.vpsGame || '';
             // The score call's own matching, at the press moment (a play
             // started now is what this press is for).
@@ -1306,6 +1318,74 @@ export class WitnessService {
             );
         }
         return { canonicalUserId, status: 'started', started };
+    }
+
+    /**
+     * W126.3 (ADR 0043 amendment, owner 2026-11-29) - the cabinet tile's PAUSE
+     * FOR PRACTICE / RESUME ATTEMPTS on one table, for whoever is playing now.
+     * The press is the web's own (`AttemptService.pauseForPlayer` /
+     * `resumeForPlayer`): the SERVER's clock at the press, never a device
+     * time, and every refusal the web gives. Pause takes only a table among
+     * this device's open limited games for that player (the ingest's filters);
+     * Resume is never refused for a table that has closed (it only ends the
+     * player's own open pause). Null for a bad token (bare 401).
+     */
+    static async practicePressFromDevice(input: {
+        atgamesUniqueId: string;
+        token: string;
+        action: 'pause' | 'resume';
+        gameId: string;
+        player?: unknown;
+        clockOffset?: unknown;
+        playDevice?: import('./VpxScoreIngestService.js').PlayDevice | null;
+        nowSec?: number;
+    }): Promise<{
+        canonicalUserId: string;
+        status: 'paused' | 'resumed' | 'refused';
+        code?: string;
+        reason?: string;
+        practiceLeft?: number | null;
+    } | null> {
+        const deviceId = (input.atgamesUniqueId || '').trim();
+        if (!deviceId || !input.token) return null;
+        const auth = await WitnessService.authenticateDevice(deviceId, input.token);
+        if (!auth) return null;
+        const canonicalUserId = (await WitnessService.attribute(deviceId, auth, { slot: input.player, clockOffset: input.clockOffset })).userId;
+        const nowSec = input.nowSec ?? Math.floor(Date.now() / 1000);
+        await WitnessService.touchDevice(deviceId);
+
+        const { AttemptService } = await import('./AttemptService.js');
+        const db = await getDatabase();
+        const row = await db.get<{ tournament_id: string; game_room_id: string | null }>(
+            `SELECT g.tournament_id, t.game_room_id FROM games g JOIN tournaments t ON t.id = g.tournament_id WHERE g.id = ?`,
+            input.gameId,
+        );
+        const refused = (code: string, reason: string) => ({ canonicalUserId, status: 'refused' as const, code, reason });
+        if (!row || !row.game_room_id) return refused('NOT_FOUND', 'That table is not one you can pause here');
+
+        if (input.action === 'resume') {
+            const r = await AttemptService.resumeForPlayer({
+                roomId: row.game_room_id, tournamentId: row.tournament_id, gameId: input.gameId, userId: canonicalUserId, nowSec,
+            });
+            if (!r.ok) return refused(r.code, r.message);
+            return { canonicalUserId, status: 'resumed' };
+        }
+
+        const { VpxScoreIngestService } = await import('./VpxScoreIngestService.js');
+        const target = await WitnessService.getDeviceTarget(deviceId, canonicalUserId);
+        const open = await VpxScoreIngestService.openLimitedGames({
+            canonicalUserId, target, deviceType: auth.device_type, playDevice: input.playDevice, nowTs: nowSec,
+        });
+        if (!open.some(g => g.gameId === input.gameId)) {
+            return refused('NOT_OPEN', 'That table is not open for this cabinet now');
+        }
+        const r = await AttemptService.pauseForPlayer({
+            roomId: row.game_room_id, tournamentId: row.tournament_id, gameId: input.gameId,
+            userId: canonicalUserId, nowSec, source: 'device',
+        });
+        if (!r.ok) return refused(r.code, r.message);
+        logInfo(`Witness attempt-pause: ${canonicalUserId} paused game ${input.gameId} from device`);
+        return { canonicalUserId, status: 'paused', practiceLeft: r.practice.left };
     }
 
     /**

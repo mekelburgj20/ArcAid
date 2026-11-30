@@ -139,4 +139,14 @@ in another tournament (the same table, not paused there) is answered as that att
   reinstatable only as an over-limit row).
 - **Castcade shows nothing at the start of a practice game until it reads the `practice` field** (W126.1);
   it shows the refusal's reason at the score.
-- Not built: a device-side press (W126.3), a host pause for everyone, a host ending a player's pause.
+- Not built: a host pause for everyone, a host ending a player's pause.
+
+## Amendment 2026-11-29: the cabinet tile presses too (W126.3)
+
+The owner asked for PAUSE FOR PRACTICE on the Arcaid Witness cabinet tile, beside START ATTEMPTS, and for
+Start attempts to name one table instead of pressing every table at once. A press from the tile is the
+web's press (`pauseForPlayer` / `resumeForPlayer`, `source = 'device'`): the pause still starts at the
+SERVER's clock when the press arrives, never a device time, so the forward-only rule and its loophole
+closure above are unchanged. Pause from a cabinet takes only a table among that device's open limited
+games for whoever is playing on it now; Resume is never refused. Server 2.296.0, cabinet 1.3.0: the
+cabinet half of W126.3 (Castcade's press is still to come).

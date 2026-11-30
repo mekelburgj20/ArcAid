@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.296.0] - 2026-11-29 - Pause for practice and one-table Start attempts from the cabinet, ready for the next cabinet update
+
+### Added
+- **The cabinet tile can pause and resume a player's attempts, and start attempts on one table (W126.3, owner 2026-11-29, ADR 0043 amendment).** New device routes `GET /api/witness/attempt-pause` and `/attempt-resume` (`game=<id>`, device auth, for whoever is playing on the cabinet) are the web's own Pause and Resume (`pauseForPlayer` / `resumeForPlayer`, now recording `source = 'device'`): the pause still starts at the server's clock, Pause takes only a table open to that cabinet, Resume is never refused. `/witness/attempt-start` takes `game=<id>` to start one table instead of all of them. The tile read names each open table (`open<N>Game`) and what may be pressed on it now (`open<N>Can`: start, pause, resume; `DeviceAttemptsLeft.canPause` repeats Pause's own checks). Nothing changes for players until cabinet 1.3.0 ships with the next update.
+
 ## [2.295.0] - 2026-11-29 - The launcher menu's list, ready for the next cabinet update
 
 ### Added
