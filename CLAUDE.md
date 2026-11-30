@@ -106,7 +106,7 @@ Each line is the rule; the named rule file has the detail and the why.
 | 2026-11-19 | No map workaround on players' cabinets: map fixes go upstream (tomlogic → LU package); a table not fixed in time is swapped | ADR 0041, `witness.md` |
 | 2026-11-22 | Shared UI parts wear Arcaid's own look, never a library default; base-ui and Sonner carry behaviour only | ADR 0042, `admin-ui.md` |
 | 2026-11-23 | The room name in the nav is one standard Arcaid button (it switches rooms), never a per-room Title Style or the pixel font | `docs/style-guide-plan.md` decision 7, `admin-ui.md` |
-| 2026-11-24 | Practice mode: each player pauses their own attempts; the allowance is per table for its whole run and ends the pause when used up; off by default; no host "count this practice play" | ADR 0043, `attempts.md` |
+| 2026-11-24 | Practice mode: each player pauses their own attempts (on the web or, owner 2026-11-29, the cabinet tile); the allowance is per table for its whole run and ends the pause when used up; off by default; no host "count this practice play" | ADR 0043, `attempts.md` |
 | 2026-11-27 | Global Standings: Arcaid Points = 100 × (N − r + 1) ÷ max(N, 10), best 20 cards; All scores / Witness only (flagged = no Witness-only points, counts in All; photos never promote); appeals need Witness logs; country + state only, birth decade only (no year stored); no teams | ADR 0044, `docs/global-standings-plan.md` (B32) |
 | 2026-11-28 | Cabinet Witness semver: unreleased work rides one next version, iterations are build numbers, only the approved build is uploaded | ADR 0047, `witness.md` |
 | ADR 0018 | Personal rooms were REJECTED; Throwdowns are room-less | `events.md` |

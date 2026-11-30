@@ -225,7 +225,9 @@ showed:
 
 So the list suits ONE board, honestly scored (CE re-sorts, so rows from several
 tables would interleave): names cut to about 10 characters, `accountName` a
-short context of 12 characters or fewer. What board it shows is W132.8.
+short context of 12 characters or fewer. It shows the current
+player's last-played open board (owner 2026-11-29; W132.8, server 2.295.0,
+cabinet 1.3.0).
 
 ## Order of work
 
@@ -240,4 +242,4 @@ short context of 12 characters or fewer. What board it shows is W132.8.
 
 - Drawing anything while a table is being played (the table owns the screens).
 - Avatars in pictures (remote Discord URLs; later).
-- Writing the launcher-menu list (W132.8; findings above, W132.5).
+- Several boards in the launcher-menu list at once (CE re-sorts the rows).
