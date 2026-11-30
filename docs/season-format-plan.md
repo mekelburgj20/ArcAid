@@ -206,6 +206,8 @@ is `UPDATE … WHERE status = <expected>` acted on only when `changes === 1`.
   channel ("No candidates prepared for the week N poll — it opens tomorrow"). Idempotent via a
   `season_polls` row with `status='draft'` and zero candidates created by the reminder itself
   (the admin fills it in). No DM.
+  **Superseded 2026-11-29 (A49, v2.293.0, ADR 0026 amendment):** the alert is a DM to the room's admins,
+  a day before and again if the open time passes with no tables; no channel post, no placeholder draft.
 
 ### 5.3 Discord side — REST, no gateway intent
 
@@ -383,7 +385,7 @@ other methods).
 - Vote mirror latency is up to one minute (REST read per tick). Gateway events are a later upgrade.
 - No per-player "you voted" notification. The link is the notification.
 - `season_ranking_group_id` is a pseudo-FK like the other ALTER-added references.
-- The reminder posts to the channel, not as a DM — admins read the channel anyway.
+- The reminder posts to the channel, not as a DM — admins read the channel anyway. (Superseded by A49, v2.293.0: DM to the room's admins.)
 
 ## 12. Implementation notes (Slice A, 2026-10-17)
 
