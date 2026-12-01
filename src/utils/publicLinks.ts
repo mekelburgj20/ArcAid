@@ -25,9 +25,13 @@ export function roomUrl(slug: string): string {
 /**
  * A room's game page (`/:slug/games/:name` - the FE route keys on the game
  * NAME, URL-encoded so spaces and punctuation like "WHO dunnit?" survive).
+ * `encodeURIComponent` leaves `! ' ( ) *` alone, and Discord ends a link before
+ * trailing punctuation, so "Viper Night Drivin'" linked to "...Drivin" (E25).
  */
 export function gamePageUrl(slug: string, gameName: string): string {
-    return `${publicBaseUrl()}/${slug}/games/${encodeURIComponent(gameName)}`;
+    const name = encodeURIComponent(gameName)
+        .replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+    return `${publicBaseUrl()}/${slug}/games/${name}`;
 }
 
 /**

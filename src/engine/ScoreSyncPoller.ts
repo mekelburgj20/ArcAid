@@ -542,7 +542,7 @@ export class ScoreSyncPoller {
                     if (localGame.tournament_id && localGame.game_room_id) {
                         try {
                             const { ScoreHistoryService } = await import('../services/ScoreHistoryService.js');
-                            await ScoreHistoryService.log({
+                            const historyId = await ScoreHistoryService.log({
                                 gameName: localGame.name,
                                 gameRoomId: localGame.game_room_id,
                                 gameId: localGame.id,
@@ -562,7 +562,7 @@ export class ScoreSyncPoller {
                                     .then(({ LobbyFeedGenerator }) => LobbyFeedGenerator.onScoreSubmitted({
                                         gameRoomId: localGame.game_room_id, gameName: localGame.name,
                                         username: resolvedName, score: scoreValue,
-                                        discordUserId, source: 'sync',
+                                        discordUserId, source: 'sync', historyId,
                                     }))
                                     .catch(() => {}),
                             );

@@ -977,6 +977,7 @@ export class VpxScoreIngestService {
                         score,
                         discordUserId: input.canonicalUserId,
                         source: 'vpx',
+                        historyId: id,
                         tournamentId: target.tournament_id ?? null,
                     }))
                     .catch(() => {}),
