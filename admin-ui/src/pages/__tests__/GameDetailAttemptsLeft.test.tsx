@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import GameDetail from '../GameDetail';
 import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
@@ -104,6 +104,20 @@ describe('GameDetail — attempts left (W81)', () => {
     expect(players).toEqual(['Abe 0 left', 'Mox 4 left']);
     expect(strip.textContent).not.toMatch(/\d{17,}/);
     expect(strip.textContent).not.toMatch(/Bee|TomatoGrass/);
+  });
+
+  it('B35: the counts are read again with the scores, and a player who only pressed Start attempts has them all left', async () => {
+    const integrity = { ...INTEGRITY, attempts: { 'g-mb': { 'disc-bee': 2, 'disc-tom': 5, 'disc-mox': 0 } as Record<string, number> } };
+    stubFetch(integrity);
+    renderPage();
+    const strip = await screen.findByTestId('attempts-off-board');
+    expect(strip).toHaveTextContent('Mox 5 left');
+
+    integrity.attempts = { 'g-mb': { 'disc-bee': 3, 'disc-tom': 5, 'disc-mox': 1 } };
+    // Returning to the tab runs the page's own "a score changed" refresh.
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(screen.getAllByTestId('attempts-used')[0]).toHaveTextContent('3 of 5 attempts · 2 left'));
+    expect(screen.getByTestId('attempts-off-board')).toHaveTextContent('Mox 4 left');
   });
 
   it('hides the strip when every player with attempts is on the board', async () => {

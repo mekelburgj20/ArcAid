@@ -596,6 +596,34 @@ describe('witness routes on a limited tournament', () => {
         expect(res.body.attempts).toEqual({ [gameId]: { [USER]: 1, [NAMELESS]: 1 } });
         expect(res.body.attemptPlayers).toEqual({ [USER]: 'Mox' });
     });
+
+    it('B35: the public integrity read lists a player who pressed Start attempts with 0 used, and never resets a used count', async () => {
+        const { tournamentId, gameId } = await createLimitedGame(roomId, 5);
+        const db = await getDatabase();
+        const now = Math.floor(Date.now() / 1000);
+        const PRESSED = '987654321098765432';
+        await db.run(`INSERT OR REPLACE INTO user_profiles (discord_user_id, display_name) VALUES (?, 'Mox')`, PRESSED);
+        for (const who of [USER, PRESSED]) {
+            await AttemptService.startAttempts({ tournamentId, gameId, canonicalUserId: who, source: 'web', nowSec: now });
+        }
+        await db.run(
+            `INSERT INTO attempts (tournament_id, game_id, game_room_id, canonical_user_id, device_id, attempt_key,
+                                   attempt_no, status, started_ts, late)
+             VALUES (?, ?, ?, ?, 'd1', 'k1', 1, 'counted', ?, 0)`,
+            tournamentId, gameId, roomId, USER, now,
+        );
+        const read = () => request(app).get(`/api/rooms/${roomId}/tournaments/${tournamentId}/integrity`);
+
+        // Leftover presses mean nothing once the host turns the setting off.
+        expect((await read()).body.attempts).toEqual({ [gameId]: { [USER]: 1 } });
+
+        await db.run('UPDATE tournaments SET require_attempt_start = 1 WHERE id = ?', tournamentId);
+        const res = await read();
+        expect(res.body.attempts).toEqual({ [gameId]: { [USER]: 1, [PRESSED]: 0 } });
+        expect(res.body.attemptPlayers[PRESSED]).toBe('Mox');
+        // The count every other surface reads is untouched.
+        expect(await AttemptService.usedByGame(tournamentId)).toEqual({ [gameId]: { [USER]: 1 } });
+    });
 });
 
 describe('W38 (ADR 0033 §3–4): plays that straddle the window, and "Start attempts"', () => {
