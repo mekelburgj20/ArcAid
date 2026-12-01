@@ -4,7 +4,7 @@ import path from 'path';
 import zlib from 'zlib';
 import { getDatabase } from '../database/database.js';
 import { logWarn } from '../utils/logger.js';
-import { compareVersions, isReleaseVersion } from '../utils/witnessVersion.js';
+import { compareReleases, isReleaseVersion, type ReleaseId } from '../utils/witnessVersion.js';
 import { WitnessReleaseService, type Release } from './WitnessReleaseService.js';
 
 /**
@@ -135,13 +135,13 @@ export class WitnessKitService {
     /** The kit's release: the highest `stable` release, or null. Never `beta` or `draft`. */
     static async kitRelease(): Promise<Release | null> {
         const db = await getDatabase();
-        const rows = await db.all<Array<{ version: string }>>(
-            `SELECT version FROM witness_app_releases WHERE channel = 'stable'`,
+        const rows = await db.all<ReleaseId[]>(
+            `SELECT version, build FROM witness_app_releases WHERE channel = 'stable'`,
         );
-        let best: string | null = null;
+        let best: ReleaseId | null = null;
         for (const r of rows) {
             if (!isReleaseVersion(r.version)) continue;
-            if (best === null || compareVersions(r.version, best) > 0) best = r.version;
+            if (best === null || compareReleases(r, best) > 0) best = r;
         }
         return best ? WitnessReleaseService.get(best) : null;
     }
@@ -151,8 +151,8 @@ export class WitnessKitService {
      * stable, its ELF missing or not the stored bytes, or a static file
      * missing). Cached in memory per version + SHA-256.
      */
-    static async buildKit(version: string): Promise<Buffer | null> {
-        const release = await WitnessReleaseService.get(version);
+    static async buildKit(id: ReleaseId): Promise<Buffer | null> {
+        const release = await WitnessReleaseService.get(id);
         if (!release || release.channel !== 'stable') return null;
         const key = `${release.version}:${release.sha256}`;
         if (WitnessKitService.cache?.key === key) return WitnessKitService.cache.zip;
@@ -183,7 +183,7 @@ export class WitnessKitService {
     static async current(): Promise<{ release: Release; zip: Buffer } | null> {
         const release = await WitnessKitService.kitRelease();
         if (!release) return null;
-        const zip = await WitnessKitService.buildKit(release.version);
+        const zip = await WitnessKitService.buildKit(release);
         return zip ? { release, zip } : null;
     }
 

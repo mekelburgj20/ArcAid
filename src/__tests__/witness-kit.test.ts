@@ -191,9 +191,9 @@ describe('the kit zip (W103)', () => {
         await seedRelease('9.9.9', 'draft');
         expect((await kitInfo()).body.version).toBe('1.0.10');
         expect((await kitDownload()).headers['content-disposition']).toContain('arcaid-witness-kit-v1.0.10.zip');
-        expect(await WitnessKitService.buildKit('1.2.0')).toBeNull();
-        expect(await WitnessKitService.buildKit('9.9.9')).toBeNull();
-        expect(await WitnessKitService.buildKit('../1.0.10')).toBeNull();
+        expect(await WitnessKitService.buildKit({ version: '1.2.0', build: 0 })).toBeNull();
+        expect(await WitnessKitService.buildKit({ version: '9.9.9', build: 0 })).toBeNull();
+        expect(await WitnessKitService.buildKit({ version: '../1.0.10', build: 0 })).toBeNull();
     });
 
     it('no stable release: not available, and the download is 404', async () => {
@@ -236,9 +236,9 @@ describe('the kit zip (W103)', () => {
 
     it('caches the built zip per version, and a new stable release replaces it', async () => {
         await seedRelease('1.1.1', 'stable');
-        const first = await WitnessKitService.buildKit('1.1.1');
+        const first = await WitnessKitService.buildKit({ version: '1.1.1', build: 0 });
         expect(first).not.toBeNull();
-        expect(await WitnessKitService.buildKit('1.1.1')).toBe(first);
+        expect(await WitnessKitService.buildKit({ version: '1.1.1', build: 0 })).toBe(first);
         await seedRelease('1.1.2', 'stable');
         const kit = await WitnessKitService.current();
         expect(kit!.release.version).toBe('1.1.2');

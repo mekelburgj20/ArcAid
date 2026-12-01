@@ -6,11 +6,14 @@ import { api, ApiError, getToken } from '../lib/api';
  * to send to Arcaid support, then the signed Arcaid Witness cabinet
  * builds the server can offer, which channel each is on, and how many
  * cabinets run each version. A new release starts as Draft (offered to nobody).
+ * W134 (ADR 0049): a release is a version and a build, both read from the file
+ * by the server. Test builds takes any number of builds of a version; Everyone
+ * takes one, for good. Build 0 = uploaded before releases had builds.
  */
 
 type Channel = 'draft' | 'beta' | 'stable';
 type Release = {
-  version: string; channel: Channel; size: number; sha256: string;
+  version: string; build: number; channel: Channel; size: number; sha256: string;
   notes: string | null; uploadedAt: string;
 };
 type SharedLog = {
@@ -19,16 +22,17 @@ type SharedLog = {
 };
 type ReleasesResponse = {
   releases: Release[];
-  devicesByVersion: { version: string; count: number }[];
+  devicesByVersion: { version: string; build?: number | null; count: number }[];
 };
 
 const CHANNEL_LABEL: Record<Channel, string> = { draft: 'Draft', beta: 'Test builds', stable: 'Everyone' };
 
 const UPLOAD_ERRORS: Record<string, string> = {
-  VERSION_INVALID: 'The version must be dotted numbers such as 1.1.0.',
-  VERSION_EXISTS: 'That version is already uploaded. Delete it first or pick a new version.',
+  VERSION_EXISTS: 'That build is already uploaded.',
   NOT_ELF: 'That file is not an ELF program.',
-  SIGNATURE_INVALID: 'The signature does not match this file and version. Sign the build again.',
+  BUILD_ID_MISSING: 'That file does not say which version and build it is. Builds from 1.4.0 do.',
+  BUILD_ID_MULTIPLE: 'That file names its version and build more than once, so it cannot be released.',
+  SIGNATURE_INVALID: 'The signatures do not match this file. Sign the build again and paste both lines (AW1 and AW2).',
   TOO_LARGE: 'That file is larger than 16 MB.',
 };
 
@@ -42,6 +46,11 @@ function cmpVersion(a: string, b: string): number {
   return 0;
 }
 
+/** "1.4.0 build 2"; a release from before builds is just its version. */
+function label(r: { version: string; build?: number | null }): string {
+  return r.build ? `${r.version} build ${r.build}` : r.version;
+}
+
 function formatSize(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(2)} MB` : `${Math.round(bytes / 1024)} KB`;
 }
@@ -50,7 +59,6 @@ export default function SuperAdminWitnessReleases() {
   const [data, setData] = useState<ReleasesResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [version, setVersion] = useState('');
   const [sig, setSig] = useState('');
   const [notes, setNotes] = useState('');
   const [uploading, setUploading] = useState(false);
@@ -131,9 +139,11 @@ export default function SuperAdminWitnessReleases() {
 
   const changeChannel = async (r: Release, channel: Channel) => {
     if (channel === r.channel) return;
-    if (channel === 'stable' && !window.confirm(`Offer ${r.version} to every cabinet with automatic updates on?`)) return;
+    if (channel === 'stable' && !window.confirm(
+      `Offer ${label(r)} to every cabinet with automatic updates on?${r.build ? ` No other build of ${r.version} can be released after this.` : ''}`,
+    )) return;
     try {
-      await api.patch(`/admin/witness/releases/${encodeURIComponent(r.version)}`, { channel });
+      await api.patch(`/admin/witness/releases/${encodeURIComponent(r.version)}/${r.build}`, { channel });
       await load();
     } catch (err) {
       setError((err as Error).message);
@@ -141,9 +151,9 @@ export default function SuperAdminWitnessReleases() {
   };
 
   const remove = async (r: Release) => {
-    if (!window.confirm(`Delete release ${r.version}? Its file is removed from the server.`)) return;
+    if (!window.confirm(`Delete release ${label(r)}? Its file is removed from the server.`)) return;
     try {
-      await api.delete(`/admin/witness/releases/${encodeURIComponent(r.version)}`);
+      await api.delete(`/admin/witness/releases/${encodeURIComponent(r.version)}/${r.build}`);
       await load();
     } catch (err) {
       setError((err as Error).message);
@@ -156,12 +166,11 @@ export default function SuperAdminWitnessReleases() {
     setUploading(true); setUploadError(null);
     try {
       const fd = new FormData();
-      fd.append('version', version.trim());
       fd.append('sig', sig.trim());
       if (notes.trim()) fd.append('notes', notes.trim());
       fd.append('file', file);
       await api.upload('/admin/witness/releases', fd);
-      setFile(null); setVersion(''); setSig(''); setNotes('');
+      setFile(null); setSig(''); setNotes('');
       await load();
     } catch (err) {
       const msg = (err as Error).message;
@@ -174,7 +183,7 @@ export default function SuperAdminWitnessReleases() {
     }
   };
 
-  const releases = [...(data?.releases ?? [])].sort((a, b) => cmpVersion(a.version, b.version));
+  const releases = [...(data?.releases ?? [])].sort((a, b) => cmpVersion(a.version, b.version) || b.build - a.build);
   const inputCls = 'bg-raised border border-border rounded px-2 py-1 text-sm text-primary w-full';
 
   return (
@@ -245,6 +254,9 @@ export default function SuperAdminWitnessReleases() {
 
       <h2 className="text-sm font-medium text-primary mb-2">Releases</h2>
 
+      <p className="text-xs text-faint mb-3 max-w-2xl">
+        Test builds goes to every cabinet whose player turned Test builds on, and takes any number of builds of a version. Everyone takes one build of a version, for good: a later fix is the next version.
+      </p>
       <div className="overflow-x-auto mb-8">
         <table className="w-full text-sm text-left">
           <thead>
@@ -260,11 +272,11 @@ export default function SuperAdminWitnessReleases() {
           </thead>
           <tbody>
             {releases.map(r => (
-              <tr key={r.version} className="border-b border-border align-top">
-                <td className="py-2 pr-3 font-mono text-primary">{r.version}</td>
+              <tr key={`${r.version}+${r.build}`} className="border-b border-border align-top">
+                <td className="py-2 pr-3 font-mono text-primary">{label(r)}</td>
                 <td className="py-2 pr-3">
                   <select
-                    aria-label={`Channel for ${r.version}`}
+                    aria-label={`Channel for ${label(r)}`}
                     value={r.channel}
                     onChange={e => void changeChannel(r, e.target.value as Channel)}
                     className="bg-raised border border-border rounded px-2 py-1 text-xs text-primary cursor-pointer"
@@ -281,7 +293,7 @@ export default function SuperAdminWitnessReleases() {
                 <td className="py-2">
                   <button
                     type="button"
-                    aria-label={`Delete ${r.version}`}
+                    aria-label={`Delete ${label(r)}`}
                     onClick={() => void remove(r)}
                     className="px-2 py-1 rounded border border-border text-xs text-muted hover:text-rose-400 hover:border-rose-500/40 cursor-pointer"
                   >
@@ -300,8 +312,8 @@ export default function SuperAdminWitnessReleases() {
       <h2 className="text-sm font-medium text-primary mb-2">Cabinets by version</h2>
       <ul className="mb-8 space-y-1 text-sm text-muted">
         {(data?.devicesByVersion ?? []).map(d => (
-          <li key={d.version || 'none'}>
-            <span className="font-mono text-primary">{d.version || 'never reported'}</span>: {d.count}
+          <li key={`${d.version || 'none'}+${d.build ?? ''}`}>
+            <span className="font-mono text-primary">{d.version ? label(d) : 'never reported'}</span>: {d.count}
           </li>
         ))}
         {data && data.devicesByVersion.length === 0 && <li>No cabinets paired.</li>}
@@ -318,11 +330,7 @@ export default function SuperAdminWitnessReleases() {
           />
         </label>
         <label className="block text-xs text-muted">
-          Version
-          <input value={version} onChange={e => setVersion(e.target.value)} placeholder="1.1.0" className={`${inputCls} mt-1`} />
-        </label>
-        <label className="block text-xs text-muted">
-          Signature (base64)
+          Signatures (both lines: AW1 and AW2)
           <textarea value={sig} onChange={e => setSig(e.target.value)} rows={3} className={`${inputCls} mt-1 font-mono`} />
         </label>
         <label className="block text-xs text-muted">
@@ -332,13 +340,13 @@ export default function SuperAdminWitnessReleases() {
         {uploadError && <p className="text-sm text-rose-400">{uploadError}</p>}
         <button
           type="submit"
-          disabled={uploading || !file || !version.trim() || !sig.trim()}
+          disabled={uploading || !file || !sig.trim()}
           className="px-3 py-1.5 rounded border border-border text-sm text-primary hover:border-neon-cyan/50 cursor-pointer disabled:opacity-50"
         >
           {uploading ? 'Uploading…' : 'Upload release'}
         </button>
         <p className="text-xs text-faint">
-          Sign a build first: npm run witness-release -- sign --elf &lt;path&gt; --version &lt;x.y.z&gt;. A new release starts as Draft and is offered to nobody.
+          Sign a build first: npm run witness-release -- sign --elf &lt;path&gt;. The version and build are read from the file. A new release starts as Draft and is offered to nobody.
         </p>
       </form>
     </div>

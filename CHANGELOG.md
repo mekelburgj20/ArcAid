@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.298.0] - 2026-12-01 - Cabinet test builds go through the update channel
+
+### Added
+- **A cabinet release is a version AND a build (W134, owner 2026-11-30, ADR 0049), so test builds no longer need a USB stick.** Test builds carries any number of builds of a version; Everyone carries one, for good, and never an older one than testers have had (`witness_app_version_marks` remembers it after a release is deleted). The offer compares version, then build for a cabinet that reports its build (`b=`, and `stagedBuild=` beside `staged=`); it gets `updateBuild` beside `update`. Migration 232 rebuilds `witness_app_releases` on `(version, build)` (the releases already there are build 0) and adds the devices' `app_build` / `staged_build`.
+- **The build number comes from the file.** The signing tool and the upload read `AW-BUILD-ID[<version>+<build>]` from the ELF and refuse a file with none, several or another version. A release needs two signatures: AW1 (cabinets up to 1.3.x) and AW2, which covers the build too and is the only one a cabinet from 1.4.0 accepts. The upload form asks for the file and both signature lines, and no longer for a version.
+- **Super Admin -> Witness releases and logs** lists each build on its own row and counts cabinets by version and build. The device card names the build while Test builds is on.
+
+### Changed
+- The admin release addresses are `/api/admin/witness/releases/:version/:build` (PATCH, DELETE).
+
+### Fixed
+- **A build published while a cabinet was fetching an update could make it refuse that version for good.** The record (size, signature) and the download each worked out the release on their own. A cabinet that names no build (up to 1.3.x) now downloads only the build whose record it was given, or gets a 404 and asks again.
+
 ## [2.297.0] - 2026-11-30 - Send scores to: Nowhere
 
 ### Added

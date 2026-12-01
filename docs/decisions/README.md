@@ -79,3 +79,4 @@ You do **not** need an ADR for routine bug fixes, code style preferences, or any
 | 0046 | [The cabinet's backglass and DMD show pictures drawn by arcaid.app](0046-cabinet-frames-drawn-by-arcaid.md) | accepted (built v2.289.0-v2.290.0, cabinet 1.2.0) | 2026-11-28 |
 | 0047 | [Cabinet Witness versions: unreleased work rides one next version, builds tell iterations apart](0047-cabinet-versions-one-minor-per-release.md) | accepted (cabinet 1.2.0) | 2026-11-28 |
 | 0048 | ["Send scores to: Nowhere" is judged by when the game started](0048-send-scores-nowhere.md) | accepted (built v2.297.0) | 2026-11-30 |
+| 0049 | [Cabinet test builds go through the update channel: a release is a version and a build](0049-cabinet-test-builds-by-version-and-build.md) | accepted (server v2.298.0, cabinet 1.4.0); amends 0040 and 0047 | 2026-11-30 |

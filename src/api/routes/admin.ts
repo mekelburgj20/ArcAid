@@ -2689,6 +2689,8 @@ router.post('/signing-keys/:id/retire', async (req, res) => {
 // PC (`npm run witness-release -- sign`). The server verifies the signature
 // with the baked public key before storing anything; a new release is a
 // `draft` (offered to nobody) until it is moved to `beta`, then `stable`.
+// W134 (ADR 0049): a release is a version AND a build, both read out of the
+// file; `sig` is the signing tool's two lines (AW1 and AW2).
 // Which device is offered what is `WitnessReleaseService.offeredRelease`.
 
 /** The ELF upload: memory storage, one file, 16 MiB. Errors in the route's own vocabulary. */
@@ -2810,10 +2812,10 @@ router.get('/witness/releases', async (_req, res) => {
     }
 });
 
-/** POST /api/admin/witness/releases multipart { file, version, sig, notes? } -> 201 { release } (a draft) */
+/** POST /api/admin/witness/releases multipart { file, sig, version?, notes? } -> 201 { release } (a draft) */
 router.post('/witness/releases', readWitnessReleaseUpload, async (req, res) => {
     try {
-        const { WitnessReleaseService, WitnessReleaseError } = await import('../../services/WitnessReleaseService.js');
+        const { releaseLabel, WitnessReleaseService, WitnessReleaseError } = await import('../../services/WitnessReleaseService.js');
         const file = req.file as Express.Multer.File | undefined;
         if (!file) return res.status(400).json({ error: 'A build file is required', code: 'NOT_ELF' });
         const body = (req.body ?? {}) as Record<string, unknown>;
@@ -2829,13 +2831,13 @@ router.post('/witness/releases', readWitnessReleaseUpload, async (req, res) => {
         }
         try {
             await AuditService.log({
-                actor, action: 'witness_release.upload', target_type: 'witness_release', target_id: release.version,
+                actor, action: 'witness_release.upload', target_type: 'witness_release', target_id: releaseLabel(release),
                 details: JSON.stringify({ size: release.size, sha256: release.sha256 }),
                 ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
                 correlation_id: req.correlationId || '',
             });
         } catch {
-            logError(`Witness release ${release.version}: upload not audited`);
+            logError(`Witness release ${releaseLabel(release)}: upload not audited`);
         }
         res.status(201).json({ release });
     } catch (error) {
@@ -2844,14 +2846,16 @@ router.post('/witness/releases', readWitnessReleaseUpload, async (req, res) => {
     }
 });
 
-/** PATCH /api/admin/witness/releases/:version { channel?, notes? } -> { release } */
-router.patch('/witness/releases/:version', async (req, res) => {
+/** PATCH /api/admin/witness/releases/:version/:build { channel?, notes? } -> { release } (build 0 = before builds) */
+router.patch('/witness/releases/:version/:build', async (req, res) => {
     try {
-        const { WitnessReleaseService, WitnessReleaseError } = await import('../../services/WitnessReleaseService.js');
+        const { releaseLabel, WitnessReleaseService, WitnessReleaseError } = await import('../../services/WitnessReleaseService.js');
+        const id = WitnessReleaseService.parseId(req.params.version, req.params.build);
+        if (!id) return res.status(404).json({ error: 'No such release' });
         const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
         let result;
         try {
-            result = await WitnessReleaseService.patch(req.params.version as string, { channel: body.channel, notes: body.notes });
+            result = await WitnessReleaseService.patch(id, { channel: body.channel, notes: body.notes });
         } catch (err) {
             if (err instanceof WitnessReleaseError) return res.status(400).json({ error: err.message, code: err.code });
             throw err;
@@ -2861,15 +2865,15 @@ router.patch('/witness/releases/:version', async (req, res) => {
             try {
                 await AuditService.log({
                     actor: auditActor(req), action: 'witness_release.channel', target_type: 'witness_release',
-                    target_id: result.release.version,
+                    target_id: releaseLabel(result.release),
                     details: JSON.stringify({ from: result.previousChannel, to: result.release.channel }),
                     ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
                     correlation_id: req.correlationId || '',
                 });
             } catch {
-                logError(`Witness release ${result.release.version}: channel change not audited`);
+                logError(`Witness release ${releaseLabel(result.release)}: channel change not audited`);
             }
-            logInfo(`Witness release ${result.release.version}: ${result.previousChannel} -> ${result.release.channel}`);
+            logInfo(`Witness release ${releaseLabel(result.release)}: ${result.previousChannel} -> ${result.release.channel}`);
         }
         res.json({ release: result.release });
     } catch (error) {
@@ -2878,22 +2882,23 @@ router.patch('/witness/releases/:version', async (req, res) => {
     }
 });
 
-/** DELETE /api/admin/witness/releases/:version -> { success: true } (row + file) */
-router.delete('/witness/releases/:version', async (req, res) => {
+/** DELETE /api/admin/witness/releases/:version/:build -> { success: true } (row + file) */
+router.delete('/witness/releases/:version/:build', async (req, res) => {
     try {
-        const { WitnessReleaseService } = await import('../../services/WitnessReleaseService.js');
-        const removed = await WitnessReleaseService.remove(req.params.version as string);
+        const { releaseLabel, WitnessReleaseService } = await import('../../services/WitnessReleaseService.js');
+        const id = WitnessReleaseService.parseId(req.params.version, req.params.build);
+        const removed = id ? await WitnessReleaseService.remove(id) : null;
         if (!removed) return res.status(404).json({ error: 'No such release' });
         try {
             await AuditService.log({
                 actor: auditActor(req), action: 'witness_release.delete', target_type: 'witness_release',
-                target_id: removed.version,
+                target_id: releaseLabel(removed),
                 details: JSON.stringify({ channel: removed.channel, size: removed.size, sha256: removed.sha256 }),
                 ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
                 correlation_id: req.correlationId || '',
             });
         } catch {
-            logError(`Witness release ${removed.version}: delete not audited`);
+            logError(`Witness release ${releaseLabel(removed)}: delete not audited`);
         }
         res.json({ success: true });
     } catch (error) {

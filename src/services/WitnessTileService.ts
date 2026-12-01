@@ -1,7 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { logError } from '../utils/logger.js';
 import { cabinetText } from '../utils/witnessCabinetText.js';
-import { isReleaseVersion } from '../utils/witnessVersion.js';
+import { parseReleaseBuild } from '../utils/witnessVersion.js';
 import type { WitnessDeviceType } from './WitnessService.js';
 
 /**
@@ -117,11 +117,11 @@ export class WitnessTileService {
     /** The whole answer minus `ok`: `now` always, every other field only when it applies. */
     static async build(
         device: TileDevice, rawVersion: unknown,
-        opts: { manual?: unknown } = {}, nowSec: number = Math.floor(Date.now() / 1000),
+        opts: { manual?: unknown; build?: unknown } = {}, nowSec: number = Math.floor(Date.now() / 1000),
     ): Promise<Record<string, string>> {
         const out: Record<string, string> = { now: String(Math.floor(nowSec)) };
         Object.assign(out, await WitnessTileService.accountBlock(device));
-        Object.assign(out, await WitnessTileService.updateBlock(device, rawVersion, opts.manual));
+        Object.assign(out, await WitnessTileService.updateBlock(device, rawVersion, opts.build, opts.manual));
         Object.assign(out, await WitnessTileService.lastScoreBlock(device));
         Object.assign(out, await WitnessTileService.openBlock(device, Math.floor(nowSec)));
         return out;
@@ -140,18 +140,21 @@ export class WitnessTileService {
     }
 
     /**
-     * `update`: the ONE offer rule, judged on the build the tile says it is
-     * (`v`). `manual` (E2, `manual=1`, the player's CHECK FOR UPDATE) judges it
+     * `update` (W134: and `updateBuild`): the ONE offer rule, judged on the
+     * version and build the tile says it is (`v`, `b`). `manual` (E2, `manual=1`, the player's CHECK FOR UPDATE) judges it
      * as if automatic updates were on, through the rule's own option.
      */
-    private static async updateBlock(device: TileDevice, rawVersion: unknown, rawManual: unknown): Promise<Record<string, string>> {
+    private static async updateBlock(
+        device: TileDevice, rawVersion: unknown, rawBuild: unknown, rawManual: unknown,
+    ): Promise<Record<string, string>> {
         try {
             const { parseAppVersion } = await import('./WitnessService.js');
-            const { WitnessReleaseService } = await import('./WitnessReleaseService.js');
-            const version = await WitnessReleaseService.offeredFor(
-                device.deviceId, parseAppVersion(rawVersion), { manual: WitnessReleaseService.isManualCheck(rawManual) },
-            );
-            return isReleaseVersion(version) ? { update: version } : {};
+            const { offerFields, WitnessReleaseService } = await import('./WitnessReleaseService.js');
+            const build = parseReleaseBuild(rawBuild);
+            return offerFields(await WitnessReleaseService.offeredFor(
+                device.deviceId, { version: parseAppVersion(rawVersion), build },
+                { manual: WitnessReleaseService.isManualCheck(rawManual) },
+            ), build);
         } catch (err) {
             logError('Witness tile: update offer step failed (the answer still went out)', err);
             return {};

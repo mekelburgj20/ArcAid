@@ -54,6 +54,46 @@ export function compareVersions(a: string, b: string): number {
     return 0;
 }
 
+/** W134 (ADR 0049) - a build number's largest value. */
+export const RELEASE_BUILD_MAX = 9999;
+
+/** W134 - one cabinet release: a version and a build. Build 0 = uploaded before releases had builds. */
+export interface ReleaseId {
+    version: string;
+    build: number;
+}
+
+/**
+ * W134 - a build number from a request or a file: a whole number 1 to
+ * `RELEASE_BUILD_MAX` with no sign, spaces or leading zeros. Null for
+ * anything else (so it is also the guard for the release's directory name).
+ */
+export function parseReleaseBuild(raw: unknown): number | null {
+    const text = typeof raw === 'number' ? String(raw) : raw;
+    if (typeof text !== 'string' || !/^[1-9][0-9]{0,3}$/.test(text)) return null;
+    const build = Number(text);
+    return build <= RELEASE_BUILD_MAX ? build : null;
+}
+
+/** W134 - version first, then build: negative when `a` is older than `b`. */
+export function compareReleases(a: ReleaseId, b: ReleaseId): number {
+    const byVersion = compareVersions(a.version, b.version);
+    return byVersion !== 0 ? byVersion : a.build - b.build;
+}
+
+/**
+ * W134 - is `candidate` newer than what a cabinet runs (or has staged)? A
+ * higher version, or the same version with a higher build when BOTH builds are
+ * known. An app that reports no build is judged by version alone.
+ */
+export function isNewerRelease(
+    candidate: { version: string; build: number | null }, running: { version: string; build: number | null },
+): boolean {
+    const byVersion = compareVersions(candidate.version, running.version);
+    if (byVersion !== 0) return byVersion > 0;
+    return candidate.build != null && running.build != null && candidate.build > running.build;
+}
+
 /**
  * W99 - can this device answer a log request? A CABINET (`device_type`
  * `atgames`) that last reported a build of at least
