@@ -129,6 +129,8 @@ export interface GameLeaderboard {
    */
   notCounted?: Array<Omit<RankedEntry, 'rank'>>;
   witnessFlagMode?: 'prevent' | 'flag';
+  /** B36 — event rounds only: the event's readable address (`/:slug/events/<this>`). */
+  eventSlug?: string | null;
   /** Every score of the round's verdict, by `score_history.id` (history expand). */
   witnessByHistoryId?: Record<string, WitnessVerdict>;
 }

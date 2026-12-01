@@ -104,6 +104,7 @@ import { describeChanges, diffSettings, diffTournament, tournamentSnapshotForDif
 import { checkEventSubmission, checkAttemptLimitSubmission } from '../../services/EventSubmissionGate.js';
 import { TournamentEntryService } from '../../services/TournamentEntryService.js';
 import { EventService, EventConfigError } from '../../services/EventService.js';
+import { EventSlugService } from '../../services/EventSlugService.js';
 import { PreferencesService } from '../../services/PreferencesService.js';
 import {
     isMachineReportedScore, MACHINE_SCORE_NOT_EDITABLE_MESSAGE, SELF_CORRECTION_LOCKED_MESSAGE,
@@ -392,7 +393,17 @@ router.get('/:roomId/games/:gameId/info', async (req, res) => {
 router.get('/:roomId/leaderboard', async (req, res) => {
     try {
         const { LeaderboardService } = await import('../../services/LeaderboardService.js');
-        const leaderboards = await LeaderboardService.getActiveLeaderboards(req.params.roomId as string);
+        const boards = await LeaderboardService.getActiveLeaderboards(req.params.roomId as string);
+        // B36 — an event round's card links to the event's readable address.
+        // `witnessFlagMode` marks event rounds, so other rooms pay no query.
+        const eventSlugs = boards.some((lb: any) => lb.witnessFlagMode)
+            ? await EventSlugService.forRoom(req.params.roomId as string)
+            : null;
+        const leaderboards = eventSlugs
+            ? boards.map((lb: any) => (lb.witnessFlagMode && lb.tournamentId
+                ? { ...lb, eventSlug: eventSlugs.get(lb.tournamentId) ?? null }
+                : lb))
+            : boards;
 
         // Identify the viewer from a player token, then resolve their FULL
         // identity — discord_user_id + ALL mapped iScored aliases — so the
@@ -5246,7 +5257,12 @@ router.get('/:roomId/tournaments', async (req, res) => {
             const byId = new Map(await Promise.all(
                 events.map(async (r: any) => [r.id, await EventService.getRounds(r.id)] as const),
             ));
-            for (const row of events) (row as any).rounds = byId.get(row.id) ?? [];
+            // B36 — the readable address of each event (`EventSlugService`).
+            const slugs = await EventSlugService.forRoom(req.params.roomId as string);
+            for (const row of events) {
+                (row as any).rounds = byId.get(row.id) ?? [];
+                (row as any).event_slug = slugs.get(row.id) ?? row.id;
+            }
         }
         // Season / Pick by poll — a compact `season` sub-object so the
         // scoreboard can decide whether to render the poll card without a
@@ -5602,10 +5618,12 @@ router.delete('/:roomId/season-polls/:pollId/vote', writeLimiter, requireDiscord
 // ============================================================================
 
 /** Resolve an event that genuinely belongs to this room, else null. */
-async function resolveRoomEvent(roomId: string, tournamentId: string) {
-    const event = await EventService.getEvent(tournamentId);
-    if (!event || event.game_room_id !== roomId) return null;
-    return event;
+/** B36 — `ref` is the event's id or its readable slug (`EventSlugService`). */
+async function resolveRoomEvent(roomId: string, ref: string) {
+    const byId = await EventService.getEvent(ref);
+    if (byId) return byId.game_room_id === roomId ? byId : null;
+    const id = await EventSlugService.resolve(roomId, ref);
+    return id ? EventService.getEvent(id) : null;
 }
 
 router.get('/:roomId/events/:id', roomVisibilityGate, optionalDiscordUser, async (req, res) => {
@@ -5621,6 +5639,9 @@ router.get('/:roomId/events/:id', roomVisibilityGate, optionalDiscordUser, async
         const { EventResultService } = await import('../../services/EventResultService.js');
         const boards = await EventResultService.getBoards(event.id);
         const standings = await EventResultService.computeStandings(event.id);
+        // B36 — each round is drawn as its score card, so it carries the card's look.
+        const { EventRoundArtService } = await import('../../services/EventRoundArtService.js');
+        const art = await EventRoundArtService.forEvent(event.id);
 
         const viewerId = req.user?.discordId ?? null;
         const participant = viewerId ? await EventService.isParticipant(event.id, viewerId) : null;
@@ -5641,6 +5662,8 @@ router.get('/:roomId/events/:id', roomVisibilityGate, optionalDiscordUser, async
         res.json({
             event: {
                 id: event.id,
+                slug: (await EventSlugService.forRoom(roomId)).get(event.id) ?? event.id,
+                tag: event.type || null,
                 name: event.name,
                 state,
                 aggregateMethod: event.aggregate_method,
@@ -5658,7 +5681,7 @@ router.get('/:roomId/events/:id', roomVisibilityGate, optionalDiscordUser, async
                 count: await EventService.participantCount(event.id),
                 viewerCheckedIn: !!participant,
             },
-            rounds: boards ?? [],
+            rounds: (boards ?? []).map(b => ({ ...b, art: art.get(b.gameId) ?? null })),
             standings: standings ?? null,
             lobby,
             // v2.232.0 (A33) — an AtGames-linked event offers "Join on AtGames".

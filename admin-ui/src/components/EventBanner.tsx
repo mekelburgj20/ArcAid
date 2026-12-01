@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import DismissibleNotice from './DismissibleNotice';
 import { ROOM_NOTICE_DISMISSED_EVENT, dismissNotice, eventNoticeKey, isNoticeDismissed } from '../lib/roomNotices';
 import { roomFetch } from '../lib/roomFetch';
+import { eventPagePath } from '../lib/tournamentLinks';
 
 /**
  * Live/upcoming event banner for the room's public pages (v2.141.0).
@@ -34,6 +35,8 @@ interface EventTournament {
     id: string;
     name: string;
     format?: string;
+    /** B36 — the event's readable address. */
+    event_slug?: string;
     is_active: number;
     event_finished_at?: string | null;
     checkin_opens_at?: string | null;
@@ -43,6 +46,7 @@ interface EventTournament {
 
 interface BannerEvent {
     id: string;
+    slug: string;
     name: string;
     live: boolean;
     detail: string;
@@ -85,7 +89,7 @@ export default function EventBanner({ roomId, roomSlug, roomName }: { roomId: st
                     const liveRound = rounds.find(r => r.status === 'ACTIVE');
                     if (liveRound) {
                         found.push({
-                            id: t.id, name: t.name, live: true, key: eventNoticeKey(t.id, true, false),
+                            id: t.id, slug: t.event_slug || t.id, name: t.name, live: true, key: eventNoticeKey(t.id, true, false),
                             detail: `Round ${liveRound.round_no} — ${liveRound.name} · ends ${relative(liveRound.scheduled_end_at)}`,
                         });
                         continue;
@@ -95,7 +99,7 @@ export default function EventBanner({ roomId, roomSlug, roomName }: { roomId: st
                     const checkinOpen = !t.checkin_opens_at || Date.parse(t.checkin_opens_at) <= now;
                     const checkin = t.checkin_required === 1 && checkinOpen;
                     found.push({
-                        id: t.id, name: t.name, live: false, key: eventNoticeKey(t.id, false, checkin),
+                        id: t.id, slug: t.event_slug || t.id, name: t.name, live: false, key: eventNoticeKey(t.id, false, checkin),
                         detail: checkin
                             ? `Check-in open · round 1 starts ${relative(next.scheduled_start_at)}`
                             : `Round ${next.round_no} starts ${relative(next.scheduled_start_at)}`,
@@ -130,7 +134,7 @@ export default function EventBanner({ roomId, roomSlug, roomName }: { roomId: st
                     className="w-full sm:w-auto sm:max-w-sm p-3 rounded border border-neon-cyan/40 bg-neon-cyan/10 hover:bg-neon-cyan/20 transition-colors"
                 >
                     <Link
-                        to={`/${roomSlug}/events/${e.id}`}
+                        to={eventPagePath(roomSlug, e.slug)}
                         className="flex items-center gap-3"
                     >
                         <span className={`text-xs px-2 py-0.5 rounded border whitespace-nowrap ${

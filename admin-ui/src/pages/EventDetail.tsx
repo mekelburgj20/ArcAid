@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { formatScore, scoreTitle } from '../lib/format';
-import { attemptsLeft, offBoardAttempts } from '../lib/attemptsLeft';
+import { PAGE_WIDTH } from '../lib/pageLayout';
+import { eventPagePath } from '../lib/tournamentLinks';
+import EventRoundCard from '../components/event/EventRoundCard';
+import type { EventRoundBoard } from '../components/event/eventRound';
 import ShareButton from '../components/ShareButton';
 import EventLobbyRoster, { type LobbyEntry } from '../components/EventLobbyRoster';
 import { useOptionalRoom } from '../contexts/RoomContext';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import EntryNotice from '../components/EntryNotice';
-import { WitnessBadge, NOT_COUNTED_LABEL, NOT_COUNTED_TITLE, type WitnessVerdict } from '../components/WitnessBadge';
 import { ApiError } from '../lib/api';
 import { playerApi } from '../lib/playerApi';
 import AtGamesJoinPanel from '../components/AtGamesJoinPanel';
@@ -31,35 +33,12 @@ import RoomNoticeSlot from '../components/RoomNoticeSlot';
  * affordance is conditional. Keeping one component was the point of making a
  * Throwdown the same object as an event — a second copy of the boards, the
  * standings and the countdown would drift within a release.
+ *
+ * B36 — each round is a large score card (`EventRoundCard`), and a hosted
+ * event's address is its name (`/:slug/events/last_call_congo`). `:id` may be
+ * that slug or the event's id; a link by id (or an odd spelling) is swapped
+ * for the slug in place. Everything after the first read uses `event.id`.
  */
-
-interface ScoreRow {
-    rank: number;
-    identity_key: string;
-    iscored_username: string;
-    display_name: string | null;
-    score: number;
-    created_at: string | null;
-    elapsed_sec: number | null;
-    flagged: boolean;
-    participant: boolean;
-    witness?: WitnessVerdict | null;
-}
-
-interface RoundBoard {
-    roundNo: number;
-    gameId: string;
-    gameName: string;
-    status: string;
-    scheduledStartAt: string;
-    scheduledEndAt: string;
-    scores: ScoreRow[];
-    /**
-     * v2.169.0 (W20) — prevent mode: per player, a game the Witness saw start
-     * before the round opened, left out of `scores`. Absent on older servers.
-     */
-    notCounted?: Array<Omit<ScoreRow, 'rank'>>;
-}
 
 interface StandingRow {
     rank: number;
@@ -79,6 +58,9 @@ interface StandingRow {
 interface EventPayload {
     event: {
         id: string;
+        /** B36 — the readable address and the card's tag. Absent from a Throwdown. */
+        slug?: string;
+        tag?: string | null;
         name: string;
         state: 'upcoming' | 'checkin' | 'live' | 'between_rounds' | 'finished' | 'cancelled';
         aggregateMethod: 'best' | 'average' | 'sum';
@@ -96,7 +78,7 @@ interface EventPayload {
         count: number;
         viewerCheckedIn: boolean;
     };
-    rounds: RoundBoard[];
+    rounds: EventRoundBoard[];
     standings: {
         aggregateMethod: 'best' | 'average' | 'sum';
         checkinRequired: boolean;
@@ -177,12 +159,14 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
     const { discordUser, playerToken, loginWithDiscord, loginWithGoogle } = useViewerAuth();
     const isThrowdown = !!throwdownCode;
     const navigate = useNavigate();
+    const { search, hash } = useLocation();
     const [scoreDraft, setScoreDraft] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [nextGame, setNextGame] = useState('');
     const [starting, setStarting] = useState(false);
     const [notice, setNotice] = useState('');
     const [data, setData] = useState<EventPayload | null>(null);
+    const [loadedFor, setLoadedFor] = useState<string | undefined>(undefined);
     const [attemptsLoaded, setAttemptsLoaded] = useState<EventAttempts | null>(null);
     const [loading, setLoading] = useState(true);
     const [notFound, setNotFound] = useState(false);
@@ -199,6 +183,7 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
             // Readable signed-out — the token is passed when present so the
             // viewer's own check-in state comes back.
             setData(await playerApi.get<EventPayload>(path, { token: playerToken }));
+            setLoadedFor(id);
         } catch {
             setNotFound(true);
         } finally {
@@ -209,24 +194,36 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
     // B35 — every player's attempts, for anyone watching. Read beside the
     // boards and on the same poll, never in their way: a failure keeps the
     // last counts. A Throwdown has no room and no attempt limit.
+    const eventId = data?.event.id;
     const loadAttempts = useCallback(async () => {
-        if (throwdownCode || !roomId || !id) return;
+        if (throwdownCode || !roomId || !eventId) return;
         try {
             const read = await playerApi.get<{
                 maxAttempts?: number | null;
                 attempts?: EventAttempts['used'];
                 attemptPlayers?: EventAttempts['labels'];
-            }>(`/rooms/${roomId}/tournaments/${id}/integrity`, { token: playerToken });
+            }>(`/rooms/${roomId}/tournaments/${eventId}/integrity`, { token: playerToken });
             setAttemptsLoaded(typeof read.maxAttempts === 'number' && read.maxAttempts >= 1
-                ? { eventId: id, limit: read.maxAttempts, used: read.attempts ?? {}, labels: read.attemptPlayers ?? {} }
+                ? { eventId, limit: read.maxAttempts, used: read.attempts ?? {}, labels: read.attemptPlayers ?? {} }
                 : null);
         } catch {
             // Keep what is on screen.
         }
-    }, [roomId, id, throwdownCode, playerToken]);
-    const attempts = attemptsLoaded?.eventId === id ? attemptsLoaded : null;
+    }, [roomId, eventId, throwdownCode, playerToken]);
+    const attempts = attemptsLoaded?.eventId === eventId ? attemptsLoaded : null;
 
-    useEffect(() => { void load(); void loadAttempts(); }, [load, loadAttempts]);
+    useEffect(() => { void load(); }, [load]);
+    useEffect(() => { void loadAttempts(); }, [loadAttempts]);
+
+    // B36 — the address people copy is the readable one. `loadedFor` is the
+    // address this answer was read by, so moving from one event to another
+    // never sends the reader back to the first.
+    const eventSlug = data?.event.slug;
+    useEffect(() => {
+        if (throwdownCode || !roomSlug || !eventSlug || loadedFor !== id || eventSlug === id) return;
+        navigate(`${eventPagePath(roomSlug, eventSlug)}${search}${hash}`, { replace: true });
+    }, [throwdownCode, roomSlug, eventSlug, loadedFor, id, search, hash, navigate]);
+    const eventPath = roomSlug ? eventPagePath(roomSlug, eventSlug || id || '') : '';
 
     // While the event is running, scores are landing — poll so the boards move
     // without the player reloading. Stops once the result is frozen.
@@ -251,7 +248,7 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
         setCheckingIn(true);
         setError('');
         try {
-            await playerApi.post(`/rooms/${roomId}/events/${id}/checkin`, {}, { token: playerToken });
+            await playerApi.post(`/rooms/${roomId}/events/${eventId ?? id}/checkin`, {}, { token: playerToken });
             await load();
         } catch (err) {
             // The server's message is the useful one here ("Check-in closed when
@@ -358,7 +355,9 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
     const totalRounds = rounds.length;
 
     return (
-        <main className="max-w-4xl mx-auto px-4 sm:px-6 py-6" style={mainStyle}>
+        <main className={`${PAGE_WIDTH.wide} py-6`} style={mainStyle}>
+            {/* One round: one big card, centred. Several: two across on a wide screen. */}
+            <div className={totalRounds > 1 ? undefined : 'mx-auto w-full max-w-[72rem]'}>
             {backLink}
 
             <header className="mt-3 mb-6">
@@ -373,36 +372,32 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
                         {room.roomName} →
                     </Link>
                 )}
-                <div className="flex items-center gap-2 flex-wrap">
-                    <h1 className="font-display text-xl sm:text-2xl font-bold text-primary min-w-0 break-words">
+                <div className="flex items-start gap-3">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+                    <h1 className="font-display text-2xl sm:text-4xl font-bold text-primary min-w-0 break-words [text-wrap:balance]">
                         {event.name}
                     </h1>
                     <span className={`text-xs px-2 py-0.5 rounded border font-display tracking-wider ${chip.className}`}>
                         {chip.label}
                     </span>
+                    </div>
                     <ShareButton
                         title={event.name}
                         text={isThrowdown
                             ? `Beat me on ${event.name} — Arcaid Throwdown`
                             : `${event.name} on Arcaid`}
-                        path={isThrowdown ? `/throwdown/${throwdownCode}` : `/${roomSlug}/events/${event.id}`}
-                        className="ml-auto"
+                        path={isThrowdown ? `/throwdown/${throwdownCode}` : eventPath}
+                        className="shrink-0"
                         showLabel={false}
                     />
                 </div>
 
-                {liveRound && countdown && (
+                {/* The clock is on the round's card; with several rounds this says
+                    which card to look at. */}
+                {liveRound && countdown && totalRounds > 1 && (
                     <p className="text-sm text-muted mt-2">
-                        {/* A single-round event (every Throwdown) needs no round
-                            number, and its title is already the game — saying
-                            "Round 1 of 1 on Medieval Madness" under a heading
-                            reading "Medieval Madness" is pure noise. */}
-                        {totalRounds > 1 && (
-                            <>Round {liveRound.roundNo} of {totalRounds} on <span className="text-primary">{liveRound.gameName}</span>{' '}</>
-                        )}
-                        {liveRound.status === 'ACTIVE'
-                            ? <>{totalRounds > 1 ? '— ' : ''}<span className="text-neon-magenta font-mono">{countdown}</span> left</>
-                            : <>{totalRounds > 1 ? 'starts in ' : 'Starts in '}<span className="text-neon-cyan font-mono">{countdown}</span></>}
+                        Round {liveRound.roundNo} of {totalRounds}: <span className="text-primary">{liveRound.gameName}</span>
+                        {liveRound.status === 'ACTIVE' ? ' is live' : ' is next'}
                     </p>
                 )}
                 {event.state === 'finished' && (
@@ -428,7 +423,7 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
                     roomId={roomId} eventId={event.id} playerToken={playerToken}
                     code={data.atgames.code} signedIn={!!discordUser}
                     joinedVia={data.atgames.joinedVia ?? null}
-                    onLogin={() => loginWithDiscord(roomSlug ?? '', `/${roomSlug}/events/${event.id}`)}
+                    onLogin={() => loginWithDiscord(roomSlug ?? '', eventPath)}
                 />
             )}
 
@@ -463,11 +458,11 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
                             {!discordUser && viewer.reason === 'LOGIN_REQUIRED' && (
                                 <span className="flex gap-2 flex-wrap">
                                     <button
-                                        type="button" onClick={() => loginWithDiscord(roomSlug ?? '', `/${roomSlug}/events/${event.id}`)}
+                                        type="button" onClick={() => loginWithDiscord(roomSlug ?? '', eventPath)}
                                         className="px-4 py-2 rounded border border-neon-cyan bg-neon-cyan/15 text-neon-cyan text-sm hover:bg-neon-cyan/25 transition-colors"
                                     >Log in with Discord</button>
                                     <button
-                                        type="button" onClick={() => loginWithGoogle(roomSlug ?? '', `/${roomSlug}/events/${event.id}`)}
+                                        type="button" onClick={() => loginWithGoogle(roomSlug ?? '', eventPath)}
                                         className="px-4 py-2 rounded border border-border bg-raised text-primary text-sm hover:border-neon-cyan transition-colors"
                                     >Log in with Google</button>
                                 </span>
@@ -646,125 +641,26 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
                 </section>
             )}
 
-            {/* Per-round boards */}
-            <section className="space-y-4">
-                {rounds.map(round => {
-                    const used = attempts?.used[round.gameId] ?? {};
-                    const leftLine = (playerId: string) => {
-                        if (!attempts || used[playerId] == null) return null;
-                        const left = attemptsLeft(attempts.limit, used[playerId]);
-                        return (
-                            <span
-                                className="block whitespace-normal text-xs text-muted"
-                                title={`${left} of ${attempts.limit} attempts left on ${round.gameName}`}
-                                data-testid="event-attempts-left"
-                            >
-                                {left} of {attempts.limit} left
-                            </span>
-                        );
-                    };
-                    const noScore = attempts
-                        ? offBoardAttempts(attempts.limit, used, attempts.labels, new Set(
-                            [...round.scores, ...(round.notCounted ?? [])].map(r => r.identity_key),
-                        ))
-                        : [];
-                    return (
-                    <div key={round.gameId} className="rounded border border-border overflow-hidden">
-                        <div className="flex items-center gap-2 px-3 py-2 bg-surface border-b border-border flex-wrap">
-                            <span className="text-xs font-display uppercase tracking-wider text-muted">Round {round.roundNo}</span>
-                            <span className="text-sm text-primary">{round.gameName}</span>
-                            <span className={`text-xs px-2 py-0.5 rounded border ${
-                                round.status === 'ACTIVE' ? 'bg-neon-magenta/15 text-neon-magenta border-neon-magenta/40'
-                                    : round.status === 'SCHEDULED' ? 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/40'
-                                        : 'bg-border/30 text-muted border-border'
-                            }`}>
-                                {round.status === 'ACTIVE' ? 'Live' : round.status === 'SCHEDULED' ? 'Not started' : 'Finished'}
-                            </span>
-                            {attempts && (
-                                <span className="text-xs text-muted" data-testid="event-attempts-limit">
-                                    {attempts.limit} attempt{attempts.limit === 1 ? '' : 's'} per player
-                                </span>
-                            )}
-                        </div>
-                        {round.scores.length === 0 ? (
-                            <p className="text-sm text-faint px-3 py-4">
-                                {round.status === 'SCHEDULED' ? 'This round has not started yet.' : 'No scores in this round.'}
-                            </p>
-                        ) : (
-                            /* The witness badge adds a variable-width column on
-                               a table that already fills a phone — scroll it
-                               inside its own box rather than pushing the page. */
-                            <div className="overflow-x-auto">
-                            <table className="w-full text-sm">
-                                <tbody>
-                                    {round.scores.map(row => (
-                                        <tr
-                                            key={row.identity_key}
-                                            /* A score from someone who never checked in stays visible — it
-                                               happened — but is greyed so it reads as out of competition. */
-                                            className={`border-b border-border/50 last:border-0 ${row.participant ? '' : 'opacity-45'}`}
-                                        >
-                                            <td className="py-2 px-3 text-muted font-mono w-8">{row.rank}</td>
-                                            <td className="py-2 px-3 text-primary truncate">
-                                                {name(row)}
-                                                {!row.participant && <span className="ml-1 text-xs text-faint">(not checked in)</span>}
-                                                {leftLine(row.identity_key)}
-                                            </td>
-                                            {/* A42 (v2.239.0): no "+MM:SS since the round opened" here —
-                                                round timing is the runner's, in Room Admin -> Activity. */}
-                                            <td className="py-2 px-3 text-right font-mono text-faint whitespace-nowrap w-24">
-                                                {row.flagged && (
-                                                    <span className="ml-1 text-neon-amber" title="Posted unusually soon after the round opened">⚡</span>
-                                                )}
-                                                <WitnessBadge witness={row.witness} />
-                                            </td>
-                                            <td className="py-2 px-3 text-right font-mono text-primary w-28" title={scoreTitle(row.score)}>
-                                                {formatScore(row.score)}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                            </div>
-                        )}
-                        {/* W20 — prevent mode: shown so the player sees WHY a score is
-                            missing, never ranked. */}
-                        {(round.notCounted?.length ?? 0) > 0 && (
-                            <div className="border-t border-border bg-surface/50" data-testid="not-counted">
-                                {round.notCounted!.map(row => (
-                                    <div
-                                        key={`nc-${row.identity_key}`}
-                                        className="flex items-center gap-2 px-3 py-2 text-sm opacity-60"
-                                        title={NOT_COUNTED_TITLE}
-                                    >
-                                        <span className="text-primary truncate">{name(row)}{!round.scores.some(s => s.identity_key === row.identity_key) && leftLine(row.identity_key)}</span>
-                                        <span className="text-xs text-neon-amber whitespace-nowrap">{NOT_COUNTED_LABEL}</span>
-                                        <span className="ml-auto font-mono text-faint line-through" title={scoreTitle(row.score)}>
-                                            {formatScore(row.score)}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                        {/* B35 — in the event but not on the board: attempts used with no
-                            score, or Start attempts pressed and none used yet. */}
-                        {attempts && noScore.length > 0 && (
-                            <div className="border-t border-border px-3 py-2 text-xs" data-testid="event-attempts-no-score">
-                                <p className="mb-1 text-faint">No score yet · attempts left</p>
-                                <ul className="flex flex-wrap gap-x-4 gap-y-1">
-                                    {noScore.map(p => (
-                                        <li key={p.id} data-testid="event-attempts-no-score-player">
-                                            <span className="text-primary">{p.label}</span>{' '}
-                                            <span className="whitespace-nowrap text-muted">{p.left} of {attempts.limit} left</span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            </div>
-                        )}
-                    </div>
-                    );
-                })}
+            {/* The rounds, each a large score card */}
+            <section className={totalRounds > 1 ? 'grid items-start gap-6 xl:grid-cols-2' : undefined}>
+                {rounds.map(round => (
+                    <EventRoundCard
+                        key={round.gameId}
+                        round={round}
+                        tag={event.tag}
+                        showRoundNo={totalRounds > 1}
+                        clock={round === liveRound && countdown
+                            ? (round.status === 'ACTIVE' ? `${countdown} left` : `Starts in ${countdown}`)
+                            : null}
+                        attempts={attempts
+                            ? { limit: attempts.limit, used: attempts.used[round.gameId] ?? {}, labels: attempts.labels }
+                            : null}
+                        roomSlug={isThrowdown ? null : roomSlug}
+                        viewerId={discordUser?.discordId ?? null}
+                    />
+                ))}
             </section>
+            </div>
         </main>
     );
 }

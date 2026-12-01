@@ -20,6 +20,8 @@ import { parseTournamentAnnounceRoutes, serializeTournamentAnnounceRoutes } from
  */
 
 export interface Tournament {
+  /** B36 — read only: an event's readable address, never sent back. */
+  event_slug?: string;
   id: string;
   name: string;
   type: string;

@@ -2,7 +2,8 @@ import { EmbedBuilder } from 'discord.js';
 import { getDatabase } from '../database/database.js';
 import { logInfo, logError, logWarn } from '../utils/logger.js';
 import { sendChannelEmbed, resolveAnnouncementChannelId } from '../utils/discord.js';
-import { roomUrl } from '../utils/publicLinks.js';
+import { eventPageUrl } from '../utils/publicLinks.js';
+import { EventSlugService } from '../services/EventSlugService.js';
 import { emitLeaderboardUpdated } from '../api/websocket.js';
 import { applyLibraryDefaults } from '../utils/gameLibraryDefaults.js';
 import { eventEndGraceSec } from '../services/EventSubmissionGate.js';
@@ -160,7 +161,10 @@ export class EventScheduler {
             // without its link tells them to do something and not where —
             // nothing else in the product surfaces this URL (found the hard
             // way, 2026-08-25).
-            const eventLink = event.room_slug ? `\n${roomUrl(event.room_slug)}/events/${event.id}` : '';
+            const eventSlug = event.game_room_id
+                ? (await EventSlugService.forRoom(event.game_room_id)).get(event.id) ?? event.id
+                : event.id;
+            const eventLink = event.room_slug ? `\n${eventPageUrl(event.room_slug, eventSlug)}` : '';
             await this.announce(event, new EmbedBuilder()
                 .setTitle(`Check-in open: ${event.name}`)
                 .setDescription(

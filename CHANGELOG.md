@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.296.5] - 2026-12-01 - The event page is a big score card, with a link you can read
+
+### Changed
+- **Each round on an event page is drawn as a much larger version of its score card** (B36, owner 2026-12-01: "This should look like a much larger version of the score card itself. The full Arcaid aesthetic treatment"). The card's own background art, with its style and framing, fills the whole round under the cards' dark layer. A clear window of it on top carries the tag, the title and the clock; below are gold, silver and bronze places, avatars and player links, with the viewer's own row marked. The frame is Arcaid's double neon edge and lit top rail, pink while a round is live. Attempts left are chrome pinballs, one for each left and an empty ring for each used, beside "2 of 5 left". One round is one wide card; several sit two across on a wide screen. Sizes follow the card's width, and it is always dark, so every theme shows it the same way. A Throwdown gets the same card without art.
+
+### Added
+- **An event's link is its name** (B36): `/the_wizard_room/events/last_call_congo`. Score cards, the LIVE banner, the Share button, the host's copy link, link previews and the Discord check-in post use it. A link by the event's id still opens, and the page swaps the address for the readable one. In one room, a later event with the same name adds four characters of its id (`friday_flip_7bf7`), so deleting another event never sends a shared link to the wrong one. Renaming an event retires its old name link. Slugs are derived from names (`EventSlugService`); there is no migration.
+- `EventRoundArtService` gives every round its card's look, including rounds that have not started or are over, which are not on the board.
+
 ## [2.296.3] - 2026-11-30 - A live event's card links to its event page, which shows everyone's attempts left
 
 ### Added

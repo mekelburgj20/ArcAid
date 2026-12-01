@@ -10,9 +10,14 @@ export function tournamentResultsPath(slug: string, tournamentId: string, runGam
   return runGameId ? `${base}?run=${encodeURIComponent(runGameId)}` : base;
 }
 
-/** An event's own page (`/:slug/events/:id`): its clock, rounds and scores. */
-export function eventPagePath(slug: string, tournamentId: string): string {
-  return `/${slug}/events/${encodeURIComponent(tournamentId)}`;
+/**
+ * An event's own page: its clock, rounds and scores. `eventRef` is the
+ * event's readable slug (B36, `EventSlugService`); its id works too, and the
+ * page then swaps the address for the slug. The server's copy (Discord posts)
+ * is `eventPageUrl` in `src/utils/publicLinks.ts`.
+ */
+export function eventPagePath(slug: string, eventRef: string): string {
+  return `/${slug}/events/${encodeURIComponent(eventRef)}`;
 }
 
 /**
