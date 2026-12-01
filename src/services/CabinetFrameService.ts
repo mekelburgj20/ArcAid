@@ -229,7 +229,7 @@ interface ScreenContext {
     playerLabel: string | null;
     nowSec: number;
     prefs: CabinetScreenPrefs;
-    target: { roomId: string | null; tournamentId: string | null; globalOnly: boolean; globalFallback: boolean };
+    target: { roomId: string | null; tournamentId: string | null; globalOnly: boolean; globalFallback: boolean; nowhere: boolean };
     /** Open cards in the tile's order. */
     cards: OpenDeviceGame[];
     attempts: Map<string, DeviceAttemptsLeft>;
@@ -404,6 +404,7 @@ export class CabinetFrameService {
 
     /** "Mox Game Room + 2 rooms", "All my rooms", "Global only", a pinned tournament's own line. */
     private static async sendingTo(ctx: ScreenContext): Promise<string> {
+        if (ctx.target.nowhere) return 'Nowhere';
         if (ctx.target.globalOnly && !ctx.target.roomId) return 'Global only';
         if (ctx.target.tournamentId) {
             const { WitnessService } = await import('./WitnessService.js');

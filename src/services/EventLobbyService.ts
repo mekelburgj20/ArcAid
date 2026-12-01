@@ -231,6 +231,7 @@ export class EventLobbyService {
         const devices = await db.all<Array<{
             atgames_unique_id: string; canonical_user_id: string; last_seen_at: string | null; heartbeat_at: string | null;
             target_room_id: string | null; target_tournament_id: string | null; global_only: number; device_type: string | null;
+            nowhere: number;
         }>>(
             // W131.1/W131.2 (ADR 0045): every device a participant is ON (a
             // shared cabinet grades for each of its players), with THAT
@@ -238,6 +239,9 @@ export class EventLobbyService {
             // them, the same rule as the verify join.
             `SELECT d.atgames_unique_id, p.canonical_user_id, d.last_seen_at, d.heartbeat_at, p.target_room_id,
                     p.global_only, d.device_type,
+                    EXISTS (SELECT 1 FROM witness_nowhere_periods n
+                             WHERE n.device_id = p.device_id AND n.canonical_user_id = p.canonical_user_id
+                               AND n.ended_ts IS NULL) AS nowhere,
                     CASE WHEN ${tournamentFinishedSql('t')} THEN NULL ELSE p.target_tournament_id END AS target_tournament_id
                FROM witness_device_players p
                JOIN witness_devices d ON d.atgames_unique_id = p.device_id AND d.revoked_at IS NULL
@@ -267,7 +271,10 @@ export class EventLobbyService {
             for (const d of mine) {
                 // A device that sends elsewhere says nothing about this event.
                 const routesHere = deviceRoutesTo(
-                    { roomId: d.target_room_id, tournamentId: d.target_tournament_id, globalOnly: d.global_only === 1 },
+                    {
+                        roomId: d.target_room_id, tournamentId: d.target_tournament_id,
+                        globalOnly: d.global_only === 1, nowhere: d.nowhere === 1,
+                    },
                     { roomId: event.game_room_id, tournamentId: event.id, isRound: true, isParticipant: true },
                 );
                 if (!routesHere) continue;
@@ -372,6 +379,8 @@ export class EventLobbyService {
     static async eventIdsForDevice(deviceId: string, canonicalUserId: string): Promise<string[]> {
         const { WitnessService } = await import('./WitnessService.js');
         const target = await WitnessService.getDeviceTarget(deviceId, canonicalUserId);
+        // W136 - Nowhere reaches no event, so opening the tile checks nobody in.
+        if (target.nowhere) return [];
 
         // v2.175.0 (W37): which events this device can check in to. Pinned →
         // that event. Un-pinned → every live event in the rooms the device

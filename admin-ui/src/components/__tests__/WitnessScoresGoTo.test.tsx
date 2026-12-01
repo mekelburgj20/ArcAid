@@ -45,6 +45,9 @@ describe('roomLines', () => {
             .toBe('Your cabinet sends to RTX Pinball only, so plays here won\'t count in this room.');
         expect(roomLines([row({ sendsHere: 'no', why: 'other_tournament', targetRoomName: 'RTX Pinball', targetTournamentName: 'Halloween Week' })])[0].text)
             .toBe('Your cabinet sends to "Halloween Week" in RTX Pinball only, so plays here won\'t count in this room.');
+        expect(roomLines([row({ sendsHere: 'no', why: 'nowhere' })])[0]).toMatchObject({
+            ok: false, change: true, text: "Your cabinet is set to send scores nowhere, so your games on it aren't recorded.",
+        });
         expect(roomLines([row({ sendsHere: 'no', why: 'not_member' })])[0])
             .toMatchObject({ ok: false, change: false, text: 'Your cabinet\'s plays will count here once you join this room.' });
     });
@@ -178,6 +181,8 @@ describe('homeLines', () => {
     it('names where each device sends', () => {
         const base = { atgamesUniqueId: 'd', targetRoomId: null, targetRoomName: null, targetTournamentId: null, targetTournamentName: null };
         expect(homeLines([base])[0]).toMatchObject({ ok: true, text: 'Your cabinet sends its scores to every room you belong to.' });
+        expect(homeLines([{ ...base, nowhere: true }])[0])
+            .toMatchObject({ ok: false, change: true, text: "Your cabinet is set to send scores nowhere, so your games on it aren't recorded." });
         expect(homeLines([{ ...base, globalOnly: true }])[0])
             .toMatchObject({ ok: false, change: true, text: 'Your cabinet sends its scores to the Global Scoreboard only, not to your rooms.' });
         expect(homeLines([{ ...base, deviceType: 'desktop', targetRoomId: 'r', targetRoomName: 'The Wizard Room' }])[0].text)

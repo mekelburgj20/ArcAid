@@ -316,7 +316,9 @@ router.get('/me/witness/plays', requireDiscordUser, async (req, res) => {
 
 // Point a paired device: All my rooms (the default — no room, `globalOnly`
 // false), Global Scoreboard only (`globalOnly: true`), or narrowed to one room
-// (and optionally one tournament in it). v2.175.0 (W37, ADR 0033).
+// (and optionally one tournament in it). v2.175.0 (W37, ADR 0033). W136 (ADR
+// 0048): `nowhere: true` records nothing from the next game on; a call without
+// it switches recording back on.
 router.patch('/me/witness/devices/:deviceId', requireDiscordUser, async (req, res) => {
     try {
         const { WitnessService, WitnessTargetError } = await import('../../services/WitnessService.js');
@@ -333,6 +335,7 @@ router.patch('/me/witness/devices/:deviceId', requireDiscordUser, async (req, re
                     tournamentId: asId(body.tournamentId),
                     globalOnly: body.globalOnly === true,
                     globalFallback: body.globalFallback !== false,
+                    nowhere: body.nowhere === true,
                 },
             );
             res.json({ success: true, device });

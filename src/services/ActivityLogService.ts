@@ -343,6 +343,7 @@ export class ActivityLogService {
         const { WitnessService } = await import('./WitnessService.js');
         const { deviceRoutesTo } = await import('../utils/witnessRouting.js');
         const target = await WitnessService.getDeviceTarget(deviceId, canonicalUserId);
+        if (target.nowhere) return [];
         if (target.roomId) return [target.roomId];
         if (target.globalOnly) return [];
         const db = await getDatabase();
@@ -490,6 +491,10 @@ export class ActivityLogService {
                 o.atgames_unique_id, o.launch_ts, o.exit_ts + ActivityLogService.NO_SCORE_GRACE_SEC,
             );
             if (scored) continue;
+            // W136 - no score was meant to arrive for part of this sitting, so
+            // its silence says nothing.
+            const { WitnessNowhereService } = await import('./WitnessNowhereService.js');
+            if (await WitnessNowhereService.wasOnBetween(o.atgames_unique_id, o.canonical_user_id, o.launch_ts, o.exit_ts)) continue;
             noScore++;
             await ActivityLogService.recordForDevice(o.atgames_unique_id, o.canonical_user_id, {
                 category: 'device', eventType: 'device_no_score', severity: 'problem', tableName: o.table_name,
