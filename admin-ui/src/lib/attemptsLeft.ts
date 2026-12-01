@@ -14,6 +14,22 @@ export function attemptsLeft(limit: number, used: number): number {
     return Math.max(0, limit - used);
 }
 
+/**
+ * The players on one table who are NOT on its board (no score, or every
+ * attempt lost), fewest left first, then by name. `used` is the public read's
+ * map for the table, which holds a 0 for a player who only pressed Start
+ * attempts. A player the server could not name is left out, never shown as a
+ * raw id. One rule for the game page (W81) and the event page (B35).
+ */
+export function offBoardAttempts(
+    limit: number, used: Record<string, number>, labels: Record<string, string>, onBoard: ReadonlySet<string>,
+): Array<{ id: string; label: string; left: number }> {
+    return Object.entries(used)
+        .filter(([id]) => !onBoard.has(id) && !!labels[id])
+        .map(([id, n]) => ({ id, label: labels[id]!, left: attemptsLeft(limit, n) }))
+        .sort((a, b) => a.left - b.left || a.label.localeCompare(b.label));
+}
+
 /** The row statuses that used a slot — the FE twin of the server's `USED_STATUS_SQL`. */
 const USED_STATUSES: ReadonlySet<string> = new Set(['counted', 'scored', 'unreported']);
 

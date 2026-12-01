@@ -127,6 +127,9 @@ export interface ScoreboardSurfaceProps {
    *  `tournamentChipLink` from `./tournamentChip`; the kiosk passes nothing,
    *  so a wall display has no links. */
   chipLinkTo?: (lb: GameLeaderboard) => string | undefined;
+  /** B35 — where an event round's "Live event" link leads. Pages pass
+   *  `eventPageLink` from `./eventLink`; the kiosk passes nothing. */
+  eventLinkTo?: (lb: GameLeaderboard) => string | undefined;
   /**
    * v2.109.0 (score-gesture-photos) — opens the page's quick popup for a
    * card. Fires on ANY card row's click once it's expanded (or immediately
@@ -254,6 +257,7 @@ export default function ScoreboardSurface({
   titleLinkTo,
   titleLinkOnClick,
   chipLinkTo,
+  eventLinkTo,
   onOpenQuickView,
   renderUnderCard,
   renderUnderRankingCard,
@@ -444,10 +448,11 @@ export default function ScoreboardSurface({
         onSubmitScore={onSubmitScore}
         titleLinkTo={titleLinkTo?.(lb)} titleLinkOnClick={titleLinkOnClick?.(lb)}
         chipLinkTo={chipLinkTo?.(lb)}
+        eventLinkTo={eventLinkTo?.(lb)}
         onOpenQuickView={openQuickViewFor(lb)}
       />
     ) : (
-      <GameCard lb={lb} slug={slug} maxScores={maxScores} roomId={roomId} onSubmitScore={onSubmitScore} cardOpacity={cardOpacity} scoreColumns={scoreColumns} viewerUsername={viewerUsername} viewerEntry={lb.viewerEntry} qrMode={!isMobileViewport && qrMode === 'all' ? 'all' : 'disabled'} headerStyle={headerStyle} globalStyles={globalStyles} wheelScale={wheelScale} bgFill={bgFill} bgSize={bgSize} cardWidth={cardWidth} glassOpacity={glassOpacity} gameTitleStyle={gameTitleStyle} gameTitleEnhance={gameTitleEnhance} scoreStyle={scoreStyle} onOpenQuickView={openQuickViewFor(lb)} />
+      <GameCard lb={lb} slug={slug} eventLinkTo={eventLinkTo?.(lb)} maxScores={maxScores} roomId={roomId} onSubmitScore={onSubmitScore} cardOpacity={cardOpacity} scoreColumns={scoreColumns} viewerUsername={viewerUsername} viewerEntry={lb.viewerEntry} qrMode={!isMobileViewport && qrMode === 'all' ? 'all' : 'disabled'} headerStyle={headerStyle} globalStyles={globalStyles} wheelScale={wheelScale} bgFill={bgFill} bgSize={bgSize} cardWidth={cardWidth} glassOpacity={glassOpacity} gameTitleStyle={gameTitleStyle} gameTitleEnhance={gameTitleEnhance} scoreStyle={scoreStyle} onOpenQuickView={openQuickViewFor(lb)} />
     )
   );
 

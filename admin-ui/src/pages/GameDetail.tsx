@@ -35,7 +35,7 @@ import ReportContentModal from '../components/ReportContentModal';
 import ConfirmModal from '../components/ConfirmModal';
 import ScorePhotoModal from '../components/ScorePhotoModal';
 import { useToast } from '../components/Toast';
-import { attemptsLeft } from '../lib/attemptsLeft';
+import { attemptsLeft, offBoardAttempts as offBoardAttemptsFor } from '../lib/attemptsLeft';
 import {
   ATTEMPT_STARTS_CHANGED_EVENT, NO_PRACTICE, PRACTICE_ON_TEXT, canPausePractice, practiceLeftText, pressAttemptPause,
   type PracticeState,
@@ -294,6 +294,8 @@ export default function GameDetail() {
    * order come from the leaderboard alone; this only decorates them.
    */
   const [integrityTournamentId, setIntegrityTournamentId] = useState<string | null>(null);
+  /** B35 — bumped by every score refresh, so the attempts counts are read again. */
+  const [integrityRefresh, setIntegrityRefresh] = useState(0);
   const [integrityLoaded, setIntegrityLoaded] =
     useState<{
       tournamentId: string; mode: 'open' | 'sanctioned'; verdicts: IntegrityVerdictMap;
@@ -345,11 +347,7 @@ export default function GameDetail() {
     for (const e of [...leaderboard.rankings, ...(leaderboard.notCounted ?? [])]) {
       if (e.submitted_by_user_id) onBoard.add(e.submitted_by_user_id);
     }
-    const limit = integrity.maxAttempts;
-    return Object.entries(boardAttempts)
-      .filter(([id]) => !onBoard.has(id) && !!integrity.attemptPlayers[id])
-      .map(([id, used]) => ({ id, label: integrity.attemptPlayers[id]!, left: attemptsLeft(limit, used) }))
-      .sort((a, b) => a.left - b.left || a.label.localeCompare(b.label));
+    return offBoardAttemptsFor(integrity.maxAttempts, boardAttempts, integrity.attemptPlayers, onBoard);
   })();
   // G32: the per-game stats read retries by itself when it fails for now. A
   // definite refusal (404 for a game with no tournament data) is an answer
@@ -649,6 +647,8 @@ export default function GameDetail() {
   refreshScoresRef.current = () => {
     if (!roomId || !name) return;
     loadScores(roomId, name);
+    // B35: attempts used move with the scores (and on the 60 s poll).
+    setIntegrityRefresh(n => n + 1);
     loadCommunityData(roomId, name);
     // The engine-filtered view is fetched by its own effect keyed on
     // (roomId, gameId, selectedEngine) — none of which change on a new
@@ -740,8 +740,8 @@ export default function GameDetail() {
     return platforms ? engineOptionsFor(platforms) : [];
   }, [ratingCatalogueId, leaderboard?.globalGameId, catalogueGame, ratingCataloguePlatforms]);
 
-  // v2.166.0 (ADR 0027) — the verdict map, once per tournament. A failure
-  // leaves the board exactly as it was: no chips, nothing else changes.
+  // v2.166.0 (ADR 0027) — the verdict map, per tournament and again with
+  // every score refresh (B35). A failure leaves the board exactly as it was.
   useEffect(() => {
     if (!roomId || !integrityTournamentId) return;
     const tournamentId = integrityTournamentId;
@@ -770,7 +770,7 @@ export default function GameDetail() {
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [roomId, integrityTournamentId]);
+  }, [roomId, integrityTournamentId, integrityRefresh]);
 
   // W38 (ADR 0033 §4) — the viewer's own Start attempts press for this table,
   // only when the tournament requires one and someone is logged in.
@@ -1531,7 +1531,7 @@ export default function GameDetail() {
                               const used = attemptsUsedFor(entry.submitted_by_user_id);
                               if (used == null || !integrity?.maxAttempts) return null;
                               return (
-                                <span className="text-[11px] text-muted whitespace-nowrap" data-testid="attempts-used">
+                                <span className="text-xs text-muted whitespace-nowrap" data-testid="attempts-used">
                                   {used} of {integrity.maxAttempts} attempts · {attemptsLeft(integrity.maxAttempts, used)} left
                                 </span>
                               );

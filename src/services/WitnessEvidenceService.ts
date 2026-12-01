@@ -735,7 +735,7 @@ export class WitnessEvidenceService {
         );
         const maxAttempts = typeof t.max_attempts === 'number' && t.max_attempts >= 1 ? t.max_attempts : null;
         const { AttemptService } = await import('./AttemptService.js');
-        const attempts = maxAttempts != null ? await AttemptService.usedByGame(tournamentId) : {};
+        const attempts = maxAttempts != null ? await AttemptService.publicUsedByGame(tournamentId) : {};
         return {
             tournamentId,
             maxAttempts,

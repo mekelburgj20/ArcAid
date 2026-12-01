@@ -10,6 +10,11 @@ export function tournamentResultsPath(slug: string, tournamentId: string, runGam
   return runGameId ? `${base}?run=${encodeURIComponent(runGameId)}` : base;
 }
 
+/** An event's own page (`/:slug/events/:id`): its clock, rounds and scores. */
+export function eventPagePath(slug: string, tournamentId: string): string {
+  return `/${slug}/events/${encodeURIComponent(tournamentId)}`;
+}
+
 /**
  * A run's "By the numbers" recap (B31): the run's results link plus `&recap=1`.
  * The server's copy (Discord recap text) is `tournamentRunRecapUrl` in

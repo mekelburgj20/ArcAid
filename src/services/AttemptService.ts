@@ -724,6 +724,28 @@ export class AttemptService {
     }
 
     /**
+     * B35 — `usedByGame` for the PUBLIC read, plus everyone who pressed Start
+     * attempts on a table and has used none yet (0 used), so a spectator sees
+     * the whole field. Only while the tournament requires the press. Never a
+     * count of its own: a used count always comes from `usedByGame`.
+     */
+    static async publicUsedByGame(tournamentId: string): Promise<Record<string, Record<string, number>>> {
+        const out = await AttemptService.usedByGame(tournamentId);
+        const db = await getDatabase();
+        const presses = await db.all<Array<{ game_id: string; canonical_user_id: string }>>(
+            `SELECT s.game_id, s.canonical_user_id
+               FROM attempt_starts s
+               JOIN tournaments t ON t.id = s.tournament_id
+              WHERE s.tournament_id = ? AND t.require_attempt_start = 1`,
+            tournamentId,
+        );
+        for (const p of presses) {
+            (out[p.game_id] ??= {})[p.canonical_user_id] ??= 0;
+        }
+        return out;
+    }
+
+    /**
      * One player's used count per game (`{ [gameId]: used }`) — USED rows
      * only (W85: void and over_limit excluded) — the same count `usedByGame`
      * gives the game page's "You have N attempts left" banner.

@@ -41,6 +41,8 @@ export interface CardRouterProps {
   titleLinkOnClick?: (e: React.MouseEvent) => void;
   /** v2.238.0 (B24) — where the tournament chip leads (`tournamentChipLink`). */
   chipLinkTo?: string;
+  /** B35 — an ACTIVE event round's own page (`eventPageLink`). */
+  eventLinkTo?: string;
   /**
    * v2.109.0 (score-gesture-photos) — opens the game's quick popup; every
    * card row's click routes here once it's expanded (or immediately for a
@@ -74,6 +76,7 @@ export default function CardRouter({
   titleLinkTo,
   titleLinkOnClick,
   chipLinkTo,
+  eventLinkTo,
   onOpenQuickView,
 }: CardRouterProps) {
   const commonProps = {
@@ -97,6 +100,7 @@ export default function CardRouter({
     titleLinkTo,
     titleLinkOnClick,
     chipLinkTo,
+    eventLinkTo,
     onOpenQuickView,
   };
 

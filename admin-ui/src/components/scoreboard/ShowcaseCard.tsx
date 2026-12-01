@@ -13,6 +13,7 @@ import { qrEdgeMetrics, DEFAULT_QR_OFFSET_PX } from '../../lib/scoreboardConfig'
 import { useCoverFraming } from './useCoverFraming';
 import { tournamentChipLabel } from './tournamentChip';
 import TournamentChipLink from './TournamentChipLink';
+import CardEventLink from './CardEventLink';
 import { cardTimerText } from './cardTimer';
 import CardAttemptStart from './CardAttemptStart';
 import CardAtGamesJoin from './CardAtGamesJoin';
@@ -45,6 +46,8 @@ interface ShowcaseCardProps {
   titleLinkOnClick?: (e: React.MouseEvent) => void;
   /** v2.238.0 (B24) — where the tournament chip leads; omitted = a plain chip. */
   chipLinkTo?: string;
+  /** B35 — an ACTIVE event round's own page. */
+  eventLinkTo?: string;
   /** v2.109.0 (score-gesture-photos) — opens the game quick popup. */
   onOpenQuickView?: () => void;
 }
@@ -83,6 +86,7 @@ export default function ShowcaseCard({
   titleLinkTo,
   titleLinkOnClick,
   chipLinkTo,
+  eventLinkTo,
   onOpenQuickView,
 }: ShowcaseCardProps) {
   const { bgImage, styleHeaderUrl } = resolveImages(lb);
@@ -438,8 +442,9 @@ export default function ShowcaseCard({
             alignItems: 'flex-start',
             ...(cardBgFill ? { background: 'rgba(0,0,0,0.3)' } : {}),
           }}>
-            <a
-              href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`}
+            <CardEventLink
+              to={eventLinkTo}
+              lb={lb}
               style={{
                 fontSize: 12,
                 color: cardBgFill ? 'rgba(255,255,255,0.7)' : theme.linkColor,
@@ -449,8 +454,20 @@ export default function ShowcaseCard({
                 textTransform: 'uppercase' as const,
               }}
             >
-              Full Leaderboard &rarr;
-            </a>
+              <a
+                href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`}
+                style={{
+                  fontSize: 12,
+                  color: cardBgFill ? 'rgba(255,255,255,0.7)' : theme.linkColor,
+                  fontWeight: 500,
+                  textDecoration: 'none',
+                  letterSpacing: theme.linkLetterSpacing ? parseFloat(theme.linkLetterSpacing) : undefined,
+                  textTransform: 'uppercase' as const,
+                }}
+              >
+                Full Leaderboard &rarr;
+              </a>
+            </CardEventLink>
             <span className="sb-fs-11" style={{ fontSize: 11, color: cardBgFill ? 'rgba(255,255,255,0.55)' : theme.metaColor }}>
               {lb.rankings.length} player{lb.rankings.length !== 1 ? 's' : ''}
             </span>

@@ -6,6 +6,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.296.3] - 2026-11-30 - A live event's card links to its event page, which shows everyone's attempts left
+
+### Added
+- **"Live event" on the score card of a live event round, beside "Full Leaderboard"** (B35, owner 2026-11-30, during LAST CALL: "It's not visible anywhere from the score page is it? It should be"). The only link from the score page to an event's page (its clock, rounds and scores) was the LIVE banner, which stays hidden for 7 days once closed; the card's tag opens the tournament's results, which are empty during a first run. The link is on all four card styles and the older card, on the public scoreboard and the admin Leaderboard. Rotation, finished and pinned cards get no new link, and neither does the kiosk. The board payload already marks event rounds (`witnessFlagMode`), so there is no server change (`eventPageLink`, `CardEventLink`).
+
+- **Everyone's attempts left on the event page, signed in or not** (B35, owner 2026-11-30, from a LAST CALL fan: "Is there any way for fans to track the number of attempts from each player?"). In a Limited-attempts event each round shows its limit, "2 of 5 left" under every player who has used an attempt, and a "No score yet" list for players who are not on the board. Counts follow the page's 20-second refresh. Until now they were only on the game page.
+- **Players who pressed Start attempts but have used none are listed too ("5 of 5 left")**, on the event page and the game page, while the tournament requires the press. This makes public who has pressed it. The public integrity read's `attempts` map carries a 0 for them (`AttemptService.publicUsedByGame`); every other count still reads `usedByGame`.
+
+### Changed
+- **The game page's attempts update with its scores** (and on its 60-second check) instead of only when the page opens, and are 12px.
+
+### Fixed
+- **The Banner card's bottom row shows again when its art fills the card.** The dark layer over the art also covered the footer, so "Full Leaderboard" and the player count could not be seen or clicked on those cards, on any tournament, kiosk included. The footer now sits above it, as the Minimal card's already did.
+
 ## [2.296.2] - 2026-11-30 - Steam tables never land on fan-made tables
 
 ### Fixed

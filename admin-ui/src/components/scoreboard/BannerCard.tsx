@@ -14,6 +14,7 @@ import { formatScore, parseServerDate } from '../../lib/format';
 import { resolveRowClick, opensQuickView, QUICK_VIEW_HINT } from '../../lib/scoreGesture';
 import { tournamentChipLabel } from './tournamentChip';
 import TournamentChipLink from './TournamentChipLink';
+import CardEventLink from './CardEventLink';
 import { cardTimerText } from './cardTimer';
 import CardAttemptStart from './CardAttemptStart';
 import CardAtGamesJoin from './CardAtGamesJoin';
@@ -45,6 +46,8 @@ interface BannerCardProps {
   titleLinkOnClick?: (e: React.MouseEvent) => void;
   /** v2.238.0 (B24) — where the tournament chip leads; omitted = a plain chip. */
   chipLinkTo?: string;
+  /** B35 — an ACTIVE event round's own page. */
+  eventLinkTo?: string;
   /** v2.109.0 (score-gesture-photos) — opens the game quick popup. */
   onOpenQuickView?: () => void;
 }
@@ -88,6 +91,7 @@ export default function BannerCard({
   titleLinkTo,
   titleLinkOnClick,
   chipLinkTo,
+  eventLinkTo,
   onOpenQuickView,
 }: BannerCardProps) {
   const { bgImage, styleHeaderUrl } = resolveImages(lb);
@@ -399,10 +403,12 @@ export default function BannerCard({
       <CardAtGamesJoin lb={lb} />
 
       {/* Footer */}
-      <div className="border-t border-border/30 px-3 flex justify-between items-start text-[10px] sb-fs-10 text-faint" style={{ paddingTop: 8, paddingBottom: 8 + qrMetrics.footerExtra }}>
-        <a href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`} className="text-neon-cyan/60 hover:text-neon-cyan transition-colors">
-          Full Leaderboard &rarr;
-        </a>
+      <div className="relative z-[1] border-t border-border/30 px-3 flex justify-between items-start text-[10px] sb-fs-10 text-faint" style={{ paddingTop: 8, paddingBottom: 8 + qrMetrics.footerExtra }}>
+        <CardEventLink to={eventLinkTo} lb={lb} className="text-xs leading-none text-neon-cyan hover:text-neon-cyan/80 transition-colors">
+          <a href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`} className="text-neon-cyan/60 hover:text-neon-cyan transition-colors">
+            Full Leaderboard &rarr;
+          </a>
+        </CardEventLink>
         <span>{lb.rankings.length} player{lb.rankings.length !== 1 ? 's' : ''}</span>
       </div>
 
