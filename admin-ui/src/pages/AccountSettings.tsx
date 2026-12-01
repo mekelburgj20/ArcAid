@@ -203,6 +203,10 @@ export default function AccountSettings() {
     /** W60: the Witness build the device last reported; null/absent = it never said. */
     appVersion?: string | null;
     appVersionAt?: string | null;
+    /** W134: build numbers, shown while Test builds is on; an older server omits them. */
+    appBuild?: number | null;
+    stagedBuild?: number | null;
+    offeredBuild?: number | null;
     deviceModel?: string | null;
     deviceModelName?: string | null;
     /** W99/W100: log pull + self-update state; an older server omits them. */
@@ -1590,7 +1594,7 @@ export default function AccountSettings() {
                         )}
                         </div>
                         <p className="mt-1" title={d.appVersionAt ? `Reported ${new Date(d.appVersionAt.replace(' ', 'T') + 'Z').toLocaleString()}` : undefined}>
-                          <WitnessBuildChip version={d.appVersion} />
+                          <WitnessBuildChip version={d.testBuilds && d.appVersion && d.appBuild ? `${d.appVersion} build ${d.appBuild}` : d.appVersion} />
                           <WitnessModelLabel model={d.deviceModel} modelName={d.deviceModelName} className="ml-2" />
                         </p>
                         <WitnessDeviceHealth device={d} />

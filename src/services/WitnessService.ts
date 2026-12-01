@@ -124,6 +124,8 @@ export interface WitnessDevice {
     /** W60 - the Witness build the device last reported (`v=`), null = it never said. */
     appVersion: string | null;
     appVersionAt: string | null;
+    /** W134 - the build number beside it (`b=`); null = the app does not report one. */
+    appBuild: number | null;
     /** W73 - cabinet model code (`HA9920`) and family name (`Legends Ultimate`); null = never said. */
     deviceModel: string | null;
     deviceModelName: string | null;
@@ -133,8 +135,12 @@ export interface WitnessDevice {
     testBuilds: boolean;
     /** W100 - a build the cabinet has installed on its stick but is not running yet (heartbeat `staged=`). */
     stagedVersion: string | null;
+    /** W134 - its build number (`stagedBuild=`), or null. */
+    stagedBuild: number | null;
     /** W100 - the build the offer rule gives this device now (`WitnessReleaseService.offeredRelease`), or null. */
     offeredVersion: string | null;
+    /** W134 - its build number (0 = uploaded before releases had builds), or null with no offer. */
+    offeredBuild: number | null;
     /** W99 - can it send its logs: a cabinet that last reported 1.1.0 or later. */
     logsSupported: boolean;
     /** W103 - the last heartbeat (SQLite UTC text); null = a build that never heartbeats. */
@@ -867,7 +873,7 @@ export class WitnessService {
      */
     static async recordCheckin(
         atgamesUniqueId: string, token: string, appVersion?: unknown, modelInput: DeviceModelInput = {},
-        opts: { clockOffset?: unknown } = {},
+        opts: { clockOffset?: unknown; appBuild?: unknown } = {},
     ): Promise<{ ts: string; canonicalUserId: string } | null> {
         const deviceId = (atgamesUniqueId || '').trim();
         if (!deviceId || !token) return null;
@@ -889,7 +895,7 @@ export class WitnessService {
             deviceId, device.canonical_user_id,
         ) as { lastID?: number };
         await WitnessService.touchDevice(deviceId);
-        await WitnessService.stampAppVersion(deviceId, appVersion);
+        await WitnessService.stampAppVersion(deviceId, appVersion, opts.appBuild);
         await WitnessService.stampDeviceModel(deviceId, modelInput);
 
         const stored = await db.get<{ server_ts: string }>(
@@ -1519,7 +1525,7 @@ export class WitnessService {
     static async recordHeartbeat(
         atgamesUniqueId: string, token: string, appVersion?: unknown, modelInput: DeviceModelInput = {},
         stagedVersion?: unknown,
-        opts: { clockOffset?: unknown } = {},
+        opts: { clockOffset?: unknown; appBuild?: unknown; stagedBuild?: unknown } = {},
     ): Promise<{ canonicalUserId: string } | null> {
         const deviceId = (atgamesUniqueId || '').trim();
         if (!deviceId || !token) return null;
@@ -1551,9 +1557,9 @@ export class WitnessService {
                 category: 'device', eventType: 'device_online', summary: 'Device came online',
             });
         }
-        await WitnessService.stampAppVersion(deviceId, appVersion);
+        await WitnessService.stampAppVersion(deviceId, appVersion, opts.appBuild);
         await WitnessService.stampDeviceModel(deviceId, modelInput);
-        await WitnessService.stampStagedVersion(deviceId, stagedVersion, appVersion);
+        await WitnessService.stampStagedVersion(deviceId, stagedVersion, appVersion, opts.stagedBuild, opts.appBuild);
         return { canonicalUserId: device.canonical_user_id };
     }
 
@@ -1563,19 +1569,25 @@ export class WitnessService {
      * so a heartbeat without it (or with one no newer than its own `v`) clears
      * the column: the staged build is running now, or there never was one. The
      * row is written only when the value changes. Best-effort: never fails the
-     * heartbeat.
+     * heartbeat. W134: version and build together (`isNewerRelease`).
      */
-    private static async stampStagedVersion(deviceId: string, rawStaged: unknown, rawRunning: unknown): Promise<void> {
+    private static async stampStagedVersion(
+        deviceId: string, rawStaged: unknown, rawRunning: unknown, rawStagedBuild: unknown, rawRunningBuild: unknown,
+    ): Promise<void> {
         try {
             const staged = parseAppVersion(rawStaged);
             const running = parseAppVersion(rawRunning);
-            const { compareVersions } = await import('../utils/witnessVersion.js');
-            const value = staged && (!running || compareVersions(staged, running) > 0) ? staged : null;
+            const { isNewerRelease, parseReleaseBuild } = await import('../utils/witnessVersion.js');
+            const stagedBuild = parseReleaseBuild(rawStagedBuild);
+            const value = staged && (!running || isNewerRelease(
+                { version: staged, build: stagedBuild }, { version: running, build: parseReleaseBuild(rawRunningBuild) },
+            )) ? staged : null;
+            const build = value ? stagedBuild : null;
             const db = await getDatabase();
             await db.run(
-                `UPDATE witness_devices SET staged_version = ?
-                  WHERE atgames_unique_id = ? AND staged_version IS NOT ?`,
-                value, deviceId, value,
+                `UPDATE witness_devices SET staged_version = ?, staged_build = ?
+                  WHERE atgames_unique_id = ? AND (staged_version IS NOT ? OR staged_build IS NOT ?)`,
+                value, build, deviceId, value, build,
             );
         } catch (err) {
             logError('Witness: staged version stamp failed (the heartbeat itself succeeded)', err);
@@ -1621,17 +1633,25 @@ export class WitnessService {
      * CHANGED or the stored stamp is over an hour old; a call with no (or an
      * unusable) `v` keeps whatever is stored. Best-effort: it can never fail the
      * call it rides on.
+     *
+     * W134 (ADR 0049): `b` (the build number) is stored with `v`, in the same
+     * statement. A `v` with no usable `b` clears it: the cabinet went back to an
+     * app that reports none, and a kept number would judge it by a build it is
+     * not running.
      */
-    private static async stampAppVersion(deviceId: string, raw: unknown): Promise<void> {
+    private static async stampAppVersion(deviceId: string, raw: unknown, rawBuild: unknown): Promise<void> {
         const version = parseAppVersion(raw);
         if (!version) return;
         try {
+            const { parseReleaseBuild } = await import('../utils/witnessVersion.js');
+            const build = parseReleaseBuild(rawBuild);
             const db = await getDatabase();
             await db.run(
-                `UPDATE witness_devices SET app_version = ?, app_version_at = datetime('now')
+                `UPDATE witness_devices SET app_version = ?, app_build = ?, app_version_at = datetime('now')
                   WHERE atgames_unique_id = ?
-                    AND (app_version IS NOT ? OR app_version_at IS NULL OR app_version_at < datetime('now', '-1 hour'))`,
-                version, deviceId, version,
+                    AND (app_version IS NOT ? OR app_build IS NOT ?
+                         OR app_version_at IS NULL OR app_version_at < datetime('now', '-1 hour'))`,
+                version, build, deviceId, version, build,
             );
         } catch (err) {
             logError('Witness: app version stamp failed (the call itself succeeded)', err);
@@ -1991,6 +2011,7 @@ export class WitnessService {
             global_only: number; global_fallback: number; app_version: string | null; app_version_at: string | null;
             device_model: string | null; device_model_name: string | null;
             auto_update: number; test_builds: number; staged_version: string | null;
+            app_build: number | null; staged_build: number | null;
             heartbeat_at: string | null; heartbeat_fresh: number | null;
             role: string; paired_by_you: number; clock_offset_at: string | null; player_count: number; nowhere: number;
         }>>(
@@ -2006,7 +2027,7 @@ export class WitnessService {
                     (SELECT COUNT(*) FROM witness_device_players q
                       WHERE q.device_id = d.atgames_unique_id AND q.removed_at IS NULL) AS player_count,
                     d.device_model, d.device_model_name,
-                    d.auto_update, d.test_builds, d.staged_version,
+                    d.auto_update, d.test_builds, d.staged_version, d.app_build, d.staged_build,
                     d.heartbeat_at,
                     -- W103: the lobby's one staleness rule (HEARTBEAT_STALE_SEC).
                     CASE WHEN d.heartbeat_at IS NULL THEN NULL
@@ -2037,7 +2058,7 @@ export class WitnessService {
         // each device last reported. The releases are read once, and only when
         // a cabinet is in the list (a desktop is never offered a build).
         const { offeredRelease, WitnessReleaseService } = await import('./WitnessReleaseService.js');
-        const { compareVersions, logsSupported } = await import('../utils/witnessVersion.js');
+        const { isNewerRelease, logsSupported } = await import('../utils/witnessVersion.js');
         const releases = rows.some(r => r.device_type === 'atgames')
             ? await WitnessReleaseService.offerableReleases()
             : [];
@@ -2047,8 +2068,16 @@ export class WitnessService {
         for (const r of rows) playing.set(r.atgames_unique_id, await WitnessPlaySessionService.playingAs(r.atgames_unique_id).catch(() => null));
         // A staged build no newer than the running one has started, so it is not staged any more.
         const stagedOf = (r: (typeof rows)[number]): string | null =>
-            r.staged_version && (!r.app_version || compareVersions(r.staged_version, r.app_version) > 0)
-                ? r.staged_version : null;
+            r.staged_version && (!r.app_version || isNewerRelease(
+                { version: r.staged_version, build: r.staged_build }, { version: r.app_version, build: r.app_build },
+            )) ? r.staged_version : null;
+        const offers = new Map(rows.map(r => [r.atgames_unique_id, offeredRelease({
+            deviceType: r.device_type,
+            autoUpdate: r.auto_update !== 0,
+            testBuilds: r.test_builds === 1,
+            reportedVersion: r.app_version,
+            reportedBuild: r.app_build,
+        }, releases)]));
         return rows.map(r => ({
             atgamesUniqueId: r.atgames_unique_id,
             atgamesUsername: r.atgames_username,
@@ -2065,17 +2094,15 @@ export class WitnessService {
             nowhere: r.nowhere === 1,
             appVersion: r.app_version,
             appVersionAt: r.app_version_at,
+            appBuild: r.app_version ? r.app_build : null,
             deviceModel: r.device_model,
             deviceModelName: r.device_model_name,
             autoUpdate: r.auto_update !== 0,
             testBuilds: r.test_builds === 1,
             stagedVersion: stagedOf(r),
-            offeredVersion: offeredRelease({
-                deviceType: r.device_type,
-                autoUpdate: r.auto_update !== 0,
-                testBuilds: r.test_builds === 1,
-                reportedVersion: r.app_version,
-            }, releases),
+            stagedBuild: stagedOf(r) !== null ? r.staged_build : null,
+            offeredVersion: offers.get(r.atgames_unique_id)?.version ?? null,
+            offeredBuild: offers.get(r.atgames_unique_id)?.build ?? null,
             logsSupported: logsSupported(r.device_type, r.app_version),
             heartbeatAt: r.heartbeat_at,
             watching: r.heartbeat_at == null ? 'unknown' : r.heartbeat_fresh === 1 ? 'yes' : 'no',

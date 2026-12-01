@@ -19,6 +19,9 @@ export type WitnessSupportDevice = {
     testBuilds?: boolean;
     stagedVersion?: string | null;
     offeredVersion?: string | null;
+    /** W134: the build numbers beside them, shown while Test builds is on; an older server omits them. */
+    stagedBuild?: number | null;
+    offeredBuild?: number | null;
     logsSupported?: boolean;
     /** W103: staged version is above the running one; an older server omits it. */
     updatePending?: boolean;
@@ -193,6 +196,8 @@ export default function WitnessDeviceSupport({ device, playerToken, onChanged }:
     // W103: the server's `updatePending` (staged is above the running version) wins; an older server omits it.
     const staged = device.stagedVersion && (device.updatePending ?? device.stagedVersion !== device.appVersion) ? device.stagedVersion : null;
     const offered = !staged && device.offeredVersion ? device.offeredVersion : null;
+    // W134: builds of one version look alike without their number, which only Test builds can meet.
+    const buildText = (build?: number | null) => (device.testBuilds === true && build ? ` build ${build}` : '');
 
     return (
         <div className="mt-2 pt-2 border-t border-border space-y-2" data-testid="witness-device-support">
@@ -304,12 +309,12 @@ export default function WitnessDeviceSupport({ device, playerToken, onChanged }:
                     </label>
                     {staged && (
                         <p className="text-xs text-neon-magenta">
-                            Version {staged} is on the stick. Open the tile on the cabinet to finish the update.
+                            Version {staged}{buildText(device.stagedBuild)} is on the stick. Open the tile on the cabinet to finish the update.
                         </p>
                     )}
                     {offered && (
                         <p className="text-xs text-muted">
-                            Version {offered} is available. Your cabinet downloads it by itself while no table is running.
+                            Version {offered}{buildText(device.offeredBuild)} is available. Your cabinet downloads it by itself while no table is running.
                         </p>
                     )}
                 </div>

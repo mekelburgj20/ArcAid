@@ -3968,6 +3968,15 @@ async function doInitDatabase(): Promise<Database> {
                     ON witness_nowhere_periods(device_id, canonical_user_id, started_ts);
             `);
         } },
+        // W134 (ADR 0049) - a cabinet release is (version, build):
+        // `witness_app_releases` rebuilt on that key, with `sig2` (the AW2
+        // signature); `witness_app_version_marks` (what each version has ever
+        // published, kept when a release is deleted); and the devices'
+        // `app_build` / `staged_build`. See migrations/witnessReleaseBuilds.ts.
+        { name: '232_witness_release_builds', handler: async (db) => {
+            const { witnessReleaseBuilds } = await import('./migrations/witnessReleaseBuilds.js');
+            await witnessReleaseBuilds(db);
+        } },
     ];
 
     for (const migration of migrations) {

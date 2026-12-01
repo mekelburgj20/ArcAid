@@ -9,7 +9,7 @@ import { setupTestDb } from './helpers.js';
 import { getDatabase } from '../database/database.js';
 import { signToken } from '../api/auth.js';
 import { offeredRelease, WitnessReleaseService } from '../services/WitnessReleaseService.js';
-import { releaseSignedMessage } from '../utils/witnessReleaseSignature.js';
+import { releaseSignedMessage, releaseSignedMessage2 } from '../utils/witnessReleaseSignature.js';
 
 /**
  * W100 (v2.246.0, ADR 0040) - signed self-update for Witness cabinets.
@@ -47,9 +47,14 @@ const testKey = crypto.generateKeyPairSync('ed25519');
 const testPublicHex = Buffer.from(
     (testKey.publicKey.export({ format: 'jwk' }) as { x: string }).x, 'base64url',
 ).toString('hex');
-const sign = (version: string, elf: Buffer) =>
+const aw1 = (version: string, elf: Buffer) =>
     crypto.sign(null, releaseSignedMessage(version, elf), testKey.privateKey).toString('base64');
-const fakeElf = (n = 4096) => Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]), crypto.randomBytes(n)]);
+const aw2 = (version: string, build: number, elf: Buffer) =>
+    crypto.sign(null, releaseSignedMessage2({ version, build }, elf), testKey.privateKey).toString('base64');
+const sign = (version: string, elf: Buffer, build = 1) => `AW1 ${aw1(version, elf)}\nAW2 ${aw2(version, build, elf)}`;
+const fakeElf = (n = 4096, marker = 'AW-BUILD-ID[1.4.0+1]') => Buffer.concat([
+    Buffer.from([0x7f, 0x45, 0x4c, 0x46, 2, 1, 1, 0]), crypto.randomBytes(n), Buffer.from(marker, 'latin1'), Buffer.from([0]),
+]);
 
 let tmpRoot: string;
 
@@ -99,48 +104,49 @@ afterEach(() => {
 });
 
 describe('THE OFFER RULE (pure)', () => {
-    const cab = { deviceType: 'atgames', autoUpdate: true, testBuilds: false, reportedVersion: '1.1.0' };
-    const rel = (version: string, channel: string) => ({ version, channel });
+    const cab = { deviceType: 'atgames', autoUpdate: true, testBuilds: false, reportedVersion: '1.1.0', reportedBuild: null };
+    const rel = (version: string, channel: string) => ({ version, build: 0, channel });
+    const offer = (...args: Parameters<typeof offeredRelease>) => offeredRelease(...args)?.version ?? null;
 
     it('offers the highest stable release newer than the reported version', () => {
-        expect(offeredRelease(cab, [rel('1.1.1', 'stable'), rel('1.1.2', 'stable'), rel('1.0.9', 'stable')])).toBe('1.1.2');
-        expect(offeredRelease(cab, [rel('1.1.0', 'stable')])).toBeNull();
-        expect(offeredRelease(cab, [rel('1.0.9', 'stable')])).toBeNull();
-        expect(offeredRelease(cab, [])).toBeNull();
+        expect(offer(cab, [rel('1.1.1', 'stable'), rel('1.1.2', 'stable'), rel('1.0.9', 'stable')])).toBe('1.1.2');
+        expect(offer(cab, [rel('1.1.0', 'stable')])).toBeNull();
+        expect(offer(cab, [rel('1.0.9', 'stable')])).toBeNull();
+        expect(offer(cab, [])).toBeNull();
     });
 
     it('draft is offered to nobody', () => {
-        expect(offeredRelease(cab, [rel('9.0.0', 'draft')])).toBeNull();
-        expect(offeredRelease({ ...cab, testBuilds: true }, [rel('9.0.0', 'draft'), rel('1.1.1', 'beta')])).toBe('1.1.1');
+        expect(offer(cab, [rel('9.0.0', 'draft')])).toBeNull();
+        expect(offer({ ...cab, testBuilds: true }, [rel('9.0.0', 'draft'), rel('1.1.1', 'beta')])).toBe('1.1.1');
     });
 
     it('beta only with test builds', () => {
         const releases = [rel('1.1.1', 'stable'), rel('1.2.0', 'beta')];
-        expect(offeredRelease(cab, releases)).toBe('1.1.1');
-        expect(offeredRelease({ ...cab, testBuilds: true }, releases)).toBe('1.2.0');
-        expect(offeredRelease({ ...cab, testBuilds: true }, [rel('1.1.1', 'beta'), rel('1.2.0', 'stable')])).toBe('1.2.0');
+        expect(offer(cab, releases)).toBe('1.1.1');
+        expect(offer({ ...cab, testBuilds: true }, releases)).toBe('1.2.0');
+        expect(offer({ ...cab, testBuilds: true }, [rel('1.1.1', 'beta'), rel('1.2.0', 'stable')])).toBe('1.2.0');
     });
 
     it('auto-update off, a desktop, or no reported version is offered nothing', () => {
         const releases = [rel('1.1.1', 'stable')];
-        expect(offeredRelease({ ...cab, autoUpdate: false }, releases)).toBeNull();
-        expect(offeredRelease({ ...cab, deviceType: 'desktop' }, releases)).toBeNull();
-        expect(offeredRelease({ ...cab, deviceType: null }, releases)).toBeNull();
-        expect(offeredRelease({ ...cab, reportedVersion: null }, releases)).toBeNull();
-        expect(offeredRelease({ ...cab, reportedVersion: '' }, releases)).toBeNull();
+        expect(offer({ ...cab, autoUpdate: false }, releases)).toBeNull();
+        expect(offer({ ...cab, deviceType: 'desktop' }, releases)).toBeNull();
+        expect(offer({ ...cab, deviceType: null }, releases)).toBeNull();
+        expect(offer({ ...cab, reportedVersion: null }, releases)).toBeNull();
+        expect(offer({ ...cab, reportedVersion: '' }, releases)).toBeNull();
     });
 
     it('compares numerically: 1.0.10 is newer than 1.0.9', () => {
-        expect(offeredRelease({ ...cab, reportedVersion: '1.0.9' }, [rel('1.0.10', 'stable')])).toBe('1.0.10');
-        expect(offeredRelease({ ...cab, reportedVersion: '1.0.10' }, [rel('1.0.9', 'stable')])).toBeNull();
-        expect(offeredRelease({ ...cab, reportedVersion: '1.0.9' }, [rel('1.0.10', 'stable'), rel('1.0.9', 'stable'), rel('1.0.2', 'stable')])).toBe('1.0.10');
+        expect(offer({ ...cab, reportedVersion: '1.0.9' }, [rel('1.0.10', 'stable')])).toBe('1.0.10');
+        expect(offer({ ...cab, reportedVersion: '1.0.10' }, [rel('1.0.9', 'stable')])).toBeNull();
+        expect(offer({ ...cab, reportedVersion: '1.0.9' }, [rel('1.0.10', 'stable'), rel('1.0.9', 'stable'), rel('1.0.2', 'stable')])).toBe('1.0.10');
         // A suffix on the reported build is ignored: 1.1.0-rc2 runs "1.1.0".
-        expect(offeredRelease({ ...cab, reportedVersion: '1.1.0-rc2' }, [rel('1.1.0', 'stable')])).toBeNull();
-        expect(offeredRelease({ ...cab, reportedVersion: '1.1.0-rc2' }, [rel('1.1.1', 'stable')])).toBe('1.1.1');
+        expect(offer({ ...cab, reportedVersion: '1.1.0-rc2' }, [rel('1.1.0', 'stable')])).toBeNull();
+        expect(offer({ ...cab, reportedVersion: '1.1.0-rc2' }, [rel('1.1.1', 'stable')])).toBe('1.1.1');
     });
 
     it('ignores a malformed release version', () => {
-        expect(offeredRelease(cab, [rel('../9.9.9', 'stable'), rel('9.9', 'stable')])).toBeNull();
+        expect(offer(cab, [rel('../9.9.9', 'stable'), rel('9.9', 'stable')])).toBeNull();
     });
 });
 
@@ -252,29 +258,29 @@ describe('release upload, channels and device downloads (W100)', () => {
     it('refuses each bad build with its code', async () => {
         WitnessReleaseService.setPublicKeyForTests(testPublicHex);
         const elf = fakeElf();
-        // VERSION_INVALID - including a path-shaped one.
-        for (const version of ['1.1', '../1.1.1', '1.1.1-rc1', '01.1.1', '']) {
+        // VERSION_INVALID - a typed version that is not the file's own, including a path-shaped one.
+        for (const version of ['1.1', '../1.1.1', '1.1.1-rc1', '01.4.0', '1.4.1']) {
             const res = await upload(app, { version, sig: sign(version, elf) }, elf);
             expect(res.status).toBe(400);
             expect(res.body.code).toBe('VERSION_INVALID');
         }
         // NOT_ELF (and a missing file).
         const notElf = Buffer.from('MZ this is not an elf');
-        let res = await upload(app, { version: '1.1.1', sig: sign('1.1.1', notElf) }, notElf);
+        let res = await upload(app, { version: '1.4.0', sig: sign('1.4.0', notElf) }, notElf);
         expect(res.body.code).toBe('NOT_ELF');
-        res = await upload(app, { version: '1.1.1', sig: sign('1.1.1', elf) });
+        res = await upload(app, { version: '1.4.0', sig: sign('1.4.0', elf) });
         expect(res.status).toBe(400);
         expect(res.body.code).toBe('NOT_ELF');
         // SIGNATURE_INVALID: signed for another version, garbage, absent.
-        for (const sig of [sign('1.1.2', elf), 'garbage', undefined]) {
-            res = await upload(app, { version: '1.1.1', sig }, elf);
+        for (const sig of [sign('1.4.1', elf), 'garbage', undefined]) {
+            res = await upload(app, { version: '1.4.0', sig }, elf);
             expect(res.status).toBe(400);
             expect(res.body.code).toBe('SIGNATURE_INVALID');
         }
         // TOO_LARGE: one byte over 16 MiB.
         const big = Buffer.alloc(16 * 1024 * 1024 + 1);
         big.set([0x7f, 0x45, 0x4c, 0x46]);
-        res = await upload(app, { version: '1.1.1', sig: 'x' }, big);
+        res = await upload(app, { version: '1.4.0', sig: 'x' }, big);
         expect(res.status).toBe(400);
         expect(res.body.code).toBe('TOO_LARGE');
         // Nothing was stored by any refusal.
@@ -282,24 +288,24 @@ describe('release upload, channels and device downloads (W100)', () => {
         expect((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM witness_app_releases'))!.n).toBe(0);
         expect(fs.readdirSync(tmpRoot)).toEqual([]);
 
-        // A good one is a draft; the same version again is VERSION_EXISTS.
-        res = await upload(app, { version: '1.1.1', sig: sign('1.1.1', elf), notes: 'First signed build' }, elf);
+        // A good one is a draft; the same build again is VERSION_EXISTS.
+        res = await upload(app, { version: '1.4.0', sig: sign('1.4.0', elf), notes: 'First signed build' }, elf);
         expect(res.status).toBe(201);
         expect(res.body.release).toMatchObject({
-            version: '1.1.1', channel: 'draft', size: elf.length, notes: 'First signed build',
+            version: '1.4.0', build: 1, channel: 'draft', size: elf.length, notes: 'First signed build',
             sha256: crypto.createHash('sha256').update(elf).digest('hex'),
         });
         expect(res.body.release.uploadedAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/);
-        expect(fs.readFileSync(path.join(tmpRoot, '1.1.1', 'arcaid-witness.elf')).equals(elf)).toBe(true);
-        res = await upload(app, { version: '1.1.1', sig: sign('1.1.1', elf) }, elf);
+        expect(fs.readFileSync(path.join(tmpRoot, '1.4.0-b1', 'arcaid-witness.elf')).equals(elf)).toBe(true);
+        res = await upload(app, { version: '1.4.0', sig: sign('1.4.0', elf) }, elf);
         expect(res.status).toBe(400);
         expect(res.body.code).toBe('VERSION_EXISTS');
-        expect(fs.readFileSync(path.join(tmpRoot, '1.1.1', 'arcaid-witness.elf')).equals(elf)).toBe(true);
+        expect(fs.readFileSync(path.join(tmpRoot, '1.4.0-b1', 'arcaid-witness.elf')).equals(elf)).toBe(true);
     });
 
     it('verifies against the BAKED key by default: a build signed by any other key is refused', async () => {
         const elf = fakeElf();
-        const res = await upload(app, { version: '1.1.1', sig: sign('1.1.1', elf) }, elf);
+        const res = await upload(app, { version: '1.4.0', sig: sign('1.4.0', elf) }, elf);
         expect(res.status).toBe(400);
         expect(res.body.code).toBe('SIGNATURE_INVALID');
     });
@@ -312,46 +318,48 @@ describe('release upload, channels and device downloads (W100)', () => {
     it('draft -> stable -> offered: release, download, channel audit, delete', async () => {
         WitnessReleaseService.setPublicKeyForTests(testPublicHex);
         const elf = fakeElf(20000);
-        const sig = sign('1.1.1', elf);
-        expect((await upload(app, { version: '1.1.1', sig }, elf)).status).toBe(201);
+        const sig = sign('1.4.0', elf);
+        expect((await upload(app, { version: '1.4.0', sig }, elf)).status).toBe(201);
 
         const token = await pair(app, USER, CABINET);
         await request(app).get('/api/witness/heartbeat').query({ device: CABINET, token, v: '1.1.0' });
         const dev = (q: Record<string, string>) => ({ device: CABINET, token, ...q });
 
         // A draft is offered to nobody.
-        let res = await request(app).get('/api/witness/app/release').query(dev({ v: '1.1.1' }));
+        let res = await request(app).get('/api/witness/app/release').query(dev({ v: '1.4.0' }));
         expect(res.status).toBe(404);
         expect(res.body).toEqual({ ok: false });
-        expect((await request(app).get('/api/witness/app/download').query(dev({ v: '1.1.1' }))).status).toBe(404);
+        expect((await request(app).get('/api/witness/app/download').query(dev({ v: '1.4.0' }))).status).toBe(404);
 
         const admin = { Authorization: `Bearer ${superToken()}` };
-        res = await request(app).patch('/api/admin/witness/releases/1.1.1').set(admin).send({ channel: 'nope' });
+        res = await request(app).patch('/api/admin/witness/releases/1.4.0/1').set(admin).send({ channel: 'nope' });
         expect(res.status).toBe(400);
         expect(res.body.code).toBe('CHANNEL_INVALID');
-        res = await request(app).patch('/api/admin/witness/releases/9.9.9').set(admin).send({ channel: 'stable' });
+        res = await request(app).patch('/api/admin/witness/releases/9.9.9/1').set(admin).send({ channel: 'stable' });
         expect(res.status).toBe(404);
-        res = await request(app).patch('/api/admin/witness/releases/1.1.1').set(admin).send({ channel: 'stable' });
+        res = await request(app).patch('/api/admin/witness/releases/1.4.0/1').set(admin).send({ channel: 'stable' });
         expect(res.status).toBe(200);
         expect(res.body.release.channel).toBe('stable');
 
         // The heartbeat offers it; the release route answers flat strings.
-        expect((await request(app).get('/api/witness/heartbeat').query(dev({ v: '1.1.0' }))).body.update).toBe('1.1.1');
-        res = await request(app).get('/api/witness/app/release').query(dev({ v: '1.1.1' }));
+        expect((await request(app).get('/api/witness/heartbeat').query(dev({ v: '1.1.0' }))).body.update).toBe('1.4.0');
+        res = await request(app).get('/api/witness/app/release').query(dev({ v: '1.4.0' }));
         expect(res.status).toBe(200);
-        expect(res.body).toEqual({ ok: true, version: '1.1.1', size: String(elf.length), sig });
+        expect(res.body).toEqual({
+            ok: true, version: '1.4.0', size: String(elf.length), sig: aw1('1.4.0', elf), build: '1', sig2: aw2('1.4.0', 1, elf),
+        });
         // Any other version, or a path-shaped one, is a 404.
-        for (const v of ['1.1.0', '1.1.2', '../1.1.1', '']) {
+        for (const v of ['1.1.0', '1.4.1', '../1.4.0', '']) {
             expect((await request(app).get('/api/witness/app/release').query(dev({ v }))).status).toBe(404);
         }
         // Bad token: the bare 401 on both routes.
         for (const route of ['release', 'download']) {
-            res = await request(app).get(`/api/witness/app/${route}`).query({ device: CABINET, token: 'nope', v: '1.1.1' });
+            res = await request(app).get(`/api/witness/app/${route}`).query({ device: CABINET, token: 'nope', v: '1.4.0' });
             expect(res.status).toBe(401);
             expect(res.body).toEqual({ ok: false });
         }
         // The bytes, with Content-Length.
-        res = await request(app).get('/api/witness/app/download').query(dev({ v: '1.1.1' })).buffer(true).parse(binary);
+        res = await request(app).get('/api/witness/app/download').query(dev({ v: '1.4.0' })).buffer(true).parse(binary);
         expect(res.status).toBe(200);
         expect(res.headers['content-type']).toBe('application/octet-stream');
         expect(res.headers['content-length']).toBe(String(elf.length));
@@ -360,12 +368,12 @@ describe('release upload, channels and device downloads (W100)', () => {
         // Admin list: releases + devices by version.
         res = await request(app).get('/api/admin/witness/releases').set(admin);
         expect(res.status).toBe(200);
-        expect(res.body.releases).toEqual([expect.objectContaining({ version: '1.1.1', channel: 'stable' })]);
-        expect(res.body.devicesByVersion).toEqual([{ version: '1.1.0', count: 1 }]);
+        expect(res.body.releases).toEqual([expect.objectContaining({ version: '1.4.0', build: 1, channel: 'stable' })]);
+        expect(res.body.devicesByVersion).toEqual([{ version: '1.1.0', build: null, count: 1 }]);
 
         // Once the device runs it, nothing is offered.
-        await request(app).get('/api/witness/heartbeat').query(dev({ v: '1.1.1' }));
-        expect((await request(app).get('/api/witness/app/release').query(dev({ v: '1.1.1' }))).status).toBe(404);
+        await request(app).get('/api/witness/heartbeat').query(dev({ v: '1.4.0' }));
+        expect((await request(app).get('/api/witness/app/release').query(dev({ v: '1.4.0' }))).status).toBe(404);
 
         // Audit rows: upload + channel change.
         const db = await getDatabase();
@@ -376,14 +384,14 @@ describe('release upload, channels and device downloads (W100)', () => {
         expect(JSON.parse(audits[1]!.details)).toEqual({ from: 'draft', to: 'stable' });
 
         // Delete: row + file + audit.
-        res = await request(app).delete('/api/admin/witness/releases/1.1.1').set(admin);
+        res = await request(app).delete('/api/admin/witness/releases/1.4.0/1').set(admin);
         expect(res.status).toBe(200);
         expect(res.body).toEqual({ success: true });
-        expect(fs.existsSync(path.join(tmpRoot, '1.1.1'))).toBe(false);
-        expect(await db.get('SELECT 1 FROM witness_app_releases WHERE version = ?', '1.1.1')).toBeUndefined();
-        expect((await request(app).delete('/api/admin/witness/releases/1.1.1').set(admin)).status).toBe(404);
+        expect(fs.existsSync(path.join(tmpRoot, '1.4.0-b1'))).toBe(false);
+        expect(await db.get('SELECT 1 FROM witness_app_releases WHERE version = ?', '1.4.0')).toBeUndefined();
+        expect((await request(app).delete('/api/admin/witness/releases/1.4.0/1').set(admin)).status).toBe(404);
         expect((await db.get<{ n: number }>(
-            `SELECT COUNT(*) AS n FROM audit_log WHERE action = 'witness_release.delete' AND target_id = '1.1.1'`,
+            `SELECT COUNT(*) AS n FROM audit_log WHERE action = 'witness_release.delete' AND target_id = '1.4.0 build 1'`,
         ))!.n).toBe(1);
     });
 
@@ -397,14 +405,14 @@ describe('release upload, channels and device downloads (W100)', () => {
         await db.run(`UPDATE witness_devices SET app_version = '1.0.9' WHERE atgames_unique_id = 'CAB-C'`);
         await db.run(`UPDATE witness_devices SET app_version = '1.0.9', revoked_at = datetime('now') WHERE atgames_unique_id = 'CAB-A'`);
         expect(await WitnessReleaseService.devicesByVersion()).toEqual([
-            { version: '1.0.10', count: 1 },
-            { version: '1.0.9', count: 1 },
+            { version: '1.0.10', build: null, count: 1 },
+            { version: '1.0.9', build: null, count: 1 },
         ]);
         await db.run(`UPDATE witness_devices SET revoked_at = NULL, app_version = NULL WHERE atgames_unique_id = 'CAB-A'`);
         expect(await WitnessReleaseService.devicesByVersion()).toEqual([
-            { version: '1.0.10', count: 1 },
-            { version: '1.0.9', count: 1 },
-            { version: '', count: 1 },
+            { version: '1.0.10', build: null, count: 1 },
+            { version: '1.0.9', build: null, count: 1 },
+            { version: '', build: null, count: 1 },
         ]);
     });
 });

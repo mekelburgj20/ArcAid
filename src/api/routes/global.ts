@@ -11,7 +11,7 @@ import { parseBallPoints } from '../../utils/ballPoints.js';
 import { parseQuitEvidence } from '../../utils/quitEvidence.js';
 import { deviceNameParam, optionalDeviceNameParam } from '../../utils/deviceText.js';
 import { parseForwardedRecord } from '../../utils/luRecordSignature.js';
-import { isReleaseVersion } from '../../utils/witnessVersion.js';
+import { parseReleaseBuild } from '../../utils/witnessVersion.js';
 import { WITNESS_LOG_MAX_BYTES } from '../../services/WitnessLogService.js';
 import { raSearchHandler, raImportHandler } from '../raCatalogueHandlers.js';
 import { validate } from '../validate.js';
@@ -1113,7 +1113,7 @@ router.get('/witness/checkin', witnessIngestLimiter, async (req, res) => {
 
         const result = await WitnessService.recordCheckin(
             device, token, req.query.v, { model: req.query.model, modelName: req.query.model_name },
-            { clockOffset: req.query.clock_offset },
+            { clockOffset: req.query.clock_offset, appBuild: req.query.b },
         );
         if (!result) return res.status(401).json({ ok: false });
         // `sendingTo` rides back on the check-in because that is the moment a
@@ -1160,6 +1160,10 @@ router.get('/witness/checkin', witnessIngestLimiter, async (req, res) => {
 // `v`), and takes `staged=<version>` (a build installed on the stick, not yet
 // running). Both fields are OMITTED when not applicable and best-effort: a
 // failure in either lookup never fails the heartbeat.
+//
+// W134 (ADR 0049): a release is a version AND a build. A cabinet from 1.4.0
+// sends its build number (`b`, and `stagedBuild` beside `staged`) and gets
+// `updateBuild` beside `update`; an older one sends and gets neither.
 router.get('/witness/heartbeat', witnessIngestLimiter, async (req, res) => {
     try {
         const { WitnessService } = await import('../../services/WitnessService.js');
@@ -1168,11 +1172,11 @@ router.get('/witness/heartbeat', witnessIngestLimiter, async (req, res) => {
             || (typeof req.headers['x-witness-token'] === 'string' ? req.headers['x-witness-token'] as string : '');
         const beat = await WitnessService.recordHeartbeat(
             device, token, req.query.v, { model: req.query.model, modelName: req.query.model_name }, req.query.staged,
-            { clockOffset: req.query.clock_offset },
+            { clockOffset: req.query.clock_offset, appBuild: req.query.b, stagedBuild: req.query.stagedBuild },
         );
         if (!beat) return res.status(401).json({ ok: false });
         const sendingTo = await witnessHeartbeatSendingTo(device, beat.canonicalUserId);
-        const extras = await witnessHeartbeatExtras(device.trim(), req.query.v);
+        const extras = await witnessHeartbeatExtras(device.trim(), req.query.v, req.query.b);
         const playing = await witnessPlayingAs(device, req);
         res.json({ ok: true, sendingTo, ...extras, ...playing.fields });
     } catch (error) {
@@ -1184,12 +1188,14 @@ router.get('/witness/heartbeat', witnessIngestLimiter, async (req, res) => {
 /**
  * W99 / W100 - the heartbeat's optional `logs` and `update` fields. Each
  * lookup is on its own: a failure in one omits that field and nothing else.
- * Values are only ever 32 lowercase hex (a request id) and a dotted-numeric
- * version, so the cabinet's naive `"key":"value"` reader never meets a quote
+ * Values are only ever 32 lowercase hex (a request id), a dotted-numeric
+ * version and a whole number (W134), so the cabinet's naive `"key":"value"` reader never meets a quote
  * or a backslash.
  */
-async function witnessHeartbeatExtras(deviceId: string, rawVersion: unknown): Promise<{ logs?: string; update?: string }> {
-    const out: { logs?: string; update?: string } = {};
+async function witnessHeartbeatExtras(
+    deviceId: string, rawVersion: unknown, rawBuild: unknown,
+): Promise<{ logs?: string; update?: string; updateBuild?: string }> {
+    const out: { logs?: string; update?: string; updateBuild?: string } = {};
     try {
         const { WitnessLogService, isLogRequestId } = await import('../../services/WitnessLogService.js');
         const id = await WitnessLogService.pendingForDevice(deviceId);
@@ -1199,9 +1205,11 @@ async function witnessHeartbeatExtras(deviceId: string, rawVersion: unknown): Pr
     }
     try {
         const { parseAppVersion } = await import('../../services/WitnessService.js');
-        const { WitnessReleaseService } = await import('../../services/WitnessReleaseService.js');
-        const version = await WitnessReleaseService.offeredFor(deviceId, parseAppVersion(rawVersion));
-        if (isReleaseVersion(version)) out.update = version;
+        const { offerFields, WitnessReleaseService } = await import('../../services/WitnessReleaseService.js');
+        const build = parseReleaseBuild(rawBuild);
+        Object.assign(out, offerFields(
+            await WitnessReleaseService.offeredFor(deviceId, { version: parseAppVersion(rawVersion), build }), build,
+        ));
     } catch (err) {
         logError('Witness heartbeat: update offer lookup failed (the heartbeat itself succeeded)', err);
     }
@@ -1344,28 +1352,36 @@ router.get('/witness/logs/request', witnessIngestLimiter, requireWitnessDevice('
 // offer rule gives this device now (judged on the build it last reported).
 // W105 E2 (v2.250.0): `manual=1` (the tile's CHECK FOR UPDATE) judges the rule
 // as if automatic updates were on; nothing else changes. Same on /download.
+// W134 (ADR 0049): a cabinet from 1.4.0 also names the offered `build`, and
+// the pair must match; it verifies `sig2` (AW2). One that names no build gets
+// its offer, and the server remembers that build for its download.
 router.get('/witness/app/release', witnessIngestLimiter, requireWitnessDevice('GET /api/witness/app/release'), async (req, res) => {
     try {
         const auth = res.locals.witnessDevice as WitnessDeviceAuth;
         const { WitnessReleaseService } = await import('../../services/WitnessReleaseService.js');
+        res.setHeader('Cache-Control', 'no-store');
         const release = await WitnessReleaseService.releaseOfferedTo(
-            auth.deviceId, req.query.v, { manual: WitnessReleaseService.isManualCheck(req.query.manual) },
+            auth.deviceId, req.query.v, req.query.build, { manual: WitnessReleaseService.isManualCheck(req.query.manual) },
         );
         if (!release) return res.status(404).json({ ok: false });
-        res.json({ ok: true, version: release.version, size: String(release.size), sig: release.sig });
+        res.json({
+            ok: true, version: release.version, size: String(release.size), sig: release.sig,
+            ...(release.sig2 ? { build: String(release.build), sig2: release.sig2 } : {}),
+        });
     } catch (error) {
         logError('API Error (GET /api/witness/app/release)');
         res.status(500).json({ ok: false });
     }
 });
 
-// Device: W100 - the offered release's ELF bytes. Same 404 rule as above.
+// Device: W100 - the offered release's ELF bytes. Same 404 rule as above; with
+// no `build` named, only the build whose record this device was given (W134).
 router.get('/witness/app/download', witnessIngestLimiter, requireWitnessDevice('GET /api/witness/app/download'), async (req, res) => {
     try {
         const auth = res.locals.witnessDevice as WitnessDeviceAuth;
         const { WitnessReleaseService } = await import('../../services/WitnessReleaseService.js');
-        const release = await WitnessReleaseService.releaseOfferedTo(
-            auth.deviceId, req.query.v, { manual: WitnessReleaseService.isManualCheck(req.query.manual) },
+        const release = await WitnessReleaseService.releaseToDownload(
+            auth.deviceId, req.query.v, req.query.build, { manual: WitnessReleaseService.isManualCheck(req.query.manual) },
         );
         const file = release ? await WitnessReleaseService.openElf(release) : null;
         if (!file) return res.status(404).json({ ok: false });
@@ -1677,7 +1693,7 @@ router.get('/witness/tile', witnessIngestLimiter, requireWitnessDevice('GET /api
         const tileFor = { ...auth, canonicalUserId: playing.userId ?? auth.canonicalUserId };
         res.json({
             ok: true,
-            ...(await WitnessTileService.build(tileFor, req.query.v, { manual: req.query.manual })),
+            ...(await WitnessTileService.build(tileFor, req.query.v, { manual: req.query.manual, build: req.query.b })),
             ...playing.fields,
         });
     } catch {
