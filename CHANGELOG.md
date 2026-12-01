@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.299.2] - 2026-12-01 - An iScored sync never lowers a score
+
+### Fixed
+- **An iScored sync could replace a player's best score with a lower one, and the wrong player could win the table** (F13, found with E25). Both readers, the regular sync (`ScoreSyncPoller`) and the last sync before a table closes (`finalSyncScoresForGame`), load the stored scores once and then go through iScored's list. Two entries for one player (the name listed twice, or two iScored names linked to one player) were both compared with the score from before the list, so the later, lower one was written over the higher. The regular sync could put it right next time. The last sync could not: the close picks its winner from `submissions` straight after it. A test of the close reproduces it with the two scores seen on JP's IT on 2026-08-20 (Krobs 1,216,462,500, then 16,138,580); whether that table's result was affected has not been checked.
+- Both writes now raise a score or do nothing (`WHERE excluded.score > submissions.score`, as Witness scores already did). That also protects a higher score that arrives from somewhere else while a sync is running. An entry that changes nothing is no longer added to the score history, the lobby feed or the final-sync count.
+
 ## [2.299.1] - 2026-12-01 - Only a score that takes #1 dethrones anyone
 
 ### Fixed

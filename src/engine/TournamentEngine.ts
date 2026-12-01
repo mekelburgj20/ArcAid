@@ -947,7 +947,10 @@ export class TournamentEngine {
             );
             const submittedByAnonymousName = submittedByUserId ? null : resolvedName;
 
-            await db.run(`
+            // F13 — never lowers a score, same rule as ScoreSyncPoller. The
+            // rotation close picks its winner from `submissions` right after
+            // this, so no later sync would put the score back.
+            const written = await db.run(`
                 INSERT INTO submissions (
                     id, game_id, iscored_username, score, timestamp, discord_user_id,
                     submitted_from_room_id, submitted_during_tournament_id, submitted_by_user_id,
@@ -965,10 +968,12 @@ export class TournamentEngine {
                     -- literal keeps the column non-NULL.
                     engine = COALESCE(NULLIF(excluded.engine, 'unknown'), submissions.engine, 'unknown'),
                     device = COALESCE(NULLIF(excluded.device, 'unknown'), submissions.device, 'unknown')
+                WHERE excluded.score > submissions.score
             `, submissionId, row.id, resolvedName, scoreValue, new Date().toISOString(), discordUserId,
                 row.game_room_id, row.tournament_id, submittedByUserId,
                 submittedByAnonymousName, platform, engine, device,
             );
+            if (!written.changes) continue;
 
             try {
                 await ScoreHistoryService.log({
