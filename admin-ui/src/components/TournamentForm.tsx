@@ -128,6 +128,12 @@ export interface TournamentFormState {
   /** Kept (and sent) in both modes so a tuned rule set survives a switch. */
   sanctionedRules: SanctionedRulesForm;
   /**
+   * W123.2 (ADR 0050) — keep midnight games off this tournament's board. A
+   * switch of its own, not a Sanctioned rule: both modes, both formats. Off by
+   * default (such a game counts, with a mark). Always sent.
+   */
+  refuseMidnight: boolean;
+  /**
    * Limited attempts (v2.167.0, ADR 0029): game starts per player per table.
    * null = unlimited (blank field). Always sent, so blanking it switches the
    * limit off.
@@ -195,6 +201,7 @@ export const defaultFormState: TournamentFormState = {
   poll: { ...defaultPollState },
   integrityMode: 'open',
   sanctionedRules: { ...defaultSanctionedRules },
+  refuseMidnight: false,
   maxAttempts: null,
   requireAttemptStart: false,
   practiceGames: null,
@@ -918,6 +925,31 @@ function WitnessFlagModeField({ value, onChange }: { value: 'prevent' | 'flag'; 
 }
 
 /**
+ * W123.2 (ADR 0050) — the Midnight Madness box. Outside the Integrity section
+ * on purpose: it is not a Sanctioned rule and works in Open play too.
+ */
+function MidnightField({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="mb-4" data-testid="refuse-midnight">
+      <span className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
+        Midnight Madness <InfoTip text="Congo, Dirty Harry, Johnny Mnemonic, Junk Yard, NBA Fastbreak and WHO dunnit can start a bonus multiball when the machine's clock, which is the player's PC or cabinet clock, passes midnight during a game. Arcaid Witness marks a game when the machine counted the bonus, or when it was in play at the device's midnight and the machine did not say the bonus never ran. A game that cannot be checked always counts. Scores typed by hand are never checked." />
+      </span>
+      <label className="flex items-start gap-2 text-sm text-primary cursor-pointer">
+        <input type="checkbox" className="mt-0.5" checked={value} onChange={e => onChange(e.target.checked)} />
+        <span>
+          Keep midnight games off the board
+          <span className="block text-xs text-faint mt-0.5">
+            {value
+              ? "A midnight game does not count here. It can still count in other tournaments, or it goes to the player's Global Scoreboard if their device sends scores there. With limited attempts, it still uses its attempt."
+              : 'Off: a midnight game counts like any other, and shows a mark.'}
+          </span>
+        </span>
+      </label>
+    </div>
+  );
+}
+
+/**
  * Integrity section (v2.166.0, ADR 0027; Castcade ADR 0005) — Open play or
  * Sanctioned play, and the Sanctioned rule set. The rules are measured by the
  * Castcade companion with every score it posts and judged by the SAME pure
@@ -1293,6 +1325,7 @@ export default function TournamentFormFields({ state, set, platforms, roomId, lo
         onModeChange={m => set('integrityMode', m)}
         onRulesChange={r => set('sanctionedRules', r)}
       />
+      <MidnightField value={state.refuseMidnight} onChange={v => set('refuseMidnight', v)} />
       <EntryField
         mode={state.entryMode}
         link={state.entryLink}

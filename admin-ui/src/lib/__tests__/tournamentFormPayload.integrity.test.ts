@@ -75,6 +75,30 @@ describe('tournamentToFormState — integrity columns', () => {
   });
 });
 
+describe('the midnight box (W123.2, ADR 0050)', () => {
+  it('is off for a row that has no column or a null / 0 in it, and on only for 1', () => {
+    expect(defaultFormState.refuseMidnight).toBe(false);
+    for (const over of [{}, { refuse_midnight: null }, { refuse_midnight: 0 }]) {
+      expect(tournamentToFormState(row(over)).refuseMidnight).toBe(false);
+    }
+    expect(tournamentToFormState(row({ refuse_midnight: 1 })).refuseMidnight).toBe(true);
+  });
+
+  it('is always sent, in both modes and both formats, so unticking it switches it off', () => {
+    for (const integrityMode of ['open', 'sanctioned'] as const) {
+      for (const format of ['rotation', 'event'] as const) {
+        for (const refuseMidnight of [true, false]) {
+          const body = toPayload({ ...defaultFormState, integrityMode, format, refuseMidnight });
+          expect(body.refuse_midnight).toBe(refuseMidnight);
+          // Its own switch: it changes neither of the settings beside it.
+          expect(body).toMatchObject({ integrity_mode: integrityMode, witness_flag_mode: 'prevent' });
+          expect(body.sanctioned_rules).not.toHaveProperty('refuse_midnight');
+        }
+      }
+    }
+  });
+});
+
 describe('toPayload — integrity block', () => {
   it('the untouched form sends Open play and the full default rule set', () => {
     const p = toPayload(defaultFormState, { id: 'new', is_active: true });

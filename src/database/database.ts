@@ -3991,6 +3991,15 @@ async function doInitDatabase(): Promise<Database> {
             if (!cols.has('device_started_ts')) await db.exec('ALTER TABLE witness_evidence ADD COLUMN device_started_ts INTEGER');
             if (!cols.has('midnight_result')) await db.exec('ALTER TABLE witness_evidence ADD COLUMN midnight_result TEXT');
         } },
+        // W123.2 (ADR 0050) - 1 = a midnight game is kept off this tournament's
+        // board (Open play and Sanctioned play alike; not a Sanctioned rule).
+        // 0, the default and every existing tournament: it counts, marked.
+        { name: '234_tournaments_refuse_midnight', handler: async (db) => {
+            const cols = (await db.all(`PRAGMA table_info(tournaments)`)) as Array<{ name: string }>;
+            if (!cols.some(c => c.name === 'refuse_midnight')) {
+                await db.exec(`ALTER TABLE tournaments ADD COLUMN refuse_midnight INTEGER NOT NULL DEFAULT 0`);
+            }
+        } },
     ];
 
     for (const migration of migrations) {

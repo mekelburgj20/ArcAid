@@ -6,6 +6,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.300.0] - 2026-12-01 - A tournament can keep midnight games off its board
+
+### Added
+- **"Keep midnight games off the board"** (W123.2, ADR 0050), a box of its own on the tournament form, off by default and off for every existing tournament. It works in Open play and Sanctioned play, for desktop and cabinet scores, and has nothing to do with the Sanctioned rules or "Games started before the round".
+  - **On:** a midnight game (2.299.5) does not count in that tournament. Castcade shows the reason, and a cabinet is told no game matched, as with a Sanctioned refusal. The score goes to the player's Global record, unless another tournament counts it (that puts it on Global as usual) or the device is set to send nothing there. **With limited attempts its attempt stays used,** so setting the clock cannot void a bad game.
+  - **Off, or a game that cannot be checked:** as in 2.299.5. It counts, and a known midnight game shows its mark.
+- "Where your plays went", Integrity ("held out (midnight)") and Activity ("Midnight game, kept off this tournament's board") give the reason, and never call it Sanctioned play when the box alone refused the score. Integrity says when the box is on.
+- Asking to move a play to another player now says when the box would keep it off the board.
+
+### Notes
+- Migration 234. Ticking the box does not re-judge scores already on the board. Scores typed by hand are not checked, as in Sanctioned play.
+
 ## [2.299.5] - 2026-12-01 - A midnight game is marked on its score
 
 ### Added

@@ -164,6 +164,12 @@ const TournamentBaseSchema = z.object({
     integrity_mode: z.enum(['open', 'sanctioned']).optional(),
     sanctioned_rules: z.record(z.string(), z.unknown()).nullable().optional(),
     /**
+     * W123.2 (ADR 0050) — keep midnight games off this tournament's board, in
+     * Open play and Sanctioned play alike. Omitted = leave as stored (update)
+     * / off (create).
+     */
+    refuse_midnight: z.boolean().optional(),
+    /**
      * Limited attempts (v2.167.0, ADR 0029): game starts per player per table.
      * Omitted = leave as stored (update) / unlimited (create); null = unlimited.
      */

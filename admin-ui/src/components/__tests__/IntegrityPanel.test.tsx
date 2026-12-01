@@ -244,9 +244,9 @@ describe('IntegrityPanel', () => {
     const base = EVIDENCE[1]!;
     const row = (id: number, over: Partial<EvidenceRow>): EvidenceRow =>
       ({ ...base, id, quit: null, quitBall: null, signatureOk: null, signedBy: null, ...over });
-    const renderRows = (rows: EvidenceRow[]) => {
+    const renderRows = (rows: EvidenceRow[], integrity: Record<string, unknown> = {}) => {
       mockedGet.mockImplementation((path: string) => {
-        if (path.endsWith('/integrity')) return Promise.resolve(INTEGRITY);
+        if (path.endsWith('/integrity')) return Promise.resolve({ ...INTEGRITY, ...integrity });
         if (path.includes('/evidence')) return Promise.resolve({ evidence: rows });
         return Promise.resolve(TABLES);
       });
@@ -291,6 +291,32 @@ describe('IntegrityPanel', () => {
       const details = screen.getByTestId('evidence-midnight-details-21');
       expect(within(details).getByText('UTC+00:00')).toBeInTheDocument();
       expect(within(details).getByText(/maybe in another game of the sitting/)).toBeInTheDocument();
+    });
+
+    it('W123.2: says who held a score out, the box or Sanctioned play, and says when the box is on', async () => {
+      const refused = { outcome: 'not_sanctioned', scoreHistoryId: null, midnightResult: 'clock' as const };
+      renderRows([
+        row(30, { ...refused, integrityMode: 'open', verdict: null }),
+        // Open play refuses nothing on a verdict, so a flagged one is not why.
+        row(31, { ...refused, integrityMode: 'open', verdict: 'flagged' }),
+        row(32, { ...refused, integrityMode: 'sanctioned', verdict: 'pass' }),
+        row(33, { ...refused, integrityMode: 'sanctioned', verdict: 'flagged' }),
+        row(34, { ...refused, integrityMode: 'sanctioned', verdict: 'flagged', midnightResult: null }),
+      ], { mode: 'open', refuseMidnight: true });
+      for (const id of [30, 31, 32]) {
+        expect(within(await screen.findByTestId(`evidence-row-${id}`)).getByText('held out (midnight)')).toBeInTheDocument();
+      }
+      for (const id of [33, 34]) {
+        expect(within(screen.getByTestId(`evidence-row-${id}`)).getByText('held out (Sanctioned)')).toBeInTheDocument();
+      }
+      expect(screen.getByTestId('integrity-refuse-midnight')).toHaveTextContent('Midnight games are kept off this board');
+      expect(screen.getByText(/every score except a midnight game lands on the board/)).toBeInTheDocument();
+    });
+
+    it('W123.2: with the box off (or an older server) Open play still says every score lands', async () => {
+      renderRows([], { mode: 'open' });
+      expect(await screen.findByText(/every score lands on the board/)).toBeInTheDocument();
+      expect(screen.queryByTestId('integrity-refuse-midnight')).toBeNull();
     });
 
     it('"not checked" is said on its titles only; a cleared game stays a plain pass and says why in the details', async () => {

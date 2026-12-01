@@ -49,6 +49,7 @@ const WITNESS_OUTCOME: Record<string, string> = {
     attempt_refused: 'Refused by Limited attempts',
     practice: 'Practice game (used no attempt, did not count)',
     not_sanctioned: 'Refused by Sanctioned play',
+    midnight_refused: 'Midnight game, kept off this tournament\'s board',
     suppressed: 'Ignored (the player deleted this play)',
     global: 'Went to the Global Scoreboard',
     no_match: 'Matched no open game',

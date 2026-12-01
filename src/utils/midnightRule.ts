@@ -129,6 +129,15 @@ export function isMidnightGame(result: MidnightResult | null | undefined): resul
     return result === 'counted' || result === 'clock';
 }
 
+/**
+ * W123.2 (ADR 0050) — why a tournament that keeps midnight games off its board
+ * refused one, as the player and the runner read it. Facts only.
+ */
+export const MIDNIGHT_REFUSAL_TEXT: Readonly<Record<MidnightGameResult, string>> = {
+    counted: "this tournament does not count midnight games, and the machine's own counter of Midnight Madness went up during this one",
+    clock: "this tournament does not count midnight games, and this one was in play at the device's midnight",
+};
+
 const DAY = 86_400;
 /** No device reported a game before 2020: an earlier time is a clock that was never set. */
 const MIN_TS = Date.UTC(2020, 0, 1) / 1000;
