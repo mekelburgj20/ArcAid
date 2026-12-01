@@ -64,4 +64,5 @@ Two distinct admin actions on an ACTIVE game, both on the Tournaments admin page
 
 ## Poller dedup
 - **The duplicate-DM bug (WHO dunnit / rtx_pinball, 2026-04-27) is killed by the SyncPoller's `ORDER BY`** (status pref then `created_at DESC`, see `ScoreSyncPoller.pollOneAccount`): even when legacy rows share an `iscored_id`, the poller picks the ACTIVE one and matches the existing `submissions` row by id.
+- **A sync raises a `submissions` score, never lowers it (F13, v2.299.2).** Both readers, `pollOneAccount` and `finalSyncScoresForGame`, upsert with `WHERE excluded.score > submissions.score` and skip the entry (no `score_history` row, no lobby hook) when `changes` is 0. Never rely on the map read before the loop: a payload can hold two entries for one player (a repeated name, or two aliased names), and the close crowns its winner from `submissions` right after the final sync.
 - **`finalSyncScoresForGame` is shared by Deactivate and Delete;** it never fires `LobbyFeedGenerator.onScoreSubmitted` (data capture only, no live events).
