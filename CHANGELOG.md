@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.299.5] - 2026-12-01 - A midnight game is marked on its score
+
+### Added
+- **A score from a Midnight Madness game says so** (W123.1, owner rulings 2026-11-22 to 2026-12-01). Congo, Dirty Harry, Johnny Mnemonic, Junk Yard, NBA Fastbreak and WHO dunnit can start a bonus multiball when the machine's clock, which is the device's, passes midnight during a game. Castcade 0.2.49 and later send `utc_offset` and `midnight` with a score and the server ignored both: the owner's LAST CALL Congo (845,607,280; the machine counted the mode on ball 3) landed as a plain pass. Now both are stored and one rule judges every Witness score of the six games, from a desktop or a cabinet:
+  - the machine's own counter went up during the game: "Midnight Madness", whatever the clock says;
+  - otherwise, midnight on the device's own clock fell between the game's start and end: "In play at midnight", unless the machine's counter says the mode did not run (except on Junk Yard, where the clock decides);
+  - not enough to tell: "Midnight: not checked" in Integrity, and nothing else.
+- **A mark only.** Nothing is refused and no rank moves, with "Prevent" for flagged scores too. It is not the Flagged chip: it shows on a cabinet's score, which has no verdict, and changes no Open play or Sanctioned result. It is wherever the quit chip is: the game page, its history rows, "Where your plays went" and Integrity.
+- **Integrity shows why:** the result, the machine's counter and setting, the device's time zone, and the game's start and end on the device's own clock. A midnight game that passed every rule reads "Rules passed, but a midnight game", not "Pass".
+
+### Notes
+- The rule reads the device's own times as they were sent, never corrected by `clock_offset` or the server's clock: a changed PC clock is what it must catch. The start is now stored with each score, so a play moved to another player keeps its mark. Migration 233. No backfill: scores that landed before this release never stored the data.
+
 ## [2.299.3] - 2026-12-01 - The OPDB sync works again, and only fills blanks
 
 ### Fixed

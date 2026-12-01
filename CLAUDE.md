@@ -21,6 +21,7 @@ Guidance for Claude Code working in this Arcaid repository. This file is the alw
 | `witness.md` | Arcaid Witness devices, `GET /witness/*`, VPX/cabinet score ingest, routing, integrity mode, invite-only rosters, witness flag mode |
 | `shared-devices.md` | several players on one Witness device (W131): players and co-owners, invites, Playing as, whose a play is, moving a play between players |
 | `attempts.md` | limited attempts (`AttemptService`, counting, void/reinstate, Start attempts) and Practice mode (pause/resume, `practice_games`) |
+| `midnight.md` | Midnight Madness (W123): the rule, `utc_offset` / `midnight` on a score, the device's own times, the chip |
 | `atgames.md` | AtGames private-tournament sync, `AtGamesPrivateClient`, the `atgames:<id>` account link |
 | `events.md` | Live Event format, `EventScheduler`, check-in lobby, Throwdowns, Seasons, Pick by poll |
 | `rooms-tournaments.md` | join policy/membership, rotation engine, pick queue, rankings cache, room timezone, admin health/ops, OG meta |

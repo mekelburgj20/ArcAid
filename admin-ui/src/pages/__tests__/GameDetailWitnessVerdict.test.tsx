@@ -53,7 +53,7 @@ function stubFetch(board: typeof PREVENT_BOARD | typeof FLAG_BOARD & { tournamen
     if (url.includes('/integrity')) {
       // v2.191.0 (W53): the quit map, keyed by score_history id.
       // W72: the launcher-signed map, same keying.
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({ mode: 'open', verdicts: {}, quits: { '102': { ball: 2 } }, signed: { '103': { by: 'lu-scoreserver' } } }) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ mode: 'open', verdicts: {}, quits: { '102': { ball: 2 } }, midnights: { '102': { by: 'clock' }, '103': { by: 'counted' } }, signed: { '103': { by: 'lu-scoreserver' } } }) });
     }
     if (/\/leaderboard\/round-1(\?|$)/.test(url)) {
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ ...board, distinctEngines: [] }) });
@@ -127,6 +127,22 @@ describe('GameDetail — witness verdicts on an event round', () => {
     fireEvent.click(tomatoRow);
 
     await waitFor(() => expect(screen.getByTitle(FLAGGED_TITLE)).toBeInTheDocument());
+  });
+
+  it('W123: the ranked rows and the history-expand rows carry the midnight chip, and no rank moves', async () => {
+    stubFetch({ ...PREVENT_BOARD, tournamentId: 't-1' });
+    renderPage();
+
+    const chips = await screen.findAllByTestId('midnight-chip');
+    expect(chips.map(c => c.textContent)).toEqual(['Midnight Madness', 'In play at midnight']);
+    expect(chips[0]!.getAttribute('title')).toMatch(/counter of Midnight Madness went up.*still counts, and its rank is unchanged/);
+    // Bee's counted midnight game is still first, ahead of TomatoGrass.
+    const rows = screen.getAllByText(/^(Bee|TomatoGrass)$/).map(el => el.textContent);
+    expect(rows.indexOf('Bee')).toBeLessThan(rows.lastIndexOf('TomatoGrass'));
+
+    const expandable = await screen.findAllByRole('button', { expanded: false });
+    fireEvent.click(expandable.find(r => within(r).queryByText('500'))!);
+    await waitFor(() => expect(screen.getAllByTestId('midnight-chip')).toHaveLength(3));
   });
 
   it('W53: the history-expand rows carry the quit chip from the integrity quit map', async () => {

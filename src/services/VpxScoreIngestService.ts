@@ -22,9 +22,10 @@ import { LU_SCORESERVER_SOURCE, crossCheckLuRecord, verifyLuRecord } from '../ut
  */
 export const SIGNED_RECORD_OTHER_GAME = 'signed_record_other_game';
 import {
-    evaluateSanctioned, normalizeIntegrityMode, normalizeSanctionedRules,
+    evaluateSanctioned, integrityEvidenceOf, normalizeIntegrityMode, normalizeSanctionedRules,
     type IntegrityMode, type Verdict, type WitnessEvidence,
 } from '../utils/sanctionedRules.js';
+import type { MidnightResult } from '../utils/midnightRule.js';
 
 /**
  * VPXS auto score collection — the Arcaid Witness reads the VPX launcher's own
@@ -135,9 +136,15 @@ export type VpxScoreInput = {
     rom?: string | null;
     slug?: string | null;
     score: number;
-    /** Epoch seconds, the launcher's clock. */
+    /** Epoch seconds, the launcher's clock, exactly as sent (the midnight rule reads these: never correct them). */
     startedTs: number;
     endedTs: number;
+    /**
+     * W123 — the start the DEVICE sent, when `startedTs` may not be it: a moved
+     * play is rebuilt from the trail (`WitnessPlayMoveService.inputFor`), and
+     * null means the device never sent one. Absent = `startedTs` is the device's.
+     */
+    deviceStartedTs?: number | null;
     durationSec?: number | null;
     /** `game_over` | `shutdown` — carried for the log, never a filter here. */
     reason?: string | null;
@@ -1169,7 +1176,13 @@ export class VpxScoreIngestService {
                 );
             } else {
                 const { WitnessEvidenceService } = await import('./WitnessEvidenceService.js');
+                const { MidnightService } = await import('./MidnightService.js');
                 await WitnessEvidenceService.record({
+                    // W123 — nothing of the play is left to check, which is itself the answer on its titles.
+                    midnightResult: await MidnightService.resultFor(
+                        { rom: input.rom, evidence: null, startedTs: null, endedTs: input.endedTs },
+                        { gameId: input.game.id, gameName: input.game.name },
+                    ),
                     deviceId: input.deviceId, canonicalUserId: input.canonicalUserId, outcome: 'ingested',
                     gameId: input.game.id, tournamentId: input.game.tournamentId, gameRoomId: input.game.gameRoomId,
                     scoreHistoryId: id, reasons,
@@ -1402,7 +1415,7 @@ export class VpxScoreIngestService {
      */
     private static badgeVerdict(input: VpxScoreInput, verdict: Verdict): Verdict | null {
         if (input.deviceType !== 'desktop') return null;
-        if (!input.evidence) return null;
+        if (!integrityEvidenceOf(input.evidence)) return null;
         return verdict;
     }
 
@@ -1448,6 +1461,35 @@ export class VpxScoreIngestService {
         const ms = Date.parse(iso);
         if (!Number.isFinite(ms)) return false;
         return Date.now() - ms <= VpxScoreIngestService.REPEAT_WINDOW_SEC * 1000;
+    }
+
+    /** W123 — the start time the device itself sent, or null when it sent none. */
+    private static deviceStart(input: VpxScoreInput): number | null {
+        return input.deviceStartedTs !== undefined ? input.deviceStartedTs : input.startedTs;
+    }
+
+    /**
+     * W123 — the midnight rule's answer for this play on one destination
+     * (`MidnightService`, `src/utils/midnightRule.ts`); null = not one of its
+     * titles. Reads the device's own times and the identity `match` uses. A
+     * failed lookup is null too: it must never cost the score or its trail row.
+     */
+    private static async midnightResult(
+        input: VpxScoreInput, where: { gameId?: string | null; gameName?: string | null },
+    ): Promise<MidnightResult | null> {
+        try {
+            const { MidnightService } = await import('./MidnightService.js');
+            return await MidnightService.resultFor({
+                rom: input.rom ?? null, evidence: input.evidence ?? null,
+                startedTs: VpxScoreIngestService.deviceStart(input), endedTs: input.endedTs,
+            }, {
+                gameId: where.gameId ?? null, gameName: where.gameName ?? null,
+                identity: async () => (await VpxScoreIngestService.identityFor(input))?.keys ?? [],
+            });
+        } catch (err) {
+            logWarn(`VPX ingest: midnight rule not evaluated (${err instanceof Error ? err.message : String(err)})`);
+            return null;
+        }
     }
 
     /**
@@ -1548,6 +1590,8 @@ export class VpxScoreIngestService {
                 score,
                 playedAt,
                 evidence: input.evidence ?? null,
+                deviceStartedTs: VpxScoreIngestService.deviceStart(input),
+                midnightResult: await VpxScoreIngestService.midnightResult(input, extra),
                 ballPoints: input.ballPoints ?? null,
                 quit: input.quit ?? null,
                 signature: VpxScoreIngestService.signatures.get(input) ?? null,

@@ -40,6 +40,8 @@ router.get('/rooms/:roomId/tournaments/:id/integrity', async (req, res) => {
         if (!integrity) return res.status(404).json({ error: 'Tournament not found' });
         const verdicts = await WitnessEvidenceService.verdictMap(tournamentId);
         const quits = await WitnessEvidenceService.quitMap(tournamentId);
+        // W123 — scores that were a midnight game, and how it is known. Additive; never a verdict.
+        const midnights = await WitnessEvidenceService.midnightMap(tournamentId);
         // W72 (v2.205.0) — scores whose launcher record was signed and verified. Additive.
         const signed = await WitnessEvidenceService.signedMap(tournamentId);
         // W81 (v2.208.0) — a label for every player in the attempts map, so the
@@ -52,7 +54,7 @@ router.get('/rooms/:roomId/tournaments/:id/integrity', async (req, res) => {
             for (const id of Object.keys(perGame)) attemptIds.add(id);
         }
         const attemptPlayers = await resolveUserLabels(attemptIds);
-        res.json({ ...integrity, verdicts, quits, signed, attemptPlayers });
+        res.json({ ...integrity, verdicts, quits, midnights, signed, attemptPlayers });
     } catch (error) {
         logError('API Error (GET rooms/:roomId/tournaments/:id/integrity):', error);
         res.status(500).json({ error: 'Internal Server Error' });

@@ -73,6 +73,17 @@ describe('WitnessRecentPlays', () => {
         expect(chips.map(c => c.textContent)).toEqual(['Quit on ball 2', 'Quit']);
     });
 
+    it('W123: shows the midnight chip on a midnight game and nothing on the others', async () => {
+        stub([
+            { ...PLAYS[0], midnight: 'counted' },
+            { ...PLAYS[1], midnight: 'clock' },
+            { ...PLAYS[2], midnight: null },
+        ]);
+        render(<MemoryRouter><WitnessRecentPlays playerToken="tok" /></MemoryRouter>);
+        const chips = await screen.findAllByTestId('play-midnight');
+        expect(chips.map(c => c.textContent)).toEqual(['Midnight Madness', 'In play at midnight']);
+    });
+
     it('W72: shows "Launcher-signed" on a play whose launcher record verified, and nothing on the others', async () => {
         stub([
             { ...PLAYS[0], signedBy: 'lu-scoreserver' },

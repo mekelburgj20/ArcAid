@@ -1,5 +1,6 @@
-import { FileCheck, LogOut, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { FileCheck, LogOut, Moon, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { IntegrityChipSpec, QuitLabelSpec, SignedLabelSpec } from '../lib/integrityBadge';
+import type { MidnightLabelSpec } from '../lib/midnight';
 
 /**
  * The integrity chip (v2.166.0, ADR 0027) â sits beside the WITNESSED badge on
@@ -48,6 +49,28 @@ export function QuitChip({ quit, className = '' }: { quit: QuitLabelSpec | null;
         >
             <LogOut size={10} aria-hidden="true" />
             {quit.label}
+        </span>
+    );
+}
+
+/**
+ * The midnight chip (W123) - "Midnight Madness" / "In play at midnight". A
+ * chip of its own, not the Flagged one: a cabinet has no verdict, and this is
+ * a fact about the game, not a ruling. Purple, because no verdict is. It may
+ * wrap: on a phone a chip that cannot runs under the row's score.
+ */
+export function MidnightChip({ midnight, className = '', testId = 'midnight-chip' }: {
+    midnight: MidnightLabelSpec | null; className?: string; testId?: string;
+}) {
+    if (!midnight) return null;
+    return (
+        <span
+            className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded font-display tracking-wide bg-neon-purple/10 text-neon-purple ${className}`}
+            data-testid={testId}
+            title={midnight.title}
+        >
+            <Moon size={12} aria-hidden="true" className="shrink-0" />
+            {midnight.label}
         </span>
     );
 }

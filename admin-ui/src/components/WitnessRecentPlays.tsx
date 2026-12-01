@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { CheckCircle2, Globe, AlertTriangle, XCircle, Trash2, RefreshCw, ArrowRightLeft } from 'lucide-react';
 import { formatScore, scoreTitle } from '../lib/format';
 import { SIGNED_OTHER_GAME_TEXT, signedTitleFor } from '../lib/integrityBadge';
+import { midnightLabel } from '../lib/midnight';
+import { MidnightChip } from './IntegrityChip';
 import { reasonLines, whenText, type PlayDestination, type RecentPlay } from '../lib/witnessPlays';
 
 /**
@@ -157,6 +159,7 @@ export default function WitnessRecentPlays({ playerToken }: { playerToken: strin
                                             {play.quitBall != null ? `Quit on ball ${play.quitBall}` : 'Quit'}
                                         </span>
                                     )}
+                                    <MidnightChip midnight={midnightLabel(play.midnight)} testId="play-midnight" />
                                     {play.signedBy && (
                                         <span
                                             className="text-xs px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan"
