@@ -3948,6 +3948,35 @@ async function doInitDatabase(): Promise<Database> {
             if (!cols.has('poll_reminded_opens_at')) await db.exec('ALTER TABLE tournaments ADD COLUMN poll_reminded_opens_at TEXT');
             if (!cols.has('poll_missed_opens_at')) await db.exec('ALTER TABLE tournaments ADD COLUMN poll_missed_opens_at TEXT');
         } },
+        // W136 (ADR 0048) - "Send scores to: Nowhere", one row per stretch per
+        // (device, player), SERVER clock at both ends (epoch seconds). Closed
+        // rows are kept on purpose: a game that started inside one is never
+        // recorded, however late its report arrives. Read and written only by
+        // WitnessNowhereService (the lobby's roster query is the one SQL twin).
+        { name: '231_witness_nowhere_periods', handler: async (db) => {
+            await db.exec(`
+                CREATE TABLE IF NOT EXISTS witness_nowhere_periods (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    device_id TEXT NOT NULL,
+                    canonical_user_id TEXT NOT NULL,
+                    started_ts INTEGER NOT NULL,
+                    ended_ts INTEGER
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_witness_nowhere_periods_open
+                    ON witness_nowhere_periods(device_id, canonical_user_id) WHERE ended_ts IS NULL;
+                CREATE INDEX IF NOT EXISTS idx_witness_nowhere_periods_player
+                    ON witness_nowhere_periods(device_id, canonical_user_id, started_ts);
+            `);
+        } },
+        // W134 (ADR 0049) - a cabinet release is (version, build):
+        // `witness_app_releases` rebuilt on that key, with `sig2` (the AW2
+        // signature); `witness_app_version_marks` (what each version has ever
+        // published, kept when a release is deleted); and the devices'
+        // `app_build` / `staged_build`. See migrations/witnessReleaseBuilds.ts.
+        { name: '232_witness_release_builds', handler: async (db) => {
+            const { witnessReleaseBuilds } = await import('./migrations/witnessReleaseBuilds.js');
+            await witnessReleaseBuilds(db);
+        } },
     ];
 
     for (const migration of migrations) {

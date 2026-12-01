@@ -6,13 +6,38 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
-## [2.296.7] - 2026-12-01 - A desktop's `pulp_fiction` table finds Pulp Fiction
+## [2.298.1] - 2026-12-01 - A desktop's `pulp_fiction` table finds Pulp Fiction
 
 ### Fixed
 - **A desktop table file named with underscores found no catalogue game.** A no-ROM table saved as `pulp_fiction.vpx` was answered `"pulp_fiction" is not in the Arcaid catalogue`: `normalizeGameName` keeps `_`, so the name never met "Pulp Fiction". The table name's `_` is now also read as a space (normal and squashed keys), in `VpxScoreIngestService` only (catalogue dedup, stored names and deletion tombstones are untouched). It is a second chance, tried only when the name as sent matched no open game and no catalogue game, so a play that lands today lands where it did; and it is never applied to the `rom`, nor to a table name that is the ROM id itself (Castcade falls back to it; `mm_le` would read as `mm`). The Global path's exact-name tie-break in `recordGlobalInner` reads `pulp_fiction` as `pulp fiction` too.
 - **A desktop's `vps_game` is the Global landing when one approved row holds it.** Two VPS originals called Pulp Fiction (and any real-machine rows of that name) made the Global path answer "matches N catalogue games" even though the desktop named the table. Now exactly one approved row with that VPS id is the landing, as a cabinet's Wizard folder already was; with two rows sharing the id, or none, the names decide exactly as before. The `vps_game` row is already one of the Global candidates today (its names join the match keys), so a landing moves only when SEVERAL rows match by name and the year/maker hint or the exact-name tie-break picks a row other than the `vps_game` row; with one candidate nothing changes. A resend can create a second Global row only in that case: the play was recorded earlier on the other row and is sent again with a `vps_game` naming the first.
 - **Inside one tournament, two open games of the same name no longer tie when exactly one is linked to the `vps_game` row** (a row held by exactly one approved game). Name matches are never refused for a missing or different link, a play still counts in every tournament it matches, and attempt starts and scores share the same choice. Matching only: no evidence, verdict or badge changes. Castcade F42, F22, B35; W137.
 
+## [2.298.0] - 2026-12-01 - Cabinet test builds go through the update channel
+
+### Added
+- **A cabinet release is a version AND a build (W134, owner 2026-11-30, ADR 0049), so test builds no longer need a USB stick.** Test builds carries any number of builds of a version; Everyone carries one, for good, and never an older one than testers have had (`witness_app_version_marks` remembers it after a release is deleted). The offer compares version, then build for a cabinet that reports its build (`b=`, and `stagedBuild=` beside `staged=`); it gets `updateBuild` beside `update`. Migration 232 rebuilds `witness_app_releases` on `(version, build)` (the releases already there are build 0) and adds the devices' `app_build` / `staged_build`.
+- **The build number comes from the file.** The signing tool and the upload read `AW-BUILD-ID[<version>+<build>]` from the ELF and refuse a file with none, several or another version. A release needs two signatures: AW1 (cabinets up to 1.3.x) and AW2, which covers the build too and is the only one a cabinet from 1.4.0 accepts. The upload form asks for the file and both signature lines, and no longer for a version.
+- **Super Admin -> Witness releases and logs** lists each build on its own row and counts cabinets by version and build. The device card names the build while Test builds is on.
+
+### Changed
+- The admin release addresses are `/api/admin/witness/releases/:version/:build` (PATCH, DELETE).
+
+### Fixed
+- **A build published while a cabinet was fetching an update could make it refuse that version for good.** The record (size, signature) and the download each worked out the release on their own. A cabinet that names no build (up to 1.3.x) now downloads only the build whose record it was given, or gets a 404 and asks again.
+
+## [2.297.0] - 2026-11-30 - Send scores to: Nowhere
+
+### Added
+- **"Nowhere (don't record my games)" in Account Settings → Arcaid Witness devices → Send scores to** (W136, owner 2026-11-30, ADR 0048), for a player who wants to just play. Games started while it is on leave nothing on Arcaid: no score, Global Scoreboard row, attempt, entry in "Where your plays went", table session or activity row, and nothing in a Throwdown. It is each player's own choice on a shared device, and needs no cabinet or Castcade update.
+- **What counts is when the game started, not when its report arrives.** A cabinet that was offline re-sends up to seven days of games, so games played on Nowhere stay unrecorded after it is switched off (`witness_nowhere_periods`, migration 231). A game already running when Nowhere is chosen still goes where it was going, so a bad game cannot be dropped, or a good one kept, by switching part way. Start times are put on the server's clock when the device sends its clock offset.
+- **It is hard to leave on by accident:** an amber note under the setting, the amber device line on room pages and the home page, and "Nowhere (scores are off)" on the cabinet's and Castcade's "Sending to" line. Opening the tile does not check the player in to an event, and the event lobby shows the device as not sending there.
+- **In a Limited-attempts tournament, a game started on Nowhere uses no attempt**, whatever the host's Practice mode setting (owner ruling 2026-11-30).
+- **The switch is recorded, the games are not:** the target-change audit row, plus a row on Room Admin → Activity in the rooms the device was sending to (off) or sends to again (on).
+
+### Changed
+- **A play cannot be moved to a player whose device is on Nowhere.** A move removes the play from the giver once it has landed, so the score would have been gone for both players.
+- The "launched, no score arrived" problem row is skipped for a table session that overlaps Nowhere.
 
 ## [2.296.6] - 2026-12-01 - A pick remembers which table it is
 

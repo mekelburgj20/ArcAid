@@ -330,7 +330,8 @@ describe('update follows the one offer rule', () => {
     it('agrees with WitnessReleaseService.offeredFor, and a desktop is never offered a build', async () => {
         await release('1.1.3', 'stable');
         const res = await tile({ v: '1.1.0' });
-        expect(res.body.update).toBe(await WitnessReleaseService.offeredFor(CABINET, '1.1.0'));
+        expect(res.body.update).toBe('1.1.3');
+        expect(await WitnessReleaseService.offeredFor(CABINET, { version: '1.1.0', build: null })).toEqual({ version: '1.1.3', build: 0 });
         const desk = await pair(USER, 'desk-uuid-105', 'desktop');
         expect((await tile({ v: '1.1.0' }, 'desk-uuid-105', desk)).body.update).toBeUndefined();
     });

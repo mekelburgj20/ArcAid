@@ -151,6 +151,7 @@ export type VpxScoreInput = {
         tournamentId: string | null;
         globalOnly?: boolean;
         globalFallback: boolean;
+        nowhere?: boolean;
     };
     /** The posting device's id — the evidence trail is keyed on it (v2.165.0). */
     deviceId?: string | null;
@@ -293,7 +294,7 @@ export type VpxIngestResult = {
 /** What `openLimitedGames` / `openGamesForDevice` take: the device's routing, kind and the moment. */
 export type OpenGamesInput = {
     canonicalUserId: string;
-    target: { roomId: string | null; tournamentId: string | null; globalOnly?: boolean };
+    target: { roomId: string | null; tournamentId: string | null; globalOnly?: boolean; nowhere?: boolean };
     deviceType: WitnessDeviceType | null | undefined;
     // v2.191.0 (W51): same device axis as `match`, so a VR play is not promised a table that excludes vr_headset.
     playDevice?: PlayDevice | null;
@@ -372,7 +373,7 @@ type HeldRefusal = { finishRefusal: (onABoard: boolean) => Promise<VpxIngestResu
 /** What `VpxScoreIngestService.match` decided. Shared by the score and the attempt calls. */
 export type VpxMatchResult = {
     needles: Set<string>;
-    routing: { roomId: string | null; tournamentId: string | null; globalOnly?: boolean; globalFallback: boolean };
+    routing: { roomId: string | null; tournamentId: string | null; globalOnly?: boolean; globalFallback: boolean; nowhere?: boolean };
     provenance: WitnessProvenance;
     catalogue: { id: string; keys: Set<string>; via?: 'vps_game' | 'wizard_slug' | 'rom'; unique?: boolean } | null;
 } & (
@@ -1401,7 +1402,8 @@ export class VpxScoreIngestService {
 
         const scoped = named.filter(row => VpxScoreIngestService.inScope(row, routing));
         if (scoped.length === 0) {
-            const to = routing.tournamentId ? 'one other tournament'
+            const to = routing.nowhere ? 'nowhere'
+                : routing.tournamentId ? 'one other tournament'
                 : routing.roomId ? 'one other room'
                 : routing.globalOnly ? 'the Global Scoreboard only'
                 : 'All my rooms';
@@ -2149,7 +2151,7 @@ export class VpxScoreIngestService {
      * Everything that falls outside goes to the Global Scoreboard.
      */
     private static inScope(row: CandidateRow, target: {
-        roomId: string | null; tournamentId: string | null; globalOnly?: boolean;
+        roomId: string | null; tournamentId: string | null; globalOnly?: boolean; nowhere?: boolean;
     }): boolean {
         return deviceRoutesTo(target, {
             roomId: row.game_room_id,

@@ -216,4 +216,16 @@ describe('WitnessDeviceSupport', () => {
         renderIt({ ...DEV, offeredVersion: '1.3.0' });
         expect(screen.getByText(/Version 1.3.0 is available/)).toBeTruthy();
     });
+
+    it('W134: the build number shows only while Test builds is on', () => {
+        stubFetch();
+        const a = renderIt({ ...DEV, testBuilds: true, stagedVersion: '1.4.0', stagedBuild: 2, updatePending: true });
+        expect(screen.getByText('Version 1.4.0 build 2 is on the stick. Open the tile on the cabinet to finish the update.')).toBeTruthy();
+        a.unmount();
+        const b = renderIt({ ...DEV, testBuilds: true, offeredVersion: '1.4.0', offeredBuild: 3 });
+        expect(screen.getByText(/Version 1.4.0 build 3 is available/)).toBeTruthy();
+        b.unmount();
+        renderIt({ ...DEV, testBuilds: false, offeredVersion: '1.4.0', offeredBuild: 3 });
+        expect(screen.getByText(/Version 1.4.0 is available/)).toBeTruthy();
+    });
 });

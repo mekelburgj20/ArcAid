@@ -8,7 +8,8 @@ superseded-by:
 
 # Cabinet Witness versions: unreleased work rides one next version, builds tell iterations apart
 
-Built (cabinet 1.2.0, 2026-11-29). Closes W111.
+Built (cabinet 1.2.0, 2026-11-29). Closes W111. Amended by ADR 0049: test
+builds are uploaded too, to Test builds only; a stick is no longer needed.
 
 ## Context
 

@@ -4,22 +4,24 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 const get = vi.fn();
 const patch = vi.fn();
 const put = vi.fn();
+const del = vi.fn();
+const uploadFn = vi.fn();
 vi.mock('../../lib/api', () => ({
-  api: { get: (...a: unknown[]) => get(...a), patch: (...a: unknown[]) => patch(...a), put: (...a: unknown[]) => put(...a), delete: vi.fn(), upload: vi.fn() },
+  api: { get: (...a: unknown[]) => get(...a), patch: (...a: unknown[]) => patch(...a), put: (...a: unknown[]) => put(...a), delete: (...a: unknown[]) => del(...a), upload: (...a: unknown[]) => uploadFn(...a) },
   ApiError: class extends Error { status = 0; body: unknown = {}; },
   getToken: () => 'admin-tok',
 }));
 
 import SuperAdminWitnessReleases from '../SuperAdminWitnessReleases';
 
-const rel = (version: string, channel: string) => ({
-  version, channel, size: 1352864, sha256: 'abcdef0123456789ffff', notes: null, uploadedAt: '2026-11-13T00:00:00Z',
+const rel = (version: string, channel: string, build = 0) => ({
+  version, build, channel, size: 1352864, sha256: 'abcdef0123456789ffff', notes: null, uploadedAt: '2026-11-13T00:00:00Z',
 });
 
 let sharedLogs: unknown[] = [];
 
 beforeEach(() => {
-  get.mockReset(); patch.mockReset(); put.mockReset();
+  get.mockReset(); patch.mockReset(); put.mockReset(); del.mockReset(); uploadFn.mockReset();
   sharedLogs = [];
   get.mockImplementation((path: string) => path === '/admin/witness/guide'
     ? Promise.resolve({ videoUrl: 'https://example.com/v' })
@@ -107,8 +109,61 @@ describe('SuperAdminWitnessReleases', () => {
     render(<SuperAdminWitnessReleases />);
     const sel = await screen.findByLabelText('Channel for 1.1.0');
     fireEvent.change(sel, { target: { value: 'stable' } });
-    await waitFor(() => expect(patch).toHaveBeenCalledWith('/admin/witness/releases/1.1.0', { channel: 'stable' }));
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/admin/witness/releases/1.1.0/0', { channel: 'stable' }));
     expect(confirm).toHaveBeenCalledWith('Offer 1.1.0 to every cabinet with automatic updates on?');
     confirm.mockRestore();
+  });
+
+  it('W134: builds of one version are separate rows, highest first, and each change names its build', async () => {
+    const before = get.getMockImplementation()!;
+    get.mockImplementation((path: string) => path === '/admin/witness/releases'
+      ? Promise.resolve({
+        releases: [rel('1.4.0', 'beta', 9), rel('1.4.0', 'beta', 10), rel('1.3.0', 'stable')],
+        devicesByVersion: [{ version: '1.4.0', build: 9, count: 1 }, { version: '1.3.0', build: null, count: 4 }],
+      })
+      : before(path));
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<SuperAdminWitnessReleases />);
+    const sel = await screen.findByLabelText('Channel for 1.4.0 build 10');
+    const versions = screen.getAllByRole('row').slice(1, 4).map(r => r.querySelector('td')!.textContent);
+    expect(versions).toEqual(['1.4.0 build 10', '1.4.0 build 9', '1.3.0']);
+    expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual(expect.arrayContaining(['1.4.0 build 9: 1', '1.3.0: 4']));
+
+    fireEvent.change(sel, { target: { value: 'stable' } });
+    await waitFor(() => expect(patch).toHaveBeenCalledWith('/admin/witness/releases/1.4.0/10', { channel: 'stable' }));
+    expect(confirm).toHaveBeenLastCalledWith(
+      'Offer 1.4.0 build 10 to every cabinet with automatic updates on? No other build of 1.4.0 can be released after this.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Delete 1.4.0 build 9' }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith('/admin/witness/releases/1.4.0/9'));
+    confirm.mockRestore();
+  });
+
+  it('W134: a refused channel change says why', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    patch.mockRejectedValue(new Error('Build 2 of 1.4.0 has been on Test builds; only that build or a higher one can go to everyone'));
+    render(<SuperAdminWitnessReleases />);
+    fireEvent.change(await screen.findByLabelText('Channel for 1.1.0'), { target: { value: 'stable' } });
+    expect(await screen.findByText(/only that build or a higher one can go to everyone/)).toBeTruthy();
+    confirm.mockRestore();
+  });
+
+  it('W134: the upload sends the file and both signature lines, and asks for no version', async () => {
+    uploadFn.mockResolvedValue({});
+    render(<SuperAdminWitnessReleases />);
+    await screen.findByText('1.2.0');
+    expect(screen.queryByLabelText('Version')).toBeNull();
+    const button = screen.getByRole('button', { name: 'Upload release' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Program file (ELF)'), { target: { files: [new File(['x'], 'arcaid-witness.elf')] } });
+    fireEvent.change(screen.getByLabelText('Signatures (both lines: AW1 and AW2)'), { target: { value: 'AW1 one\nAW2 two\n' } });
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    await waitFor(() => expect(uploadFn).toHaveBeenCalled());
+    const [path, fd] = uploadFn.mock.calls[0] as [string, FormData];
+    expect(path).toBe('/admin/witness/releases');
+    expect(fd.get('sig')).toBe('AW1 one\nAW2 two');
+    expect(fd.get('version')).toBeNull();
+    expect((fd.get('file') as File).name).toBe('arcaid-witness.elf');
   });
 });

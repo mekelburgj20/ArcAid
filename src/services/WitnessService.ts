@@ -7,7 +7,8 @@ import { ActivityLogService } from './ActivityLogService.js';
 import { HEARTBEAT_STALE_SEC } from './EventLobbyService.js';
 
 /** W29 — a device target in words, for the audit row (ids, not names: the log outlives renames). */
-function targetLabel(t: { roomId: string | null; tournamentId: string | null; globalOnly: boolean }): string {
+function targetLabel(t: { roomId: string | null; tournamentId: string | null; globalOnly: boolean; nowhere: boolean }): string {
+    if (t.nowhere) return 'Nowhere';
     if (t.tournamentId) return `tournament ${t.tournamentId} (room ${t.roomId})`;
     if (t.roomId) return `room ${t.roomId}`;
     return t.globalOnly ? 'Global Scoreboard only' : 'All my rooms';
@@ -118,9 +119,13 @@ export interface WitnessDevice {
     targetTournamentName: string | null;
     globalOnly: boolean;
     globalFallback: boolean;
+    /** W136 (ADR 0048) - "Nowhere": nothing is recorded; every target field above then reads as unset. */
+    nowhere: boolean;
     /** W60 - the Witness build the device last reported (`v=`), null = it never said. */
     appVersion: string | null;
     appVersionAt: string | null;
+    /** W134 - the build number beside it (`b=`); null = the app does not report one. */
+    appBuild: number | null;
     /** W73 - cabinet model code (`HA9920`) and family name (`Legends Ultimate`); null = never said. */
     deviceModel: string | null;
     deviceModelName: string | null;
@@ -130,8 +135,12 @@ export interface WitnessDevice {
     testBuilds: boolean;
     /** W100 - a build the cabinet has installed on its stick but is not running yet (heartbeat `staged=`). */
     stagedVersion: string | null;
+    /** W134 - its build number (`stagedBuild=`), or null. */
+    stagedBuild: number | null;
     /** W100 - the build the offer rule gives this device now (`WitnessReleaseService.offeredRelease`), or null. */
     offeredVersion: string | null;
+    /** W134 - its build number (0 = uploaded before releases had builds), or null with no offer. */
+    offeredBuild: number | null;
     /** W99 - can it send its logs: a cabinet that last reported 1.1.0 or later. */
     logsSupported: boolean;
     /** W103 - the last heartbeat (SQLite UTC text); null = a build that never heartbeats. */
@@ -778,6 +787,20 @@ export class WitnessService {
             })).userId,
         };
 
+        // W136 (ADR 0048) - a table opened while its player sends scores nowhere
+        // leaves no session and no activity rows. Judged on the LAUNCH, so the
+        // exit report of the same session always gets the same answer. Not for
+        // the score ingest's own rows (`playerId`): that play was let in.
+        if (!input.playerId) {
+            const { WitnessNowhereService, playStartOnServer } = await import('./WitnessNowhereService.js');
+            if (await WitnessNowhereService.isOn(
+                deviceId, device.canonical_user_id, playStartOnServer(input.launchTs, input.clockOffset),
+            )) {
+                await WitnessService.touchDevice(deviceId);
+                return true;
+            }
+        }
+
         const db = await getDatabase();
         const launch = Math.floor(input.launchTs);
         const exit = input.exitTs != null && Number.isFinite(input.exitTs) ? Math.floor(input.exitTs) : null;
@@ -850,7 +873,7 @@ export class WitnessService {
      */
     static async recordCheckin(
         atgamesUniqueId: string, token: string, appVersion?: unknown, modelInput: DeviceModelInput = {},
-        opts: { clockOffset?: unknown } = {},
+        opts: { clockOffset?: unknown; appBuild?: unknown } = {},
     ): Promise<{ ts: string; canonicalUserId: string } | null> {
         const deviceId = (atgamesUniqueId || '').trim();
         if (!deviceId || !token) return null;
@@ -872,7 +895,7 @@ export class WitnessService {
             deviceId, device.canonical_user_id,
         ) as { lastID?: number };
         await WitnessService.touchDevice(deviceId);
-        await WitnessService.stampAppVersion(deviceId, appVersion);
+        await WitnessService.stampAppVersion(deviceId, appVersion, opts.appBuild);
         await WitnessService.stampDeviceModel(deviceId, modelInput);
 
         const stored = await db.get<{ server_ts: string }>(
@@ -946,8 +969,19 @@ export class WitnessService {
         });
         const device = { ...auth, canonical_user_id: attribution.userId };
 
+        // W136 (ADR 0048) - the game started while its player sends scores
+        // nowhere: it stops HERE, before the ingest, whose every outcome writes
+        // a trail row. No score, attempt, observation, activity row or log line.
+        const { playStartOnServer, SENDS_NOWHERE_TEXT } = await import('./WitnessNowhereService.js');
+        const target = await WitnessService.getDeviceTarget(deviceId, device.canonical_user_id, {
+            atSec: playStartOnServer(input.startedTs, input.clockOffset) ?? playStartOnServer(input.endedTs, input.clockOffset),
+        });
+        if (target.nowhere) {
+            await WitnessService.touchDevice(deviceId);
+            return { status: 'no_match', reason: SENDS_NOWHERE_TEXT, deviceType: device.device_type };
+        }
+
         const { VpxScoreIngestService } = await import('./VpxScoreIngestService.js');
-        const target = await WitnessService.getDeviceTarget(deviceId, device.canonical_user_id);
         const ingested = await VpxScoreIngestService.ingest({
             canonicalUserId: device.canonical_user_id,
             attribution: { kind: attribution.kind, sessionId: attribution.sessionId },
@@ -1092,8 +1126,18 @@ export class WitnessService {
             })).userId,
         };
 
+        // W136 (ADR 0048) - the same test as the score call, so a game start and
+        // its score cannot disagree. Not a new wire status.
+        const { playStartOnServer, SENDS_NOWHERE_TEXT } = await import('./WitnessNowhereService.js');
+        const target = await WitnessService.getDeviceTarget(deviceId, device.canonical_user_id, {
+            atSec: playStartOnServer(startedTs, input.clockOffset),
+        });
+        if (target.nowhere) {
+            await WitnessService.touchDevice(deviceId);
+            return { status: 'no_match', ...empty, reason: SENDS_NOWHERE_TEXT };
+        }
+
         const { VpxScoreIngestService } = await import('./VpxScoreIngestService.js');
-        const target = await WitnessService.getDeviceTarget(deviceId, device.canonical_user_id);
         const tableName = (input.tableName || '').trim();
         const matched = await VpxScoreIngestService.match({
             canonicalUserId: device.canonical_user_id,
@@ -1481,7 +1525,7 @@ export class WitnessService {
     static async recordHeartbeat(
         atgamesUniqueId: string, token: string, appVersion?: unknown, modelInput: DeviceModelInput = {},
         stagedVersion?: unknown,
-        opts: { clockOffset?: unknown } = {},
+        opts: { clockOffset?: unknown; appBuild?: unknown; stagedBuild?: unknown } = {},
     ): Promise<{ canonicalUserId: string } | null> {
         const deviceId = (atgamesUniqueId || '').trim();
         if (!deviceId || !token) return null;
@@ -1513,9 +1557,9 @@ export class WitnessService {
                 category: 'device', eventType: 'device_online', summary: 'Device came online',
             });
         }
-        await WitnessService.stampAppVersion(deviceId, appVersion);
+        await WitnessService.stampAppVersion(deviceId, appVersion, opts.appBuild);
         await WitnessService.stampDeviceModel(deviceId, modelInput);
-        await WitnessService.stampStagedVersion(deviceId, stagedVersion, appVersion);
+        await WitnessService.stampStagedVersion(deviceId, stagedVersion, appVersion, opts.stagedBuild, opts.appBuild);
         return { canonicalUserId: device.canonical_user_id };
     }
 
@@ -1525,19 +1569,25 @@ export class WitnessService {
      * so a heartbeat without it (or with one no newer than its own `v`) clears
      * the column: the staged build is running now, or there never was one. The
      * row is written only when the value changes. Best-effort: never fails the
-     * heartbeat.
+     * heartbeat. W134: version and build together (`isNewerRelease`).
      */
-    private static async stampStagedVersion(deviceId: string, rawStaged: unknown, rawRunning: unknown): Promise<void> {
+    private static async stampStagedVersion(
+        deviceId: string, rawStaged: unknown, rawRunning: unknown, rawStagedBuild: unknown, rawRunningBuild: unknown,
+    ): Promise<void> {
         try {
             const staged = parseAppVersion(rawStaged);
             const running = parseAppVersion(rawRunning);
-            const { compareVersions } = await import('../utils/witnessVersion.js');
-            const value = staged && (!running || compareVersions(staged, running) > 0) ? staged : null;
+            const { isNewerRelease, parseReleaseBuild } = await import('../utils/witnessVersion.js');
+            const stagedBuild = parseReleaseBuild(rawStagedBuild);
+            const value = staged && (!running || isNewerRelease(
+                { version: staged, build: stagedBuild }, { version: running, build: parseReleaseBuild(rawRunningBuild) },
+            )) ? staged : null;
+            const build = value ? stagedBuild : null;
             const db = await getDatabase();
             await db.run(
-                `UPDATE witness_devices SET staged_version = ?
-                  WHERE atgames_unique_id = ? AND staged_version IS NOT ?`,
-                value, deviceId, value,
+                `UPDATE witness_devices SET staged_version = ?, staged_build = ?
+                  WHERE atgames_unique_id = ? AND (staged_version IS NOT ? OR staged_build IS NOT ?)`,
+                value, build, deviceId, value, build,
             );
         } catch (err) {
             logError('Witness: staged version stamp failed (the heartbeat itself succeeded)', err);
@@ -1583,17 +1633,25 @@ export class WitnessService {
      * CHANGED or the stored stamp is over an hour old; a call with no (or an
      * unusable) `v` keeps whatever is stored. Best-effort: it can never fail the
      * call it rides on.
+     *
+     * W134 (ADR 0049): `b` (the build number) is stored with `v`, in the same
+     * statement. A `v` with no usable `b` clears it: the cabinet went back to an
+     * app that reports none, and a kept number would judge it by a build it is
+     * not running.
      */
-    private static async stampAppVersion(deviceId: string, raw: unknown): Promise<void> {
+    private static async stampAppVersion(deviceId: string, raw: unknown, rawBuild: unknown): Promise<void> {
         const version = parseAppVersion(raw);
         if (!version) return;
         try {
+            const { parseReleaseBuild } = await import('../utils/witnessVersion.js');
+            const build = parseReleaseBuild(rawBuild);
             const db = await getDatabase();
             await db.run(
-                `UPDATE witness_devices SET app_version = ?, app_version_at = datetime('now')
+                `UPDATE witness_devices SET app_version = ?, app_build = ?, app_version_at = datetime('now')
                   WHERE atgames_unique_id = ?
-                    AND (app_version IS NOT ? OR app_version_at IS NULL OR app_version_at < datetime('now', '-1 hour'))`,
-                version, deviceId, version,
+                    AND (app_version IS NOT ? OR app_build IS NOT ?
+                         OR app_version_at IS NULL OR app_version_at < datetime('now', '-1 hour'))`,
+                version, build, deviceId, version, build,
             );
         } catch (err) {
             logError('Witness: app version stamp failed (the call itself succeeded)', err);
@@ -1643,6 +1701,12 @@ export class WitnessService {
         /** v2.175.0 (W37) — "Global Scoreboard only"; ignored when a room is set. */
         globalOnly?: boolean;
         globalFallback?: boolean;
+        /**
+         * W136 (ADR 0048) - "Nowhere". It goes on top of the saved target, which
+         * is left as it is (a game already running still goes there); every other
+         * field is ignored. Any call without it switches Nowhere off.
+         */
+        nowhere?: boolean;
     }): Promise<WitnessDevice> {
         const db = await getDatabase();
         // W131.1 (ADR 0045) - routing is each PLAYER's own, on their row.
@@ -1658,13 +1722,23 @@ export class WitnessService {
         );
         if (!device) throw new WitnessTargetError('NOT_FOUND', 'No such cabinet paired to your account');
 
-        const roomId = target.roomId ?? null;
+        const { WitnessNowhereService } = await import('./WitnessNowhereService.js');
+        const wasNowhere = await WitnessNowhereService.isOn(deviceId, canonicalUserId);
+        const nowhere = target.nowhere === true;
+        // The rooms whose runners see the switch: where the device was sending
+        // when it goes off, where it sends again when it comes back on.
+        const roomsBefore = nowhere && !wasNowhere
+            ? await ActivityLogService.roomsForDevice(deviceId, canonicalUserId)
+            : [];
+
+        const roomId = nowhere ? device.target_room_id : (target.roomId ?? null);
         // Clearing the room clears the tournament with it: a tournament
         // designation without its room is a dangling pointer that would outlive
         // the choice the player actually made.
-        const tournamentId = roomId ? (target.tournamentId ?? null) : null;
+        const tournamentId = nowhere ? device.target_tournament_id
+            : roomId ? (target.tournamentId ?? null) : null;
 
-        if (roomId) {
+        if (roomId && !nowhere) {
             const member = await db.get<{ user_id: string }>(
                 `SELECT user_id FROM room_members WHERE room_id = ? AND user_id = ?`,
                 roomId, canonicalUserId,
@@ -1673,7 +1747,7 @@ export class WitnessService {
                 throw new WitnessTargetError('NOT_A_MEMBER', 'You are not a member of that room');
             }
         }
-        if (tournamentId) {
+        if (tournamentId && !nowhere) {
             const tournament = await db.get<{ id: string }>(
                 `SELECT id FROM tournaments WHERE id = ? AND game_room_id = ?`,
                 tournamentId, roomId,
@@ -1685,15 +1759,37 @@ export class WitnessService {
 
         // A room (or tournament) narrows; with no room the device is either
         // All my rooms (default) or Global Scoreboard only.
-        const globalOnly = !roomId && target.globalOnly === true ? 1 : 0;
-        await db.run(
-            `UPDATE witness_device_players
-                SET target_room_id = ?, target_tournament_id = ?, global_only = ?, global_fallback = ?
-              WHERE device_id = ? AND canonical_user_id = ? AND removed_at IS NULL`,
-            roomId, tournamentId, globalOnly,
-            target.globalFallback === false ? 0 : 1,
-            deviceId, canonicalUserId,
-        );
+        const globalOnly = nowhere ? (device.global_only ?? 0) : !roomId && target.globalOnly === true ? 1 : 0;
+        const globalFallback = nowhere ? device.global_fallback !== 0 : target.globalFallback !== false;
+        if (nowhere) {
+            await WitnessNowhereService.start(deviceId, canonicalUserId);
+        } else {
+            // The new target first: if this stops half way, nothing is recorded
+            // rather than something recorded in the wrong place.
+            await db.run(
+                `UPDATE witness_device_players
+                    SET target_room_id = ?, target_tournament_id = ?, global_only = ?, global_fallback = ?
+                  WHERE device_id = ? AND canonical_user_id = ? AND removed_at IS NULL`,
+                roomId, tournamentId, globalOnly, globalFallback ? 1 : 0,
+                deviceId, canonicalUserId,
+            );
+            await WitnessNowhereService.end(deviceId, canonicalUserId);
+        }
+
+        // The SWITCH is logged (ADR 0037), never a play made while it is on: a
+        // Limited-attempts runner can see when a player's games stopped counting.
+        if (nowhere !== wasNowhere) {
+            const rooms = nowhere ? roomsBefore : await ActivityLogService.roomsForDevice(deviceId, canonicalUserId);
+            for (const room of rooms.length > 0 ? rooms : [null]) {
+                void ActivityLogService.record({
+                    roomId: room, category: 'device', deviceId, userId: canonicalUserId,
+                    eventType: nowhere ? 'device_scores_off' : 'device_scores_on',
+                    summary: nowhere
+                        ? 'Set the device to send scores nowhere: games started from now on are not recorded'
+                        : 'Device sends scores again: games started from now on are recorded',
+                });
+            }
+        }
 
         // W29 (v2.181.0) — record the change (who, from, to) so a play that
         // went somewhere unexpected can be lined up against what the device was
@@ -1702,8 +1798,9 @@ export class WitnessService {
         const from = {
             roomId: device.target_room_id, tournamentId: device.target_tournament_id,
             globalOnly: device.global_only === 1, globalFallback: device.global_fallback !== 0,
+            nowhere: wasNowhere,
         };
-        const to = { roomId, tournamentId, globalOnly: globalOnly === 1, globalFallback: target.globalFallback !== false };
+        const to = { roomId, tournamentId, globalOnly: globalOnly === 1, globalFallback, nowhere };
         if (JSON.stringify(from) !== JSON.stringify(to)) {
             try {
                 const { AuditService } = await import('./AuditService.js');
@@ -1738,9 +1835,17 @@ export class WitnessService {
      * `witness_device_players` row. `playerId` names whose; omitted, it is
      * whoever is playing on the device NOW (W131.2: the open session, else the
      * default player). A person not on the device gets the defaults.
+     *
+     * W136 (ADR 0048): `nowhere` means nothing is recorded, and every other
+     * field then reads as unset. For a PLAY, pass `atSec` (the game's start on
+     * the server's clock, `playStartOnServer`): Nowhere is judged at that
+     * moment, so a game that began before the switch gets the saved target.
+     * Without it, the answer is for now.
      */
-    static async getDeviceTarget(deviceId: string, playerId?: string | null): Promise<{
-        roomId: string | null; tournamentId: string | null; globalOnly: boolean; globalFallback: boolean;
+    static async getDeviceTarget(
+        deviceId: string, playerId?: string | null, opts: { atSec?: number | null } = {},
+    ): Promise<{
+        roomId: string | null; tournamentId: string | null; globalOnly: boolean; globalFallback: boolean; nowhere: boolean;
     }> {
         const db = await getDatabase();
         if (!playerId) {
@@ -1750,9 +1855,10 @@ export class WitnessService {
         }
         const row = await db.get<{
             target_room_id: string | null; target_tournament_id: string | null;
-            global_only: number; global_fallback: number; tournament_finished: number | null;
+            global_only: number; global_fallback: number; tournament_finished: number | null; player_id: string;
         }>(
             `SELECT p.target_room_id, p.target_tournament_id, p.global_only, p.global_fallback,
+                    p.canonical_user_id AS player_id,
                     ${tournamentFinishedSql('t')} AS tournament_finished
                FROM witness_devices d
                JOIN witness_device_players p
@@ -1763,7 +1869,11 @@ export class WitnessService {
               WHERE d.atgames_unique_id = ?`,
             playerId ?? null, deviceId,
         );
-        if (!row) return { roomId: null, tournamentId: null, globalOnly: false, globalFallback: true };
+        if (!row) return { roomId: null, tournamentId: null, globalOnly: false, globalFallback: true, nowhere: false };
+        const { WitnessNowhereService } = await import('./WitnessNowhereService.js');
+        if (await WitnessNowhereService.isOn(deviceId, row.player_id, opts.atSec)) {
+            return { roomId: null, tournamentId: null, globalOnly: false, globalFallback: false, nowhere: true };
+        }
         const tournamentId = row.target_tournament_id && row.tournament_finished === 1
             ? null
             : row.target_tournament_id;
@@ -1772,6 +1882,7 @@ export class WitnessService {
             tournamentId,
             globalOnly: !row.target_room_id && row.global_only === 1,
             globalFallback: row.global_fallback !== 0,
+            nowhere: false,
         };
     }
 
@@ -1789,12 +1900,12 @@ export class WitnessService {
      * - `one_tournament` — pinned to one tournament in this room.
      * - `entered_only` — "All my rooms", not a member, but entered directly
      *   into a tournament here (checked in / admin-added / on its roster).
-     * - `no` + why: `global_only`, `other_room`, `other_tournament`, `not_member`.
+     * - `no` + why: `nowhere`, `global_only`, `other_room`, `other_tournament`, `not_member`.
      */
     static async routingForRoom(canonicalUserId: string, roomId: string): Promise<Array<{
         deviceId: string; deviceType: WitnessDeviceType;
         sendsHere: 'yes' | 'one_tournament' | 'entered_only' | 'no';
-        why: 'global_only' | 'other_room' | 'other_tournament' | 'not_member' | null;
+        why: 'nowhere' | 'global_only' | 'other_room' | 'other_tournament' | 'not_member' | null;
         targetRoomName: string | null; targetTournamentName: string | null;
         /** W103 - the device's `watching` (see `WitnessDevice`). */
         watching: WitnessWatching;
@@ -1831,6 +1942,7 @@ export class WitnessService {
                 : !member ? 'entered_only' as const
                 : 'yes' as const;
             const why = routes ? null
+                : target.nowhere ? 'nowhere' as const
                 : target.tournamentId ? 'other_tournament' as const
                 : target.roomId ? 'other_room' as const
                 : target.globalOnly ? 'global_only' as const
@@ -1867,6 +1979,7 @@ export class WitnessService {
      */
     static async describeTarget(deviceId: string, playerId?: string | null): Promise<string> {
         const target = await WitnessService.getDeviceTarget(deviceId, playerId);
+        if (target.nowhere) return 'Nowhere (scores are off)';
         // v2.175.0 (W37): no room = All my rooms (the default) unless the
         // player opted out to the Global Scoreboard only.
         if (!target.roomId) return target.globalOnly ? 'Global Scoreboard only' : 'All your rooms';
@@ -1898,8 +2011,9 @@ export class WitnessService {
             global_only: number; global_fallback: number; app_version: string | null; app_version_at: string | null;
             device_model: string | null; device_model_name: string | null;
             auto_update: number; test_builds: number; staged_version: string | null;
+            app_build: number | null; staged_build: number | null;
             heartbeat_at: string | null; heartbeat_fresh: number | null;
-            role: string; paired_by_you: number; clock_offset_at: string | null; player_count: number;
+            role: string; paired_by_you: number; clock_offset_at: string | null; player_count: number; nowhere: number;
         }>>(
             `SELECT d.atgames_unique_id, d.atgames_username, d.device_type, d.paired_at, d.last_seen_at,
                     p.target_room_id, r.name AS room_name,
@@ -1907,10 +2021,13 @@ export class WitnessService {
                     p.global_only, p.global_fallback, d.app_version, d.app_version_at,
                     p.role, (d.canonical_user_id = p.canonical_user_id) AS paired_by_you,
                     d.clock_offset_at,
+                    EXISTS (SELECT 1 FROM witness_nowhere_periods n
+                             WHERE n.device_id = p.device_id AND n.canonical_user_id = p.canonical_user_id
+                               AND n.ended_ts IS NULL) AS nowhere,
                     (SELECT COUNT(*) FROM witness_device_players q
                       WHERE q.device_id = d.atgames_unique_id AND q.removed_at IS NULL) AS player_count,
                     d.device_model, d.device_model_name,
-                    d.auto_update, d.test_builds, d.staged_version,
+                    d.auto_update, d.test_builds, d.staged_version, d.app_build, d.staged_build,
                     d.heartbeat_at,
                     -- W103: the lobby's one staleness rule (HEARTBEAT_STALE_SEC).
                     CASE WHEN d.heartbeat_at IS NULL THEN NULL
@@ -1941,7 +2058,7 @@ export class WitnessService {
         // each device last reported. The releases are read once, and only when
         // a cabinet is in the list (a desktop is never offered a build).
         const { offeredRelease, WitnessReleaseService } = await import('./WitnessReleaseService.js');
-        const { compareVersions, logsSupported } = await import('../utils/witnessVersion.js');
+        const { isNewerRelease, logsSupported } = await import('../utils/witnessVersion.js');
         const releases = rows.some(r => r.device_type === 'atgames')
             ? await WitnessReleaseService.offerableReleases()
             : [];
@@ -1951,33 +2068,41 @@ export class WitnessService {
         for (const r of rows) playing.set(r.atgames_unique_id, await WitnessPlaySessionService.playingAs(r.atgames_unique_id).catch(() => null));
         // A staged build no newer than the running one has started, so it is not staged any more.
         const stagedOf = (r: (typeof rows)[number]): string | null =>
-            r.staged_version && (!r.app_version || compareVersions(r.staged_version, r.app_version) > 0)
-                ? r.staged_version : null;
+            r.staged_version && (!r.app_version || isNewerRelease(
+                { version: r.staged_version, build: r.staged_build }, { version: r.app_version, build: r.app_build },
+            )) ? r.staged_version : null;
+        const offers = new Map(rows.map(r => [r.atgames_unique_id, offeredRelease({
+            deviceType: r.device_type,
+            autoUpdate: r.auto_update !== 0,
+            testBuilds: r.test_builds === 1,
+            reportedVersion: r.app_version,
+            reportedBuild: r.app_build,
+        }, releases)]));
         return rows.map(r => ({
             atgamesUniqueId: r.atgames_unique_id,
             atgamesUsername: r.atgames_username,
             deviceType: r.device_type === 'desktop' ? 'desktop' : 'atgames',
             pairedAt: r.paired_at,
             lastSeenAt: r.last_seen_at,
-            targetRoomId: r.target_room_id,
-            targetRoomName: r.room_name,
-            targetTournamentId: r.target_tournament_id,
-            targetTournamentName: r.tournament_name,
-            globalOnly: !r.target_room_id && r.global_only === 1,
-            globalFallback: r.global_fallback !== 0,
+            // W136: the saved target is kept under Nowhere but is not where anything goes.
+            targetRoomId: r.nowhere ? null : r.target_room_id,
+            targetRoomName: r.nowhere ? null : r.room_name,
+            targetTournamentId: r.nowhere ? null : r.target_tournament_id,
+            targetTournamentName: r.nowhere ? null : r.tournament_name,
+            globalOnly: !r.nowhere && !r.target_room_id && r.global_only === 1,
+            globalFallback: !r.nowhere && r.global_fallback !== 0,
+            nowhere: r.nowhere === 1,
             appVersion: r.app_version,
             appVersionAt: r.app_version_at,
+            appBuild: r.app_version ? r.app_build : null,
             deviceModel: r.device_model,
             deviceModelName: r.device_model_name,
             autoUpdate: r.auto_update !== 0,
             testBuilds: r.test_builds === 1,
             stagedVersion: stagedOf(r),
-            offeredVersion: offeredRelease({
-                deviceType: r.device_type,
-                autoUpdate: r.auto_update !== 0,
-                testBuilds: r.test_builds === 1,
-                reportedVersion: r.app_version,
-            }, releases),
+            stagedBuild: stagedOf(r) !== null ? r.staged_build : null,
+            offeredVersion: offers.get(r.atgames_unique_id)?.version ?? null,
+            offeredBuild: offers.get(r.atgames_unique_id)?.build ?? null,
             logsSupported: logsSupported(r.device_type, r.app_version),
             heartbeatAt: r.heartbeat_at,
             watching: r.heartbeat_at == null ? 'unknown' : r.heartbeat_fresh === 1 ? 'yes' : 'no',
