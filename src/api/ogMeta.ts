@@ -273,15 +273,20 @@ export async function maybeBuildOgShell(req: Request, frontendPath: string): Pro
                 image = normalizeImageUrl(art?.local_image_path || art?.image_url);
             }
         } else if (route.kind === 'event') {
-            // `route.name` is the tournament id here. A miss returns null so the
-            // crawler gets the generic shell — never a preview asserting an
-            // event that does not exist in this room.
+            // `route.name` is the event's id or its readable slug (B36). A miss
+            // returns null so the crawler gets the generic shell — never a
+            // preview asserting an event that does not exist in this room.
+            const { EventSlugService } = await import('../services/EventSlugService.js');
+            const eventId = await EventSlugService.resolve(room.id, route.name);
+            if (!eventId) return null;
+            const eventSlug = (await EventSlugService.forRoom(room.id)).get(eventId) ?? eventId;
+            canonicalUrl = `${origin}/${encodeURIComponent(room.slug)}/events/${encodeURIComponent(eventSlug)}`;
             const event = await db.get<{
                 name: string; start_date: string | null; checkin_required: number; event_finished_at: string | null;
             }>(
                 `SELECT name, start_date, checkin_required, event_finished_at
                    FROM tournaments WHERE id = ? AND game_room_id = ? AND format = 'event'`,
-                route.name, room.id,
+                eventId, room.id,
             );
             if (!event) return null;
 
@@ -290,11 +295,11 @@ export async function maybeBuildOgShell(req: Request, frontendPath: string): Pro
             const firstRound = await db.get<{ name: string }>(
                 `SELECT name FROM games WHERE tournament_id = ? AND round_no IS NOT NULL
                   ORDER BY round_no ASC LIMIT 1`,
-                route.name,
+                eventId,
             );
             const roundCount = await db.get<{ n: number }>(
                 'SELECT COUNT(*) AS n FROM games WHERE tournament_id = ? AND round_no IS NOT NULL',
-                route.name,
+                eventId,
             );
 
             if (firstRound?.name) {

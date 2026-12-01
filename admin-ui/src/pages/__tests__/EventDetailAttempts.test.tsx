@@ -74,10 +74,10 @@ describe('EventDetail — attempts left for everyone (B35)', () => {
   it('shows the limit, and each player\'s attempts left once beside their score', async () => {
     renderEvent();
     expect(await screen.findByTestId('event-attempts-limit')).toHaveTextContent('5 attempts per player');
-    const krobs = screen.getAllByRole('row').find(r => r.textContent!.includes('Krobs'))!;
+    const krobs = screen.getAllByTestId('event-score-row').find(r => r.textContent!.includes('Krobs'))!;
     expect(within(krobs).getByTestId('event-attempts-left')).toHaveTextContent('2 of 5 left');
     // A row with no attempts on record says nothing rather than guess.
-    const typed = screen.getAllByRole('row').find(r => r.textContent!.includes('Typed'))!;
+    const typed = screen.getAllByTestId('event-score-row').find(r => r.textContent!.includes('Typed'))!;
     expect(within(typed).queryByTestId('event-attempts-left')).toBeNull();
     // A player whose only score is not counted still shows theirs; Krobs is not repeated there.
     const aside = within(screen.getByTestId('not-counted')).getAllByTestId('event-attempts-left');
@@ -105,7 +105,7 @@ describe('EventDetail — attempts left for everyone (B35)', () => {
     vi.useFakeTimers();
     renderEvent();
     const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
-    const krobs = () => within(screen.getAllByRole('row').find(r => r.textContent!.includes('Krobs'))!);
+    const krobs = () => within(screen.getAllByTestId('event-score-row').find(r => r.textContent!.includes('Krobs'))!);
     await tick(0);
     expect(krobs().getByTestId('event-attempts-left')).toHaveTextContent('2 of 5 left');
 

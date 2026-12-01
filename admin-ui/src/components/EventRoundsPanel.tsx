@@ -3,6 +3,7 @@ import NeonButton from './NeonButton';
 import { LOBBY_STATUS_META, lobbyCopyFor, lobbyDeviceWord, type LobbyDeviceType, type LobbyStatus } from '../lib/lobbyStatus';
 import { api } from '../lib/api';
 import { roundStatusLabel, formatRelative } from '../lib/eventDisplay';
+import { eventPagePath } from '../lib/tournamentLinks';
 import type { EventRoundRow, Tournament } from '../lib/tournamentFormPayload';
 
 /**
@@ -277,7 +278,8 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
         }
     };
 
-    const eventUrl = `${window.location.origin}/${roomSlug}/events/${tournament.id}`;
+    // B36 — the event's readable address; the id still works.
+    const eventUrl = `${window.location.origin}${eventPagePath(roomSlug, tournament.event_slug || tournament.id)}`;
     const copyEventUrl = async () => {
         try {
             await navigator.clipboard.writeText(eventUrl);

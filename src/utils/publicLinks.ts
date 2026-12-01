@@ -47,6 +47,11 @@ export function tournamentRunRecapUrl(slug: string, tournamentId: string, gameId
     return `${tournamentRunUrl(slug, tournamentId, gameId)}&recap=1`;
 }
 
+/** An event's page by its readable slug (B36). Same shape as the FE's `eventPagePath`. */
+export function eventPageUrl(slug: string, eventSlug: string): string {
+    return `${publicBaseUrl()}/${slug}/events/${encodeURIComponent(eventSlug)}`;
+}
+
 /** A room's Lobby - where the season/poll voting card lives. */
 export function roomLobbyUrl(slug: string): string {
     return `${publicBaseUrl()}/${slug}/lobby`;

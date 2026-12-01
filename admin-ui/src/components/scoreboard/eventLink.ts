@@ -13,9 +13,9 @@ import { eventPagePath } from '../../lib/tournamentLinks';
  */
 export function eventPageLink(slug: string) {
   return (
-    lb: Pick<GameLeaderboard, 'tournamentId' | 'gameStatus' | 'witnessFlagMode'>,
+    lb: Pick<GameLeaderboard, 'tournamentId' | 'gameStatus' | 'witnessFlagMode' | 'eventSlug'>,
   ): string | undefined => {
     if (!slug || !lb.tournamentId || !lb.witnessFlagMode || lb.gameStatus !== 'ACTIVE') return undefined;
-    return eventPagePath(slug, lb.tournamentId);
+    return eventPagePath(slug, lb.eventSlug || lb.tournamentId);
   };
 }
