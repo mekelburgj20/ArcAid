@@ -8,7 +8,7 @@ superseded-by:
 
 # Cabinet test builds go through the update channel: a release is a version and a build
 
-Not built (W134). Amends ADR 0040 (what a release signature covers) and ADR
+Built: server v2.298.0, cabinet 1.4.0 (W134). Amends ADR 0040 (what a release signature covers) and ADR
 0047 (only the approved build of a version is uploaded).
 
 ## Context
