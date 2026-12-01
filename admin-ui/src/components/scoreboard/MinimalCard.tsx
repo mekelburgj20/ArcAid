@@ -14,6 +14,7 @@ import { formatScore, parseServerDate } from '../../lib/format';
 import { resolveRowClick, opensQuickView, QUICK_VIEW_HINT } from '../../lib/scoreGesture';
 import { tournamentChipLabel } from './tournamentChip';
 import TournamentChipLink from './TournamentChipLink';
+import CardEventLink from './CardEventLink';
 import { cardTimerText } from './cardTimer';
 import CardAttemptStart from './CardAttemptStart';
 import CardAtGamesJoin from './CardAtGamesJoin';
@@ -45,6 +46,8 @@ interface MinimalCardProps {
   titleLinkOnClick?: (e: React.MouseEvent) => void;
   /** v2.238.0 (B24) — where the tournament chip leads; omitted = a plain chip. */
   chipLinkTo?: string;
+  /** B35 — an ACTIVE event round's own page. */
+  eventLinkTo?: string;
   /** v2.109.0 (score-gesture-photos) — opens the game quick popup. */
   onOpenQuickView?: () => void;
 }
@@ -69,6 +72,7 @@ export default function MinimalCard({
   titleLinkTo,
   titleLinkOnClick,
   chipLinkTo,
+  eventLinkTo,
   onOpenQuickView,
 }: MinimalCardProps) {
   const displayName = lb.displayName || lb.gameName;
@@ -327,9 +331,11 @@ export default function MinimalCard({
 
       {/* Footer */}
       <div className="border-t border-border/30 px-5 flex justify-between items-start relative z-[1]" style={{ paddingTop: 10, paddingBottom: 10 + qrMetrics.footerExtra }}>
-        <a href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`} className="text-xs text-neon-cyan hover:text-neon-cyan/80 transition-colors">
-          Full Leaderboard &rarr;
-        </a>
+        <CardEventLink to={eventLinkTo} lb={lb} className="text-xs text-neon-cyan hover:text-neon-cyan/80 transition-colors">
+          <a href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`} className="text-xs text-neon-cyan hover:text-neon-cyan/80 transition-colors">
+            Full Leaderboard &rarr;
+          </a>
+        </CardEventLink>
         <span className="text-[11px] text-faint">
           {lb.rankings.length} player{lb.rankings.length !== 1 ? 's' : ''}
         </span>

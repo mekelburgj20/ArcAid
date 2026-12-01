@@ -16,6 +16,7 @@ import { formatScore, parseServerDate } from '../../lib/format';
 import { resolveRowClick, opensQuickView, QUICK_VIEW_HINT } from '../../lib/scoreGesture';
 import { tournamentChipLabel } from './tournamentChip';
 import TournamentChipLink from './TournamentChipLink';
+import CardEventLink from './CardEventLink';
 import { cardTimerText } from './cardTimer';
 import CardAttemptStart from './CardAttemptStart';
 import CardAtGamesJoin from './CardAtGamesJoin';
@@ -95,6 +96,8 @@ interface ArcadeCardProps {
   titleLinkOnClick?: (e: React.MouseEvent) => void;
   /** v2.238.0 (B24) — where the tournament chip leads; omitted = a plain chip. */
   chipLinkTo?: string;
+  /** B35 — an ACTIVE event round's own page. */
+  eventLinkTo?: string;
   /** v2.109.0 (score-gesture-photos) — opens the game quick popup. */
   onOpenQuickView?: () => void;
 }
@@ -217,6 +220,7 @@ export default function ArcadeCard({
   titleLinkTo,
   titleLinkOnClick,
   chipLinkTo,
+  eventLinkTo,
   onOpenQuickView,
 }: ArcadeCardProps) {
   const { bgImage, styleHeaderUrl } = resolveImages(lb);
@@ -541,12 +545,18 @@ export default function ArcadeCard({
             paddingBottom: 10 + qrMetrics.footerExtra,
           }}
         >
-          <a
-            href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`}
+          <CardEventLink
+            to={eventLinkTo}
+            lb={lb}
             className="sb-fs-12 text-[12px] font-medium text-neon-cyan no-underline transition-colors hover:brightness-110"
           >
-            Full Leaderboard &rarr;
-          </a>
+            <a
+              href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`}
+              className="sb-fs-12 text-[12px] font-medium text-neon-cyan no-underline transition-colors hover:brightness-110"
+            >
+              Full Leaderboard &rarr;
+            </a>
+          </CardEventLink>
           <span className="sb-fs-11 text-[11px] text-muted">
             {lb.rankings.length} player{lb.rankings.length !== 1 ? 's' : ''}
           </span>

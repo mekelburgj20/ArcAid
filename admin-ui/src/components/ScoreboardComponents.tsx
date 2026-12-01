@@ -10,6 +10,7 @@ import { fetchScoreCounts } from './scoreboard/scoreCountsBatcher';
 import { tournamentChipLabel } from './scoreboard/tournamentChip';
 import CardAttemptStart from './scoreboard/CardAttemptStart';
 import CardAtGamesJoin from './scoreboard/CardAtGamesJoin';
+import CardEventLink from './scoreboard/CardEventLink';
 import { resolveRowClick, opensQuickView, QUICK_VIEW_HINT } from '../lib/scoreGesture';
 import { AnonymousAvatarIcon } from '../assets/icons/ThemedIcons';
 // ShowcaseThemeConfig imported via SHOWCASE_THEMES lookup in RankingGroupCard
@@ -397,8 +398,10 @@ export interface GlobalCardStyles {
   bgColor?: string;
 }
 
-export function GameCard({ lb, slug, maxScores: maxScoresProp, roomId, onSubmitScore, cardOpacity, scoreColumns = 1, viewerUsername, viewerEntry, qrMode = 'disabled', headerStyle = 'banner', globalStyles, wheelScale = 150, bgFill = 'off', bgSize = 'cover', cardWidth = 288, glassOpacity = 60, gameTitleStyle = 'default', gameTitleEnhance = false, scoreStyle = 'glass', onOpenQuickView }: {
+export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, roomId, onSubmitScore, cardOpacity, scoreColumns = 1, viewerUsername, viewerEntry, qrMode = 'disabled', headerStyle = 'banner', globalStyles, wheelScale = 150, bgFill = 'off', bgSize = 'cover', cardWidth = 288, glassOpacity = 60, gameTitleStyle = 'default', gameTitleEnhance = false, scoreStyle = 'glass', onOpenQuickView }: {
   lb: GameLeaderboard; slug: string; maxScores: number; roomId?: string;
+  /** B35 — an ACTIVE event round's own page. */
+  eventLinkTo?: string;
   onSubmitScore?: (lb: GameLeaderboard) => void;
   cardOpacity?: number;
   scoreColumns?: number;
@@ -939,13 +942,15 @@ export function GameCard({ lb, slug, maxScores: maxScoresProp, roomId, onSubmitS
       {/* Footer: link inside glass panel, QR code outside */}
       <div className={`relative flex items-center ${isFill ? 'mx-2 mb-2 mt-1 gap-2' : 'border-t border-border/50'}`}>
         <div className={`${isFill && useGlassScores ? glassPanel + ' px-3 py-2 flex-1' : isFill ? 'px-3 py-2 flex-1' : 'px-4 py-2.5 flex-1'} flex items-center gap-2`} style={isFill && useGlassScores ? glassStyle : undefined}>
-          <Link
-            to={`/${slug}/games/${encodeURIComponent(lb.gameName)}`}
-            className="text-xs text-neon-cyan hover:text-neon-cyan/80 no-underline transition-colors"
-            style={scoreTextCSS}
-          >
-            Full Leaderboard &rarr;
-          </Link>
+          <CardEventLink to={eventLinkTo} lb={lb} className="text-xs text-neon-cyan hover:text-neon-cyan/80 no-underline transition-colors" style={scoreTextCSS}>
+            <Link
+              to={`/${slug}/games/${encodeURIComponent(lb.gameName)}`}
+              className="text-xs text-neon-cyan hover:text-neon-cyan/80 no-underline transition-colors"
+              style={scoreTextCSS}
+            >
+              Full Leaderboard &rarr;
+            </Link>
+          </CardEventLink>
           {countdown && (
             <span className={`text-[11px] ${isFill ? 'text-white/50' : 'text-muted'} ml-auto`} style={scoreTextCSS} title="Time until next rotation">
               {countdown}

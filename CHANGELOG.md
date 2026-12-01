@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.296.3] - 2026-11-30 - A live event's card links to its event page
+
+### Added
+- **"Live event" on the score card of a live event round, beside "Full Leaderboard"** (B35, owner 2026-11-30, during LAST CALL: "It's not visible anywhere from the score page is it? It should be"). The only link from the score page to an event's page (its clock, rounds and scores) was the LIVE banner, which stays hidden for 7 days once closed; the card's tag opens the tournament's results, which are empty during a first run. The link is on all four card styles and the older card, on the public scoreboard and the admin Leaderboard. Rotation, finished and pinned cards get no new link, and neither does the kiosk. The board payload already marks event rounds (`witnessFlagMode`), so there is no server change (`eventPageLink`, `CardEventLink`).
+
+### Fixed
+- **The Banner card's bottom row shows again when its art fills the card.** The dark layer over the art also covered the footer, so "Full Leaderboard" and the player count could not be seen or clicked on those cards, on any tournament, kiosk included. The footer now sits above it, as the Minimal card's already did.
+
 ## [2.296.2] - 2026-11-30 - Steam tables never land on fan-made tables
 
 ### Fixed
