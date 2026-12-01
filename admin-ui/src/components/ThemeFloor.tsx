@@ -18,16 +18,47 @@
  * own chunk (`themeFloorTiles.generated.ts`, written by
  * scripts/arcadeCarpet.mjs): nothing renders until it has loaded, and a
  * viewer with the floor off never downloads it.
+ *
+ * The Speegle theme has its own floor, tiger stripes (G38, `TigerFloor`),
+ * under the same switch. It is its own chunk too, so no other theme loads it,
+ * and that theme never draws the carpet.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
 import { useTheme } from './ThemeProvider';
+import { TIGER_WIDE_COLUMN, type TigerColumn } from '../lib/tigerColumn';
 
 /** The loaded markup, kept so a remount (moving between layouts) paints at once. */
 let floorSvg: string | null = null;
 
-export default function ThemeFloor() {
+/** The tiger floor, kept once loaded, for the same reason. */
+let tigerFloor: ComponentType<{ column: TigerColumn }> | null = null;
+
+/** `column`: where the page's content sits, which only the tiger floor reads. */
+export default function ThemeFloor({ column = TIGER_WIDE_COLUMN }: { column?: TigerColumn }) {
   const { floor, theme } = useTheme();
-  const show = !!floor && theme !== 'contrast';
+  if (theme === 'speegle') return floor ? <SpeegleFloor column={column} /> : null;
+  return <CarpetFloor show={!!floor && theme !== 'contrast'} />;
+}
+
+function SpeegleFloor({ column }: { column: TigerColumn }) {
+  const [Floor, setFloor] = useState(() => tigerFloor);
+
+  useEffect(() => {
+    if (Floor) return;
+    let cancelled = false;
+    import('./TigerFloor')
+      .then(m => {
+        tigerFloor = m.default;
+        if (!cancelled) setFloor(() => m.default);
+      })
+      .catch(() => { /* decoration: a failed load leaves the plain page */ });
+    return () => { cancelled = true; };
+  }, [Floor]);
+
+  return Floor && <Floor column={column} />;
+}
+
+function CarpetFloor({ show }: { show: boolean }) {
   const [svg, setSvg] = useState<string | null>(floorSvg);
 
   useEffect(() => {

@@ -29,8 +29,9 @@ type FloorRow = {
 };
 
 const requireFromRoot = createRequire(resolve(ROOT, 'package.json'));
-const { auditCss, floorAudit } = requireFromRoot('./scripts/contrastAudit.cjs') as {
+const { auditCss, floorAudit, tigerAudit } = requireFromRoot('./scripts/contrastAudit.cjs') as {
     auditCss: (css: string) => Audit;
+    tigerAudit: (css: string) => { rows: Array<{ theme: string; token: string; ratio: number }>; failures: unknown[] };
     floorAudit: (css: string) => { rows: FloorRow[]; failures: FloorRow[] };
 };
 const css = readFileSync(resolve(ROOT, 'src/index.css'), 'utf8');
@@ -72,6 +73,16 @@ describe('theme contrast', () => {
                 expect(row.value, `${theme.name} ${token} resolves`).not.toMatch(/^var\(/);
             }
         }
+    });
+});
+
+/** G38: the Speegle theme's text runs straight over its amber stripes. */
+describe('tiger floor contrast', () => {
+    it('keeps every Speegle ink at 4.5:1 on the amber, and no other theme has stripes', () => {
+        const tiger = tigerAudit(css);
+        expect([...new Set(tiger.rows.map(r => r.theme))]).toEqual(['theme-speegle']);
+        expect(tiger.rows.length).toBeGreaterThan(8);
+        expect(tiger.failures).toEqual([]);
     });
 });
 

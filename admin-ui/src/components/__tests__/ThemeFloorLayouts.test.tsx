@@ -195,7 +195,7 @@ describe('where the floor is mounted', () => {
 
   it('is in the three themed layouts', () => {
     for (const file of ['components/PublicLayout.tsx', 'components/RoomAdminLayout.tsx', 'components/SuperAdminLayout.tsx']) {
-      expect(read(file), file).toMatch(/<ThemeFloor \/>/);
+      expect(read(file), file).toMatch(/<ThemeFloor( column=\{[^}]+\})? \/>/);
     }
   });
 

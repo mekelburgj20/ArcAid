@@ -647,7 +647,8 @@
   --color-second: var(--color-neon-magenta);
 }
 
-/* Speegle theme (LIGHT — LEGO yellow page, pale-yellow cards, LEGO blue ink + accents) */
+/* Speegle theme (LIGHT — LEGO yellow page with navy and amber tiger stripes,
+   pale-yellow cards, LEGO blue ink + accents) */
 .theme-speegle {
   color-scheme: light;
   --color-deep: #ffd500;
@@ -658,18 +659,27 @@
   --color-brand-delta: #b3170c;
   --color-border: #d9b300;
   --color-border-glow: oklch(45% 0.19 258);
-  --color-neon-cyan: oklch(44% 0.14 232);
-  --color-neon-magenta: oklch(46% 0.2 28);
-  --color-neon-green: oklch(44% 0.13 150);
-  --color-neon-amber: oklch(46% 0.14 55);
-  --color-neon-purple: oklch(43% 0.2 295);
-  --color-neon-coral: oklch(47% 0.18 32);
-  --color-neon-blue: oklch(45% 0.19 258);
+  --color-neon-cyan: oklch(38% 0.12 235);
+  --color-neon-magenta: oklch(40% 0.17 28);
+  --color-neon-green: oklch(38% 0.11 150);
+  --color-neon-amber: oklch(40% 0.12 55);
+  --color-neon-purple: oklch(39% 0.19 295);
+  --color-neon-coral: oklch(40% 0.155 32);
+  --color-neon-blue: oklch(39% 0.17 258);
   --color-primary: oklch(32% 0.17 262);
-  --color-muted: oklch(41% 0.16 258);
-  --color-faint: oklch(43% 0.11 255);
+  --color-muted: oklch(37% 0.15 258);
+  --color-faint: oklch(37% 0.11 255);
   --color-lead: var(--color-neon-cyan);
   --color-second: var(--color-neon-magenta);
+}
+
+/* Speegle's tiger stripes (G38), set on the layer that draws them and nowhere
+   else. Every ink above clears 4.5:1 on the amber (contrastAudit.cjs checks
+   it). None can be read on the navy, which is why lib/tigerBacking.ts backs
+   whatever crosses it. */
+.theme-speegle .tiger-floor {
+  --tiger-navy: #0d2350;
+  --tiger-amber: #ffb700;
 }
 
 /* A colour used as TEXT on its own tint is the ink: pulled a fifth toward the
@@ -3569,7 +3579,8 @@ a.part-row__name::after, button.part-row__name::after { content: ""; position: a
 .theme-contrast .carpet-floor { display: none; }
 .theme-light .carpet-floor { opacity: 0.06; }
 .theme-paper .carpet-floor { opacity: 0.04; }
-.theme-speegle .carpet-floor { opacity: 0.05; }
+/* Speegle never draws the carpet: its floor is the tiger's, below. */
+.theme-speegle .carpet-floor { display: none; }
 
 /* The colours. The first letter is what a class paints (f fill, k stroke,
    c gradient stop), the second the token it reads: l lead, s second, v the
@@ -3591,6 +3602,74 @@ a.part-row__name::after, button.part-row__name::after { content: ""; position: a
 .carpet-floor .cm { stop-color: var(--color-muted); }
 .carpet-floor .cb { stop-color: var(--color-border); }
 .carpet-floor .cd { stop-color: var(--color-deep); }
+
+/* === Tiger floor (G38) =====================================================
+   The Speegle theme's floor: components/TigerFloor.tsx, which is mounted on
+   that theme only, in the carpet's place and under the same switch. Every rule
+   here needs a `.tiger-floor` on the page, so with the floor off, or on any
+   other theme, none of them can match. Keep it that way.
+
+   Both colours are solid: see-through navy over the yellow turns olive. The
+   data-tiger-* marks are set by lib/tigerBacking.ts, which says what each is. */
+.tiger-floor {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  contain: strict;
+  will-change: transform;
+}
+.tiger-floor > svg { display: block; }
+.tiger-floor__amber { fill: var(--tiger-amber); }
+.tiger-floor__navy { fill: var(--tiger-navy); stroke: var(--color-deep); paint-order: stroke; }
+@media print {
+  .tiger-floor { display: none; }
+}
+/* Read here, where it is the page's yellow, not inside a card's own tokens. */
+.tiger-floor ~ * { --tiger-page: var(--color-deep); }
+.tiger-floor ~ footer { background-color: var(--color-deep); }
+.tiger-floor ~ [data-tiger-fill],
+.tiger-floor ~ * [data-tiger-fill] { background-color: var(--tiger-fill) !important; }
+.tiger-floor ~ * [data-tiger-icon] {
+  background-color: var(--tiger-page);
+  border-radius: 6px;
+  box-shadow: 0 0 0 3px var(--tiger-page);
+}
+/* The band is an underline one line tall, which every browser paints behind
+   the letters: flat edges, no change to the layout, and as each line's band
+   stops where the next one starts, it never cuts a g or a y. It is centred on
+   the line (0.364em above the baseline in Inter). */
+.tiger-floor ~ * :is([data-tiger-text="band"], [data-tiger-text="ends"]) {
+  --tiger-band: 1.25em;
+  text-decoration: underline var(--tiger-page);
+  text-decoration-skip-ink: none;
+  text-decoration-thickness: var(--tiger-band);
+  text-underline-offset: calc(-0.5 * var(--tiger-band) - 0.364em);
+  text-shadow: none;
+}
+@supports (height: 1lh) {
+  .tiger-floor ~ * :is([data-tiger-text="band"], [data-tiger-text="ends"]) { --tiger-band: max(1lh, 1.25em); }
+}
+/* The band casts a text shadow too, so this is two more px at each end. */
+.tiger-floor ~ * [data-tiger-text="ends"] {
+  text-shadow: 2px 0 0 var(--tiger-page), -2px 0 0 var(--tiger-page);
+}
+.tiger-floor ~ * [data-tiger-text="ring"] {
+  text-shadow:
+    2px 0 0 var(--tiger-page), -2px 0 0 var(--tiger-page), 0 2px 0 var(--tiger-page), 0 -2px 0 var(--tiger-page),
+    1.4px 1.4px 0 var(--tiger-page), -1.4px 1.4px 0 var(--tiger-page),
+    1.4px -1.4px 0 var(--tiger-page), -1.4px -1.4px 0 var(--tiger-page),
+    4px 0 0 var(--tiger-page), -4px 0 0 var(--tiger-page), 0 4px 0 var(--tiger-page), 0 -4px 0 var(--tiger-page),
+    2.8px 2.8px 0 var(--tiger-page), -2.8px 2.8px 0 var(--tiger-page),
+    2.8px -2.8px 0 var(--tiger-page), -2.8px -2.8px 0 var(--tiger-page);
+}
+/* A backing is never passed down, to a badge inside the text for one. */
+:where(.tiger-floor ~ * :is([data-tiger-text="ends"], [data-tiger-text="ring"]) > :not([data-tiger-text])) { text-shadow: none; }
+.tiger-floor ~ * [data-tiger-text="outline"] {
+  filter:
+    drop-shadow(3px 0 0 var(--tiger-page)) drop-shadow(-3px 0 0 var(--tiger-page))
+    drop-shadow(0 3px 0 var(--tiger-page)) drop-shadow(0 -3px 0 var(--tiger-page));
+}
 
 /* === The Global Scoreboard's carpet (G35a, v2.277.0) ========================
    The Arcaid carpet (the four tiles in public/carpet/, as .aw-screen--arcaid

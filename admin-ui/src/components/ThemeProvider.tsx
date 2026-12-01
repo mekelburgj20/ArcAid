@@ -109,7 +109,7 @@ export const THEMES: Record<ThemeId, { label: string; description: string }> = {
   contrast: { label: 'High contrast', description: 'Pure black, white text, signal-yellow lead, no glow' },
   light: { label: 'Light', description: 'Cool pale page, white cards, raspberry + cobalt' },
   paper: { label: 'Paper', description: 'Warm cream, brown ink, copper lead, teal second' },
-  speegle: { label: 'Speegle', description: 'LEGO yellow page, pale-yellow cards, LEGO blue text' },
+  speegle: { label: 'Speegle', description: 'Yellow page, navy and amber tiger stripes, blue text' },
 };
 
 /** v2.50.0 (A1) — global pages are light/dark only, never a named theme. */
