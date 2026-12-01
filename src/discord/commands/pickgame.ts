@@ -306,6 +306,8 @@ export const pickgame: Command = {
                         `UPDATE games SET name = ?, style_id = ?, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0 WHERE id = ?`,
                         gameName, styleId || null, heldPick.id,
                     );
+                    const { rememberCatalogueEntry } = await import('../../services/CatalogueEntryResolver.js');
+                    await rememberCatalogueEntry(heldPick.id);
                     outcome = 'queuedFromPick';
                 } else if (hasOpenSlot) {
                     // Slot available — create on iScored and activate immediately. If a

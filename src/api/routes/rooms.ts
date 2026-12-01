@@ -539,15 +539,17 @@ router.get('/:roomId/leaderboard/:gameId', async (req, res) => {
         const db = await getDatabase();
         const game = await db.get(`
             SELECT g.name as game_name, t.name as tournament_name, g.tournament_id,
-                   COALESCE(gg.local_image_path, gg.wheel_image_path, gg.image_url) AS image_url
+                   COALESCE(gl.local_image_path, gl.wheel_image_path, gl.image_url, gg.local_image_path, gg.wheel_image_path, gg.image_url) AS image_url,
+                   gl.id AS linked_id
             FROM games g
             LEFT JOIN tournaments t ON g.tournament_id = t.id
-            LEFT JOIN global_games gg ON LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved'
+            LEFT JOIN global_games gl ON gl.id = g.global_game_id AND gl.status = 'approved'
+            LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved'
             WHERE g.id = ?
         `, gameId);
         // v2.292.4: a name no catalogue row holds exactly gets the card's own
         // fallback art (one normalized-name or alias match).
-        if (game && !game.image_url && game.game_name) {
+        if (game && !game.linked_id && !game.image_url && game.game_name) {
             const { GameArtService } = await import('../../services/GameArtService.js');
             game.image_url = (await GameArtService.artForNames([game.game_name])).get(GameArtService.key(game.game_name)) ?? null;
         }
@@ -1293,6 +1295,8 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
                     `UPDATE games SET name = ?, style_id = ?, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0 WHERE id = ?`,
                     resolvedName, styleId || null, pendingPick.id
                 );
+                const { rememberCatalogueEntry } = await import('../../services/CatalogueEntryResolver.js');
+                await rememberCatalogueEntry(pendingPick.id);
 
                 logInfo(`Web pick (queued, slots full): ${req.user!.username} picked ${resolvedName} for ${tournament.name}`);
                 return res.json({ status: 'queued', gameName: resolvedName, tournamentName: tournament.name });
@@ -6208,14 +6212,12 @@ router.post('/:roomId/tournaments/:id/activate-game', requireAuth, requireRoomAc
         // Enforce platform rules. Game's effective platforms = catalogue ∪ room tags.
         const platformRules = parseTournamentRules(tournament);
         if (hasAnyPlatformRules(platformRules)) {
-            const gameLibRow = await db.get(
-                `SELECT platforms, features FROM global_games WHERE LOWER(name) = LOWER(?) AND status = 'approved' LIMIT 1`,
-                gameName,
-            );
-            const cataloguePlatforms = parsePlatformsList(gameLibRow?.platforms || '[]');
+            const { resolveCatalogueEntry } = await import('../../services/CatalogueEntryResolver.js');
+            const entry = (await resolveCatalogueEntry({ gameName, tournamentId }))?.entry;
+            const cataloguePlatforms = entry?.platforms ?? [];
             const roomTags = await RoomGameTagsService.getTagsForGameName(tournament.game_room_id, gameName);
             const gamePlatforms = Array.from(new Set([...cataloguePlatforms, ...roomTags]));
-            const gameFeatures = parsePlatformsList(gameLibRow?.features || '[]');
+            const gameFeatures = entry?.features ?? [];
             if (!passesplatformRules(gamePlatforms, platformRules, gameFeatures)) {
                 return res.status(400).json({ error: `Game "${gameName}" does not meet this tournament's platform requirements` });
             }

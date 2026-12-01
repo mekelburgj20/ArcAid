@@ -1,0 +1,152 @@
+import { getDatabase } from '../database/database.js';
+import { logWarn } from '../utils/logger.js';
+import { parsePlatformsList, parseTournamentRules, variantQualifies } from '../utils/platformRules.js';
+import { RoomGameTagsService } from './RoomGameTagsService.js';
+
+/**
+ * WHICH catalogue row a room game is (v2.296.6).
+ *
+ * Different tables may share one name (ADR 0004): "Teenage Mutant Ninja
+ * Turtles" is Data East's machine, Stern's, and AtGames' own table. Picking one
+ * has always chosen the row that fits the tournament (`firstQualifyingVariant`),
+ * but nothing remembered the choice: the score form, the score check and the
+ * Global copy each took whichever same-named row SQLite returned first, so an
+ * AtGames-only Daily Grind could offer Data East's platforms.
+ *
+ * This is the ONE answer those readers share. `games.global_game_id` is the
+ * memory, written by `rememberCatalogueEntry`.
+ */
+export interface CatalogueEntry {
+    id: string;
+    name: string;
+    platforms: string[];
+    features: string[];
+}
+
+/**
+ * How the row was chosen, strongest first:
+ *  - `linked`  the game row says so (`games.global_game_id`)
+ *  - `only`    it is the one approved row of that name
+ *  - `rules`   of several, it is the only one the tournament's rules allow
+ *  - `first`   several fit equally (or none does): a guess, good enough for a
+ *              platform list, NEVER stored and never used to file a score
+ */
+export type CatalogueEntryVia = 'linked' | 'only' | 'rules' | 'first';
+
+export interface CatalogueEntryMatch {
+    entry: CatalogueEntry;
+    via: CatalogueEntryVia;
+}
+
+interface Row {
+    id: string;
+    name: string;
+    mode: string | null;
+    platforms: string | null;
+    features: string | null;
+}
+
+const ROW_COLUMNS = 'gg.id, gg.name, gg.type AS mode, gg.platforms, gg.features';
+
+const toEntry = (row: Row): CatalogueEntry => ({
+    id: row.id,
+    name: row.name,
+    platforms: parsePlatformsList(row.platforms || '[]'),
+    features: parsePlatformsList(row.features || '[]'),
+});
+
+/**
+ * Resolve a game name to its catalogue row. `gameId` must be a games row the
+ * SERVER resolved (never a client's raw id); with only a `tournamentId`, the
+ * tournament's open game of that name supplies the link. Null when the
+ * catalogue holds no approved row for it.
+ */
+export async function resolveCatalogueEntry(opts: {
+    gameName: string;
+    gameId?: string | null;
+    tournamentId?: string | null;
+}): Promise<CatalogueEntryMatch | null> {
+    const db = await getDatabase();
+
+    // 1. The game row's own link. The name must still agree, so a link can
+    //    never outlive the game it was made for.
+    let linked: Row | undefined;
+    if (opts.gameId) {
+        linked = await db.get<Row>(
+            `SELECT ${ROW_COLUMNS} FROM games g
+             JOIN global_games gg ON gg.id = g.global_game_id AND gg.status = 'approved'
+             WHERE g.id = ? AND LOWER(g.name) = LOWER(?)`,
+            opts.gameId, opts.gameName,
+        );
+    } else if (opts.tournamentId) {
+        linked = await db.get<Row>(
+            `SELECT ${ROW_COLUMNS} FROM games g
+             JOIN global_games gg ON gg.id = g.global_game_id AND gg.status = 'approved'
+             WHERE g.tournament_id = ? AND g.status = 'ACTIVE' AND LOWER(g.name) = LOWER(?)
+             ORDER BY g.start_date DESC LIMIT 1`,
+            opts.tournamentId, opts.gameName,
+        );
+    }
+    if (linked) return { entry: toEntry(linked), via: 'linked' };
+
+    // 2. By name.
+    const rows = await db.all<Row[]>(
+        `SELECT ${ROW_COLUMNS} FROM global_games gg
+         WHERE LOWER(gg.name) = LOWER(?) AND gg.status = 'approved'`,
+        opts.gameName,
+    );
+    const first = rows[0];
+    if (!first) return null;
+    if (rows.length === 1) return { entry: toEntry(first), via: 'only' };
+
+    // 3. Several share the name: the tournament's rules decide, per ROW, as
+    //    they did when the game was picked.
+    if (opts.tournamentId) {
+        const tournament = await db.get<{ mode: string | null; game_room_id: string | null; platform_rules: string | null }>(
+            'SELECT mode, game_room_id, platform_rules FROM tournaments WHERE id = ?', opts.tournamentId,
+        );
+        if (tournament) {
+            const rules = parseTournamentRules(tournament.platform_rules, opts.tournamentId);
+            const tags = tournament.game_room_id
+                ? await RoomGameTagsService.getTagsForGameName(tournament.game_room_id, opts.gameName)
+                : [];
+            const fits = rows.filter(row => variantQualifies(
+                { mode: row.mode, ...toEntry(row) }, tournament.mode, rules, tags,
+            ));
+            if (fits[0]) return { entry: toEntry(fits[0]), via: fits.length === 1 ? 'rules' : 'first' };
+        }
+    }
+    return { entry: toEntry(first), via: 'first' };
+}
+
+/**
+ * Store a tournament game's catalogue row on the game, once, when it is
+ * certain. A guess (`first`) is never stored, an existing link is never
+ * changed, and a `[Pending Pick]` placeholder has no game yet.
+ *
+ * Call it when a game is PICKED or GOES LIVE, never on a game already being
+ * played: a delete or correction finds a score's Global copy through this
+ * link (`ScoreHistoryService.findFannedOutGlobalScoreId`), so it must be in
+ * place before the first score, not after.
+ *
+ * Never throws: an unlinked game still resolves by name and rules.
+ */
+export async function rememberCatalogueEntry(gameRowId: string): Promise<void> {
+    try {
+        const db = await getDatabase();
+        const game = await db.get<{ name: string; tournament_id: string | null; global_game_id: string | null }>(
+            'SELECT name, tournament_id, global_game_id FROM games WHERE id = ?', gameRowId,
+        );
+        if (!game || game.global_game_id || !game.tournament_id || game.name === '[Pending Pick]') return;
+        const match = await resolveCatalogueEntry({
+            gameName: game.name, gameId: gameRowId, tournamentId: game.tournament_id,
+        });
+        if (!match || match.via === 'first') return;
+        await db.run(
+            'UPDATE games SET global_game_id = ? WHERE id = ? AND global_game_id IS NULL',
+            match.entry.id, gameRowId,
+        );
+    } catch (error) {
+        logWarn(`rememberCatalogueEntry failed for game ${gameRowId} (it still resolves by name):`, error);
+    }
+}
