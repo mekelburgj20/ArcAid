@@ -52,7 +52,7 @@ const SETTING_LABELS: Record<string, { label: string; description: string }> = {
   BACKUP_RETENTION_DAYS: { label: 'Backup Retention Days', description: 'How many days to keep automatic backups.' },
   ISCORED_API_ENABLED: { label: 'iScored API Enabled', description: 'Use iScored REST API for score sync instead of Playwright. Set to "false" to revert to Playwright.' },
   ISCORED_API_POLL_INTERVAL: { label: 'iScored Poll Interval (seconds)', description: 'How often to poll iScored for new scores. Default: 30. Hot-reloads on save.' },
-  OPDB_API_KEY: { label: 'OPDB API Key', description: 'API token for OPDB pinball catalogue sync. Register at https://opdb.org. Encrypted at rest.' },
+  OPDB_API_KEY: { label: 'OPDB API Key', description: 'No longer used: the OPDB sync reads a public file that needs no key.' },
   TWITCH_CLIENT_ID: { label: 'Twitch Client ID', description: 'Twitch app client ID for IGDB arcade/console catalogue sync. Create an app at https://dev.twitch.tv/console.' },
   TWITCH_CLIENT_SECRET: { label: 'Twitch Client Secret', description: 'Twitch app client secret for IGDB catalogue sync. Encrypted at rest.' },
   NOTIFY_HIGH_VALUE_DEFAULT_ON: { label: 'High-Value Notifications Default-On', description: 'When enabled, Discord-linked users receive dethrone + tournament-win DMs by default. An explicit per-user preference (on or off) always overrides this. Disabled or absent = opt-in only.' },

@@ -6,6 +6,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.299.3] - 2026-12-01 - The OPDB sync works again, and only fills blanks
+
+### Fixed
+- **The OPDB sync reads OPDB's new public file.** opdb.org's `/api/export` is gone (404), so every recent run failed; the last success was 2026-04-25. The import now reads the daily V2 export documented at docs.matchplay.events/data-exports. It needs no key, so the nightly pass and the Sync OPDB button no longer ask for one, and `OPDB_API_KEY` is never sent anywhere. Groups and placeholders that only gather editions ("Rush (Premium/LE)") are skipped. A file with no machines in it fails the run instead of passing as "nothing new".
+- **On a table we already have, OPDB only fills blanks** (`fill_only` on `GlobalGameService.upsert`). It runs last each night. Supplied-wins would have put its picture over VPS's on 1,048 tables and changed 122 makers and 80 years, and VPS would have changed them back the next night. `fill_only` also keeps download, tutorial and rules links: in a replay on a copy of the production catalogue, a plain import blanked them on 133, 18 and 22 tables. It downloads a picture only for a table that shows OPDB's and has no local copy.
+- **It does not bring back merged entries.** A machine OPDB already had at the April import and the catalogue lacks today was merged or removed since. Re-adding "Evel Knievel (EM)" made the next VPS sync move a VPX table to it. A catalogue that never had that import still gets every machine.
+- **Likely duplicates are held and named in the sync log**: the same name within a year of a table with no OPDB id, usually a maker spelled another way ("Videodens" / "Video Dens"). Fan-made tables do not count.
+- **A new machine whose exact name is taken is added as "Name (Maker, Year)"** ("Lost in Space (Vector Pinball, 2026)"). A second exact name would hide that table's ratings in rooms and make its Global match a guess.
+
+Replayed for two nights with the VPS, Wizard, Steam and AtGames imports against a control: 86 machines added, 13 tables given their OPDB id and the real-machine platform, 14 given a picture, 6 held, no values or links lost, and nothing changed by OPDB on the second night.
+
 ## [2.299.2] - 2026-12-01 - An iScored sync never lowers a score
 
 ### Fixed

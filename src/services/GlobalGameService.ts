@@ -320,6 +320,38 @@ export interface GlobalGameInput {
      * values still drive the dedup walk and an INSERT.
      */
     maker_year_fill_only?: boolean;
+    /**
+     * True when this source only fills blanks on a row that already exists
+     * (OPDB). Platforms, features and links still add up, never replace; every
+     * single value in `FILL_ONLY_FIELDS`, the source's own id included, is
+     * kept if the row has one. VPS runs earlier the same night and owns those
+     * values, so anything else swaps them back and forth every night. The
+     * caller's values still drive the dedup walk and an INSERT.
+     */
+    fill_only?: boolean;
+}
+
+const FILL_ONLY_FIELDS = [
+    'manufacturer', 'year', 'subtype', 'players', 'opdb_id', 'ipdb_url', 'based_on_ipdb_url', 'description',
+] as const;
+
+/** `input` without the single values `existing` already holds. See `fill_only`. */
+function blanksOnly(input: GlobalGameInput, existing: GlobalGame): GlobalGameInput {
+    const out: GlobalGameInput = { ...input };
+    for (const field of FILL_ONLY_FIELDS) {
+        const held = existing[field];
+        if (held != null && held !== '') out[field] = null;
+    }
+    // Platforms that add nothing are left out, so their source stamp stays put.
+    const platforms: string[] = JSON.parse(existing.platforms || '[]');
+    if (input.platforms?.every(p => platforms.includes(p))) out.platforms = [];
+    // Art is one picture across three columns: any of them means it has art.
+    if (existing.image_url || existing.local_image_path || existing.wheel_image_path) {
+        out.image_url = null;
+        out.local_image_path = null;
+        out.wheel_image_path = null;
+    }
+    return out;
 }
 
 /**
@@ -946,6 +978,11 @@ export class GlobalGameService {
         const { existing } = await this.resolveDedupCandidates(input);
 
         if (existing) {
+            // The identity-collision retry below re-runs the dedup walk, so it
+            // needs the caller's values, not the trimmed ones.
+            const asSupplied = input;
+            if (input.fill_only) input = blanksOnly(input, existing);
+
             // C19 (v2.258.0): a fill-only source (the Wizard) writes a maker
             // or year only where the row has none. Locals, not a rewritten
             // `input`: the identity-collision retry below re-runs the dedup
@@ -991,7 +1028,7 @@ export class GlobalGameService {
             );
 
             const appendByUrl = (existingJson: string | null, newItems?: Array<{ url?: string }>): string | null => {
-                if (!isCrossSource) {
+                if (!isCrossSource && !input.fill_only) {
                     return newItems && newItems.length > 0 ? JSON.stringify(newItems) : null;
                 }
                 const ax: Array<{ url?: string }> = existingJson ? JSON.parse(existingJson) : [];
@@ -1147,7 +1184,7 @@ export class GlobalGameService {
                     `Merging ${existing.id} -> ${colliding.id} and retrying.`
                 );
                 await GlobalGameService.merge(colliding.id, existing.id);
-                return await GlobalGameService.upsert(input);
+                return await GlobalGameService.upsert(asSupplied);
             }
         }
 

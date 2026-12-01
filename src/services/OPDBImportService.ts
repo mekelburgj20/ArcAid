@@ -1,82 +1,77 @@
-import { GlobalGameService, GlobalGameInput } from './GlobalGameService.js';
+import { GlobalGameService, GlobalGameInput, isHomebrewRow } from './GlobalGameService.js';
 import { SyncLogService } from './SyncLogService.js';
-import { logInfo, logError } from '../utils/logger.js';
+import { getDatabase } from '../database/database.js';
+import { logInfo, logWarn, logError } from '../utils/logger.js';
 import fs from 'fs';
 import path from 'path';
 
-/** OPDB nested manufacturer object */
-interface OPDBManufacturer {
-    manufacturer_id?: number;
-    name?: string;
-    full_name?: string;
-}
+/**
+ * OPDB's public full export, "V2" (https://docs.matchplay.events/data-exports):
+ * one JSON file, rebuilt daily, no key. opdb.org's own `/api/export` is gone
+ * and answers 404.
+ */
+export const OPDB_EXPORT_URL = 'https://mp-data.sfo3.cdn.digitaloceanspaces.com/opdb-v2.json';
 
-/** OPDB nested feature object */
-interface OPDBFeature {
-    feature_id?: number;
-    name?: string;
-    description?: string;
-}
+/**
+ * The last import from the old address ran on 2026-04-25 and added every
+ * machine OPDB had. One that OPDB had by then and the catalogue lacks today
+ * was merged or removed since, so it is not added again. Re-adding "Evel
+ * Knievel (EM)" made the next VPS sync move a VPX table to it.
+ */
+const OLD_IMPORT_DAY = '2026-04-25';
 
-/** OPDB nested image object */
-interface OPDBImage {
-    title?: string;
-    primary?: boolean;
-    type?: string;
-    urls?: {
-        large?: string;
-        medium?: string;
-        small?: string;
-    };
-    sizes?: {
-        large?: string;
-        medium?: string;
-        small?: string;
-    };
-}
-
-interface OPDBMachine {
-    opdb_id?: string;
-    id?: string;
+/** One row of the export. Only the fields the import reads; the file has more. */
+export interface OPDBEntry {
+    opdbId: string;
+    /** `machineGroup` is a heading over related machines, not a machine. */
+    entryType: 'machineGroup' | 'machine' | 'alias';
     name: string;
-    common_name?: string | null;
-    shortname?: string | null;
-    manufacturer?: OPDBManufacturer | string | null;
-    manufacture_date?: string | null;
-    year?: number;
-    type?: string;                    // SS, EM, etc.
-    display?: string;                 // dmd, alpha, score_reels, lcd
-    ipdb_id?: number | null;
-    players?: number;
-    image_url?: string;
-    images?: OPDBImage[];
-    features?: Array<OPDBFeature | string>;
-    keywords?: string[];
+    /** False = a placeholder grouping editions that have rows of their own ("Rush (Premium/LE)"). */
+    physicalMachine?: boolean;
+    /** When OPDB added the row. */
+    createdAt?: string;
+    year?: number | null;
+    manufacturer?: { name?: string; fullName?: string } | null;
+    type?: string | null;              // ss, em, me
+    display?: string | null;           // dmd, lcd, alphanumeric, reels, lights, cga
+    playerCount?: number | null;
+    ipdbId?: number | null;
     description?: string | null;
-    [key: string]: any;               // Additional fields from bulk export
+    features?: Array<{ name?: string }>;
+    images?: Array<{ primary?: boolean; type?: string; urls?: { large?: string; medium?: string } }>;
 }
 
-/** Extract manufacturer name from nested object or string */
-function extractManufacturerName(mfg: OPDBManufacturer | string | null | undefined): string | undefined {
-    if (!mfg) return undefined;
-    if (typeof mfg === 'string') return mfg;
-    return mfg.name || mfg.full_name || undefined;
+/** The primary (or first) picture, large before medium. */
+function imageUrlOf(entry: OPDBEntry): string | undefined {
+    const image = entry.images?.find(i => i.primary) ?? entry.images?.[0];
+    return image?.urls?.large || image?.urls?.medium;
 }
 
-/** Extract feature names from nested objects or strings */
-function extractFeatureNames(features: Array<OPDBFeature | string> | undefined): string[] {
-    if (!features) return [];
-    return features
-        .map(f => typeof f === 'string' ? f : f.name)
-        .filter((n): n is string => !!n);
-}
+/** An export row as catalogue input, or null for a row that is not a machine. */
+export function opdbEntryToInput(entry: OPDBEntry): GlobalGameInput | null {
+    if (!entry.opdbId || !entry.name) return null;
+    if (entry.entryType !== 'machine' && entry.entryType !== 'alias') return null;
+    if (entry.physicalMachine === false) return null;
 
-/** Pick the primary (or first available) image URL from OPDB's images array */
-function extractImageUrl(machine: OPDBMachine): string | undefined {
-    if (machine.image_url) return machine.image_url;
-    if (!machine.images?.length) return undefined;
-    const primary = machine.images.find(i => i.primary) || machine.images[0];
-    return primary?.urls?.large || primary?.urls?.medium || primary?.sizes?.large || primary?.sizes?.medium;
+    const features = (entry.features ?? []).map(f => f.name).filter((n): n is string => !!n);
+    if (entry.display) features.unshift(`display_${entry.display}`);
+
+    return {
+        name: entry.name,
+        manufacturer: entry.manufacturer?.name || entry.manufacturer?.fullName || null,
+        year: entry.year || null,
+        type: 'pinball',
+        subtype: entry.type || null,
+        platforms: ['real'],
+        players: entry.playerCount || null,
+        opdb_id: entry.opdbId,
+        ipdb_url: entry.ipdbId ? `https://www.ipdb.org/machine.cgi?id=${entry.ipdbId}` : null,
+        description: entry.description || null,
+        features,
+        imported_from: 'opdb',
+        image_url: imageUrlOf(entry) || null,
+        fill_only: true,
+    };
 }
 
 /**
@@ -104,8 +99,8 @@ async function downloadImage(url: string, filename: string | undefined): Promise
 
 export class OPDBImportService {
     /**
-     * Imports machines from the OPDB bulk export endpoint.
-     * Requires OPDB_API_KEY to be set in environment/settings.
+     * Imports every machine and edition from OPDB's public daily export.
+     * On a row the catalogue already has it only fills blanks (`fill_only`).
      */
     static async importFromOPDB(): Promise<{
         imported: number;
@@ -113,84 +108,54 @@ export class OPDBImportService {
         skipped: number;
         total: number;
     }> {
-        const apiKey = process.env.OPDB_API_KEY;
-        if (!apiKey) {
-            throw new Error('OPDB_API_KEY is not configured. Register at https://opdb.org to get an API key.');
-        }
-
         const syncLogId = await SyncLogService.start('opdb');
         const errors: string[] = [];
 
         try {
-            logInfo('OPDB Import: fetching bulk export...');
-            // OPDB bulk export uses api_token as a query parameter (not Bearer header)
-            // Rate limit: once per hour per key
-            const resp = await fetch(`https://opdb.org/api/export?api_token=${encodeURIComponent(apiKey)}`, {
-                headers: { 'Accept': 'application/json' },
-            });
+            logInfo('OPDB Import: fetching the full export...');
+            const resp = await fetch(OPDB_EXPORT_URL, { headers: { 'Accept': 'application/json' } });
 
             if (!resp.ok) {
-                throw new Error(`OPDB API returned ${resp.status}: ${await resp.text()}`);
+                throw new Error(`OPDB export returned ${resp.status}`);
             }
 
-            const machines: OPDBMachine[] = await resp.json();
+            const payload = await resp.json() as { entries?: OPDBEntry[] };
+            const machines = (Array.isArray(payload?.entries) ? payload.entries : [])
+                .map(entry => ({ entry, input: opdbEntryToInput(entry) }))
+                .filter((m): m is { entry: OPDBEntry; input: GlobalGameInput } => m.input !== null);
+            // A changed format must fail loudly, not pass as "nothing new".
+            if (machines.length === 0) {
+                throw new Error('OPDB export held no machines; its format may have changed');
+            }
             logInfo(`OPDB Import: received ${machines.length} machines`);
+
+            const db = await getDatabase();
+            const hadOldImport = !!(await db.get(
+                `SELECT 1 FROM global_games WHERE imported_from = 'opdb' AND substr(imported_at, 1, 10) <= ? LIMIT 1`,
+                OLD_IMPORT_DAY,
+            ));
+            const lookalikes: string[] = [];
 
             let inserted = 0;
             let updated = 0;
             let skipped = 0;
 
-            for (const machine of machines) {
+            for (const { entry, input } of machines) {
                 try {
-                    const opdbId = machine.opdb_id || machine.id || '';
-                    if (!machine.name || !opdbId) {
+                    const check = await this.checkNew(entry, input, hadOldImport);
+                    if (check.skip) {
+                        if (check.lookalike) lookalikes.push(check.lookalike);
                         skipped++;
                         continue;
                     }
-
-                    // Parse year from manufacture_date or year field
-                    let year = machine.year;
-                    if (!year && machine.manufacture_date) {
-                        const match = machine.manufacture_date.match(/(\d{4})/);
-                        if (match?.[1]) year = parseInt(match[1], 10);
-                    }
-
-                    // Build features from display type + nested feature objects
-                    const features: string[] = [];
-                    if (machine.display) features.push(`display_${machine.display}`);
-                    features.push(...extractFeatureNames(machine.features));
-                    if (machine.keywords) features.push(...machine.keywords);
-
-                    const imageUrl = extractImageUrl(machine);
-
-                    const input: GlobalGameInput = {
-                        name: machine.name,
-                        manufacturer: extractManufacturerName(machine.manufacturer),
-                        year,
-                        type: 'pinball',
-                        subtype: machine.type, // SS, EM, etc.
-                        platforms: ['real'],
-                        players: machine.players,
-                        opdb_id: opdbId,
-                        ipdb_url: machine.ipdb_id ? `https://www.ipdb.org/machine.cgi?id=${machine.ipdb_id}` : undefined,
-                        description: machine.description ?? undefined,
-                        features,
-                        imported_from: 'opdb',
-                        image_url: imageUrl,
-                    };
-
-                    // Download image locally
-                    if (imageUrl) {
-                        const localPath = await downloadImage(imageUrl, opdbId);
-                        if (localPath) input.local_image_path = localPath;
-                    }
-
+                    if (check.name) input.name = check.name;
                     const result = await GlobalGameService.upsert(input);
                     if (result.action === 'inserted') inserted++;
                     else if (result.action === 'updated') updated++;
                     else skipped++;
+                    await this.storePicture(result.id, input);
                 } catch (err) {
-                    const msg = `Failed to import OPDB machine "${machine.name}": ${err}`;
+                    const msg = `Failed to import OPDB machine "${input.name}": ${err}`;
                     logError(msg);
                     errors.push(msg);
                     skipped++;
@@ -198,8 +163,14 @@ export class OPDBImportService {
             }
 
             logInfo(`OPDB Import: inserted ${inserted}, updated ${updated}, skipped ${skipped}`);
+            if (lookalikes.length > 0) {
+                logWarn(`OPDB Import: ${lookalikes.length} machine(s) not added, each may already be here under another maker: ${lookalikes.join('; ')}`);
+            }
 
             await SyncLogService.complete(syncLogId, {
+                summary: lookalikes.length > 0
+                    ? `${lookalikes.length} not added, may already be here under another maker: ${lookalikes.join('; ')}`
+                    : undefined,
                 status: errors.length > 0 ? 'partial' : 'success',
                 records_imported: inserted,
                 records_updated: updated,
@@ -216,6 +187,55 @@ export class OPDBImportService {
             });
             throw err;
         }
+    }
+
+    /**
+     * For a machine the catalogue does not hold (by id, IPDB link or name):
+     * whether to skip it, and the name to add it under when its own is taken.
+     */
+    private static async checkNew(
+        entry: OPDBEntry, input: GlobalGameInput, hadOldImport: boolean,
+    ): Promise<{ skip?: boolean; lookalike?: string; name?: string }> {
+        if (await GlobalGameService.findByExternalId('opdb', entry.opdbId)) return {};
+        const { exact, possible } = await GlobalGameService.findCandidates(input);
+        if (exact) return {};
+        if (hadOldImport && entry.createdAt && entry.createdAt.slice(0, 10) <= OLD_IMPORT_DAY) return { skip: true };
+
+        // Same name and (nearly) the same year, and no OPDB id yet: most likely
+        // this machine with its maker spelled another way ("Video Dens"). A
+        // fan-made table is never the real machine.
+        const year = input.year;
+        const twin = year == null ? undefined : possible.find(g =>
+            !g.opdb_id && !isHomebrewRow(g) && g.year != null && Math.abs(g.year - year) <= 1);
+        const fullName = `${input.name} (${input.manufacturer}, ${year})`;
+        if (twin) return { skip: true, lookalike: `${fullName} ~ ${twin.name} (${twin.manufacturer}, ${twin.year})` };
+
+        // Rooms find a table by its exact name. A second row with that name
+        // hides its ratings there and makes its Global match a guess.
+        const db = await getDatabase();
+        if (!input.manufacturer || year == null
+            || !(await db.get('SELECT 1 FROM global_games WHERE LOWER(name) = LOWER(?) LIMIT 1', input.name))) return {};
+        // The longer name must not match a row the plain one did not.
+        const renamed = await GlobalGameService.findCandidates({ ...input, name: fullName });
+        return renamed.exact
+            ? { skip: true, lookalike: `${fullName} ~ ${renamed.exact.name}` }
+            : { name: fullName };
+    }
+
+    /** Saves a local copy of OPDB's picture, only for a row that shows it and has no copy yet. */
+    private static async storePicture(gameId: string, input: GlobalGameInput): Promise<void> {
+        if (!input.image_url || !input.opdb_id) return;
+        const db = await getDatabase();
+        const row = await db.get<{ image_url: string | null; local_image_path: string | null }>(
+            'SELECT image_url, local_image_path FROM global_games WHERE id = ?', gameId,
+        );
+        if (row?.image_url !== input.image_url || row.local_image_path) return;
+        const localPath = await downloadImage(input.image_url, input.opdb_id);
+        if (!localPath) return;
+        await db.run(
+            'UPDATE global_games SET local_image_path = ? WHERE id = ? AND image_url = ? AND local_image_path IS NULL',
+            localPath, gameId, input.image_url,
+        );
     }
 
     /**
