@@ -16,28 +16,21 @@ describe('CatalogueSyncService.runScheduled', () => {
         await setupTestDb();
         calls.length = 0;
         delete process.env.CATALOGUE_AUTOSYNC_ENABLED;
-        delete process.env.OPDB_API_KEY;
     });
 
     afterEach(() => {
         delete process.env.CATALOGUE_AUTOSYNC_ENABLED;
-        delete process.env.OPDB_API_KEY;
     });
 
     it('runs the live sources in order — VPS before the Wizard manifest — and never FX VR or IGDB', async () => {
         const runners = Object.fromEntries(SCHEDULED_SOURCES.map(s => [s, stub(s)])) as Record<ScheduledSource, () => Promise<void>>;
         const result = await CatalogueSyncService.runScheduled({ runners });
-        expect(calls).toEqual(['vps', 'wizard', 'steam-pinball', 'atgames']);
-        expect(result.ran).toEqual(['vps', 'wizard', 'steam-pinball', 'atgames']);
+        expect(calls).toEqual(['vps', 'wizard', 'steam-pinball', 'atgames', 'opdb']);
+        expect(result.ran).toEqual(['vps', 'wizard', 'steam-pinball', 'atgames', 'opdb']);
         expect(result.failed).toEqual([]);
         expect(result.skipped).toEqual([]);
         expect(SCHEDULED_SOURCES).not.toContain('fx-vr');
         expect(SCHEDULED_SOURCES).not.toContain('igdb');
-    });
-
-    it('appends OPDB only when the key is configured', () => {
-        expect(CatalogueSyncService.sourcesForTonight({})).toEqual(['vps', 'wizard', 'steam-pinball', 'atgames']);
-        expect(CatalogueSyncService.sourcesForTonight({ OPDB_API_KEY: 'k' })).toEqual(['vps', 'wizard', 'steam-pinball', 'atgames', 'opdb']);
     });
 
     it('one failing source does not stop the rest', async () => {
