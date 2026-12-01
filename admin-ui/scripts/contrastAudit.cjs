@@ -412,6 +412,28 @@ function floorAudit(src) {
   return { rows, failures: rows.filter((r) => r.fail) };
 }
 
+/**
+ * The Speegle theme's tiger floor (G38): every text token and accent, and
+ * lead and second, on the amber stripes that run under the page's text. The
+ * navy ones are never judged: no ink of this theme can be read on them, so
+ * src/lib/tigerBacking.ts backs whatever crosses one with the page's colour.
+ */
+function tigerAudit(src) {
+  const rows = [];
+  const css = src.replace(/\/\*[\s\S]*?\*\//g, '');
+  const floors = new Map([...css.matchAll(/^\.(theme-[a-z-]+)\s+\.tiger-floor\s*\{([^}]*)\}/gm)].map((m) => [m[1], m[2]]));
+  for (const theme of parseThemes(src)) {
+    const amber = parseColor(/--tiger-amber\s*:\s*([^;]+);/.exec(floors.get(theme.name) || '')?.[1].trim() || '');
+    if (!amber) continue;
+    for (const token of [...TEXT, ...ACCENTS]) {
+      const rgb = parseColor(resolveValue(theme.tokens, theme.tokens[token]) || '');
+      const ratio = rgb ? contrast(rgb, amber) : NaN;
+      rows.push({ theme: theme.name, token, ratio, fail: !(ratio >= AA) });
+    }
+  }
+  return { rows, failures: rows.filter((r) => r.fail) };
+}
+
 // ── report ─────────────────────────────────────────────────────────────────
 
 function fmt(n) {
@@ -489,12 +511,19 @@ function main() {
   }
   console.log(`FLOOR FAILURES: ${floor.failures.length}`);
 
-  if (failures.length || floor.failures.length) process.exitCode = 1;
+  const tiger = tigerAudit(src);
+  const worstTiger = tiger.rows.reduce((a, b) => (a && a.ratio <= b.ratio ? a : b), null);
+  console.log('');
+  console.log(`Tiger floor: every ink on the amber stripes clears ${AA}:1 in ${[...new Set(tiger.rows.map((r) => r.theme))].join(', ')}.`);
+  if (worstTiger) console.log(`Worst: ${worstTiger.ratio.toFixed(2)}  ${worstTiger.token.replace('--color-', '')}`);
+  console.log(`TIGER FAILURES: ${tiger.failures.length}`);
+
+  if (failures.length || floor.failures.length || tiger.failures.length) process.exitCode = 1;
 }
 
 if (require.main === module) main();
 
 module.exports = {
-  auditCss, floorAudit, parseFloorRules, parseThemes, parseColor, contrast, resolveValue,
+  auditCss, floorAudit, tigerAudit, parseFloorRules, parseThemes, parseColor, contrast, resolveValue,
   AA, BGS, TEXT, ACCENTS, FLOOR_STEPS, FLOOR_CAP, FLOOR_TEXT,
 };

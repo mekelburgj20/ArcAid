@@ -32,6 +32,7 @@ import TourController from './TourController';
 import NotificationNudgeBanner from './NotificationNudgeBanner';
 import UpdateNudgeBanner from './UpdateNudgeBanner';
 import ThemeFloor from './ThemeFloor';
+import { tigerColumnFor } from '../lib/tigerColumn';
 import { roomFetch } from '../lib/roomFetch';
 
 interface PublicLayoutProps {
@@ -372,7 +373,7 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
       {/* G29 (v2.264.0): the carpet floor. First child, so it paints over
           this root's bg-deep; the nav and footer (z-40) and the positioned
           page content and ticker below paint over it. */}
-      <ThemeFloor />
+      <ThemeFloor column={tigerColumnFor(location.pathname)} />
       {/* Stale-PWA "new version available" nudge — fixed position, renders
           regardless of room load state (portal loading/error/gated). */}
       <UpdateNudgeBanner />

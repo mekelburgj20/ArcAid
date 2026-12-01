@@ -6,12 +6,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
-## [2.298.1] - 2026-12-01 - A desktop's `pulp_fiction` table finds Pulp Fiction
+## [2.299.4] - 2026-12-01 - A desktop's `pulp_fiction` table finds Pulp Fiction
 
 ### Fixed
 - **A desktop table file named with underscores found no catalogue game.** A no-ROM table saved as `pulp_fiction.vpx` was answered `"pulp_fiction" is not in the Arcaid catalogue`: `normalizeGameName` keeps `_`, so the name never met "Pulp Fiction". The table name's `_` is now also read as a space (normal and squashed keys), in `VpxScoreIngestService` only (catalogue dedup, stored names and deletion tombstones are untouched). It is a second chance, tried only when the name as sent matched no open game and no catalogue game, so a play that lands today lands where it did; and it is never applied to the `rom`, nor to a table name that is the ROM id itself (Castcade falls back to it; `mm_le` would read as `mm`). The Global path's exact-name tie-break in `recordGlobalInner` reads `pulp_fiction` as `pulp fiction` too.
 - **A desktop's `vps_game` is the Global landing when one approved row holds it.** Two VPS originals called Pulp Fiction (and any real-machine rows of that name) made the Global path answer "matches N catalogue games" even though the desktop named the table. Now exactly one approved row with that VPS id is the landing, as a cabinet's Wizard folder already was; with two rows sharing the id, or none, the names decide exactly as before. The `vps_game` row is already one of the Global candidates today (its names join the match keys), so a landing moves only when SEVERAL rows match by name and the year/maker hint or the exact-name tie-break picks a row other than the `vps_game` row; with one candidate nothing changes. A resend can create a second Global row only in that case: the play was recorded earlier on the other row and is sent again with a `vps_game` naming the first.
 - **Inside one tournament, two open games of the same name no longer tie when exactly one is linked to the `vps_game` row** (a row held by exactly one approved game). Name matches are never refused for a missing or different link, a play still counts in every tournament it matches, and attempt starts and scores share the same choice. Matching only: no evidence, verdict or badge changes. Castcade F42, F22, B35; W137.
+
+## [2.299.0] - 2026-12-01 - Tiger stripes on the Speegle theme
+
+### Added
+- **The Speegle theme has tiger stripes** (G38, LeonSpeegle's ask; the owner picked "option D, Long" from mockups, 2026-12-01): solid navy stripes coming in from both edges over amber ones across the page, in place of its faint carpet. On a phone every navy stripe is a different length, from about 10 % to 61 % of the way across. The stripes are the same on every visit. **Only Speegle changes.** The other ten themes were compared before and after on three pages at two sizes: no stripes, no marks, and the stripe code is never downloaded. 41 of the 60 screenshots are identical; in the rest some edge pixels differ by at most 2 of 255, as they do when the old build is compared with itself.
+- **The Carpet floor switch turns the stripes off too** (Display settings, Account Settings, or the room's own setting), which leaves plain yellow.
+- **Text stays readable where a stripe passes behind it.** This theme's text is dark blue and can't be read on navy (1.16:1), so whatever sits straight on the page gets a backing in the page's yellow: a smooth label behind each line and icon, an outline on big headings and the room title, and a solid fill on see-through boxes and buttons. It works from how things are painted, so new pages are covered, and the navy is left out in a browser that can't report colours reliably. Checked by covering the whole page in navy and looking for any behind the text: none on eight room pages at six screen sizes and the Style Guide page (Chromium), or on six room pages at two sizes in both the Safari and Firefox engines. With the backing turned off, the same check reports 34 unreadable lines on two pages.
+
+### Changed
+- Speegle's accent, muted and faint colours are a little darker, so each clears 4.5:1 on the amber (worst 5.40:1). `contrastAudit.cjs` and `themeContrast.test.ts` now check that. Its description in the theme picker names the stripes.
 
 ## [2.298.0] - 2026-12-01 - Cabinet test builds go through the update channel
 
