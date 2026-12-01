@@ -71,14 +71,15 @@ async function getStoredPrefs(discordUserId: string): Promise<Record<string, unk
     return row?.notification_prefs ? JSON.parse(row.notification_prefs) : {};
 }
 
-/** Seed a community score so it counts toward room rank (used to set up #1s). */
-async function seedCommunityScore(gameRoomId: string, gameName: string, username: string, score: number) {
+/** Write a score as every submit path does; returns its `score_history` id. */
+async function seedCommunityScore(gameRoomId: string, gameName: string, username: string, score: number): Promise<number> {
     const db = await getDatabase();
-    await db.run(
-        `INSERT INTO community_scores (game_name, game_room_id, iscored_username, score)
-         VALUES (?, ?, ?, ?)`,
+    const row = await db.run(
+        `INSERT INTO score_history (game_name, game_room_id, iscored_username, score, source)
+         VALUES (?, ?, ?, ?, 'community')`,
         gameName, gameRoomId, username, score
     );
+    return row.lastID as number;
 }
 
 /**
@@ -130,7 +131,7 @@ describe('LobbyFeedGenerator — dethrone DM decoupled from feed toggle', () => 
         const emitSpy = vi.spyOn(LobbyFeedService, 'emit');
 
         // New score by a different player takes #1.
-        await seedCommunityScore(roomId, 'WHO dunnit?', 'Challenger', 5000);
+        const historyId = await seedCommunityScore(roomId, 'WHO dunnit?', 'Challenger', 5000);
         await LobbyFeedGenerator.onScoreSubmitted({
             gameRoomId: roomId,
             gameName: 'WHO dunnit?',
@@ -138,6 +139,7 @@ describe('LobbyFeedGenerator — dethrone DM decoupled from feed toggle', () => 
             score: 5000,
             discordUserId: '200000000000000002',
             source: 'community',
+            historyId,
         });
         await flush();
 
@@ -160,7 +162,7 @@ describe('LobbyFeedGenerator — dethrone DM decoupled from feed toggle', () => 
 
         const emitSpy = vi.spyOn(LobbyFeedService, 'emit');
 
-        await seedCommunityScore(roomId, 'Medieval Madness', 'Challenger2', 9000);
+        const historyId = await seedCommunityScore(roomId, 'Medieval Madness', 'Challenger2', 9000);
         await LobbyFeedGenerator.onScoreSubmitted({
             gameRoomId: roomId,
             gameName: 'Medieval Madness',
@@ -168,6 +170,7 @@ describe('LobbyFeedGenerator — dethrone DM decoupled from feed toggle', () => 
             score: 9000,
             discordUserId: '200000000000000004',
             source: 'community',
+            historyId,
         });
         await flush();
 
@@ -178,7 +181,7 @@ describe('LobbyFeedGenerator — dethrone DM decoupled from feed toggle', () => 
 });
 
 // ===========================================================================
-// 3 — DEEP LINK + MARGIN (and the tie wording).
+// 3 — DEEP LINK + MARGIN (and no DM for a tie).
 // ===========================================================================
 describe('LobbyFeedGenerator — dethrone DM deep link + margin', () => {
     it('contains the game deep link and the formatted margin (new − previous top)', async () => {
@@ -187,7 +190,7 @@ describe('LobbyFeedGenerator — dethrone DM deep link + margin', () => {
         await setPrefs('200000000000000005', { rankDethroned: true });
         await seedCommunityScore(roomId, 'WHO dunnit?', 'King3', 1_000_000);
 
-        await seedCommunityScore(roomId, 'WHO dunnit?', 'Usurper', 2_500_000);
+        const historyId = await seedCommunityScore(roomId, 'WHO dunnit?', 'Usurper', 2_500_000);
         await LobbyFeedGenerator.onScoreSubmitted({
             gameRoomId: roomId,
             gameName: 'WHO dunnit?',
@@ -195,6 +198,7 @@ describe('LobbyFeedGenerator — dethrone DM deep link + margin', () => {
             score: 2_500_000,
             discordUserId: '200000000000000006',
             source: 'community',
+            historyId,
         });
         await flush();
 
@@ -207,14 +211,13 @@ describe('LobbyFeedGenerator — dethrone DM deep link + margin', () => {
         expect(dm!.content).toContain('beating you by');
     });
 
-    it('renders the tie wording (no "by 0") when the new top equals the previous top', async () => {
+    it('sends nothing for a tie: the first to post it keeps #1 (E25)', async () => {
         const roomId = await createTestRoom('tie', 'Tie');
         await mapDiscordAlias('200000000000000007', 'King4');
         await setPrefs('200000000000000007', { rankDethroned: true });
         await seedCommunityScore(roomId, 'Attack from Mars', 'King4', 4242);
 
-        // Equal top score — challenger ties and (by sort) takes index 0.
-        await seedCommunityScore(roomId, 'Attack from Mars', 'Tier', 4242);
+        const historyId = await seedCommunityScore(roomId, 'Attack from Mars', 'Tier', 4242);
         await LobbyFeedGenerator.onScoreSubmitted({
             gameRoomId: roomId,
             gameName: 'Attack from Mars',
@@ -222,17 +225,11 @@ describe('LobbyFeedGenerator — dethrone DM deep link + margin', () => {
             score: 4242,
             discordUserId: '200000000000000008',
             source: 'community',
+            historyId,
         });
         await flush();
 
-        const dm = sentDMs.find((d) => d.userId === '200000000000000007');
-        // Note: with a strict equal tie the new submitter may or may not be ranked
-        // #1 depending on stable-sort order; assert only that IF a DM fired it uses
-        // tie wording and never "by 0".
-        if (dm) {
-            expect(dm.content).toContain('tying your top score');
-            expect(dm.content).not.toContain('beating you by 0');
-        }
+        expect(sentDMs.find((d) => d.userId === '200000000000000007')).toBeUndefined();
     });
 });
 
@@ -247,7 +244,7 @@ describe('NotificationService — per-room DISCORD_ENABLED gate', () => {
         await setPrefs('200000000000000009', { rankDethroned: true });
         await seedCommunityScore(roomId, 'Twilight Zone', 'King5', 100);
 
-        await seedCommunityScore(roomId, 'Twilight Zone', 'Newcomer', 200);
+        const historyId = await seedCommunityScore(roomId, 'Twilight Zone', 'Newcomer', 200);
         await LobbyFeedGenerator.onScoreSubmitted({
             gameRoomId: roomId,
             gameName: 'Twilight Zone',
@@ -255,6 +252,7 @@ describe('NotificationService — per-room DISCORD_ENABLED gate', () => {
             score: 200,
             discordUserId: '200000000000000010',
             source: 'community',
+            historyId,
         });
         await flush();
 
@@ -268,7 +266,7 @@ describe('NotificationService — per-room DISCORD_ENABLED gate', () => {
         await setPrefs('200000000000000011', { rankDethroned: true });
         await seedCommunityScore(roomId, 'Funhouse', 'King6', 100);
 
-        await seedCommunityScore(roomId, 'Funhouse', 'Beater', 300);
+        const historyId = await seedCommunityScore(roomId, 'Funhouse', 'Beater', 300);
         await LobbyFeedGenerator.onScoreSubmitted({
             gameRoomId: roomId,
             gameName: 'Funhouse',
@@ -276,6 +274,7 @@ describe('NotificationService — per-room DISCORD_ENABLED gate', () => {
             score: 300,
             discordUserId: '200000000000000012',
             source: 'community',
+            historyId,
         });
         await flush();
 
@@ -608,6 +607,7 @@ describe('LobbyFeedGenerator — friend_score room-visibility guard', () => {
             score: 4242,
             discordUserId: SCORER,
             source: 'community',
+            historyId: null,
         });
         await flush(120);
 

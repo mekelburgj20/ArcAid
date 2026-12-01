@@ -123,7 +123,7 @@ export class CommunityScoreService {
             import('./LobbyFeedGenerator.js')
                 .then(({ LobbyFeedGenerator }) => LobbyFeedGenerator.onScoreSubmitted({
                     gameRoomId, gameName, username: effectiveUsername, score,
-                    discordUserId, source: 'community',
+                    discordUserId, source: 'community', historyId,
                     // v2.155.2 — same resolution the tournament stamp above used.
                     tournamentId: options?.tournamentId,
                 }))

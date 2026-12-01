@@ -278,15 +278,16 @@ describe('via LobbyFeedGenerator.onScoreSubmitted (the one hook)', () => {
             `INSERT INTO community_scores (game_name, game_room_id, iscored_username, score) VALUES ('Pizza Time', ?, ?, ?)`,
             roomId, name, score,
         );
-        await db.run(
+        const row = await db.run(
             `INSERT INTO score_history (game_name, game_room_id, iscored_username, score, source) VALUES ('Pizza Time', ?, ?, ?, 'community')`,
             roomId, name, score,
         );
+        return row.lastID as number;
     }
 
     async function submit(name: string, score: number) {
-        await community(name, score);
-        await LobbyFeedGenerator.onScoreSubmitted({ gameRoomId: roomId, gameName: 'Pizza Time', username: name, score, source: 'community' });
+        const historyId = await community(name, score);
+        await LobbyFeedGenerator.onScoreSubmitted({ gameRoomId: roomId, gameName: 'Pizza Time', username: name, score, source: 'community', historyId });
         await drainBackgroundTasks();
     }
 

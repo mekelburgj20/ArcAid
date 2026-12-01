@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.299.1] - 2026-12-01 - Only a score that takes #1 dethrones anyone
+
+### Fixed
+- **False "You've been dethroned" messages** (E25, owner 2026-12-01, Mox). The score hook asked whether the player's BEST score was #1, not whether the new score took it, so every lower game the #1 player went on to play messaged the #2 player, and "(tying your top score)" was printed whenever the new score was lower. Bosstull held #1 on Viper Night Drivin' with 140,007,090 when their cabinet sent seven lower games in 1.2 seconds: four false messages, one failed, and two blocked by the hourly limit that real win and dethrone alerts share. The check dates from 2026-06-15; Witness games, which report every game, have reached it since v2.254.0.
+- The same check wrote false "new room #1!" lobby lines and Room Record trophies. Both now need a score that beats the room's best; the holder raising their own record still counts. "Climbed to #N" had the same flaw for places 2 to 10, and now needs a score that moved the player up.
+- The message is sent only when #1 changes hands: not for a tie, not for raising your own #1, not for beating yourself under another name, and not for a score dropped as a duplicate.
+- **Several games arriving together are judged one at a time.** Each score is compared with the standings just before its own `score_history` row (`getRoomTableStandings`, the new required `historyId`), not with the table as it is when the hook runs. The old check could also miss a real change of #1 in the Discord top-score post's "took #1 from". Row ids are arrival order; `created_at` is when a Witness game was played, so it cannot be used.
+- The hook ranks from `score_history` alone, grouped by account like the boards, instead of merging `community_scores` and `submissions`. Checked on production first: the same #1 on all 252 room tables, and all 1,105 player bests present.
+- **Game links in Discord work for names ending in an apostrophe or other punctuation.** Discord left the last character out of the link, so "Viper Night Drivin'" opened a page for "Viper Night Drivin". `gamePageUrl` now encodes `! ' ( ) *`.
+
 ## [2.299.0] - 2026-12-01 - Tiger stripes on the Speegle theme
 
 ### Added
