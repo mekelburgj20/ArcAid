@@ -135,6 +135,33 @@ describe('AccountSettings — Witness cabinet score routing', () => {
         expect(patches[0]!.body).toEqual({ roomId: null, tournamentId: null, globalOnly: true });
     });
 
+    it('W136: Nowhere is sent on its own, so the saved target underneath is left alone', async () => {
+        const { patches } = stubFetch({ device: { targetRoomId: ROOM_ID, targetRoomName: 'RTX_Pinball' } });
+        renderPage();
+
+        const picker = await screen.findByDisplayValue('RTX_Pinball');
+        fireEvent.change(picker, { target: { value: '__nowhere__' } });
+        await waitFor(() => expect(patches).toHaveLength(1));
+        expect(patches[0]!.body).toEqual({ nowhere: true });
+    });
+
+    it('W136: a device on Nowhere says so loudly, and any other choice switches it off', async () => {
+        const { patches } = stubFetch({ device: { nowhere: true } });
+        renderPage();
+
+        const picker = await screen.findByDisplayValue("Nowhere (don't record my games)");
+        const note = screen.getByTestId('witness-nowhere');
+        expect(note).toHaveTextContent(/are not recorded/);
+        expect(note).toHaveTextContent(/can't be added later/);
+        expect(note.className).toContain('text-neon-amber');
+        // The other choices' caption would promise the next score counts; here it would not.
+        expect(screen.queryByText(/applies to the very next score/)).toBeNull();
+
+        fireEvent.change(picker, { target: { value: '__all__' } });
+        await waitFor(() => expect(patches).toHaveLength(1));
+        expect(patches[0]!.body).toEqual({ roomId: null, tournamentId: null, globalOnly: false });
+    });
+
     it('W60: shows the build the device reported, as a quiet chip', async () => {
         stubFetch({ device: { appVersion: '1.0.8', appVersionAt: '2026-10-28 22:00:00' } });
         renderPage();

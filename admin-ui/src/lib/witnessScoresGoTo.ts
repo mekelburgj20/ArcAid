@@ -10,7 +10,7 @@ export type Routing = {
     deviceId: string;
     deviceType: 'atgames' | 'desktop';
     sendsHere: 'yes' | 'one_tournament' | 'entered_only' | 'no';
-    why: 'global_only' | 'other_room' | 'other_tournament' | 'not_member' | null;
+    why: 'nowhere' | 'global_only' | 'other_room' | 'other_tournament' | 'not_member' | null;
     targetRoomName: string | null;
     targetTournamentName: string | null;
     /** W103: is the Witness watching now; absent on an older server. */
@@ -82,6 +82,8 @@ export type Device = {
     targetTournamentId: string | null;
     targetTournamentName: string | null;
     globalOnly?: boolean;
+    /** W136: "Nowhere" - nothing is recorded; absent on an older server. */
+    nowhere?: boolean;
     watching?: 'yes' | 'no' | 'unknown';
 };
 
@@ -132,6 +134,8 @@ function roomLine(r: Routing, seen: Map<string, number>, counts: Map<string, num
                 return { key: r.deviceId, ok: true, text: `${who} ${sendsHereWords(r)}`, change: false };
             default:
                 switch (r.why) {
+                    case 'nowhere':
+                        return { key: r.deviceId, ok: false, text: `${who} is set to send scores nowhere, so your games on it aren't recorded.`, change: true };
                     case 'global_only':
                         return { key: r.deviceId, ok: false, text: `${who} is set to the Global Scoreboard only, so plays here won't count in this room.`, change: true };
                     case 'other_room':
@@ -281,6 +285,9 @@ function homeLine(d: Device, seen: Map<string, number>, counts: Map<string, numb
         const i = seen.get(type) ?? 0;
         seen.set(type, i + 1);
         const who = deviceName(type, (counts.get(type) ?? 0) > 1, i);
+        if (d.nowhere) {
+            return { key: d.atgamesUniqueId, ok: false, change: true, text: `${who} is set to send scores nowhere, so your games on it aren't recorded.` };
+        }
         if (d.targetTournamentId) {
             return { key: d.atgamesUniqueId, ok: true, change: true,
                 text: `${who} sends its scores to "${d.targetTournamentName ?? 'one tournament'}"${d.targetRoomName ? ` in ${d.targetRoomName}` : ''} only.` };

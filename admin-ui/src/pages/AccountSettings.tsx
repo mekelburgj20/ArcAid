@@ -198,6 +198,8 @@ export default function AccountSettings() {
     /** v2.175.0 (W37): with no room, true = Global Scoreboard only, false = All my rooms. */
     globalOnly?: boolean;
     globalFallback: boolean;
+    /** W136: "Nowhere", nothing is recorded; absent on an older server. */
+    nowhere?: boolean;
     /** W60: the Witness build the device last reported; null/absent = it never said. */
     appVersion?: string | null;
     appVersionAt?: string | null;
@@ -304,7 +306,7 @@ export default function AccountSettings() {
     }
   }, [playerToken, loadWitnessTournaments]);
   const setWitnessTarget = useCallback(async (
-    deviceId: string, patch: { roomId?: string | null; tournamentId?: string | null; globalOnly?: boolean },
+    deviceId: string, patch: { roomId?: string | null; tournamentId?: string | null; globalOnly?: boolean; nowhere?: boolean },
   ) => {
     if (!playerToken) return;
     setWitnessBusy(true); setWitnessError(null);
@@ -1610,11 +1612,12 @@ export default function AccountSettings() {
                         {/* Where this device's scores go. v2.175.0 (W37, ADR 0033):
                             room membership is tournament entry, so "All my rooms" is
                             the default; one room / one tournament narrow it (never
-                            needed to count) and "Global Scoreboard only" opts out. */}
+                            needed to count) and "Global Scoreboard only" opts out.
+                            W136 (ADR 0048): "Nowhere" records nothing at all. */}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                           <span className="text-xs text-muted">Send scores to</span>
                           <select
-                            value={d.targetRoomId ?? (d.globalOnly ? '__global__' : '__all__')}
+                            value={d.nowhere ? '__nowhere__' : d.targetRoomId ?? (d.globalOnly ? '__global__' : '__all__')}
                             disabled={witnessBusy}
                             onChange={e => {
                               const v = e.target.value;
@@ -1622,6 +1625,8 @@ export default function AccountSettings() {
                                 void setWitnessTarget(d.atgamesUniqueId, { roomId: null, tournamentId: null, globalOnly: false });
                               } else if (v === '__global__') {
                                 void setWitnessTarget(d.atgamesUniqueId, { roomId: null, tournamentId: null, globalOnly: true });
+                              } else if (v === '__nowhere__') {
+                                void setWitnessTarget(d.atgamesUniqueId, { nowhere: true });
                               } else {
                                 void loadWitnessTournaments(v);
                                 void setWitnessTarget(d.atgamesUniqueId, { roomId: v, tournamentId: null });
@@ -1631,6 +1636,7 @@ export default function AccountSettings() {
                           >
                             <option value="__all__">All my rooms</option>
                             <option value="__global__">Global Scoreboard only</option>
+                            <option value="__nowhere__">Nowhere (don't record my games)</option>
                             <optgroup label="Only one room">
                               {witnessRooms.map(r => (
                                 <option key={r.id} value={r.id}>{r.name}</option>
@@ -1664,6 +1670,16 @@ export default function AccountSettings() {
                             </select>
                           )}
                         </div>
+                        {d.nowhere ? (
+                          // Loud on purpose: a game played while this is on can never be added later.
+                          <p className="mt-1 text-xs text-neon-amber" data-testid="witness-nowhere">
+                            Games you start on this device now are not recorded: no scores, no tournament
+                            attempts, nothing on the Global Scoreboard, and they can't be added later. A game
+                            that was already running when you chose this still counts. To record again, pick
+                            another choice before you start a game. Scores you enter yourself, and scores
+                            AtGames posts for its own tables, are not affected.
+                          </p>
+                        ) : (
                         <p className="mt-1 text-xs text-faint">
                           {d.targetRoomId
                             ? `Scores from this device go to ${d.targetRoomName || 'that room'}${
@@ -1684,6 +1700,7 @@ export default function AccountSettings() {
                               the cabinet's SENDING TO line only refreshed at check-in. */}
                           {' A change applies to the very next score; no Witness restart needed.'}
                         </p>
+                        )}
 
                         {/* W132.3 (ADR 0046): which Arcaid screens a cabinet's backglass and DMD show. */}
                         {d.deviceType !== 'desktop' && (

@@ -82,7 +82,7 @@ describe('W131.1 device players', () => {
         expect((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM witness_device_players`))!.n).toBe(2);
 
         const { W } = await svc();
-        expect(await W.getDeviceTarget('old-cab')).toEqual({ roomId: room, tournamentId: null, globalOnly: false, globalFallback: false });
+        expect(await W.getDeviceTarget('old-cab')).toEqual({ roomId: room, tournamentId: null, globalOnly: false, globalFallback: false, nowhere: false });
     });
 
     it('an invite adds a player, once', async () => {

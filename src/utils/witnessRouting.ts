@@ -18,6 +18,7 @@
  * - **Throwdowns, for every un-pinned device** (Global-only included): a
  *   Throwdown has no room, so no device can be pointed at one; joining it from
  *   its link is the act (owner ruling 2026-10-25, ADR 0032 amendment).
+ * - **Nowhere** (W136, ADR 0048): nothing at all, Throwdowns included.
  *
  * Pure: `VpxScoreIngestService` (where a score lands) and `EventLobbyService`
  * (whether a device counts towards a player's check-in light) both call it, so
@@ -30,6 +31,8 @@ export interface WitnessTarget {
     tournamentId: string | null;
     /** "Global Scoreboard only" — only meaningful with no room. Absent = false. */
     globalOnly?: boolean;
+    /** W136 - "Nowhere": no board of any kind. Wins over every other field. Absent = false. */
+    nowhere?: boolean;
 }
 
 export interface RoutableGame {
@@ -45,6 +48,7 @@ export interface RoutableGame {
 }
 
 export function deviceRoutesTo(target: WitnessTarget, game: RoutableGame): boolean {
+    if (target.nowhere) return false;
     if (target.tournamentId) {
         return game.tournamentId === target.tournamentId && game.roomId === target.roomId;
     }
@@ -58,10 +62,11 @@ export function deviceRoutesTo(target: WitnessTarget, game: RoutableGame): boole
     return !!game.isMember || game.isParticipant;
 }
 
-/** The three ways a device can be pointed, for display and the picker. */
-export type WitnessTargetMode = 'all' | 'global' | 'room' | 'tournament';
+/** The ways a device can be pointed, for display and the picker. */
+export type WitnessTargetMode = 'all' | 'global' | 'room' | 'tournament' | 'nowhere';
 
 export function targetMode(target: WitnessTarget): WitnessTargetMode {
+    if (target.nowhere) return 'nowhere';
     if (target.tournamentId) return 'tournament';
     if (target.roomId) return 'room';
     return target.globalOnly ? 'global' : 'all';

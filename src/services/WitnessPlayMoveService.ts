@@ -301,6 +301,14 @@ export class WitnessPlayMoveService {
         if (!member) return 'The player it would go to is not on this device.';
         if (sqliteSeconds(member.added_at) > arrived) return 'It was played before the player it would go to joined this device.';
 
+        // W136 (ADR 0048) - a move lands the play for the receiver and then
+        // removes it from the giver. With the receiver on Nowhere it would land
+        // nowhere and still be removed: the score would be gone for both.
+        const { WitnessNowhereService } = await import('./WitnessNowhereService.js');
+        if (await WitnessNowhereService.isOn(deviceId, toId)) {
+            return 'The player it would go to has this device set to send scores nowhere.';
+        }
+
         const preview = await WitnessPlayMoveService.preview(play, toId, deviceId);
         if (preview.locked) {
             return 'For the player it would go to, it would count in a Sanctioned or Limited-attempts tournament, where plays cannot be moved.';
@@ -461,6 +469,8 @@ export class WitnessPlayMoveService {
         const db = await getDatabase();
         const { VpxScoreIngestService } = await import('./VpxScoreIngestService.js');
         const input = await WitnessPlayMoveService.inputFor(play, move.to_user_id, move.device_id, move.id);
+        // Switched on since `refusal` looked: throwing leaves the play with the giver.
+        if (input.target?.nowhere) throw new Error('the receiver now sends scores nowhere');
         const result = await VpxScoreIngestService.ingest(input);
         const first = play.rows[0]!;
         const keyArgs = [move.id, move.device_id, move.to_user_id, first.played_at, first.score, first.table_name] as const;

@@ -78,3 +78,4 @@ You do **not** need an ADR for routine bug fixes, code style preferences, or any
 | 0045 | [Shared Witness devices: a play belongs to who was playing when it started, and moves only by agreement](0045-shared-witness-devices.md) | accepted (not built; W131) | 2026-11-27 |
 | 0046 | [The cabinet's backglass and DMD show pictures drawn by arcaid.app](0046-cabinet-frames-drawn-by-arcaid.md) | accepted (built v2.289.0-v2.290.0, cabinet 1.2.0) | 2026-11-28 |
 | 0047 | [Cabinet Witness versions: unreleased work rides one next version, builds tell iterations apart](0047-cabinet-versions-one-minor-per-release.md) | accepted (cabinet 1.2.0) | 2026-11-28 |
+| 0048 | ["Send scores to: Nowhere" is judged by when the game started](0048-send-scores-nowhere.md) | accepted (built v2.297.0) | 2026-11-30 |

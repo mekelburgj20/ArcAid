@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.297.0] - 2026-11-30 - Send scores to: Nowhere
+
+### Added
+- **"Nowhere (don't record my games)" in Account Settings → Arcaid Witness devices → Send scores to** (W136, owner 2026-11-30, ADR 0048), for a player who wants to just play. Games started while it is on leave nothing on Arcaid: no score, Global Scoreboard row, attempt, entry in "Where your plays went", table session or activity row, and nothing in a Throwdown. It is each player's own choice on a shared device, and needs no cabinet or Castcade update.
+- **What counts is when the game started, not when its report arrives.** A cabinet that was offline re-sends up to seven days of games, so games played on Nowhere stay unrecorded after it is switched off (`witness_nowhere_periods`, migration 231). A game already running when Nowhere is chosen still goes where it was going, so a bad game cannot be dropped, or a good one kept, by switching part way. Start times are put on the server's clock when the device sends its clock offset.
+- **It is hard to leave on by accident:** an amber note under the setting, the amber device line on room pages and the home page, and "Nowhere (scores are off)" on the cabinet's and Castcade's "Sending to" line. Opening the tile does not check the player in to an event, and the event lobby shows the device as not sending there.
+- **In a Limited-attempts tournament, a game started on Nowhere uses no attempt**, whatever the host's Practice mode setting (owner ruling 2026-11-30).
+- **The switch is recorded, the games are not:** the target-change audit row, plus a row on Room Admin → Activity in the rooms the device was sending to (off) or sends to again (on).
+
+### Changed
+- **A play cannot be moved to a player whose device is on Nowhere.** A move removes the play from the giver once it has landed, so the score would have been gone for both players.
+- The "launched, no score arrived" problem row is skipped for a table session that overlaps Nowhere.
+
 ## [2.296.5] - 2026-12-01 - The event page is a big score card, with a link you can read
 
 ### Changed
