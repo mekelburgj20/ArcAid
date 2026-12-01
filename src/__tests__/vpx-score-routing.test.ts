@@ -799,3 +799,256 @@ describe('VPXS score routing', () => {
         expect(res.body.device).toMatchObject({ targetRoomId: null, targetTournamentId: null });
     });
 });
+
+/**
+ * W137 (Castcade F42 + F22) — a desktop's table file named with underscores
+ * (`pulp_fiction`), and a desktop's own `vps_game` against catalogue rows and
+ * open games that share a name. Matching only: nothing here is evidence.
+ */
+describe('W137: underscores in a table name, and a desktop\'s vps_game', () => {
+    const DESKTOP = 'f1d2e3c4-0000-4000-8000-00000000w137';
+    const VPS_2023 = 'A5ui4Fdlml';
+    const VPS_2020 = 'HAi1nc-F';
+    let app: express.Express;
+    let roomId: string;
+    let desktopToken: string;
+
+    beforeEach(async () => {
+        app = await createTestApp();
+        roomId = await createTestRoom();
+        const codeRes = await request(app)
+            .post('/api/me/witness/pairing-code')
+            .set('Authorization', `Bearer ${playerToken(USER)}`).send({});
+        desktopToken = (await request(app).get('/api/witness/pair')
+            .query({ code: codeRes.body.code, device: DESKTOP, username: 'Desk', type: 'desktop' })).body.token as string;
+        await addMember(roomId);
+    });
+
+    function play(overrides: Record<string, unknown> = {}) {
+        const endedMs = Date.now();
+        return {
+            device: DESKTOP, token: desktopToken,
+            table: 'pulp_fiction', score: 4_242_000,
+            started: Math.floor((endedMs - 5 * MINUTE) / 1000),
+            ended: Math.floor(endedMs / 1000), dur: 300, reason: 'game_over',
+            ...overrides,
+        };
+    }
+    const sendScore = (overrides: Record<string, unknown> = {}) =>
+        request(app).get('/api/witness/score').query(play(overrides));
+
+    /** A game in an existing tournament, optionally linked to a catalogue row. */
+    async function addGame(tournamentId: string, name: string, globalGameId: string | null = null) {
+        const db = await getDatabase();
+        const gameId = crypto.randomUUID();
+        await db.run(
+            `INSERT INTO games (id, tournament_id, name, status, game_room_id, start_date, global_game_id)
+             VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?)`,
+            gameId, tournamentId, name, roomId, new Date(Date.now() - 60 * MINUTE).toISOString(), globalGameId,
+        );
+        return gameId;
+    }
+    async function link(gameId: string, globalGameId: string) {
+        const db = await getDatabase();
+        await db.run(`UPDATE games SET global_game_id = ? WHERE id = ?`, globalGameId, gameId);
+    }
+    async function boardCount(gameId: string) {
+        const db = await getDatabase();
+        const row = await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM score_history WHERE game_id = ?`, gameId);
+        return row!.n;
+    }
+    async function globalRows() {
+        const db = await getDatabase();
+        return db.all<Array<{ global_game_id: string }>>(`SELECT global_game_id FROM global_scores WHERE deleted_at IS NULL`);
+    }
+
+    describe('underscores (F42)', () => {
+        it('`pulp_fiction` lands on an open room game called "Pulp Fiction"', async () => {
+            const { gameId } = await createRotationGame(roomId, 'Pulp Fiction');
+            const res = await sendScore();
+            expect(res.body).toMatchObject({ ok: true, status: 'ingested', game: 'Pulp Fiction' });
+            expect(await boardCount(gameId)).toBe(1);
+        });
+
+        it('`pulp_fiction` lands on Global when exactly one catalogue row is called "Pulp Fiction"', async () => {
+            const id = await seedCatalogue('Pulp Fiction');
+            const res = await sendScore();
+            expect(res.body).toMatchObject({ ok: true, status: 'global', game: 'Pulp Fiction' });
+            expect(await latestGlobalGameId()).toBe(id);
+        });
+
+        it('with several Pulp Fiction rows and no vps_game, Global still refuses', async () => {
+            await seedCatalogue('Pulp Fiction', null, 2023, VPS_2023);
+            await seedCatalogue('Pulp Fiction', null, 2020, VPS_2020);
+            const res = await sendScore();
+            expect(res.body).toMatchObject({ status: 'no_match' });
+            expect(JSON.stringify(res.body)).toMatch(/matches 2 catalogue games/);
+            expect(await globalRows()).toHaveLength(0);
+        });
+
+        it('a name with no underscore keeps exactly its old behaviour (a miss stays a miss)', async () => {
+            await seedCatalogue('Pulp Fiction');
+            const res = await sendScore({ table: 'pulpfictionxyz' });
+            expect(res.body).toMatchObject({ status: 'no_match' });
+        });
+
+        it('a ROM id is never read with its underscores as words: no new match', async () => {
+            // `mm_le` read as "mm le" reduces to "mm" through the edition-word rule.
+            await seedCatalogue('MM');
+            const { gameId } = await createRotationGame(roomId, 'MM');
+            const res = await sendScore({ table: 'Some Other Table', rom: 'mm_le' });
+            expect(res.body).toMatchObject({ status: 'no_match' });
+            expect(await boardCount(gameId)).toBe(0);
+            expect(await globalRows()).toHaveLength(0);
+            await seedCatalogue('TAF L7');
+            const res2 = await sendScore({ table: 'Another Table', rom: 'taf_l7' });
+            expect(res2.body).toMatchObject({ status: 'no_match' });
+        });
+
+        it('a play deleted as "Pulp Fiction" stays deleted when it arrives as `pulp_fiction` (room path)', async () => {
+            const { gameId } = await createRotationGame(roomId, 'Pulp Fiction');
+            const { AutoScoreSuppressionService } = await import('../services/AutoScoreSuppressionService.js');
+            await AutoScoreSuppressionService.record({
+                source: 'vpx', ownerKey: USER, gameName: 'Pulp Fiction', score: 4_242_000, playedAt: null,
+            });
+            const res = await sendScore();
+            expect(res.body).toMatchObject({ ok: true, status: 'duplicate' }); // `suppressed` on the wire
+            expect(await boardCount(gameId)).toBe(0);
+            expect(await globalRows()).toHaveLength(0);
+        });
+
+        it('a play deleted as "Pulp Fiction" stays deleted when it arrives as `pulp_fiction` (Global path)', async () => {
+            await seedCatalogue('Pulp Fiction');
+            const { AutoScoreSuppressionService } = await import('../services/AutoScoreSuppressionService.js');
+            await AutoScoreSuppressionService.record({
+                source: 'vpx', ownerKey: USER, gameName: 'Pulp Fiction', score: 4_242_000, playedAt: null,
+            });
+            const res = await sendScore();
+            expect(res.body).toMatchObject({ ok: true, status: 'duplicate' });
+            expect(await globalRows()).toHaveLength(0);
+        });
+    });
+
+    describe('vps_game on the Global path (F22)', () => {
+        it('lands on the one approved row that holds the vps_id, for either id', async () => {
+            const a = await seedCatalogue('Pulp Fiction', null, 2023, VPS_2023);
+            const b = await seedCatalogue('Pulp Fiction', null, 2020, VPS_2020);
+            let res = await sendScore({ vps_game: VPS_2023 });
+            expect(res.body).toMatchObject({ ok: true, status: 'global' });
+            expect(await latestGlobalGameId()).toBe(a);
+            res = await sendScore({ vps_game: VPS_2020, score: 5_000_000 });
+            expect(res.body).toMatchObject({ ok: true, status: 'global' });
+            expect(await latestGlobalGameId()).toBe(b);
+        });
+
+        it('with two approved rows sharing the vps_id, the names decide as before', async () => {
+            await seedCatalogue('Pulp Fiction', null, 2023, VPS_2023);
+            await seedCatalogue('Pulp Fiction', null, 2024, VPS_2023);
+            const res = await sendScore({ vps_game: VPS_2023 });
+            expect(res.body).toMatchObject({ status: 'no_match' });
+            expect(JSON.stringify(res.body)).toMatch(/matches 2 catalogue games/);
+        });
+
+        it('a vps_id no approved row holds changes nothing', async () => {
+            const only = await seedCatalogue('Pulp Fiction');
+            const res = await sendScore({ vps_game: 'NoSuchId' });
+            expect(res.body).toMatchObject({ status: 'global' });
+            expect(await latestGlobalGameId()).toBe(only);
+        });
+    });
+
+    describe('vps_game inside one tournament (F22)', () => {
+        it('two same-named open games: the one linked to the vps_game row is chosen', async () => {
+            const a = await seedCatalogue('Pulp Fiction', null, 2023, VPS_2023);
+            const b = await seedCatalogue('Pulp Fiction', null, 2020, VPS_2020);
+            const { tournamentId, gameId: first } = await createRotationGame(roomId, 'Pulp Fiction');
+            await link(first, b);
+            const second = await addGame(tournamentId, 'Pulp Fiction', a);
+
+            const res = await sendScore({ vps_game: VPS_2023 });
+            expect(res.body).toMatchObject({ ok: true, status: 'ingested' });
+            expect(await boardCount(second)).toBe(1);
+            expect(await boardCount(first)).toBe(0);
+        });
+
+        it('two same-named open games, none linked: still ambiguous', async () => {
+            await seedCatalogue('Pulp Fiction', null, 2023, VPS_2023);
+            await seedCatalogue('Pulp Fiction', null, 2020, VPS_2020);
+            const { tournamentId, gameId: first } = await createRotationGame(roomId, 'Pulp Fiction');
+            const second = await addGame(tournamentId, 'Pulp Fiction');
+            const res = await sendScore({ vps_game: VPS_2023 });
+            expect(res.body.status).not.toBe('ingested');
+            expect(await boardCount(first)).toBe(0);
+            expect(await boardCount(second)).toBe(0);
+        });
+
+        it('two same-named open games, both linked to the row: still ambiguous', async () => {
+            const a = await seedCatalogue('Pulp Fiction', null, 2023, VPS_2023);
+            const { tournamentId, gameId: first } = await createRotationGame(roomId, 'Pulp Fiction');
+            await link(first, a);
+            const second = await addGame(tournamentId, 'Pulp Fiction', a);
+            await sendScore({ vps_game: VPS_2023 });
+            expect(await boardCount(first)).toBe(0);
+            expect(await boardCount(second)).toBe(0);
+        });
+
+        it('the vps_id held by two approved rows does not break the tie', async () => {
+            const a = await seedCatalogue('Pulp Fiction', null, 2023, VPS_2023);
+            await seedCatalogue('Pulp Fiction', null, 2024, VPS_2023);
+            const { tournamentId, gameId: first } = await createRotationGame(roomId, 'Pulp Fiction');
+            await link(first, a);
+            const second = await addGame(tournamentId, 'Pulp Fiction');
+            await sendScore({ vps_game: VPS_2023 });
+            expect(await boardCount(first)).toBe(0);
+            expect(await boardCount(second)).toBe(0);
+        });
+
+        it('a single open game linked to a different catalogue row still gets the play by name', async () => {
+            await seedCatalogue('Pulp Fiction', null, 2023, VPS_2023);
+            const real = await seedCatalogue('Pulp Fiction (Data East 1994)', null, 1994, null);
+            const { gameId } = await createRotationGame(roomId, 'Pulp Fiction');
+            await link(gameId, real);
+            const res = await sendScore({ vps_game: VPS_2023 });
+            expect(res.body).toMatchObject({ ok: true, status: 'ingested' });
+            expect(await boardCount(gameId)).toBe(1);
+        });
+
+        it('two tournaments that both match both still get the play', async () => {
+            const a = await seedCatalogue('Pulp Fiction', null, 2023, VPS_2023);
+            const first = await createRotationGame(roomId, 'Pulp Fiction');
+            const second = await createRotationGame(roomId, 'Pulp Fiction');
+            await link(first.gameId, a); // only one is linked: the other still counts, by name
+            const res = await sendScore({ vps_game: VPS_2023 });
+            expect(res.body).toMatchObject({ ok: true, status: 'ingested' });
+            expect(await boardCount(first.gameId)).toBe(1);
+            expect(await boardCount(second.gameId)).toBe(1);
+        });
+
+        it('an attempt start and its score choose the same game', async () => {
+            const a = await seedCatalogue('Pulp Fiction', null, 2023, VPS_2023);
+            const b = await seedCatalogue('Pulp Fiction', null, 2020, VPS_2020);
+            const db = await getDatabase();
+            const tournamentId = crypto.randomUUID();
+            await db.run(
+                `INSERT INTO tournaments (id, name, type, mode, cadence, is_active, game_room_id, format, max_attempts)
+                 VALUES (?, 'Five Shots', 'WG', 'pinball', '{}', 1, ?, 'rotation', 3)`,
+                tournamentId, roomId,
+            );
+            const first = await addGame(tournamentId, 'Pulp Fiction', b);
+            const second = await addGame(tournamentId, 'Pulp Fiction', a);
+
+            const att = await request(app).get('/api/witness/attempt').query({
+                device: DESKTOP, token: desktopToken, table: 'pulp_fiction', vps_game: VPS_2023,
+                started: Math.floor(Date.now() / 1000), key: 'sess-w137',
+            });
+            expect(att.body).toMatchObject({ ok: true, status: 'counted', attempt: 1 });
+            const res = await sendScore({ vps_game: VPS_2023, attempt: 'sess-w137' });
+            expect(res.body).toMatchObject({ ok: true, status: 'ingested' });
+            expect(await boardCount(second)).toBe(1);
+            expect(await boardCount(first)).toBe(0);
+            const row = await db.get<{ game_id: string; status: string }>(
+                `SELECT game_id, status FROM attempts WHERE attempt_key = 'sess-w137'`);
+            expect(row).toMatchObject({ game_id: second, status: 'scored' });
+        });
+    });
+});

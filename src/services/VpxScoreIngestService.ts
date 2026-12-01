@@ -374,7 +374,7 @@ export type VpxMatchResult = {
     needles: Set<string>;
     routing: { roomId: string | null; tournamentId: string | null; globalOnly?: boolean; globalFallback: boolean };
     provenance: WitnessProvenance;
-    catalogue: { id: string; keys: Set<string> } | null;
+    catalogue: { id: string; keys: Set<string>; via?: 'vps_game' | 'wizard_slug' | 'rom'; unique?: boolean } | null;
 } & (
     | {
         kind: 'target';
@@ -417,6 +417,25 @@ function nameKeys(names: string[]): Set<string> {
         if (squashed) keys.add(squashed);
     }
     return keys;
+}
+
+/**
+ * W137 (Castcade F42) — the EXTRA match keys of a table name that has `_` in
+ * it, with each `_` read as a space: a desktop whose table file is
+ * `pulp_fiction.vpx` and sent no ROM has no other name for the table, and
+ * `normalizeGameName` keeps `_` (it is a word character) so `pulp_fiction`
+ * never met "Pulp Fiction". Empty for a name with no `_`, and never built from
+ * the ROM: a PinMAME id such as `mm_le` or `taf_l7` is not a title, and
+ * reading it as one (the edition-word rule would turn `mm_le` into `mm`) could
+ * match a game it never named. `normalizeGameName` itself is untouched:
+ * catalogue dedup, stored `normalized_name` and tombstones depend on its output.
+ *
+ * These keys are only ever tried when the names as sent matched NOTHING (see
+ * `foldedKeys` users), so a play that lands today lands where it did.
+ */
+function underscoreKeys(name: string | null | undefined): Set<string> {
+    if (!name || !name.includes('_')) return new Set();
+    return nameKeys([name.replace(/_/g, ' ')]);
 }
 
 /**
@@ -490,6 +509,15 @@ export class VpxScoreIngestService {
         const front = displayFrontKey(input.tableName);
         if (front) keys.add(front);
         return keys;
+    }
+
+    /**
+     * W137 (Castcade F42) - the second-chance keys of the display name with its
+     * underscores read as spaces. A fallback tier: every caller tries
+     * `deviceKeys` first and these only when that found no game.
+     */
+    private static foldedKeys(input: VpxScoreInput): Set<string> {
+        return underscoreKeys(input.tableName);
     }
 
     /** Was this exact play deleted by its owner? (ADR 0024 — the ONE predicate.) */
@@ -1242,7 +1270,13 @@ export class VpxScoreIngestService {
                 (row.global_game_id != null && row.global_game_id === catalogue.id)
                 || [...nameKeys([row.name])].some(key => catalogue.keys.has(key)))
             : [];
-        const byName = candidates.filter(row => [...nameKeys([row.name])].some(key => needles.has(key)));
+        let byName = candidates.filter(row => [...nameKeys([row.name])].some(key => needles.has(key)));
+        // W137 - a table file's underscores read as spaces, only when the names
+        // as sent matched no open game (so nothing that lands today moves).
+        if (byName.length === 0 && byVps.length === 0) {
+            const folded = VpxScoreIngestService.foldedKeys(input);
+            if (folded.size > 0) byName = candidates.filter(row => [...nameKeys([row.name])].some(key => folded.has(key)));
+        }
         const matches = (byVps.length > 0 ? byVps : byName)
             .filter(row => VpxScoreIngestService.inWindow(row, input.endedTs))
             .filter(row => !VpxScoreIngestService.engineExcluded(row, provenance.device));
@@ -1274,8 +1308,16 @@ export class VpxScoreIngestService {
         const targets: CandidateRow[] = [];
         let ambiguousCount = 0;
         for (const [key, rows] of byTournament) {
+            const linked = rows.length > 1 ? VpxScoreIngestService.linkedTo(rows, catalogue) : null;
             if (rows.length === 1) {
                 targets.push(rows[0]!);
+            } else if (linked) {
+                // W137 (Castcade F22) - two open games of one tournament match
+                // by name, and exactly one is linked to the catalogue game the
+                // desktop's own `vps_game` names (a game only one approved row
+                // holds): that one is the table. Never a reason to refuse a
+                // name match, only to break a tie inside this tournament.
+                targets.push(linked);
             } else {
                 ambiguousCount += rows.length;
                 logWarn(
@@ -1299,6 +1341,19 @@ export class VpxScoreIngestService {
     }
 
     /**
+     * W137 - the ONE of `rows` whose `global_game_id` is the catalogue game a
+     * desktop's `vps_game` names, when that id is held by exactly one approved
+     * row and exactly one of `rows` is linked to it; else null (the tie stays).
+     */
+    private static linkedTo(
+        rows: CandidateRow[], catalogue: VpxMatchResult['catalogue'],
+    ): CandidateRow | null {
+        if (!catalogue || catalogue.via !== 'vps_game' || !catalogue.unique) return null;
+        const linked = rows.filter(row => row.global_game_id != null && row.global_game_id === catalogue.id);
+        return linked.length === 1 ? linked[0]! : null;
+    }
+
+    /**
      * W27 (ADR 0033 §5) — why a play counts in NO tournament, in words a player
      * can act on. Walks the same filters as `match`, in the same order (the
      * device target, the window, the tournament's device rules, entry), over the
@@ -1310,7 +1365,7 @@ export class VpxScoreIngestService {
     private static missReason(
         input: VpxScoreInput, loaded: CandidateRow[],
         routing: VpxMatchResult['routing'], provenance: WitnessProvenance,
-        catalogue: { id: string; keys: Set<string> } | null,
+        catalogue: VpxMatchResult['catalogue'],
     ): string | null {
         const needles = VpxScoreIngestService.deviceKeys(input);
         const byVps = catalogue
@@ -1318,9 +1373,13 @@ export class VpxScoreIngestService {
                 (row.global_game_id != null && row.global_game_id === catalogue.id)
                 || [...nameKeys([row.name])].some(key => catalogue.keys.has(key)))
             : [];
-        const named = byVps.length > 0
+        let named = byVps.length > 0
             ? byVps
             : loaded.filter(row => [...nameKeys([row.name])].some(key => needles.has(key)));
+        if (named.length === 0) {
+            const folded = VpxScoreIngestService.foldedKeys(input);
+            if (folded.size > 0) named = loaded.filter(row => [...nameKeys([row.name])].some(key => folded.has(key)));
+        }
         if (named.length === 0) return null;
 
         const label = (row: CandidateRow): string => {
@@ -1561,14 +1620,16 @@ export class VpxScoreIngestService {
      * (`name` and `display_name`), or null when the catalogue has no such
      * game. One indexed lookup (`idx_global_games_vps`).
      */
-    private static async catalogueGame(vpsGameId: string): Promise<{ id: string; keys: Set<string> } | null> {
+    private static async catalogueGame(vpsGameId: string): Promise<{ id: string; keys: Set<string>; unique: boolean } | null> {
         const db = await getDatabase();
-        const row = await db.get<{ id: string; name: string; display_name: string | null }>(
-            `SELECT id, name, display_name FROM global_games WHERE vps_id = ? AND status = 'approved' LIMIT 1`,
+        // W137: up to two rows, so `unique` says whether the id names ONE game.
+        const found = await db.all<Array<{ id: string; name: string; display_name: string | null }>>(
+            `SELECT id, name, display_name FROM global_games WHERE vps_id = ? AND status = 'approved' ORDER BY id LIMIT 2`,
             vpsGameId,
         );
+        const row = found[0];
         if (!row) return null;
-        return { id: row.id, keys: nameKeys([row.name, row.display_name ?? '']) };
+        return { id: row.id, keys: nameKeys([row.name, row.display_name ?? '']), unique: found.length === 1 };
     }
 
     /**
@@ -1611,11 +1672,15 @@ export class VpxScoreIngestService {
      *
      * `match` / `missReason` try this game's names (and any
      * `games.global_game_id` pointing at it) before the device's. On the
-     * Global path a folder's game is the landing itself (`recordGlobalInner`).
+     * Global path a folder's game is the landing itself (`recordGlobalInner`),
+     * and so is a desktop's `vps_game` when exactly one approved row holds that
+     * id (W137, `unique`); with two rows or none the names decide as before.
+     * In `match`, a unique `vps_game` row also breaks a tie between two open
+     * games of one tournament, when exactly one of them is linked to it.
      * It is MATCHING only: none of it is evidence, so `evaluateSanctioned`,
      * the Sanctioned gate and `badgeVerdict` never see it.
      */
-    private static async identityFor(input: VpxScoreInput): Promise<{ id: string; keys: Set<string>; via: 'vps_game' | 'wizard_slug' | 'rom' } | null> {
+    private static async identityFor(input: VpxScoreInput): Promise<{ id: string; keys: Set<string>; via: 'vps_game' | 'wizard_slug' | 'rom'; unique?: boolean } | null> {
         const vps = input.evidence?.vpsGame ? await VpxScoreIngestService.catalogueGame(input.evidence.vpsGame) : null;
         if (vps) return { ...vps, via: 'vps_game' };
         const folder = await VpxScoreIngestService.catalogueGameForSlug(input);
@@ -1682,12 +1747,22 @@ export class VpxScoreIngestService {
         // candidate, whatever the names would tie with or land on ("James
         // Bond 007 (Original 2022)" against the 1980 Gottlieb, "Ali" against
         // "Ali (JP's)"). Only when it outranks every other identity, exactly
-        // as in `match`: a desktop's own `vps_game` keeps today's path.
+        // as in `match`.
+        // W137 (Castcade F22) - a desktop's own `vps_game` is the landing too,
+        // but only when EXACTLY ONE approved row holds that id: with two the
+        // catalogue itself does not say which, and the names decide as before.
         const identity = await VpxScoreIngestService.identityFor(input);
-        const folder = identity?.via === 'wizard_slug' ? identity : null;
+        const folder = identity?.via === 'wizard_slug'
+            || (identity?.via === 'vps_game' && identity.unique === true) ? identity : null;
         let candidates = folder
             ? rows.filter(row => row.id === folder.id)
             : rows.filter(row => [...nameKeys([row.name])].some(key => needles.has(key)));
+        // W137 (Castcade F42) - nothing under the names as sent: the table
+        // file's underscores read as spaces ("pulp_fiction" -> "Pulp Fiction").
+        if (!folder && candidates.length === 0) {
+            const folded = VpxScoreIngestService.foldedKeys(input);
+            if (folded.size > 0) candidates = rows.filter(row => [...nameKeys([row.name])].some(key => folded.has(key)));
+        }
 
         // The session journal's name carries the manufacturer and year in a
         // parenthetical ("Bad Cats (Williams 1989)") — exactly what tells
@@ -1717,8 +1792,12 @@ export class VpxScoreIngestService {
             // (true duplicates)? Give up as before: a merge is the fix, not a
             // guess here.
             const journal = normalizeGameName(input.tableName || '');
+            // W137 - the same name with its underscores read as spaces equals
+            // a row too ("pulp_fiction" ties exactly as "pulp fiction" does).
+            const journals = new Set([journal, ...(input.tableName?.includes('_')
+                ? [normalizeGameName(input.tableName.replace(/_/g, ' '))] : [])].filter(Boolean));
             if (journal) {
-                let exact = candidates.filter(row => normalizeGameName(row.name) === journal);
+                let exact = candidates.filter(row => journals.has(normalizeGameName(row.name)));
                 // W114 — a display name in library sort form ("Spider-Man,
                 // JP's") names no row as written; its front form ("JP's
                 // Spider-Man") is the same name. Tried only when the name as
@@ -1749,6 +1828,7 @@ export class VpxScoreIngestService {
             // the row a desktop's `vps_game` named is never contradicted (its
             // identity did not come from a name at all).
             const displayKeys = nameKeys([input.tableName]);
+            for (const key of VpxScoreIngestService.foldedKeys(input)) displayKeys.add(key);
             // W114 — a row the display name reached through its front form
             // was reached by the display name, not a fallback.
             const front = displayFrontKey(input.tableName);
