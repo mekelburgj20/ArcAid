@@ -49,6 +49,9 @@ Cabinets before 1.1.0 ignore them. Neither can fail the heartbeat.
 
 ### Self-update
 
+Amended by ADR 0049 (server v2.298.0, cabinet 1.4.0): a release is a version and a build, cabinets from 1.4.0
+accept only the AW2 signature (it covers the build too), and Everyone takes one build of a version.
+
 - **A release is an ELF plus an Ed25519 signature** over `"AW1 <version>\n"` followed by the ELF bytes. The private
   key stays on the owner's PC (`~/.arcaid-witness/release-signing-key.pem`); the public key is compiled into the
   cabinet app and the server. The cabinet installs nothing that does not verify, so a compromised server or a
