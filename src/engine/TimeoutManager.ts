@@ -1,4 +1,5 @@
 import { EmbedBuilder } from 'discord.js';
+import { rememberCatalogueEntry } from '../services/CatalogueEntryResolver.js';
 import { getDatabase } from '../database/database.js';
 import { logInfo, logError, logWarn } from '../utils/logger.js';
 import { getTerminology } from '../utils/terminology.js';
@@ -577,11 +578,12 @@ export class TimeoutManager {
 
         await db.run(
             `UPDATE games
-             SET name = ?, style_id = ?, iscored_id = ?, status = 'ACTIVE', start_date = ?,
+             SET name = ?, global_game_id = ?, style_id = ?, iscored_id = ?, status = 'ACTIVE', start_date = ?,
                  picker_discord_id = NULL, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0
              WHERE id = ?`,
-            queuedRow.name, queuedRow.style_id || null, iscoredId, new Date().toISOString(), slot.id,
+            queuedRow.name, queuedRow.global_game_id ?? null, queuedRow.style_id || null, iscoredId, new Date().toISOString(), slot.id,
         );
+        await rememberCatalogueEntry(slot.id);
         await db.run('DELETE FROM games WHERE id = ?', queuedRow.id);
         logInfo(`   -> Activated queued game "${queuedRow.name}" into slot ${slot.id}.`);
 
@@ -872,6 +874,7 @@ export class TimeoutManager {
                  WHERE id = ?`,
                 pick.name, pick.style_id || null, iscoredId, new Date().toISOString(), game.id
             );
+            await rememberCatalogueEntry(game.id);
             logInfo(`   -> Auto-selected and activated: ${pick.name}`);
 
             // Tier 1: the queues that chose it spend their rows on it. The row

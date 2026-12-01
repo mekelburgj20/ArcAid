@@ -2015,6 +2015,9 @@ export class GlobalGameService {
             await db.run('DELETE FROM global_leaderboard_cache WHERE global_game_id = ?', id);
             // v2.193.0 (W12) - no FK; the ROM map would otherwise keep naming a gone game.
             await db.run('DELETE FROM global_game_roms WHERE global_game_id = ?', id);
+            // v2.296.6 - a pseudo-FK. Every pick carries this link now; unlinked,
+            // the game resolves by name again instead of pointing at nothing.
+            await db.run('UPDATE games SET global_game_id = NULL WHERE global_game_id = ?', id);
             const result = await db.run('DELETE FROM global_games WHERE id = ?', id);
             await db.exec('COMMIT');
             return (result.changes ?? 0) > 0;

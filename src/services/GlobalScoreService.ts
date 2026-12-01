@@ -389,6 +389,12 @@ export class GlobalScoreService {
          * defaulting into the allowed set.
          */
         source: 'tournament' | 'community' | 'sync' | 'atgames' | 'vpx';
+        /**
+         * The tournament whose game this is, used ONLY to choose between
+         * same-named catalogue rows. Separate from `tournamentId` / `gameId`,
+         * which are stamped onto the Global row.
+         */
+        catalogueTournamentId?: string | null;
     }): Promise<{ globalScoreId: string; globalGameId: string; gameName: string } | null> {
         try {
             // ADR 0016 P2 §3c: iScored-synced scores are excluded from the
@@ -437,6 +443,21 @@ export class GlobalScoreService {
                 if (row?.global_game_id) {
                     globalGameId = row.global_game_id;
                     globalGameName = row.name;
+                }
+            }
+
+            // No link on that game row: the tournament's own game, or the one
+            // same-named row its rules allow. `only` and `first` fall through,
+            // so a unique name resolves exactly as it always has.
+            const catalogueTournamentId = opts.catalogueTournamentId ?? opts.tournamentId ?? null;
+            if (!globalGameId && catalogueTournamentId) {
+                const { resolveCatalogueEntry } = await import('./CatalogueEntryResolver.js');
+                const match = await resolveCatalogueEntry({
+                    gameName: opts.gameName, gameId: opts.gameId, tournamentId: catalogueTournamentId,
+                });
+                if (match && (match.via === 'linked' || match.via === 'rules')) {
+                    globalGameId = match.entry.id;
+                    globalGameName = match.entry.name;
                 }
             }
 

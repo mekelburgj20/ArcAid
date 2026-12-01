@@ -4330,14 +4330,20 @@ router.get('/submit/platforms', async (req, res) => {
         // Room-scoped context — tournament submit OR freeplay. Effective set =
         // catalogue platforms ∪ room-specific tags (see ADR 0008).
         if (roomId && gameName) {
-            const gg = await db.get(
-                'SELECT platforms, features FROM global_games WHERE LOWER(name) = LOWER(?) AND status = ? LIMIT 1',
-                gameName, 'approved',
-            );
-            const cataloguePlatforms = gg ? parsePlatformsList(gg.platforms || '[]') : [];
+            const { resolveSubmissionGame } = await import('../../services/SubmissionGameResolver.js');
+            const resolvedGame = await resolveSubmissionGame({ roomId, gameName, gameId: gameId ?? null });
+            // The SAME catalogue row the score check reads (two tables may
+            // share a name), from the game resolved above, never the raw id.
+            const { resolveCatalogueEntry } = await import('../../services/CatalogueEntryResolver.js');
+            const match = await resolveCatalogueEntry({
+                gameName,
+                gameId: resolvedGame?.id ?? null,
+                tournamentId: resolvedGame?.status === 'ACTIVE' ? resolvedGame.tournament_id : null,
+            });
+            const cataloguePlatforms = match?.entry.platforms ?? [];
             // NOT run through `normalizeAndDedupe` — that is an alias table over
             // platform ids, and a feature is not a platform.
-            const features = gg ? parsePlatformsList(gg.features || '[]') : [];
+            const features = match?.entry.features ?? [];
             const { RoomGameTagsService } = await import('../../services/RoomGameTagsService.js');
             const roomTags = await RoomGameTagsService.getTagsForGameName(roomId, gameName);
             let effective: string[] = [...cataloguePlatforms, ...roomTags];
@@ -4355,8 +4361,6 @@ router.get('/submit/platforms', async (req, res) => {
             // it resolves; otherwise the resolver's name rule applies. Only
             // an ACTIVE resolution narrows the picker — a COMPLETED/no-match
             // resolution keeps today's `rules = null` contract.
-            const { resolveSubmissionGame } = await import('../../services/SubmissionGameResolver.js');
-            const resolvedGame = await resolveSubmissionGame({ roomId, gameName, gameId: gameId ?? null });
             let activeGame: { tournament_id: string; platform_rules: string | null } | undefined;
             if (resolvedGame && resolvedGame.status === 'ACTIVE' && resolvedGame.tournament_id) {
                 const t = await db.get<{ platform_rules: string | null }>(

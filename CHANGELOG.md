@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.296.6] - 2026-12-01 - A pick remembers which table it is
+
+### Fixed
+- **A score form could offer the wrong table's platforms when two tables share a name.** RTX Pinball's AtGames-only Daily Grind had three "Teenage Mutant Ninja Turtles" picks and a "Space Shuttle" queued. Picking had chosen the AtGames table, but the score form, the score check and the Global copy each took the first catalogue row of that name (Data East's and Taito's machines), so none of the four would have offered AtGames. No score was affected: all four were still queued.
+- `CatalogueEntryResolver.resolveCatalogueEntry` is the one answer they share now: the game's own `global_game_id`, else the only row of that name, else the one row the tournament's rules allow (per row, as picking does), else the first as before. Readers: `ScoreProvenanceService`, `GET /submit/platforms`, the Global fan-out (a link or the rules only, so a unique name still follows the room library), and both admin activations.
+- `rememberCatalogueEntry` stores the row on the game when it is picked and again when it goes live (both rotation promotions, interactive activation, auto-pick, an expired pick window, a filled placeholder), so picks queued before this release are covered with no migration. A guess is never stored, a link is never changed, and a game already being played is never linked: a delete or correction finds a score's Global copy through that link.
+- Score cards and the single-game board take art and game info from the linked row. `GlobalGameService.delete` clears the links to the row it removes.
+- Checked on all 351 live picks on production: exactly those four change. Five stay undecided because several rows fit equally (Space Shuttle and Pulp Fiction in Weekly Grind - VPX, Big Trouble in Little China in Weekly Grind - VPXS); they resolve as before.
+
 ## [2.296.5] - 2026-12-01 - The event page is a big score card, with a link you can read
 
 ### Changed

@@ -4,6 +4,7 @@ import {
     type TournamentRules,
 } from '../utils/platformRules.js';
 import { RoomGameTagsService } from './RoomGameTagsService.js';
+import { resolveCatalogueEntry } from './CatalogueEntryResolver.js';
 import {
     UNKNOWN,
     deriveLegacyPlatform,
@@ -82,22 +83,22 @@ export class ScoreProvenanceService {
         resolved?: { tournamentId?: string | null; gameId?: string | null } | null,
     ): Promise<ProvenanceScope> {
         let tournamentId = resolved?.tournamentId ?? null;
+        // The game row the SERVER resolved. A caller's own `gameId` may be a
+        // client's raw card id, so it is never used to pick the catalogue row.
+        let resolvedGameId: string | null = null;
         if (!tournamentId) {
             const { resolveSubmissionGame } = await import('./SubmissionGameResolver.js');
             const rg = await resolveSubmissionGame({ roomId, gameName, gameId: resolved?.gameId ?? null });
             tournamentId = rg && rg.status === 'ACTIVE' ? rg.tournament_id : null;
+            resolvedGameId = rg?.id ?? null;
         }
         if (tournamentId) {
-            return ScoreProvenanceService.resolveForTournamentGame(tournamentId, gameName);
+            return ScoreProvenanceService.resolveForTournamentGame(tournamentId, gameName, resolvedGameId);
         }
 
-        const db = await getDatabase();
-        const gg = await db.get(
-            'SELECT platforms, features FROM global_games WHERE LOWER(name) = LOWER(?) AND status = ? LIMIT 1',
-            gameName, 'approved',
-        );
-        const cataloguePlatforms = gg ? parsePlatformsList(gg.platforms || '[]') : [];
-        const features = gg ? parsePlatformsList(gg.features || '[]') : [];
+        const match = await resolveCatalogueEntry({ gameName, gameId: resolvedGameId });
+        const cataloguePlatforms = match?.entry.platforms ?? [];
+        const features = match?.entry.features ?? [];
         const roomTags = await RoomGameTagsService.getTagsForGameName(roomId, gameName);
         const effective = Array.from(new Set([...cataloguePlatforms, ...roomTags]));
         return { effective, submittable: resolveSubmittablePlatforms(effective, null), features, rules: null };
@@ -126,19 +127,20 @@ export class ScoreProvenanceService {
      * read `global_games.platforms` alone while the web path unioned tags, so a
      * room-tagged platform was submittable on web and rejected in Discord.
      */
-    static async resolveForTournamentGame(tournamentId: string, gameName: string): Promise<ProvenanceScope> {
+    static async resolveForTournamentGame(
+        tournamentId: string, gameName: string, gameId?: string | null,
+    ): Promise<ProvenanceScope> {
         const db = await getDatabase();
         const tournament = await db.get(
             'SELECT game_room_id, platform_rules FROM tournaments WHERE id = ?',
             tournamentId,
         ) as { game_room_id: string | null; platform_rules: string | null } | undefined;
 
-        const gg = await db.get(
-            'SELECT platforms, features FROM global_games WHERE LOWER(name) = LOWER(?) AND status = ? LIMIT 1',
-            gameName, 'approved',
-        );
-        const cataloguePlatforms = gg ? parsePlatformsList(gg.platforms || '[]') : [];
-        const features = gg ? parsePlatformsList(gg.features || '[]') : [];
+        // Never the first same-named row: this game's own, or the one the
+        // tournament's rules allow (`CatalogueEntryResolver`).
+        const match = await resolveCatalogueEntry({ gameName, gameId, tournamentId });
+        const cataloguePlatforms = match?.entry.platforms ?? [];
+        const features = match?.entry.features ?? [];
         const roomTags = tournament?.game_room_id
             ? await RoomGameTagsService.getTagsForGameName(tournament.game_room_id, gameName)
             : [];

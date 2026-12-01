@@ -1018,7 +1018,7 @@ export class LeaderboardService {
                    COALESCE(g.display_order, t.display_order, 9999) as display_order,
                    -- v2.4.0: pinned games are those with no tournament attribution.
                    CASE WHEN g.tournament_id IS NULL THEN 1 ELSE 0 END as is_pinned,
-                   COALESCE(gg.local_image_path, gg.wheel_image_path, gg.image_url) as image_url,
+                   COALESCE(gl.local_image_path, gl.wheel_image_path, gl.image_url, gg.local_image_path, gg.wheel_image_path, gg.image_url) as image_url,
                    g.catalogue_style_id, g.logo_style_id, g.bg_style_id, g.style_header_disabled,
                    -- v2.115.0: per-game background framing. Per-FIELD COALESCE
                    -- (not row-wins) so a room default still supplies the axes
@@ -1042,7 +1042,9 @@ export class LeaderboardService {
                    sc_cat.has_background as cat_has_bg, sc_cat.has_header as cat_has_header
             FROM games g
             LEFT JOIN tournaments t ON g.tournament_id = t.id
-            LEFT JOIN global_games gg ON LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved'
+            -- The game's own catalogue row; the name only when it has none.
+            LEFT JOIN global_games gl ON gl.id = g.global_game_id AND gl.status = 'approved'
+            LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved'
             LEFT JOIN style_catalogue sc_bg ON g.bg_style_id = sc_bg.id
             LEFT JOIN style_catalogue sc_logo ON g.logo_style_id = sc_logo.id
             LEFT JOIN style_catalogue sc_cat ON g.catalogue_style_id = sc_cat.id
@@ -1097,7 +1099,7 @@ export class LeaderboardService {
             const completedRows = await db.all(`
                 SELECT * FROM (
                     SELECT g.id, g.name as game_name, g.display_name, g.status, g.tournament_id,
-                           COALESCE(gg.local_image_path, gg.wheel_image_path, gg.image_url) as image_url,
+                           COALESCE(gl.local_image_path, gl.wheel_image_path, gl.image_url, gg.local_image_path, gg.wheel_image_path, gg.image_url) as image_url,
                            g.catalogue_style_id, g.logo_style_id, g.bg_style_id, g.style_header_disabled,
                            COALESCE(g.bg_zoom, rl.bg_zoom) as bg_zoom,
                            COALESCE(g.bg_pos_x, rl.bg_pos_x) as bg_pos_x,
@@ -1110,7 +1112,8 @@ export class LeaderboardService {
                                PARTITION BY g.tournament_id ORDER BY g.end_date DESC
                            ) as rn
                     FROM games g
-                    LEFT JOIN global_games gg ON LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved'
+                    LEFT JOIN global_games gl ON gl.id = g.global_game_id AND gl.status = 'approved'
+                    LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved'
                     LEFT JOIN style_catalogue sc_bg ON g.bg_style_id = sc_bg.id
                     LEFT JOIN style_catalogue sc_logo ON g.logo_style_id = sc_logo.id
                     LEFT JOIN style_catalogue sc_cat ON g.catalogue_style_id = sc_cat.id

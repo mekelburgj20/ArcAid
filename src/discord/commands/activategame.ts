@@ -129,15 +129,13 @@ export const activategame: Command = {
             // Enforce platform rules. Game's effective platforms = catalogue ∪ room tags.
             const platformRules = parseTournamentRules(tournament);
             if (hasAnyPlatformRules(platformRules)) {
-                const gameLibRow = await db.get(
-                    `SELECT platforms, features FROM global_games WHERE LOWER(name) = LOWER(?) AND status = 'approved' LIMIT 1`,
-                    gameName,
-                );
-                const cataloguePlatforms = parsePlatformsList(gameLibRow?.platforms || '[]');
+                const { resolveCatalogueEntry } = await import('../../services/CatalogueEntryResolver.js');
+                const entry = (await resolveCatalogueEntry({ gameName, tournamentId: tournament.id }))?.entry;
+                const cataloguePlatforms = entry?.platforms ?? [];
                 const { RoomGameTagsService } = await import('../../services/RoomGameTagsService.js');
                 const roomTags = await RoomGameTagsService.getTagsForGameName(tournament.game_room_id, gameName);
                 const gamePlatforms = Array.from(new Set([...cataloguePlatforms, ...roomTags]));
-                const gameFeatures = parsePlatformsList(gameLibRow?.features || '[]');
+                const gameFeatures = entry?.features ?? [];
                 if (!passesplatformRules(gamePlatforms, platformRules, gameFeatures)) {
                     await interaction.editReply(`**${gameName}** does not meet the platform requirements for **${tournamentName}**.`);
                     return;

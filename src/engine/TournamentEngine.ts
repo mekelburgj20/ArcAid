@@ -31,6 +31,7 @@ import { tournamentUrlSlug } from '../utils/tournamentSlug.js';
 import { QUEUE_ORDER_SQL } from '../utils/queueOrder.js';
 import { resolveTournamentTimezone, serverTimezone } from '../utils/roomTimezone.js';
 import { applyLibraryDefaults } from '../utils/gameLibraryDefaults.js';
+import { rememberCatalogueEntry } from '../services/CatalogueEntryResolver.js';
 import { RotationAuditService, type RotationSource } from '../services/RotationAuditService.js';
 import { rankAutoPick } from '../utils/autoPickRanking.js';
 import { AutoPickSignalService } from '../services/AutoPickSignalService.js';
@@ -247,6 +248,7 @@ export class TournamentEngine {
         // library (if set). v2.135.0: extracted to a shared helper so the Live
         // Event scheduler's round activation applies the identical overlay.
         await applyLibraryDefaults(db, tournament?.game_room_id, game.id, gameName);
+        await rememberCatalogueEntry(game.id);
 
         await RotationAuditService.log({
             gameRoomId: tournament?.game_room_id ?? null,
@@ -297,6 +299,7 @@ export class TournamentEngine {
         logInfo(`   -> Promoted the queued "${queued.name}" (${queued.id}) instead of adding a second copy.`);
 
         await applyLibraryDefaults(db, tournament?.game_room_id, queued.id, queued.name);
+        await rememberCatalogueEntry(queued.id);
         await this.afterQueueConsumed(tournamentId, queued.picker_discord_id);
 
         await RotationAuditService.log({
@@ -456,6 +459,7 @@ export class TournamentEngine {
             'INSERT INTO games (id, tournament_id, name, iscored_id, style_id, status, picker_discord_id, queue_order, game_room_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             game.id, game.tournamentId, game.name, game.iscoredId, game.styleId, game.status, pickerDiscordId || null, queueOrder, qTournament?.game_room_id ?? null
         );
+        await rememberCatalogueEntry(game.id);
         // G14 (ADR 0037) - a pick entering the queue is a lifecycle row.
         void ActivityLogService.record({
             roomId: qTournament?.game_room_id ?? null, category: 'lifecycle', eventType: 'pick_queued',
@@ -1387,6 +1391,7 @@ export class TournamentEngine {
                     'UPDATE games SET status = ?, start_date = ?, iscored_id = COALESCE(?, iscored_id), queue_order = NULL, queue_held_at = NULL WHERE id = ?',
                     'ACTIVE', new Date().toISOString(), finalId, queuedRow.id
                 );
+                await rememberCatalogueEntry(queuedRow.id);
                 logInfo(`   -> Activated extra slot: ${queuedRow.name}`);
                 RotationAuditService.log({
                     gameRoomId: tournamentRow.game_room_id,
@@ -2068,6 +2073,7 @@ export class TournamentEngine {
                 'UPDATE games SET status = ?, start_date = ?, iscored_id = COALESCE(?, iscored_id), queue_order = NULL, queue_held_at = NULL WHERE id = ?',
                 'ACTIVE', new Date().toISOString(), finalIscoredId, queuedRow.id
             );
+            await rememberCatalogueEntry(queuedRow.id);
             logInfo(`   -> Activated in DB: ${queuedRow.name}`);
             RotationAuditService.log({
                 gameRoomId: tournamentRow.game_room_id,
@@ -2772,6 +2778,7 @@ export class TournamentEngine {
             libRow?.display_name || null,
             catalogueStyleId, logoStyleId, bgStyleId, tournamentRow.game_room_id ?? null
         );
+        await rememberCatalogueEntry(gameId);
         logInfo(`   -> Activated in DB: ${pick.name}`);
 
         // Tier 1: the queues that chose it spend their rows on it (the new
