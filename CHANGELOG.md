@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.296.2] - 2026-11-30 - Steam tables never land on fan-made tables
+
+### Fixed
+- **The Steam Pinball sync put Zen and Zaccaria tables on eleven unrelated fan-made VPX / Future Pinball tables** (A Charlie Brown Christmas, Battlestar Galactica, Darth Vader, DreamWorks Trolls, Godzilla vs. Kong, Jaws, Knight Rider, Shooting The Rapids Deluxe, The Mandalorian, The Princess Bride, The Walking Dead), the v2.296.1 Tomb Raider problem in general. Three changes:
+  - The Steam importer sets `commercial_release`, and `GlobalGameService.upsert` then refuses a fan-made row (`isHomebrewRow`: maker "Original", no OPDB or AtGames id) by name and by alias.
+  - For a Steam name ending in "Pinball", a row with that exact name beats the shortened one ("Battlestar Galactica Pinball" existed, and "Battlestar Galactica" was tried first). This also moves "Godzilla Pinball", "Jurassic Park Pinball", "Back to the Future Pinball" and "The Thing Pinball" off same-named real machines and a reskin. A bare name still tries "X Pinball" first.
+  - "The Mandalorian" and "Darth Vader" are listed under the Zen rows' names; bare, The Mandalorian would have moved to Stern's machine.
+- Checked by replaying all 504 tables of the live import on a copy of production's pinball catalogue: 481 land where they did, 23 move to the right row, none is inserted, and the eleven cleaned rows stay clean (0 of 11 do on the old code). The eleven rows are cleaned on production after this deploys. All 18 Global scores on them are VPX plays and stay. Hot Wheels (one row mixing OPDB, AtGames, VPS and Zaccaria) needs an admin and is left alone.
+
 ## [2.296.1] - 2026-11-29 - Zen's Tomb Raider off the VPX original "Tomb Raider"
 
 ### Fixed

@@ -1,6 +1,6 @@
 import https from 'https';
 import zlib from 'zlib';
-import { GlobalGameService, GlobalGameInput } from './GlobalGameService.js';
+import { GlobalGameService, GlobalGameInput, isHomebrewRow } from './GlobalGameService.js';
 import { SyncLogService } from './SyncLogService.js';
 import { logInfo, logError, logWarn } from '../utils/logger.js';
 import { getDatabase } from '../database/database.js';
@@ -552,6 +552,8 @@ export class SteamPinballImportService {
             features: [...new Set([...fold.features, ...(product.extraFeatures ?? [])])],
             external_url: externalUrl,
             image_url: headerImage,
+            // Never onto a fan-made VPX / FP table of the same name.
+            commercial_release: true,
             // C9 (v2.199.0): the source stamp decides how the upsert MERGES
             // onto a row another importer owns. Without it `isCrossSource`
             // is false and the write is a same-source OVERWRITE: the row's
@@ -579,13 +581,30 @@ export class SteamPinballImportService {
      * input, return that row's canonical name so `GlobalGameService.upsert`
      * appends platforms instead of forking a new row.
      *
+     * Two rules decide which row may answer (v2.296.2):
+     *  - for a name ending in "Pinball", a row holding that EXACT name wins
+     *    over the shortened one. "Battlestar Galactica Pinball" (Zen) existed,
+     *    yet "Battlestar Galactica" was looked up first and put Zen's table on
+     *    another game every night. NOT for a bare name: Steam's "Jurassic
+     *    Park" / "Back to the Future" are Zen's "X Pinball" rows, and the bare
+     *    names are Data East machines;
+     *  - a fan-made row (`isHomebrewRow`) never answers, exact or variant.
+     *
      * Case-insensitive match. Returns null when no variant exists.
      */
     private static async findSuffixVariantMatch(name: string): Promise<string | null> {
         const db = await getDatabase();
+        const commercialRowNamed = async (n: string): Promise<string | null> => {
+            const rows = await db.all<Array<{ name: string; manufacturer: string | null; opdb_id: string | null; atgames_id: number | null }>>(
+                'SELECT name, manufacturer, opdb_id, atgames_id FROM global_games WHERE LOWER(name) = LOWER(?) AND type = ?',
+                n, 'pinball',
+            );
+            return rows.find(r => !isHomebrewRow(r))?.name ?? null;
+        };
 
         const variants: string[] = [];
         if (/\s+Pinball$/i.test(name)) {
+            if (await commercialRowNamed(name)) return null;
             variants.push(name.replace(/\s+Pinball$/i, '').trim());
         } else {
             variants.push(`${name} Pinball`);
@@ -593,11 +612,8 @@ export class SteamPinballImportService {
 
         for (const v of variants) {
             if (!v || v.toLowerCase() === name.toLowerCase()) continue;
-            const row = await db.get(
-                'SELECT name FROM global_games WHERE LOWER(name) = LOWER(?) AND type = ? LIMIT 1',
-                v, 'pinball',
-            );
-            if (row) return row.name as string;
+            const match = await commercialRowNamed(v);
+            if (match) return match;
         }
         return null;
     }
