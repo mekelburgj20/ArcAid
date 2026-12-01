@@ -905,6 +905,20 @@ describe('W137: underscores in a table name, and a desktop\'s vps_game', () => {
             expect(res2.body).toMatchObject({ status: 'no_match' });
         });
 
+        it('a table name that IS the rom id (`mm_le` for both) is never read as words: no match on either path', async () => {
+            // Castcade falls back to the ROM id as the table name; `mm le` would reduce to `mm`.
+            await seedCatalogue('MM');
+            const { gameId } = await createRotationGame(roomId, 'MM');
+            const res = await sendScore({ table: 'mm_le', rom: 'mm_le' });
+            expect(res.body).toMatchObject({ status: 'no_match' });
+            expect(await boardCount(gameId)).toBe(0);
+            expect(await globalRows()).toHaveLength(0);
+            // the same name with a DIFFERENT rom is a table name and still folds
+            const other = await sendScore({ table: 'mm_le', rom: 'mm_le5', score: 5_000_000 });
+            expect(other.body).toMatchObject({ ok: true, status: 'ingested' });
+            expect(await boardCount(gameId)).toBe(1);
+        });
+
         it('a play deleted as "Pulp Fiction" stays deleted when it arrives as `pulp_fiction` (room path)', async () => {
             const { gameId } = await createRotationGame(roomId, 'Pulp Fiction');
             const { AutoScoreSuppressionService } = await import('../services/AutoScoreSuppressionService.js');
@@ -939,6 +953,14 @@ describe('W137: underscores in a table name, and a desktop\'s vps_game', () => {
             res = await sendScore({ vps_game: VPS_2020, score: 5_000_000 });
             expect(res.body).toMatchObject({ ok: true, status: 'global' });
             expect(await latestGlobalGameId()).toBe(b);
+        });
+
+        it('a vps_game row wins over the year/maker hint that would pick its same-named twin', async () => {
+            const a = await seedCatalogue('Pulp Fiction', 'Original', 2023, VPS_2023);
+            await seedCatalogue('Pulp Fiction', 'Williams', 2020, VPS_2020);
+            const res = await sendScore({ table: 'Pulp Fiction (Williams 2020)', vps_game: VPS_2023 });
+            expect(res.body).toMatchObject({ ok: true, status: 'global' });
+            expect(await latestGlobalGameId()).toBe(a);
         });
 
         it('with two approved rows sharing the vps_id, the names decide as before', async () => {

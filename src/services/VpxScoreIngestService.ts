@@ -425,7 +425,7 @@ function nameKeys(names: string[]): Set<string> {
  * `pulp_fiction.vpx` and sent no ROM has no other name for the table, and
  * `normalizeGameName` keeps `_` (it is a word character) so `pulp_fiction`
  * never met "Pulp Fiction". Empty for a name with no `_`, and never built from
- * the ROM: a PinMAME id such as `mm_le` or `taf_l7` is not a title, and
+ * the ROM (or a table name that IS the ROM id): a PinMAME id such as `mm_le` or `taf_l7` is not a title, and
  * reading it as one (the edition-word rule would turn `mm_le` into `mm`) could
  * match a game it never named. `normalizeGameName` itself is untouched:
  * catalogue dedup, stored `normalized_name` and tombstones depend on its output.
@@ -434,8 +434,20 @@ function nameKeys(names: string[]): Set<string> {
  * `foldedKeys` users), so a play that lands today lands where it did.
  */
 function underscoreKeys(name: string | null | undefined): Set<string> {
-    if (!name || !name.includes('_')) return new Set();
-    return nameKeys([name.replace(/_/g, ' ')]);
+    return nameKeys(name ? [name] : []);
+}
+
+/**
+ * W137 - the ONE rule for reading a table name's `_` as spaces: the name with
+ * each `_` a space, or null when it has none, or when it is the ROM id itself
+ * (Castcade falls back to the ROM id as the table name when it has no better
+ * one, and `mm_le` read as words becomes `mm`). Every use goes through here.
+ */
+function foldedTableName(tableName: string | null | undefined, rom: string | null | undefined): string | null {
+    const name = (tableName ?? '').trim();
+    if (!name.includes('_')) return null;
+    if (rom && name.toLowerCase() === rom.trim().toLowerCase()) return null;
+    return name.replace(/_/g, ' ');
 }
 
 /**
@@ -517,7 +529,7 @@ export class VpxScoreIngestService {
      * `deviceKeys` first and these only when that found no game.
      */
     private static foldedKeys(input: VpxScoreInput): Set<string> {
-        return underscoreKeys(input.tableName);
+        return underscoreKeys(foldedTableName(input.tableName, input.rom));
     }
 
     /** Was this exact play deleted by its owner? (ADR 0024 — the ONE predicate.) */
@@ -1794,8 +1806,8 @@ export class VpxScoreIngestService {
             const journal = normalizeGameName(input.tableName || '');
             // W137 - the same name with its underscores read as spaces equals
             // a row too ("pulp_fiction" ties exactly as "pulp fiction" does).
-            const journals = new Set([journal, ...(input.tableName?.includes('_')
-                ? [normalizeGameName(input.tableName.replace(/_/g, ' '))] : [])].filter(Boolean));
+            const foldedName = foldedTableName(input.tableName, input.rom);
+            const journals = new Set([journal, ...(foldedName ? [normalizeGameName(foldedName)] : [])].filter(Boolean));
             if (journal) {
                 let exact = candidates.filter(row => journals.has(normalizeGameName(row.name)));
                 // W114 — a display name in library sort form ("Spider-Man,
