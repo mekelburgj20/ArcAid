@@ -60,7 +60,7 @@ export const PACK_CONTENTS: Record<number, string[]> = {
     646665: [
         'Star Wars: Episode VI Return of the Jedi',
         'Starfighter Assault',
-        'Darth Vader',
+        'Star Wars Pinball - Darth Vader', // the Zen row's name; bare "Darth Vader" is an FP original
     ],
     // Pinball FX Classic - Star Wars™ Pinball: Heroes Within
     646666: [
@@ -227,11 +227,11 @@ export const PACK_CONTENTS: Record<number, string[]> = {
     2351793: [
         'Star Wars: Episode VI Return of the Jedi',
         'Starfighter Assault',
-        'Darth Vader',
+        'Star Wars Pinball - Darth Vader', // the Zen row's name; bare "Darth Vader" is an FP original
     ],
     // Pinball FX - Star Wars™ Pinball:  Thrill of the Hunt
     2351794: [
-        'The Mandalorian',
+        'Star Wars Pinball - The Mandalorian', // the Zen row's name; bare, it is a VPX original
         'Classic Collectibles',
     ],
     // Pinball FX - Universal Classics™ Pinball
@@ -587,7 +587,7 @@ export const PACK_CONTENTS: Record<number, string[]> = {
  * encounters this product.
  */
 export const SW_VR_SEED_TABLES: string[] = [
-    'The Mandalorian',
+    'Star Wars Pinball - The Mandalorian', // the Zen row's name; bare, it is a VPX original
     'Star Wars Episode IV: A New Hope',
     'Star Wars Episode V: The Empire Strikes Back',
     'Star Wars Episode VI: Return of the Jedi',

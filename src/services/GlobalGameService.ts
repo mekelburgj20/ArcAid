@@ -91,6 +91,19 @@ export function isVirtualOnlyManufacturer(manufacturer: string | null | undefine
 }
 
 /**
+ * A community (fan-made) table: VPS's maker "Original". Every such row on
+ * production is a VPX / VP9 / Future Pinball table (1,294 of 1,294 on
+ * 2026-11-30). A row that also holds an OPDB or AtGames id is a mix of
+ * identities an admin has to untangle, so it is NOT treated as purely
+ * home-made: refusing it would only fork another duplicate.
+ */
+export function isHomebrewRow(
+    row: { manufacturer?: string | null; opdb_id?: string | null; atgames_id?: number | string | null },
+): boolean {
+    return (row.manufacturer || '').trim().toLowerCase() === 'original' && !row.opdb_id && !row.atgames_id;
+}
+
+/**
  * Translates a `source=...` admin filter into a SQL WHERE clause + params.
  * Mutates the passed arrays. The clause matches the row-level evidence
  * approach the FE display now uses (deriveSources): a row counts as "in
@@ -271,6 +284,13 @@ export interface GlobalGameInput {
      * engines.
      */
     original_work?: boolean;
+    /**
+     * True when this input is a table sold by a publisher (the Steam importer).
+     * It may land on a real machine (Zen's Williams ports do), but never on a
+     * fan-made table that shares its name (`isHomebrewRow`): Zen's "Knight
+     * Rider" is not the VPX "Knight Rider" (Original, 2021).
+     */
+    commercial_release?: boolean;
     score_eligibility?: string | null;
     ra_leaderboard_count?: number | null;
     ra_imported_by?: string | null;
@@ -728,6 +748,11 @@ export class GlobalGameService {
             }
         }
 
+        // A publisher's table is never a fan-made one (see `commercial_release`).
+        if (input.commercial_release) {
+            nameMatches = nameMatches.filter(g => !isHomebrewRow(g));
+        }
+
         // Alias FALLBACK, deliberately subordinate. Consulted only when the
         // normalized name matched nothing at all — never merged into a
         // non-empty candidate set, because adding candidates there could only
@@ -744,7 +769,8 @@ export class GlobalGameService {
         if (!existing && nameMatches.length === 0) {
             const aliasMatches = (await this.findByAlias(lookupName))
                 .filter(g => g.type === inputType)
-                .filter(g => !input.original_work || (g.manufacturer || '').trim() === '');
+                .filter(g => !input.original_work || (g.manufacturer || '').trim() === '')
+                .filter(g => !input.commercial_release || !isHomebrewRow(g));
             if (aliasMatches.length > 0) {
                 logInfo(
                     `dedup: name "${input.name}" matched ${aliasMatches.length} row(s) by ALIAS ` +
