@@ -71,6 +71,9 @@ jobs:
 
       - name: Install backend deps
         run: npm ci
+        env:
+          # X6: sqlite3's native binary from vendor/, not GitHub's CDN.
+          npm_config_sqlite3_local_prebuilds: ${{ github.workspace }}/vendor/sqlite3
 
       - name: Build backend (tsc)
         run: npm run build

@@ -10,7 +10,10 @@ RUN npm run build
 FROM node:20-alpine AS backend-build
 WORKDIR /app
 COPY package*.json ./
-RUN npm ci
+# X6: this stage only runs tsc, and its node_modules never reach the image, so
+# no package's install script runs here: sqlite3's would fetch a native binary
+# from GitHub's CDN, and a failed fetch failed the whole deploy.
+RUN npm ci --ignore-scripts
 COPY tsconfig.json ./
 COPY src/ ./src/
 RUN npm run build
@@ -28,9 +31,13 @@ RUN apt-get update && apt-get install -y curl \
 
 WORKDIR /app
 
-# Copy backend dependencies
+# Copy backend dependencies. X6: sqlite3's native binary comes from vendor/
+# (the release's own file, checked by src/__tests__/vendor-sqlite3.test.ts), so
+# this install never fetches it from GitHub's CDN (prebuild-install reads
+# npm_config_sqlite3_local_prebuilds before it downloads anything).
 COPY package*.json ./
-RUN npm ci --omit=dev
+COPY vendor/sqlite3 /tmp/sqlite3-prebuilds
+RUN npm_config_sqlite3_local_prebuilds=/tmp/sqlite3-prebuilds npm ci --omit=dev     && rm -rf /tmp/sqlite3-prebuilds
 
 # Copy built backend
 COPY --from=backend-build /app/dist ./dist
