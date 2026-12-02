@@ -135,7 +135,7 @@ function roomLine(r: Routing, seen: Map<string, number>, counts: Map<string, num
             default:
                 switch (r.why) {
                     case 'nowhere':
-                        return { key: r.deviceId, ok: false, text: `${who} is set to send scores nowhere, so your games on it aren't recorded.`, change: true };
+                        return { key: r.deviceId, ok: false, text: `${who} is set to send scores nowhere, so your games on it aren't posted.`, change: true };
                     case 'global_only':
                         return { key: r.deviceId, ok: false, text: `${who} is set to the Global Scoreboard only, so plays here won't count in this room.`, change: true };
                     case 'other_room':
@@ -286,7 +286,7 @@ function homeLine(d: Device, seen: Map<string, number>, counts: Map<string, numb
         seen.set(type, i + 1);
         const who = deviceName(type, (counts.get(type) ?? 0) > 1, i);
         if (d.nowhere) {
-            return { key: d.atgamesUniqueId, ok: false, change: true, text: `${who} is set to send scores nowhere, so your games on it aren't recorded.` };
+            return { key: d.atgamesUniqueId, ok: false, change: true, text: `${who} is set to send scores nowhere, so your games on it aren't posted.` };
         }
         if (d.targetTournamentId) {
             return { key: d.atgamesUniqueId, ok: true, change: true,

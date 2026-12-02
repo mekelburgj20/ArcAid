@@ -768,8 +768,6 @@ export class WitnessService {
         player?: unknown;
         /** W131.2 - `clock_offset` (raw): device clock + offset = server clock. */
         clockOffset?: unknown;
-        /** W131.2 - set by the score ingest: the GAME's player, already decided. */
-        playerId?: string;
     }): Promise<boolean> {
         const deviceId = (input.atgamesUniqueId || '').trim();
         const table = (input.tableName || '').trim();
@@ -782,26 +780,22 @@ export class WitnessService {
         // the cabinet), so this only decides whose history it reads as.
         const device = {
             ...auth,
-            canonical_user_id: input.playerId ?? (await WitnessService.attribute(deviceId, auth, {
+            canonical_user_id: (await WitnessService.attribute(deviceId, auth, {
                 slot: input.player, startedTs: input.launchTs, clockOffset: input.clockOffset,
             })).userId,
         };
 
         // W136 (ADR 0048) - a table opened while its player sends scores nowhere
         // leaves no session and no activity rows. Judged on the LAUNCH, so the
-        // exit report of the same session always gets the same answer. Not for
-        // the score ingest's own rows (`playerId`): that play was let in.
-        if (!input.playerId) {
-            const { WitnessNowhereService, playStartOnServer } = await import('./WitnessNowhereService.js');
-            if (await WitnessNowhereService.isOn(
-                deviceId, device.canonical_user_id, playStartOnServer(input.launchTs, input.clockOffset),
-            )) {
-                await WitnessService.touchDevice(deviceId);
-                return true;
-            }
+        // exit report of the same session always gets the same answer.
+        const { WitnessNowhereService, playStartOnServer } = await import('./WitnessNowhereService.js');
+        if (await WitnessNowhereService.isOn(
+            deviceId, device.canonical_user_id, playStartOnServer(input.launchTs, input.clockOffset),
+        )) {
+            await WitnessService.touchDevice(deviceId);
+            return true;
         }
 
-        const db = await getDatabase();
         const launch = Math.floor(input.launchTs);
         const exit = input.exitTs != null && Number.isFinite(input.exitTs) ? Math.floor(input.exitTs) : null;
         const duration = input.durationSec != null && Number.isFinite(input.durationSec)
@@ -814,24 +808,9 @@ export class WitnessService {
             ? Math.floor(input.restarts) : null;
         const partial = input.partial == null ? null : (input.partial ? 1 : 0);
 
-        await db.run(
-            `INSERT INTO witness_observations
-                (atgames_unique_id, canonical_user_id, table_name, launch_ts, exit_ts, duration_sec, via, kind, sample, restarts, partial)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(atgames_unique_id, table_name, launch_ts, kind) DO UPDATE SET
-                exit_ts = COALESCE(excluded.exit_ts, witness_observations.exit_ts),
-                duration_sec = COALESCE(excluded.duration_sec, witness_observations.duration_sec),
-                sample = COALESCE(witness_observations.sample, excluded.sample),
-                restarts = COALESCE(witness_observations.restarts, excluded.restarts),
-                partial = COALESCE(witness_observations.partial, excluded.partial)`,
-            // `via` is deliberately absent from the DO UPDATE: first writer
-            // wins. A retro sweep that re-reports a session the beacon already
-            // saw live must not downgrade it, and a live report arriving after
-            // a retro row must not overstate what was actually observed.
-            // `sample` follows the same first-writer rule: once a row is known
-            // to be an exit sample a re-send cannot promote it to a full game.
-            deviceId, device.canonical_user_id, table, launch, exit, duration, via, kind, sample, restarts, partial,
-        );
+        await WitnessService.upsertObservation({
+            deviceId, userId: device.canonical_user_id, table, launch, exit, duration, via, kind, sample, restarts, partial,
+        });
         await WitnessService.touchDevice(deviceId);
         // G14 (ADR 0037) - a table SESSION's launch and exit are device rows
         // (game rows are filed by the score ingest itself and are not shown).
@@ -850,6 +829,64 @@ export class WitnessService {
             });
         }
         return true;
+    }
+
+    /**
+     * The GAME observation of a score that landed (see `recordVpxScore`), for a
+     * play whose player is already decided: one sent straight away, or a
+     * private play its player posted later (W140).
+     */
+    static async storeGameObservation(g: {
+        deviceId: string; canonicalUserId: string; tableName: string;
+        startedTs: number; endedTs: number; durationSec: number | null;
+        reason: string | null; via: string | null; restarts: number | null; partial: boolean | null;
+    }): Promise<void> {
+        const table = g.tableName.trim();
+        if (!table || !Number.isFinite(g.startedTs)) return;
+        const launch = Math.floor(g.startedTs);
+        const exit = Number.isFinite(g.endedTs) ? Math.floor(g.endedTs) : null;
+        await WitnessService.upsertObservation({
+            deviceId: g.deviceId, userId: g.canonicalUserId, table, launch, exit,
+            duration: g.durationSec != null && Number.isFinite(g.durationSec)
+                ? Math.floor(g.durationSec) : (exit != null ? exit - launch : null),
+            via: g.via === 'retro' ? 'retro' : 'live',
+            kind: 'game',
+            // v2.158.0 — a no-ROM table's exit sample carries the SESSION
+            // launch as its start (the cabinet has nothing finer). Mark the
+            // row so the verify join knows this launch is a bound, not a
+            // measurement; before this the server logged `reason` and
+            // dropped it, and an exit sample from a table opened before
+            // the round read as `flagged` (SPRINT_STATUS #144/#150).
+            sample: g.reason === 'exit_sample' ? 'exit' : null,
+            restarts: g.restarts != null && Number.isFinite(g.restarts) && g.restarts >= 0 ? Math.floor(g.restarts) : null,
+            partial: g.partial == null ? null : (g.partial ? 1 : 0),
+        });
+    }
+
+    /** The one write of `witness_observations`. */
+    private static async upsertObservation(o: {
+        deviceId: string; userId: string; table: string; launch: number; exit: number | null; duration: number | null;
+        via: 'live' | 'retro'; kind: 'session' | 'game'; sample: 'exit' | null; restarts: number | null; partial: number | null;
+    }): Promise<void> {
+        const db = await getDatabase();
+        await db.run(
+            `INSERT INTO witness_observations
+                (atgames_unique_id, canonical_user_id, table_name, launch_ts, exit_ts, duration_sec, via, kind, sample, restarts, partial)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(atgames_unique_id, table_name, launch_ts, kind) DO UPDATE SET
+                exit_ts = COALESCE(excluded.exit_ts, witness_observations.exit_ts),
+                duration_sec = COALESCE(excluded.duration_sec, witness_observations.duration_sec),
+                sample = COALESCE(witness_observations.sample, excluded.sample),
+                restarts = COALESCE(witness_observations.restarts, excluded.restarts),
+                partial = COALESCE(witness_observations.partial, excluded.partial)`,
+            // `via` is deliberately absent from the DO UPDATE: first writer
+            // wins. A retro sweep that re-reports a session the beacon already
+            // saw live must not downgrade it, and a live report arriving after
+            // a retro row must not overstate what was actually observed.
+            // `sample` follows the same first-writer rule: once a row is known
+            // to be an exit sample a re-send cannot promote it to a full game.
+            o.deviceId, o.userId, o.table, o.launch, o.exit, o.duration, o.via, o.kind, o.sample, o.restarts, o.partial,
+        );
     }
 
     /**
@@ -969,27 +1006,15 @@ export class WitnessService {
         });
         const device = { ...auth, canonical_user_id: attribution.userId };
 
-        // W136 (ADR 0048) - the game started while its player sends scores
-        // nowhere: it stops HERE, before the ingest, whose every outcome writes
-        // a trail row. No score, attempt, observation, activity row or log line.
-        const { playStartOnServer, SENDS_NOWHERE_TEXT } = await import('./WitnessNowhereService.js');
-        const target = await WitnessService.getDeviceTarget(deviceId, device.canonical_user_id, {
-            atSec: playStartOnServer(input.startedTs, input.clockOffset) ?? playStartOnServer(input.endedTs, input.clockOffset),
-        });
-        if (target.nowhere) {
-            await WitnessService.touchDevice(deviceId);
-            return { status: 'no_match', reason: SENDS_NOWHERE_TEXT, deviceType: device.device_type };
-        }
-
-        const { VpxScoreIngestService } = await import('./VpxScoreIngestService.js');
-        const ingested = await VpxScoreIngestService.ingest({
+        // What the ingest takes, minus where the device sends. W140 keeps it
+        // whole for a private play, so a later post has everything.
+        const play = {
             canonicalUserId: device.canonical_user_id,
             attribution: { kind: attribution.kind, sessionId: attribution.sessionId },
             // v2.163.0 — what kind of machine this is decides the score's
             // `device`/`platform` provenance (cabinet → atgames/vpxs, desktop →
             // pc/vpx). Never inferred from the table or the name.
             deviceType: device.device_type,
-            target,
             deviceId,
             evidence: input.evidence ?? null,
             playDevice: input.playDevice ?? null,
@@ -1006,7 +1031,25 @@ export class WitnessService {
             endedTs: input.endedTs,
             durationSec: input.durationSec ?? null,
             reason: input.reason ?? null,
+        };
+
+        // W136 (ADR 0048) - the game started while its player sends scores
+        // nowhere: it stops HERE, before the ingest, whose every outcome writes
+        // a trail row. No score, attempt, observation, activity row or log line.
+        // W140 (ADR 0052): it is kept for that player alone.
+        const { playStartOnServer, SENDS_NOWHERE_TEXT } = await import('./WitnessNowhereService.js');
+        const target = await WitnessService.getDeviceTarget(deviceId, device.canonical_user_id, {
+            atSec: playStartOnServer(input.startedTs, input.clockOffset) ?? playStartOnServer(input.endedTs, input.clockOffset),
         });
+        if (target.nowhere) {
+            const { WitnessPrivatePlayService } = await import('./WitnessPrivatePlayService.js');
+            await WitnessPrivatePlayService.hold(play, { via: input.via ?? null, partial: input.partial ?? null });
+            await WitnessService.touchDevice(deviceId);
+            return { status: 'no_match', reason: SENDS_NOWHERE_TEXT, deviceType: device.device_type };
+        }
+
+        const { VpxScoreIngestService } = await import('./VpxScoreIngestService.js');
+        const ingested = await VpxScoreIngestService.ingest({ ...play, target });
         const result = { ...ingested, deviceType: device.device_type };
 
         // A matched VPX score also files its own OBSERVATION, and that is the
@@ -1024,25 +1067,11 @@ export class WitnessService {
         // A `'suppressed'` play (ADR 0024 — the player deleted it) files NO
         // observation: there is no score left for it to witness.
         if (result.status === 'ingested' || result.status === 'duplicate') {
-            await WitnessService.recordObservation({
-                atgamesUniqueId: deviceId,
-                token: input.token,
-                playerId: device.canonical_user_id,
-                tableName: (input.tableName || '').trim(),
-                launchTs: Math.floor(input.startedTs),
-                exitTs: Math.floor(input.endedTs),
-                durationSec: input.durationSec ?? null,
-                via: input.via ?? null,
-                kind: 'game',
-                // v2.158.0 — a no-ROM table's exit sample carries the SESSION
-                // launch as its start (the cabinet has nothing finer). Mark the
-                // row so the verify join knows this launch is a bound, not a
-                // measurement; before this the server logged `reason` and
-                // dropped it, and an exit sample from a table opened before
-                // the round read as `flagged` (SPRINT_STATUS #144/#150).
-                sample: input.reason === 'exit_sample' ? 'exit' : null,
-                restarts: input.restarts ?? null,
-                partial: input.partial ?? null,
+            await WitnessService.storeGameObservation({
+                deviceId, canonicalUserId: device.canonical_user_id, tableName: play.tableName,
+                startedTs: input.startedTs, endedTs: input.endedTs, durationSec: input.durationSec ?? null,
+                reason: input.reason ?? null, via: input.via ?? null,
+                restarts: input.restarts ?? null, partial: input.partial ?? null,
             });
         } else if (result.status === 'no_match' || result.status === 'invalid' || result.status === 'not_sanctioned' || result.status === 'attempt_refused') {
             // A 200 the device will never retry, so this line is the ONLY
@@ -1785,8 +1814,8 @@ export class WitnessService {
                     roomId: room, category: 'device', deviceId, userId: canonicalUserId,
                     eventType: nowhere ? 'device_scores_off' : 'device_scores_on',
                     summary: nowhere
-                        ? 'Set the device to send scores nowhere: games started from now on are not recorded'
-                        : 'Device sends scores again: games started from now on are recorded',
+                        ? 'Set the device to send scores nowhere: games started from now on are not posted'
+                        : 'Device sends scores again: games started from now on are posted',
                 });
             }
         }

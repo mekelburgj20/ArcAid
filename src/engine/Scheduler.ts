@@ -420,6 +420,13 @@ export class Scheduler {
             } catch (error) {
                 logError('Activity log prune error:', error);
             }
+            // W140 - private Witness plays go after PRIVATE_PLAY_DAYS.
+            try {
+                const { WitnessPrivatePlayService } = await import('../services/WitnessPrivatePlayService.js');
+                await WitnessPrivatePlayService.prune();
+            } catch (error) {
+                logError('Private Witness plays prune error:', error);
+            }
         }, { timezone });
 
         this.tasks.set('__activity_log_prune__', task);

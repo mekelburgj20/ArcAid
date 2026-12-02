@@ -19,6 +19,7 @@ Guidance for Claude Code working in this Arcaid repository. This file is the alw
 |---|---|
 | `scores-identity.md` | score submission, `score_history`/`submissions`, leaderboards, score correction/moderation, tombstones, identity tables, name/avatar resolution, platform rules |
 | `witness.md` | Arcaid Witness devices, `GET /witness/*`, VPX/cabinet score ingest, routing, integrity mode, invite-only rosters, witness flag mode |
+| `nowhere.md` | "Send scores to: Nowhere" (W136) and private plays: what is kept, who can see it, posting one later (W140) |
 | `shared-devices.md` | several players on one Witness device (W131): players and co-owners, invites, Playing as, whose a play is, moving a play between players |
 | `attempts.md` | limited attempts (`AttemptService`, counting, void/reinstate, Start attempts) and Practice mode (pause/resume, `practice_games`) |
 | `midnight.md` | Midnight Madness (W123): the rule, `utc_offset` / `midnight` on a score, the device's own times, the chip, the tournament's box |
@@ -111,8 +112,9 @@ Each line is the rule; the named rule file has the detail and the why.
 | 2026-11-24 | Practice mode: each player pauses their own attempts (on the web or, owner 2026-11-29, the cabinet tile); the allowance is per table for its whole run and ends the pause when used up; off by default; no host "count this practice play" | ADR 0043, `attempts.md` |
 | 2026-11-27 | Global Standings: Arcaid Points = 100 × (N − r + 1) ÷ max(N, 10), best 20 cards; All scores / Witness only (flagged = no Witness-only points, counts in All; photos never promote); appeals need Witness logs; country + state only, birth decade only (no year stored); no teams | ADR 0044, `docs/global-standings-plan.md` (B32) |
 | 2026-11-28 | Cabinet Witness semver: unreleased work rides one next version, iterations are build numbers; since 2026-11-30 test builds go through Test builds, and Everyone gets only the approved build | ADR 0047, ADR 0049, `witness.md` |
-| 2026-11-30 | "Send scores to: Nowhere": a game started on it is never recorded and uses no Limited-attempts attempt, whatever the host's Practice mode setting | ADR 0048, `witness.md` |
+| 2026-11-30 | "Send scores to: Nowhere": a game started on it is never posted by itself and uses no Limited-attempts attempt, whatever the host's Practice mode setting | ADR 0048, `nowhere.md` |
 | 2026-12-01 | Midnight Madness: a mark by default; a tournament's own box keeps such a game off its board in either mode, its attempt stays used; `ran` false clears the clock except on Junk Yard | ADR 0050, `midnight.md` |
+| 2026-12-01 | A game played on Nowhere shows only to its player, who can post it later: Global, or a tournament while its table is open (once it is over, Global only) | ADR 0052, `nowhere.md` |
 | ADR 0018 | Personal rooms were REJECTED; Throwdowns are room-less | `events.md` |
 | ADR 0034 | The room owner decides whether a room is listed | `rooms-tournaments.md` |
 

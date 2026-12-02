@@ -304,13 +304,88 @@ router.get('/me/witness/routing', requireDiscordUser, async (req, res) => {
 router.get('/me/witness/plays', requireDiscordUser, async (req, res) => {
     try {
         const { WitnessEvidenceService } = await import('../../services/WitnessEvidenceService.js');
-        const limit = Number(req.query.limit);
-        res.json(await WitnessEvidenceService.recentPlaysForUser(
-            req.user!.discordId!, Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 30,
+        const { WitnessPrivatePlayService } = await import('../../services/WitnessPrivatePlayService.js');
+        const asked = Number(req.query.limit);
+        const limit = Number.isFinite(asked) && asked > 0 ? Math.min(100, Math.floor(asked)) : 30;
+        const me = req.user!.discordId!;
+        // W140 - the caller's own private plays are slotted in here, not in the
+        // trail service, so no other reader of the trail can ever get them.
+        res.json(WitnessPrivatePlayService.merge(
+            await WitnessEvidenceService.recentPlaysForUser(me, limit),
+            await WitnessPrivatePlayService.listForUser(me, limit),
+            limit,
         ));
     } catch (error) {
         logError('API Error (GET /api/me/witness/plays):', error);
         res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// W140 (ADR 0052) - a game played on "Nowhere", for its own player only:
+// where it can be posted now, post it, or delete it. Somebody else's id is
+// the same 404 as one that does not exist.
+const PRIVATE_PLAY_STATUS = { NOT_FOUND: 404, INVALID: 400, NOT_OPEN: 409, REFUSED: 409, BANNED: 403, JOIN_REQUIRED: 403 } as const;
+async function sendPrivatePlayError(res: express.Response, error: unknown, where: string): Promise<void> {
+    const { WitnessPrivatePlayError } = await import('../../services/WitnessPrivatePlayService.js');
+    if (error instanceof WitnessPrivatePlayError) {
+        res.status(PRIVATE_PLAY_STATUS[error.code]).json({ error: error.message, code: error.code });
+        return;
+    }
+    logError(`API Error (${where}):`, error);
+    res.status(500).json({ error: 'Internal Server Error' });
+}
+function privatePlayId(req: Request): number {
+    const id = Number(req.params.id);
+    return Number.isInteger(id) && id > 0 ? id : 0;
+}
+
+router.get('/me/witness/private-plays/:id/options', requireDiscordUser, async (req, res) => {
+    try {
+        const { WitnessPrivatePlayService } = await import('../../services/WitnessPrivatePlayService.js');
+        res.json(await WitnessPrivatePlayService.options(req.user!.discordId!, privatePlayId(req)));
+    } catch (error) {
+        await sendPrivatePlayError(res, error, 'GET /api/me/witness/private-plays/:id/options');
+    }
+});
+
+/** Body: `{ global: true }`, or `{ gameIds: [...] }` from the options. Never a default: posting is public and final. */
+router.post('/me/witness/private-plays/:id/post', writeLimiter, requireDiscordUser, async (req, res) => {
+    try {
+        const { WitnessPrivatePlayService, WitnessPrivatePlayError } = await import('../../services/WitnessPrivatePlayService.js');
+        const body = req.body ?? {};
+        const gameIds: string[] = Array.isArray(body.gameIds)
+            ? body.gameIds.filter((g: unknown): g is string => typeof g === 'string' && g.length > 0) : [];
+        if ((body.global === true) === (gameIds.length > 0) || gameIds.length > 20) {
+            throw new WitnessPrivatePlayError('INVALID', 'Choose the Global Scoreboard, or at least one tournament.');
+        }
+        const result = await WitnessPrivatePlayService.post(req.user!.discordId!, privatePlayId(req), gameIds);
+        for (const l of result.landed ?? [result]) {
+            if (l.status !== 'ingested' || !l.gameRoomId || !l.gameId) continue;
+            try {
+                const { emitLeaderboardUpdated } = await import('../websocket.js');
+                emitLeaderboardUpdated(l.gameRoomId, { gameId: l.gameId });
+            } catch { /* socket optional */ }
+        }
+        res.json({
+            success: true,
+            // One chosen board may take the play and another refuse it: say so,
+            // because a refusal of a private play is written nowhere else.
+            notPosted: (result.landed ?? [])
+                .filter(l => l.status !== 'ingested' && l.status !== 'duplicate')
+                .map(l => ({ gameId: l.gameId ?? null, reason: l.reasons?.[0] ?? null })),
+        });
+    } catch (error) {
+        await sendPrivatePlayError(res, error, 'POST /api/me/witness/private-plays/:id/post');
+    }
+});
+
+router.delete('/me/witness/private-plays/:id', writeLimiter, requireDiscordUser, async (req, res) => {
+    try {
+        const { WitnessPrivatePlayService } = await import('../../services/WitnessPrivatePlayService.js');
+        await WitnessPrivatePlayService.remove(req.user!.discordId!, privatePlayId(req));
+        res.json({ success: true });
+    } catch (error) {
+        await sendPrivatePlayError(res, error, 'DELETE /api/me/witness/private-plays/:id');
     }
 });
 

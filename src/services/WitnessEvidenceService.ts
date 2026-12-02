@@ -127,7 +127,9 @@ export type EvidenceRow = {
 export type PlayDestination = {
     status: 'counted' | 'already_counted' | 'global' | 'already_global' | 'not_counted' | 'deleted' | 'not_recorded'
         /** W131.4 - the play was moved to another player (both agreed); `reason` names them. */
-        | 'moved';
+        | 'moved'
+        /** W140 - played on "Nowhere", held for its player alone. Never from the trail: `WitnessPrivatePlayService`. */
+        | 'nowhere';
     tournamentName: string | null;
     roundNo: number | null;
     roomName: string | null;
@@ -163,6 +165,8 @@ export type RecentPlay = {
     playId: number;
     /** W131.4 - the play was moved, both agreeing: `in` = to this player from `label`, `out` = from this player to `label`. */
     moved: { direction: 'in' | 'out'; label: string | null; at: string | null } | null;
+    /** W140 - only on a private play: what posting or deleting it names, and when it goes by itself (SQLite UTC). */
+    privatePlay?: { id: number; keptUntil: string };
 };
 
 /** W131.3 - one play on a shared device: a RecentPlay plus who it went to and what decided it. */

@@ -10,6 +10,7 @@ import { trackBackground } from '../utils/backgroundTasks.js';
 import type { WitnessDeviceType } from './WitnessService.js';
 import { tournamentFinishedSql } from '../utils/openCard.js';
 import { deviceRoutesTo } from '../utils/witnessRouting.js';
+import { isSelfCorrectionLocked } from '../utils/scoreCorrectionPolicy.js';
 import { nextRotationIso } from '../utils/cronUtils.js';
 import { roomTimezonesFor } from '../utils/roomTimezone.js';
 import { entryAllowed, entryRefusal, normalizeEntryMode } from '../utils/tournamentEntry.js';
@@ -214,7 +215,24 @@ export type VpxScoreInput = {
      * feed, toast or Discord post; the play was announced when it first landed).
      */
     move?: { id: number } | null;
+    /**
+     * W140 (ADR 0052) - the player is posting a play held on "Nowhere". Only
+     * these `games` rows are boards for it, and only while `postable`; empty =
+     * the Global Scoreboard alone. One that lands nowhere writes no trail or
+     * activity row: the play is still private.
+     */
+    post?: { gameIds: readonly string[] } | null;
 };
+
+/** W140 - a board a private play can be posted to (`postOptions`). */
+export interface PostBoard {
+    gameId: string;
+    gameName: string;
+    tournamentName: string | null;
+    roundNo: number | null;
+    roomId: string | null;
+    roomName: string | null;
+}
 
 /**
  * W72 — what the forwarded record said about this score, stored on every trail
@@ -485,6 +503,9 @@ function displayFrontKey(displayName: string | null | undefined): string {
     const front = frontFormOf(displayName);
     return front ? normalizeGameName(front) : '';
 }
+
+/** W140 - the outcomes of a posted private play that put it somewhere (see `trail`). */
+const POST_LANDED: ReadonlySet<string> = new Set(['ingested', 'duplicate', 'global', 'global_duplicate']);
 
 /** How many catalogue rows an ambiguous-match reason names before "and N more". */
 const TIE_NAMES_MAX = 3;
@@ -1336,11 +1357,16 @@ export class VpxScoreIngestService {
         }
 
         // v2.175.0 (W37, closes W36): only tournaments the player is ALLOWED IN.
-        const allowed = matches.filter(row => VpxScoreIngestService.allowedIn(row));
+        // W140: and, for a private play being posted, only the boards its player
+        // chose, while they can still take it.
+        const post = input.post;
+        const allowed = matches.filter(row => VpxScoreIngestService.allowedIn(row))
+            .filter(row => !post || (post.gameIds.includes(row.id) && VpxScoreIngestService.postable(row)));
         if (allowed.length === 0) {
             return {
                 kind: 'none', needles, routing, provenance, catalogue,
-                reason: VpxScoreIngestService.missReason(input, loaded, routing, provenance, catalogue),
+                // A player posting to Global chose it; there is no miss to explain.
+                reason: post ? null : VpxScoreIngestService.missReason(input, loaded, routing, provenance, catalogue),
             };
         }
         // v2.175.0 (W37, ADR 0033): the play counts in EVERY tournament it
@@ -1400,6 +1426,42 @@ export class VpxScoreIngestService {
         if (!catalogue || catalogue.via !== 'vps_game' || !catalogue.unique) return null;
         const linked = rows.filter(row => row.global_game_id != null && row.global_game_id === catalogue.id);
         return linked.length === 1 ? linked[0]! : null;
+    }
+
+    /**
+     * W140 (ADR 0052) - can this board take a private play NOW? The other
+     * filters ask about when the game was PLAYED; posting also needs the table
+     * still up: an event's earlier round matches a game played in it until the
+     * whole event ends. And never Limited attempts (a Nowhere game used no
+     * attempt, so the best of any number could be posted) or Sanctioned: the
+     * tournaments closed to every other after-the-fact choice by a player
+     * (`isSelfCorrectionLocked`: corrections, moved plays).
+     */
+    private static postable(row: CandidateRow, atSec: number = Math.floor(Date.now() / 1000)): boolean {
+        return VpxScoreIngestService.openNow(row, atSec) && !isSelfCorrectionLocked(row);
+    }
+
+    private static openNow(row: CandidateRow, atSec: number): boolean {
+        return row.status === 'ACTIVE' && VpxScoreIngestService.inWindow(row, atSec);
+    }
+
+    /** W140 - where a private play could be posted now, by the ingest's own matching. Writes nothing. */
+    static async postOptions(input: Omit<VpxScoreInput, 'target' | 'post'>): Promise<{ boards: PostBoard[]; locked: string[] }> {
+        const matched = await VpxScoreIngestService.match({
+            ...input, post: null,
+            target: { roomId: null, tournamentId: null, globalOnly: false, globalFallback: true },
+        });
+        if (matched.kind !== 'target') return { boards: [], locked: [] };
+        const now = Math.floor(Date.now() / 1000);
+        const open = matched.targets.filter(row => VpxScoreIngestService.openNow(row, now));
+        return {
+            boards: open.filter(row => VpxScoreIngestService.postable(row, now)).map(row => ({
+                gameId: row.id, gameName: row.name, tournamentName: row.tournament_name ?? null,
+                roundNo: row.round_no ?? null, roomId: row.game_room_id, roomName: row.room_name ?? null,
+            })),
+            locked: open.filter(row => !VpxScoreIngestService.postable(row, now))
+                .map(row => row.tournament_name ?? row.name),
+        };
     }
 
     /**
@@ -1680,6 +1742,10 @@ export class VpxScoreIngestService {
             midnightOnly?: boolean;
         },
     ): Promise<void> {
+        // W140 - the trail is read by others (a shared device's players, a
+        // runner): a private play reaches it only by being posted. The one place
+        // every outcome passes through, so no path can forget.
+        if (input.post && !POST_LANDED.has(extra.outcome)) return;
         VpxScoreIngestService.activity(input, score, playedAt, extra);
         if (!input.deviceId) return;
         VpxScoreIngestService.trailed.add(input);

@@ -1640,7 +1640,7 @@ export default function AccountSettings() {
                           >
                             <option value="__all__">All my rooms</option>
                             <option value="__global__">Global Scoreboard only</option>
-                            <option value="__nowhere__">Nowhere (don't record my games)</option>
+                            <option value="__nowhere__">Nowhere (keep my games private)</option>
                             <optgroup label="Only one room">
                               {witnessRooms.map(r => (
                                 <option key={r.id} value={r.id}>{r.name}</option>
@@ -1675,13 +1675,16 @@ export default function AccountSettings() {
                           )}
                         </div>
                         {d.nowhere ? (
-                          // Loud on purpose: a game played while this is on can never be added later.
+                          // Loud on purpose: a game played while this is on counts nowhere unless it is posted in time.
                           <p className="mt-1 text-xs text-neon-amber" data-testid="witness-nowhere">
-                            Games you start on this device now are not recorded: no scores, no tournament
-                            attempts, nothing on the Global Scoreboard, and they can't be added later. A game
-                            that was already running when you chose this still counts. To record again, pick
-                            another choice before you start a game. Scores you enter yourself, and scores
-                            AtGames posts for its own tables, are not affected.
+                            Games you start on this device now are not posted anywhere and use no tournament
+                            attempts. Finished games stay under Where your plays went for 30 days, where only
+                            you can see them, post them or delete them. You can post one to the Global
+                            Scoreboard, or to a tournament while its table is still open, but never to a
+                            Limited attempts or Sanctioned tournament. A game that was already running when
+                            you chose this still counts. To post automatically again, pick another choice
+                            before you start a game. Scores you enter yourself, and scores AtGames posts for
+                            its own tables, are not affected.
                           </p>
                         ) : (
                         <p className="mt-1 text-xs text-faint">
