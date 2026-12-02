@@ -6,12 +6,64 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
-## [2.299.4] - 2026-12-01 - A desktop's `pulp_fiction` table finds Pulp Fiction
+## [2.301.1] - 2026-12-01 - A desktop's `pulp_fiction` table finds Pulp Fiction
 
 ### Fixed
 - **A desktop table file named with underscores found no catalogue game.** A no-ROM table saved as `pulp_fiction.vpx` was answered `"pulp_fiction" is not in the Arcaid catalogue`: `normalizeGameName` keeps `_`, so the name never met "Pulp Fiction". The table name's `_` is now also read as a space (normal and squashed keys), in `VpxScoreIngestService` only (catalogue dedup, stored names and deletion tombstones are untouched). It is a second chance, tried only when the name as sent matched no open game and no catalogue game, so a play that lands today lands where it did; and it is never applied to the `rom`, nor to a table name that is the ROM id itself (Castcade falls back to it; `mm_le` would read as `mm`). The Global path's exact-name tie-break in `recordGlobalInner` reads `pulp_fiction` as `pulp fiction` too.
 - **A desktop's `vps_game` is the Global landing when one approved row holds it.** Two VPS originals called Pulp Fiction (and any real-machine rows of that name) made the Global path answer "matches N catalogue games" even though the desktop named the table. Now exactly one approved row with that VPS id is the landing, as a cabinet's Wizard folder already was; with two rows sharing the id, or none, the names decide exactly as before. The `vps_game` row is already one of the Global candidates today (its names join the match keys), so a landing moves only when SEVERAL rows match by name and the year/maker hint or the exact-name tie-break picks a row other than the `vps_game` row; with one candidate nothing changes. A resend can create a second Global row only in that case: the play was recorded earlier on the other row and is sent again with a `vps_game` naming the first.
 - **Inside one tournament, two open games of the same name no longer tie when exactly one is linked to the `vps_game` row** (a row held by exactly one approved game). Name matches are never refused for a missing or different link, a play still counts in every tournament it matches, and attempt starts and scores share the same choice. Matching only: no evidence, verdict or badge changes. Castcade F42, F22, B35; W137.
+
+## [2.300.0] - 2026-12-01 - A tournament can keep midnight games off its board
+
+### Added
+- **"Keep midnight games off the board"** (W123.2, ADR 0050), a box of its own on the tournament form, off by default and off for every existing tournament. It works in Open play and Sanctioned play, for desktop and cabinet scores, and has nothing to do with the Sanctioned rules or "Games started before the round".
+  - **On:** a midnight game (2.299.5) does not count in that tournament. Castcade shows the reason, and a cabinet is told no game matched, as with a Sanctioned refusal. The score goes to the player's Global record, unless another tournament counts it (that puts it on Global as usual) or the device is set to send nothing there. **With limited attempts its attempt stays used,** so setting the clock cannot void a bad game.
+  - **Off, or a game that cannot be checked:** as in 2.299.5. It counts, and a known midnight game shows its mark.
+- "Where your plays went", Integrity ("held out (midnight)") and Activity ("Midnight game, kept off this tournament's board") give the reason, and never call it Sanctioned play when the box alone refused the score. Integrity says when the box is on.
+- Asking to move a play to another player now says when the box would keep it off the board.
+
+### Notes
+- Migration 234. Ticking the box does not re-judge scores already on the board. Scores typed by hand are not checked, as in Sanctioned play.
+
+## [2.299.5] - 2026-12-01 - A midnight game is marked on its score
+
+### Added
+- **A score from a Midnight Madness game says so** (W123.1, owner rulings 2026-11-22 to 2026-12-01). Congo, Dirty Harry, Johnny Mnemonic, Junk Yard, NBA Fastbreak and WHO dunnit can start a bonus multiball when the machine's clock, which is the device's, passes midnight during a game. Castcade 0.2.49 and later send `utc_offset` and `midnight` with a score and the server ignored both: the owner's LAST CALL Congo (845,607,280; the machine counted the mode on ball 3) landed as a plain pass. Now both are stored and one rule judges every Witness score of the six games, from a desktop or a cabinet:
+  - the machine's own counter went up during the game: "Midnight Madness", whatever the clock says;
+  - otherwise, midnight on the device's own clock fell between the game's start and end: "In play at midnight", unless the machine's counter says the mode did not run (except on Junk Yard, where the clock decides);
+  - not enough to tell: "Midnight: not checked" in Integrity, and nothing else.
+- **A mark only.** Nothing is refused and no rank moves, with "Prevent" for flagged scores too. It is not the Flagged chip: it shows on a cabinet's score, which has no verdict, and changes no Open play or Sanctioned result. It is wherever the quit chip is: the game page, its history rows, "Where your plays went" and Integrity.
+- **Integrity shows why:** the result, the machine's counter and setting, the device's time zone, and the game's start and end on the device's own clock. A midnight game that passed every rule reads "Rules passed, but a midnight game", not "Pass".
+
+### Notes
+- The rule reads the device's own times as they were sent, never corrected by `clock_offset` or the server's clock: a changed PC clock is what it must catch. The start is now stored with each score, so a play moved to another player keeps its mark. Migration 233. No backfill: scores that landed before this release never stored the data.
+
+## [2.299.3] - 2026-12-01 - The OPDB sync works again, and only fills blanks
+
+### Fixed
+- **The OPDB sync reads OPDB's new public file.** opdb.org's `/api/export` is gone (404), so every recent run failed; the last success was 2026-04-25. The import now reads the daily V2 export documented at docs.matchplay.events/data-exports. It needs no key, so the nightly pass and the Sync OPDB button no longer ask for one, and `OPDB_API_KEY` is never sent anywhere. Groups and placeholders that only gather editions ("Rush (Premium/LE)") are skipped. A file with no machines in it fails the run instead of passing as "nothing new".
+- **On a table we already have, OPDB only fills blanks** (`fill_only` on `GlobalGameService.upsert`). It runs last each night. Supplied-wins would have put its picture over VPS's on 1,048 tables and changed 122 makers and 80 years, and VPS would have changed them back the next night. `fill_only` also keeps download, tutorial and rules links: in a replay on a copy of the production catalogue, a plain import blanked them on 133, 18 and 22 tables. It downloads a picture only for a table that shows OPDB's and has no local copy.
+- **It does not bring back merged entries.** A machine OPDB already had at the April import and the catalogue lacks today was merged or removed since. Re-adding "Evel Knievel (EM)" made the next VPS sync move a VPX table to it. A catalogue that never had that import still gets every machine.
+- **Likely duplicates are held and named in the sync log**: the same name within a year of a table with no OPDB id, usually a maker spelled another way ("Videodens" / "Video Dens"). Fan-made tables do not count.
+- **A new machine whose exact name is taken is added as "Name (Maker, Year)"** ("Lost in Space (Vector Pinball, 2026)"). A second exact name would hide that table's ratings in rooms and make its Global match a guess.
+
+Replayed for two nights with the VPS, Wizard, Steam and AtGames imports against a control: 86 machines added, 13 tables given their OPDB id and the real-machine platform, 14 given a picture, 6 held, no values or links lost, and nothing changed by OPDB on the second night.
+
+## [2.299.2] - 2026-12-01 - An iScored sync never lowers a score
+
+### Fixed
+- **An iScored sync could replace a player's best score with a lower one, and the wrong player could win the table** (F13, found with E25). Both readers, the regular sync (`ScoreSyncPoller`) and the last sync before a table closes (`finalSyncScoresForGame`), load the stored scores once and then go through iScored's list. Two entries for one player (the name listed twice, or two iScored names linked to one player) were both compared with the score from before the list, so the later, lower one was written over the higher. The regular sync could put it right next time. The last sync could not: the close picks its winner from `submissions` straight after it. A test of the close reproduces it with the two scores seen on JP's IT on 2026-08-20 (Krobs 1,216,462,500, then 16,138,580); that table's winner was right, and so was every other recorded winner on a table with a synced score (production check, F14).
+- Both writes now raise a score or do nothing (`WHERE excluded.score > submissions.score`, as Witness scores already did). That also protects a higher score that arrives from somewhere else while a sync is running. An entry that changes nothing is no longer added to the score history, the lobby feed or the final-sync count.
+
+## [2.299.1] - 2026-12-01 - Only a score that takes #1 dethrones anyone
+
+### Fixed
+- **False "You've been dethroned" messages** (E25, owner 2026-12-01, Mox). The score hook asked whether the player's BEST score was #1, not whether the new score took it, so every lower game the #1 player went on to play messaged the #2 player, and "(tying your top score)" was printed whenever the new score was lower. Bosstull held #1 on Viper Night Drivin' with 140,007,090 when their cabinet sent seven lower games in 1.2 seconds: four false messages, one failed, and two blocked by the hourly limit that real win and dethrone alerts share. The check dates from 2026-06-15; Witness games, which report every game, have reached it since v2.254.0.
+- The same check wrote false "new room #1!" lobby lines and Room Record trophies. Both now need a score that beats the room's best; the holder raising their own record still counts. "Climbed to #N" had the same flaw for places 2 to 10, and now needs a score that moved the player up.
+- The message is sent only when #1 changes hands: not for a tie, not for raising your own #1, not for beating yourself under another name, and not for a score dropped as a duplicate.
+- **Several games arriving together are judged one at a time.** Each score is compared with the standings just before its own `score_history` row (`getRoomTableStandings`, the new required `historyId`), not with the table as it is when the hook runs. The old check could also miss a real change of #1 in the Discord top-score post's "took #1 from". Row ids are arrival order; `created_at` is when a Witness game was played, so it cannot be used.
+- The hook ranks from `score_history` alone, grouped by account like the boards, instead of merging `community_scores` and `submissions`. Checked on production first: the same #1 on all 252 room tables, and all 1,105 player bests present.
+- **Game links in Discord work for names ending in an apostrophe or other punctuation.** Discord left the last character out of the link, so "Viper Night Drivin'" opened a page for "Viper Night Drivin". `gamePageUrl` now encodes `! ' ( ) *`.
 
 ## [2.299.0] - 2026-12-01 - Tiger stripes on the Speegle theme
 

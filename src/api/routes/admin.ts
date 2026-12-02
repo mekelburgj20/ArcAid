@@ -1100,11 +1100,6 @@ router.post('/catalogue/sync-wizard', async (_req, res) => {
 });
 
 router.post('/catalogue/sync-opdb', async (_req, res) => {
-    if (!process.env.OPDB_API_KEY) {
-        return res.status(400).json({
-            error: 'OPDB_API_KEY is not configured. Add it under Global Settings → Configuration, or register at https://opdb.org to get an API key.',
-        });
-    }
     void (async () => {
         try {
             await OPDBImportService.importFromOPDB();

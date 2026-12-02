@@ -240,6 +240,108 @@ describe('IntegrityPanel', () => {
     expect(within(flagged).getByTestId('evidence-verdict-flagged')).toBeInTheDocument();
   });
 
+  describe('Midnight Madness (W123)', () => {
+    const base = EVIDENCE[1]!;
+    const row = (id: number, over: Partial<EvidenceRow>): EvidenceRow =>
+      ({ ...base, id, quit: null, quitBall: null, signatureOk: null, signedBy: null, ...over });
+    const renderRows = (rows: EvidenceRow[], integrity: Record<string, unknown> = {}) => {
+      mockedGet.mockImplementation((path: string) => {
+        if (path.endsWith('/integrity')) return Promise.resolve({ ...INTEGRITY, ...integrity });
+        if (path.includes('/evidence')) return Promise.resolve({ evidence: rows });
+        return Promise.resolve(TABLES);
+      });
+      render(<IntegrityPanel roomId={ROOM} tournament={TOURNAMENT} onClose={() => {}} toast={toast} />);
+    };
+
+    it('a counted game that passed every rule does not read as a plain pass, and its evidence is shown', async () => {
+      renderRows([row(20, {
+        tableName: 'Congo', rom: 'congo_21', score: 845607280, playedAt: '2026-12-01 08:04:48',
+        midnightResult: 'counted', deviceStartedTs: Date.parse('2026-12-01T07:45:00Z') / 1000,
+        evidence: { ...base.evidence!, utcOffset: -480, midnight: { setting: 'on', adjustment: 'A.2 14 Special Mode', ran: true }, midnightOnly: false },
+      })]);
+      const tr = await screen.findByTestId('evidence-row-20');
+      expect(within(tr).queryByTestId('evidence-verdict-pass')).toBeNull();
+      expect(within(tr).getByTestId('evidence-verdict-pass-midnight')).toHaveTextContent('Rules passed, but a midnight game');
+      expect(within(tr).getByTestId('evidence-midnight-20')).toHaveTextContent('Midnight Madness');
+      expect(within(tr).queryByText('Flagged')).toBeNull();
+
+      fireEvent.click(within(tr).getByLabelText('Show details'));
+      const details = screen.getByTestId('evidence-midnight-details-20');
+      for (const text of [
+        'A midnight game: the machine counted Midnight Madness in it.', 'went up during this game',
+        'on (A.2 14 Special Mode)', 'UTC-08:00', '2026-11-30 23:45:00', '2026-12-01 00:04:48',
+      ]) expect(within(details).getByText(text)).toBeInTheDocument();
+      // The integrity evidence is still all there.
+      expect(screen.getByText('mb-vps')).toBeInTheDocument();
+    });
+
+    it('a cabinet game caught by the clock keeps "not evaluated" and gets the chip; its details do not claim integrity evidence', async () => {
+      renderRows([row(21, {
+        verdict: null, checks: [], midnightResult: 'clock', deviceStartedTs: null,
+        evidence: {
+          vpsGame: null, vpsTable: null, tableSha256: null, ini: null, adjustments: null, build: null,
+          utcOffset: 0, midnight: { ran_span: true }, midnightOnly: true,
+        },
+      })]);
+      const tr = await screen.findByTestId('evidence-row-21');
+      expect(within(tr).getByText('not evaluated')).toBeInTheDocument();
+      expect(within(tr).getByTestId('evidence-midnight-21')).toHaveTextContent('In play at midnight');
+      fireEvent.click(within(tr).getByLabelText('Show details'));
+      expect(screen.getByText(/No evidence came with this score/)).toBeInTheDocument();
+      const details = screen.getByTestId('evidence-midnight-details-21');
+      expect(within(details).getByText('UTC+00:00')).toBeInTheDocument();
+      expect(within(details).getByText(/maybe in another game of the sitting/)).toBeInTheDocument();
+    });
+
+    it('W123.2: says who held a score out, the box or Sanctioned play, and says when the box is on', async () => {
+      const refused = { outcome: 'not_sanctioned', scoreHistoryId: null, midnightResult: 'clock' as const };
+      renderRows([
+        row(30, { ...refused, integrityMode: 'open', verdict: null }),
+        // Open play refuses nothing on a verdict, so a flagged one is not why.
+        row(31, { ...refused, integrityMode: 'open', verdict: 'flagged' }),
+        row(32, { ...refused, integrityMode: 'sanctioned', verdict: 'pass' }),
+        row(33, { ...refused, integrityMode: 'sanctioned', verdict: 'flagged' }),
+        row(34, { ...refused, integrityMode: 'sanctioned', verdict: 'flagged', midnightResult: null }),
+      ], { mode: 'open', refuseMidnight: true });
+      for (const id of [30, 31, 32]) {
+        expect(within(await screen.findByTestId(`evidence-row-${id}`)).getByText('held out (midnight)')).toBeInTheDocument();
+      }
+      for (const id of [33, 34]) {
+        expect(within(screen.getByTestId(`evidence-row-${id}`)).getByText('held out (Sanctioned)')).toBeInTheDocument();
+      }
+      expect(screen.getByTestId('integrity-refuse-midnight')).toHaveTextContent('Midnight games are kept off this board');
+      expect(screen.getByText(/every score except a midnight game lands on the board/)).toBeInTheDocument();
+    });
+
+    it('W123.2: with the box off (or an older server) Open play still says every score lands', async () => {
+      renderRows([], { mode: 'open' });
+      expect(await screen.findByText(/every score lands on the board/)).toBeInTheDocument();
+      expect(screen.queryByTestId('integrity-refuse-midnight')).toBeNull();
+    });
+
+    it('"not checked" is said on its titles only; a cleared game stays a plain pass and says why in the details', async () => {
+      renderRows([
+        row(22, { verdict: null, midnightResult: 'not_checked', evidence: null }),
+        row(23, { midnightResult: 'cleared' }),
+        row(24, { midnightResult: null }),
+      ]);
+      const unchecked = await screen.findByTestId('evidence-row-22');
+      expect(within(unchecked).getByTestId('evidence-midnight-unchecked-22')).toHaveTextContent('Midnight: not checked');
+      expect(within(unchecked).queryByTestId('evidence-midnight-22')).toBeNull();
+
+      const cleared = screen.getByTestId('evidence-row-23');
+      expect(within(cleared).getByTestId('evidence-verdict-pass')).toBeInTheDocument();
+      expect(within(cleared).queryByTestId('evidence-midnight-23')).toBeNull();
+      fireEvent.click(within(cleared).getByLabelText('Show details'));
+      expect(within(screen.getByTestId('evidence-midnight-details-23')).getByText(/counter did not go up/)).toBeInTheDocument();
+
+      const other = screen.getByTestId('evidence-row-24');
+      expect(within(other).queryByText(/Midnight/)).toBeNull();
+      fireEvent.click(within(other).getByLabelText('Show details'));
+      expect(screen.queryByTestId('evidence-midnight-details-24')).toBeNull();
+    });
+  });
+
   it('shows "Quit on ball N" on a row whose game was quit, and nothing on one that was not (W49)', async () => {
     render(<IntegrityPanel roomId={ROOM} tournament={TOURNAMENT} onClose={() => {}} toast={toast} />);
     const quit = await screen.findByTestId('evidence-row-6');

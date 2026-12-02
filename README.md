@@ -55,7 +55,7 @@
 - **"Your Best" quick stat** — Logged-in users see their best score and rank on each game card footer
 - **Platform in-use validation** — Prevents deleting platforms that are referenced by active tournaments
 - **Locked game protection** — Score submissions blocked for completed/locked games (backend 403 + frontend lock UI)
-- **11 UI themes** — Arcade, Dark, Light, Backglass, CRT Green, Plasma, Cabinet, Silverball, Wizard, Playfield, Marquee — admin theme per-user, public theme per-room
+- **11 UI themes** — Arcaid (default), Synthwave, Backglass, Forest, Nordic, Graphite, Retro terminal, High contrast, Light, Paper, Speegle (yellow with tiger stripes) — admin theme per-user, public theme per-room
 - **Public pages** — Scoreboard, player profiles, game details, and game availability — no login required
 - **Mobile-responsive** — Full functionality on phones and tablets
 - **Pin to Scoreboard** — Room admins can pin any catalogue game to the room scoreboard without creating a tournament; optional one-step iScored mirroring; pinned games render with a "Pinned" chip and stay active until manually unpinned

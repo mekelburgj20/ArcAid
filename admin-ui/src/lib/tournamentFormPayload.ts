@@ -76,6 +76,8 @@ export interface Tournament {
   integrity_mode?: 'open' | 'sanctioned' | null;
   /** The stored Sanctioned rule set as a JSON string; null = the defaults. */
   sanctioned_rules?: string | null;
+  /** W123.2 (migration 234) — midnight games are kept off the board. 1 = on. */
+  refuse_midnight?: number | null;
   /** Limited attempts (migration 186, ADR 0029). null = unlimited. */
   max_attempts?: number | null;
   /** W38 (migration 193) — players press Start attempts first. 1 = on. */
@@ -194,6 +196,9 @@ export function toPayload(state: TournamentFormState, extra: Record<string, any>
     // Integrity mode + Sanctioned rules, both formats. The rules are sent in
     // BOTH modes so a tuned set survives a switch to Open play and back.
     ...integrityPayload(state.integrityMode, state.sanctionedRules),
+    // W123.2 (ADR 0050): always sent, in both modes and both formats, so
+    // unticking the box switches it off.
+    refuse_midnight: state.refuseMidnight,
     // Limited attempts (ADR 0029): always sent; null = unlimited, so blanking
     // the field switches the limit off.
     max_attempts: state.maxAttempts ?? null,
@@ -277,6 +282,7 @@ export function tournamentToFormState(t: Tournament, roomTimezone: string = DEFA
     poll: pollStateFromRow(t),
     integrityMode: integrityModeFromRow(t),
     sanctionedRules: sanctionedRulesFromRow(t.sanctioned_rules),
+    refuseMidnight: t.refuse_midnight === 1,
     maxAttempts: typeof t.max_attempts === 'number' && t.max_attempts >= 1 ? t.max_attempts : null,
     requireAttemptStart: t.require_attempt_start === 1,
     practiceGames: typeof t.practice_games === 'number' && Number.isInteger(t.practice_games) && t.practice_games >= 0

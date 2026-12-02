@@ -13,7 +13,7 @@ import { logInfo, logWarn, logError } from '../utils/logger.js';
  *   steam-pinball  Steam DLC lists — Pinball FX / FX Classic / Midnight /
  *                  Classic VR / Zaccaria, and Pinball FX VR since v2.195.0
  *   atgames        AtGames' own catalogue feed + storefront
- *   opdb           OPDB export — only when `OPDB_API_KEY` is configured
+ *   opdb           OPDB's public daily export (last, and it only fills blanks)
  *
  * Deliberately NOT scheduled:
  *   fx-vr  a baked-in curated list — re-running it can never find anything
@@ -34,8 +34,8 @@ import { logInfo, logWarn, logError } from '../utils/logger.js';
  */
 export type ScheduledSource = 'vps' | 'wizard' | 'steam-pinball' | 'atgames' | 'opdb';
 
-/** The nightly order. `opdb` is appended at run time when its key is present. */
-export const SCHEDULED_SOURCES: ScheduledSource[] = ['vps', 'wizard', 'steam-pinball', 'atgames'];
+/** The nightly order. */
+export const SCHEDULED_SOURCES: ScheduledSource[] = ['vps', 'wizard', 'steam-pinball', 'atgames', 'opdb'];
 
 export type SourceRunner = () => Promise<unknown>;
 
@@ -83,13 +83,6 @@ export class CatalogueSyncService {
         }
     }
 
-    /** The sources tonight's pass will run, in order. */
-    static sourcesForTonight(env: NodeJS.ProcessEnv = process.env): ScheduledSource[] {
-        const sources = [...SCHEDULED_SOURCES];
-        if (env.OPDB_API_KEY) sources.push('opdb');
-        return sources;
-    }
-
     /**
      * Runs the scheduled importers one after another. A source whose previous
      * run is still live (a `running` sync_logs row with a fresh heartbeat) is
@@ -100,7 +93,7 @@ export class CatalogueSyncService {
         sources?: ScheduledSource[];
         runners?: Partial<Record<ScheduledSource, SourceRunner>>;
     } = {}): Promise<ScheduledRunResult> {
-        const sources = opts.sources ?? this.sourcesForTonight();
+        const sources = opts.sources ?? SCHEDULED_SOURCES;
         const runners = { ...DEFAULT_RUNNERS, ...(opts.runners ?? {}) };
         const result: ScheduledRunResult = { ran: [], skipped: [], failed: [] };
 

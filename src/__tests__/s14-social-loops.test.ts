@@ -606,7 +606,7 @@ describe('LobbyFeedGenerator — weekly streak_extended feed event', () => {
 
         await LobbyFeedGenerator.onScoreSubmitted({
             gameRoomId: roomId, gameName: 'Streak Game', username: 'Streaker', score: 600,
-            discordUserId: playerId, source: 'community',
+            discordUserId: playerId, source: 'community', historyId: null,
         });
 
         const rowsAfterFirst = await db.all(
@@ -621,7 +621,7 @@ describe('LobbyFeedGenerator — weekly streak_extended feed event', () => {
         });
         await LobbyFeedGenerator.onScoreSubmitted({
             gameRoomId: roomId, gameName: 'Streak Game', username: 'Streaker', score: 700,
-            discordUserId: playerId, source: 'community',
+            discordUserId: playerId, source: 'community', historyId: null,
         });
 
         const rowsAfterSecond = await db.all(
@@ -652,7 +652,7 @@ describe('LobbyFeedGenerator — weekly streak_extended feed event', () => {
 
         await LobbyFeedGenerator.onScoreSubmitted({
             gameRoomId: roomId, gameName: 'Streak Game', username: 'Streaker', score: 600,
-            discordUserId: playerId, source: 'community',
+            discordUserId: playerId, source: 'community', historyId: null,
         });
 
         const rows = await db.all(

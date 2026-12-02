@@ -470,7 +470,7 @@ export const submitscore: Command = {
 
                 // Log to score history
                 const { ScoreHistoryService } = await import('../../services/ScoreHistoryService.js');
-                await ScoreHistoryService.log({
+                const historyId = await ScoreHistoryService.log({
                     gameName, gameRoomId: game.game_room_id!, gameId: game.id,
                     username: username!, discordUserId: interaction.user.id,
                     score, photoUrl: photo.url, source: 'tournament',
@@ -517,7 +517,7 @@ export const submitscore: Command = {
                     import('../../services/LobbyFeedGenerator.js')
                         .then(({ LobbyFeedGenerator }) => LobbyFeedGenerator.onScoreSubmitted({
                             gameRoomId: game.game_room_id!, gameName, username: username!,
-                            score, discordUserId: interaction.user.id, source: 'tournament',
+                            score, discordUserId: interaction.user.id, source: 'tournament', historyId,
                         }))
                         .catch(() => {}),
                 );

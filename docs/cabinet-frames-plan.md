@@ -20,6 +20,17 @@ that branch is the visual reference for every screen.
 - Only the foreground tile may open the secondary displays (the launcher kills
   it when a game is staged; during play the table owns both screens).
 
+## The HDP (HA9919, 2026-12-01, W138)
+
+- Connector order differs from the 4KP's: backglass, DMD, playfield (Blegger's
+  HDP: 191, 193, 196). The firmware's SDL opens only the first connected one,
+  so up to cabinet 1.3.0 the tile was drawn on the backglass.
+- From 1.4.0 build 2 the tile sets `ForceConnectID` to the playfield's connector
+  before `SDL_Init`, on HA9919 only, and starts once more without it if SDL
+  refuses. AtGames does not document the variable and we have no copy of that
+  SDL: it rests on Blegger's runs. Add a model only after a run on that cabinet
+  (`MainScreen.h` in arcaid-witness).
+
 ## Owner answers (2026-11-28)
 
 1. Players choose what shows **on arcaid.app** (per device, per player), not

@@ -21,6 +21,7 @@ Guidance for Claude Code working in this Arcaid repository. This file is the alw
 | `witness.md` | Arcaid Witness devices, `GET /witness/*`, VPX/cabinet score ingest, routing, integrity mode, invite-only rosters, witness flag mode |
 | `shared-devices.md` | several players on one Witness device (W131): players and co-owners, invites, Playing as, whose a play is, moving a play between players |
 | `attempts.md` | limited attempts (`AttemptService`, counting, void/reinstate, Start attempts) and Practice mode (pause/resume, `practice_games`) |
+| `midnight.md` | Midnight Madness (W123): the rule, `utc_offset` / `midnight` on a score, the device's own times, the chip, the tournament's box |
 | `atgames.md` | AtGames private-tournament sync, `AtGamesPrivateClient`, the `atgames:<id>` account link |
 | `events.md` | Live Event format, `EventScheduler`, check-in lobby, Throwdowns, Seasons, Pick by poll |
 | `rooms-tournaments.md` | join policy/membership, rotation engine, pick queue, rankings cache, room timezone, admin health/ops, OG meta |
@@ -63,7 +64,7 @@ Two sub-applications in one process, served by Express on port 3001.
 
 Each line is the rule; the named rule file has the detail and the why.
 
-**Adding a manual score write path** (web route, Discord command, OAuth draft commit) — call, in order: `EventSubmissionGate.checkEventSubmission` (or `checkThrowdownSubmission`), `checkAttemptLimitSubmission`, `checkRosterSubmission`, `RoomAccessService.checkMayWrite`, `SubmissionGameResolver.resolveSubmissionGame` **once** (thread its result everywhere downstream — a second name lookup is the ambiguous-active-games bug), `ensurePlatformAllowed`, then `ScoreHistoryService.log` with `tournamentId` + `gameId`, `IScoredSubmitSync.syncScoreToIScored`, `GlobalScoreService.fanOutFromRoomSubmission`, `LobbyFeedGenerator.onScoreSubmitted`. The three existing web routes and Discord `/submit-score` are the reference. → `scores-identity.md`, `witness.md`, `events.md`.
+**Adding a manual score write path** (web route, Discord command, OAuth draft commit) — call, in order: `EventSubmissionGate.checkEventSubmission` (or `checkThrowdownSubmission`), `checkAttemptLimitSubmission`, `checkRosterSubmission`, `RoomAccessService.checkMayWrite`, `SubmissionGameResolver.resolveSubmissionGame` **once** (thread its result everywhere downstream — a second name lookup is the ambiguous-active-games bug), `ensurePlatformAllowed`, then `ScoreHistoryService.log` with `tournamentId` + `gameId`, `IScoredSubmitSync.syncScoreToIScored`, `GlobalScoreService.fanOutFromRoomSubmission`, `LobbyFeedGenerator.onScoreSubmitted` (with the id `log` returned as `historyId`, E25). The three existing web routes and Discord `/submit-score` are the reference. → `scores-identity.md`, `witness.md`, `events.md`.
 
 - **Every score reaches the Global Scoreboard unless the PLAYER opted out** (`user_preferences.share_to_global`; ADR 0023). Formless paths (event rounds, Throwdowns, cabinets) go through `GlobalScoreService.fanOutAutomatedScore`; `'sync'` is the ONE refusal (unknown provenance), enforced inside the fan-out; guest submissions never fan out. → `scores-identity.md`
 - **Score correction sits wherever a score delete sits**, through `components/CorrectScoreModal.tsx`; a machine-reported (`vpx`/`atgames`) row is never edited by anyone. Deletes write a tombstone (`deleted_score_suppressions` for synced, `auto_score_suppressions` for auto-posted) or the poller/cabinet resurrects the score. → `scores-identity.md`
@@ -111,6 +112,7 @@ Each line is the rule; the named rule file has the detail and the why.
 | 2026-11-27 | Global Standings: Arcaid Points = 100 × (N − r + 1) ÷ max(N, 10), best 20 cards; All scores / Witness only (flagged = no Witness-only points, counts in All; photos never promote); appeals need Witness logs; country + state only, birth decade only (no year stored); no teams | ADR 0044, `docs/global-standings-plan.md` (B32) |
 | 2026-11-28 | Cabinet Witness semver: unreleased work rides one next version, iterations are build numbers; since 2026-11-30 test builds go through Test builds, and Everyone gets only the approved build | ADR 0047, ADR 0049, `witness.md` |
 | 2026-11-30 | "Send scores to: Nowhere": a game started on it is never recorded and uses no Limited-attempts attempt, whatever the host's Practice mode setting | ADR 0048, `witness.md` |
+| 2026-12-01 | Midnight Madness: a mark by default; a tournament's own box keeps such a game off its board in either mode, its attempt stays used; `ran` false clears the clock except on Junk Yard | ADR 0050, `midnight.md` |
 | ADR 0018 | Personal rooms were REJECTED; Throwdowns are room-less | `events.md` |
 | ADR 0034 | The room owner decides whether a room is listed | `rooms-tournaments.md` |
 

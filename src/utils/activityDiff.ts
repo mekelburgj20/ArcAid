@@ -209,6 +209,7 @@ export const TOURNAMENT_FIELD_LABELS: Record<string, string> = {
     allow_dynasty: 'Same winner may pick again',
     integrity_mode: 'Integrity mode',
     sanctioned_rules: 'Sanctioned play rules',
+    refuse_midnight: 'Keep midnight games off the board',
     max_attempts: 'Attempts per table',
     require_attempt_start: 'Players press Start attempts first',
     practice_games: 'Practice games per table (0 = unlimited)',

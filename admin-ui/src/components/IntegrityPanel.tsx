@@ -6,6 +6,11 @@ import { INTEGRITY_MODE_LABEL, normalizeIntegrityMode, type IntegrityMode } from
 import type { Tournament } from '../lib/tournamentFormPayload';
 import { formatScore, parseServerDate, relativeTimeFrom } from '../lib/format';
 import { SIGNED_OTHER_GAME_TEXT, SIGNED_RECORD_OTHER_GAME, signedTitleFor } from '../lib/integrityBadge';
+import { MidnightChip } from './IntegrityChip';
+import {
+    MIDNIGHT_RESULT_TEXT, counterText, deviceTimeText, isMidnightBy, midnightLabel, settingText, utcOffsetText,
+    type MidnightEvidence, type MidnightResult,
+} from '../lib/midnight';
 import { summarizeAttempts } from '../lib/attemptsLeft';
 
 /**
@@ -44,6 +49,8 @@ type IntegrityResponse = {
     verdicts: Record<string, { verdict: 'pass' | 'flagged'; reasons: string[] }>;
     /** v2.167.0 (ADR 0029) — attempts per player per table; null / absent = unlimited. */
     maxAttempts?: number | null;
+    /** W123.2 (ADR 0050) — midnight games are kept off this board, in either mode. Absent on an older server. */
+    refuseMidnight?: boolean;
 };
 
 /** One row of `GET .../admin/tournaments/:id/attempts` (`AttemptAdminRow` in `AttemptService.ts`). */
@@ -361,6 +368,10 @@ export type EvidenceRow = {
     /** v2.189.0 (W49) — true = quit before game over, false = reached it, null = unknown. */
     quit?: boolean | null;
     quitBall?: number | null;
+    /** W123 - the midnight rule's answer; null = not one of its titles, or a score from before it. */
+    midnightResult?: MidnightResult | null;
+    /** W123 - the game's start on the device's own clock (epoch seconds; its end is `playedAt`). */
+    deviceStartedTs?: number | null;
     /** W72 - true = launcher-signed and verified, false = a record was forwarded but not verified, null = none. */
     signatureOk?: boolean | null;
     signedBy?: string | null;
@@ -378,6 +389,11 @@ export type EvidenceRow = {
         engine?: { start: EngineSample | null; changes: EngineSample[] } | null;
         /** v2.170.0 (W41, companion ≥ 0.2.13) — how the score moved. Flag only, never a gate. */
         scorePlausibility?: ScorePlausibility | null;
+        /** W123 - minutes east of UTC, and what the device knows about Midnight Madness. A cabinet sends them too. */
+        utcOffset?: number | null;
+        midnight?: MidnightEvidence | null;
+        /** W123 - those two are all that came: there is no integrity evidence to show. */
+        midnightOnly?: boolean;
     } | null;
     createdAt: string;
 };
@@ -454,6 +470,19 @@ const OUTCOME_LABEL: Record<string, string> = {
     attempt_refused: 'held out (attempts)',
 };
 
+/**
+ * W123.2 - `not_sanctioned` is also what a tournament's midnight box answers,
+ * in either mode. Sanctioned play held a score out only in that mode and only
+ * on a flagged verdict; otherwise it was the box.
+ */
+function outcomeLabel(row: EvidenceRow): string {
+    if (row.outcome === 'not_sanctioned' && isMidnightBy(row.midnightResult)
+        && !(row.integrityMode === 'sanctioned' && row.verdict === 'flagged')) {
+        return 'held out (midnight)';
+    }
+    return OUTCOME_LABEL[row.outcome] ?? row.outcome;
+}
+
 const CHECK_TONE: Record<RuleCheck['status'], string> = {
     pass: 'text-emerald-400',
     fail: 'text-amber-400',
@@ -472,8 +501,18 @@ function formatWhen(iso: string): string {
     return d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
-function VerdictChip({ verdict }: { verdict: EvidenceRow['verdict'] }) {
+function VerdictChip({ verdict, midnight = false }: { verdict: EvidenceRow['verdict']; midnight?: boolean }) {
     if (!verdict) return <span className="text-xs text-faint">not evaluated</span>;
+    // W123 - the rules say nothing about Midnight Madness, so a midnight game
+    // that passed them all must not read as a plain pass.
+    if (verdict === 'pass' && midnight) {
+        return (
+            <span className="inline-flex text-xs px-1.5 py-0.5 rounded font-display tracking-wide bg-raised text-primary"
+                data-testid="evidence-verdict-pass-midnight">
+                Rules passed, but a midnight game
+            </span>
+        );
+    }
     const pass = verdict === 'pass';
     const Icon = pass ? ShieldCheck : ShieldAlert;
     return (
@@ -500,8 +539,36 @@ function describeBinary(b: Binary): string | null {
     return `${b.version ?? 'version unknown'} (${b.family})`;
 }
 
+/**
+ * W123 - the midnight rule's answer and everything it was decided from, all of
+ * it the device's own. Nothing for another title, unless its device sent
+ * something about the mode: the rule does not cover it, so no result is shown.
+ */
+function MidnightDetails({ row }: { row: EvidenceRow }) {
+    const result = row.midnightResult ?? null;
+    const midnight = row.evidence?.midnight ?? null;
+    if (!result && !midnight) return null;
+    const offset = row.evidence?.utcOffset ?? null;
+    const ended = parseServerDate(row.playedAt);
+    return (
+        <div className="mt-4" data-testid={`evidence-midnight-details-${row.id}`}>
+            <p className="text-xs font-display uppercase tracking-wider text-muted mb-1.5">Midnight Madness</p>
+            {result && (
+                <p className={`text-xs mb-1 ${isMidnightBy(result) ? 'text-neon-purple' : 'text-primary'}`}>{MIDNIGHT_RESULT_TEXT[result]}</p>
+            )}
+            <div className="space-y-0.5">
+                <Measurement label="Machine's counter" value={counterText(midnight)} />
+                <Measurement label="Machine's setting" value={settingText(midnight)} />
+                <Measurement label="Device time zone" value={offset == null ? 'not reported' : utcOffsetText(offset)} />
+                <Measurement label="Device start" value={row.deviceStartedTs == null ? 'not reported' : deviceTimeText(row.deviceStartedTs, offset)} />
+                <Measurement label="Device end" value={ended ? deviceTimeText(ended.getTime() / 1000, offset) : null} />
+            </div>
+        </div>
+    );
+}
+
 function EvidenceDetails({ row }: { row: EvidenceRow }) {
-    const ev = row.evidence;
+    const ev = row.evidence?.midnightOnly ? null : row.evidence;
     const ini = ev?.ini ?? null;
     const n = (k: string): number | null => (ini && typeof ini[k] === 'number' ? ini[k] as number : null);
     const b = (k: string): boolean | null => (ini && typeof ini[k] === 'boolean' ? ini[k] as boolean : null);
@@ -525,6 +592,7 @@ function EvidenceDetails({ row }: { row: EvidenceRow }) {
                         ))}
                     </ul>
                 )}
+                <MidnightDetails row={row} />
             </div>
             <div>
                 <p className="text-xs font-display uppercase tracking-wider text-muted mb-1.5">Measured</p>
@@ -583,6 +651,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
     const [romDrafts, setRomDrafts] = useState<Record<string, string>>({});
     const [expanded, setExpanded] = useState<number | null>(null);
     const [maxAttempts, setMaxAttempts] = useState<number | null>(null);
+    const [refuseMidnight, setRefuseMidnight] = useState(false);
 
     const base = `/rooms/${roomId}/tournaments/${tournament.id}`;
 
@@ -600,6 +669,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                 setMode(normalizeIntegrityMode(integrity.mode));
                 setGames(integrity.games);
                 setMaxAttempts(typeof integrity.maxAttempts === 'number' && integrity.maxAttempts >= 1 ? integrity.maxAttempts : null);
+                setRefuseMidnight(integrity.refuseMidnight === true);
                 setRomDrafts(Object.fromEntries(integrity.games.map(g => [g.gameId, g.requiredRom ?? ''])));
                 setEvidence(ev.evidence ?? []);
                 // One table list per catalogue game, shared by games that resolve
@@ -653,8 +723,13 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                             {' — '}
                             {mode === 'sanctioned'
                                 ? 'a Castcade score that fails a rule is held out of this tournament and lands on the player\'s Global Scoreboard. Change the mode and rules on Edit.'
-                                : 'every score lands on the board; what Castcade measured is shown as a badge. Change the mode and rules on Edit.'}
+                                : `${refuseMidnight ? 'every score except a midnight game' : 'every score'} lands on the board; what Castcade measured is shown as a badge. Change the mode and rules on Edit.`}
                         </p>
+                        {refuseMidnight && (
+                            <p className="text-xs text-muted mt-1" data-testid="integrity-refuse-midnight">
+                                Midnight games are kept off this board. Change that on Edit.
+                            </p>
+                        )}
                     </div>
                     <NeonButton variant="ghost" onClick={onClose} className="text-xs px-3 py-1">Close</NeonButton>
                 </div>
@@ -770,7 +845,22 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                         </td>
                                                         <td className="py-1.5 pr-2 text-right font-display text-primary whitespace-nowrap">{formatScore(row.score)}</td>
                                                         <td className="py-1.5 pr-2">
-                                                            <VerdictChip verdict={row.verdict} />
+                                                            <VerdictChip verdict={row.verdict} midnight={isMidnightBy(row.midnightResult)} />
+                                                            {/* W123: the midnight rule. Never a verdict; "not checked" only on its own titles. */}
+                                                            {isMidnightBy(row.midnightResult) && (
+                                                                <span className="block mt-1">
+                                                                    <MidnightChip midnight={midnightLabel(row.midnightResult)} testId={`evidence-midnight-${row.id}`} />
+                                                                </span>
+                                                            )}
+                                                            {row.midnightResult === 'not_checked' && (
+                                                                <span
+                                                                    className="block mt-1 text-xs text-muted"
+                                                                    data-testid={`evidence-midnight-unchecked-${row.id}`}
+                                                                    title={MIDNIGHT_RESULT_TEXT.not_checked}
+                                                                >
+                                                                    Midnight: not checked
+                                                                </span>
+                                                            )}
                                                             {row.quit === true && (
                                                                 <span className="block mt-1 text-[11px] text-muted" data-testid={`evidence-quit-${row.id}`}>
                                                                     {row.quitBall != null ? `Quit on ball ${row.quitBall}` : 'Quit'}
@@ -805,7 +895,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                                 </ul>
                                                             )}
                                                         </td>
-                                                        <td className="py-1.5 pr-2 text-muted whitespace-nowrap">{OUTCOME_LABEL[row.outcome] ?? row.outcome}</td>
+                                                        <td className="py-1.5 pr-2 text-muted whitespace-nowrap">{outcomeLabel(row)}</td>
                                                         <td className="py-1.5 text-right">
                                                             <button type="button" onClick={() => setExpanded(open ? null : row.id)}
                                                                 aria-label={open ? 'Hide details' : 'Show details'} aria-expanded={open}

@@ -37,6 +37,8 @@
  * best evidence available, surfaced for a human; it is not anti-cheat.
  */
 
+import { parseMidnightEvidence, parseUtcOffset, type MidnightEvidence } from './midnightRule.js';
+
 export type IntegrityMode = 'open' | 'sanctioned';
 
 export const INTEGRITY_MODES: readonly IntegrityMode[] = ['open', 'sanctioned'] as const;
@@ -265,7 +267,27 @@ export type WitnessEvidence = {
      * it, it is stored on the trail and shown to the runner, nothing else. Null when not sent.
      */
     scorePlausibility: ScorePlausibilityEvidence | null;
+    /**
+     * W123 (castcade §25): the device's offset from UTC in minutes EAST at the game's start, and
+     * what it knows about Midnight Madness on its table. Read by the midnight rule alone
+     * (`src/utils/midnightRule.ts`), never by `evaluateSanctioned`. A cabinet sends them too.
+     */
+    utcOffset: number | null;
+    midnight: MidnightEvidence | null;
+    /**
+     * W123: true when the two above came with NO integrity evidence (a cabinet, an older
+     * companion). Such a score is still one with no evidence: see `integrityEvidenceOf`.
+     */
+    midnightOnly: boolean;
 };
+
+/**
+ * W123 — the evidence the integrity rules and badges may judge, or null when there is none. Test
+ * THIS, never the object itself: an object that holds only midnight facts is not integrity evidence.
+ */
+export function integrityEvidenceOf(evidence: WitnessEvidence | null | undefined): WitnessEvidence | null {
+    return evidence && !evidence.midnightOnly ? evidence : null;
+}
 
 /** `score_plausibility` (castcade `scorePlausibilityWire`): facts about the score's jumps, never a verdict. */
 export type ScorePlausibilityEvidence = {
@@ -493,13 +515,19 @@ export function parseWitnessEvidence(query: Record<string, unknown>): WitnessEvi
     // `score_plausibility` alone does not make evidence: it must never turn a "no evidence" score
     // (no badge, ADR 0027 / W13) into an evaluated one (flag only, never a gate — W41). Every
     // companion that sends it (≥ 0.2.13, live mode) sends identity and ini alongside.
-    if (!vpsGame && !vpsTable && !sha && !fingerprint && !ini && !adjustments && !build && !engine) return null;
+    const integrity = !!(vpsGame || vpsTable || sha || fingerprint || ini || adjustments || build || engine);
+    // W123 — neither do `utc_offset` and `midnight`, but they are kept even when they come alone
+    // (`midnightOnly`): the midnight rule applies to cabinets and to every companion.
+    const utcOffset = parseUtcOffset(query.utc_offset);
+    const midnight = parseMidnightEvidence(parseJsonParam(query.midnight));
+    if (!integrity && utcOffset == null && !midnight) return null;
     return {
         vpsGame, vpsTable,
         tableSha256: sha && /^[0-9a-f]{64}$/i.test(sha) ? sha.toLowerCase() : null,
         tableSaveRev: Number.isFinite(rev) ? Math.floor(rev) : null,
         fingerprint,
         ini, adjustments, build, engine, scorePlausibility,
+        utcOffset, midnight, midnightOnly: !integrity,
     };
 }
 
@@ -553,7 +581,8 @@ function normRom(s: string | null | undefined): string {
  * to it) and an Open one (where it is a badge for the runner).
  */
 export function evaluateSanctioned(input: EvaluateInput): Verdict {
-    const { rules, requirements, evidence } = input;
+    const { rules, requirements } = input;
+    const evidence = integrityEvidenceOf(input.evidence);
     const checks: RuleCheck[] = [];
     const pass = (rule: RuleId, detail: string) => checks.push({ rule, status: 'pass', detail });
     const fail = (rule: RuleId, detail: string) => checks.push({ rule, status: 'fail', detail });

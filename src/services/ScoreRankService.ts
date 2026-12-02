@@ -18,9 +18,7 @@ import { gameRunWindowByIdSql } from '../utils/gameRunWindow.js';
  *   - global: COALESCE(submitted_by_user_id, 'iscored:' || LOWER(COALESCE(iscored_username, player_id)))
  *             (matches GlobalLeaderboardService.recalculate)
  *
- * This intentionally does NOT reuse LobbyFeedGenerator's wrong
- * LOWER(iscored_username)-only partition, and it does NOT write
- * leaderboard_cache — the submit-moment rank is an ad-hoc single-row
+ * This does NOT write leaderboard_cache — the submit-moment rank is an ad-hoc single-row
  * computation, never a cache write.
  *
  * Best-effort: every method internally try/catches and returns an all-null

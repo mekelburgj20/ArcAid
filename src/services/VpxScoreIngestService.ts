@@ -22,9 +22,10 @@ import { LU_SCORESERVER_SOURCE, crossCheckLuRecord, verifyLuRecord } from '../ut
  */
 export const SIGNED_RECORD_OTHER_GAME = 'signed_record_other_game';
 import {
-    evaluateSanctioned, normalizeIntegrityMode, normalizeSanctionedRules,
+    evaluateSanctioned, integrityEvidenceOf, normalizeIntegrityMode, normalizeSanctionedRules,
     type IntegrityMode, type Verdict, type WitnessEvidence,
 } from '../utils/sanctionedRules.js';
+import { MIDNIGHT_REFUSAL_TEXT, isMidnightGame, type MidnightResult } from '../utils/midnightRule.js';
 
 /**
  * VPXS auto score collection — the Arcaid Witness reads the VPX launcher's own
@@ -106,9 +107,17 @@ import {
  *   for the runner and nothing else. In a SANCTIONED tournament a `flagged`
  *   verdict means the score is NOT written to that tournament's board — it
  *   answers `not_sanctioned` with the reasons and falls through to the Global
- *   record exactly as an unmatched score would. That is the ONE gate in this
- *   file, it applies only to the auto-ingest into a tournament that opted in,
- *   and room boards never filter or re-rank on it (ADR 0017/0020/0021).
+ *   record exactly as an unmatched score would. That is the ONE gate a
+ *   verdict has in this file, it applies only to the auto-ingest into a
+ *   tournament that opted in, and room boards never filter or re-rank on it
+ *   (ADR 0017/0020/0021).
+ *
+ * ## Midnight Madness (W123, ADR 0050)
+ *
+ * A fact, not a verdict: stored with every play of its six titles and shown as
+ * a chip. A tournament that ticked its own box (`refuse_midnight`, either
+ * mode) keeps such a game off its board, down the same refusal path
+ * (`midnightRefusal`).
  */
 
 export type VpxScoreInput = {
@@ -135,9 +144,15 @@ export type VpxScoreInput = {
     rom?: string | null;
     slug?: string | null;
     score: number;
-    /** Epoch seconds, the launcher's clock. */
+    /** Epoch seconds, the launcher's clock, exactly as sent (the midnight rule reads these: never correct them). */
     startedTs: number;
     endedTs: number;
+    /**
+     * W123 — the start the DEVICE sent, when `startedTs` may not be it: a moved
+     * play is rebuilt from the trail (`WitnessPlayMoveService.inputFor`), and
+     * null means the device never sent one. Absent = `startedTs` is the device's.
+     */
+    deviceStartedTs?: number | null;
     durationSec?: number | null;
     /** `game_over` | `shutdown` — carried for the log, never a filter here. */
     reason?: string | null;
@@ -248,7 +263,9 @@ export type VpxIngestResult = {
      * `'not_sanctioned'` (v2.165.0, ADR 0027) — the score matched a tournament
      * in Sanctioned play and failed its rules, so it was NOT written to that
      * board. `reasons` says why; `fallback` is what happened to it instead
-     * (the Global record, when the device allows it).
+     * (the Global record, when the device allows it). W123.2 (ADR 0050): also
+     * a midnight game in a tournament that keeps them off its board, in either
+     * mode. Only `reasons` says which, so never read this as "Sanctioned".
      */
     /**
      * `'attempt_refused'` (v2.167.0, ADR 0029) — the score matched a tournament
@@ -338,6 +355,8 @@ type CandidateRow = {
     global_game_id: string | null;
     integrity_mode: string | null;
     sanctioned_rules: string | null;
+    /** W123.2 (ADR 0050) — 1 = a midnight game is kept off this tournament's board, in either mode. */
+    refuse_midnight: number | null;
     required_vps_table_id: string | null;
     required_rom: string | null;
     required_fingerprint: string | null;
@@ -925,10 +944,19 @@ export class VpxScoreIngestService {
             evidence: input.evidence ?? null,
             rom: input.rom ?? null,
         });
-        if (mode === 'sanctioned' && verdict.verdict === 'flagged') {
+        // W123.2 (ADR 0050) — the midnight box is its own switch: either mode,
+        // whatever the verdict. A midnight game is refused down the same path.
+        // The attempt was bound above and nothing here gives it back.
+        const unsanctioned = mode === 'sanctioned' && verdict.verdict === 'flagged';
+        const midnightRefusal = await VpxScoreIngestService.midnightRefusal(input, target);
+        if (unsanctioned || midnightRefusal) {
+            const reasons = [...(unsanctioned ? verdict.reasons : []), ...(midnightRefusal ? [midnightRefusal] : [])];
+            // A verdict that refused nothing is stored as it is for a score that landed.
+            const stored = unsanctioned ? verdict : VpxScoreIngestService.badgeVerdict(input, verdict);
             logInfo(
-                `VPX ingest: not sanctioned — ${input.canonicalUserId} ${score} on "${target.name}" ` +
-                `(tournament ${target.tournament_id}): ${verdict.reasons.join('; ')}`,
+                `VPX ingest: ${unsanctioned ? 'not sanctioned' : 'midnight game kept off the board'} — ` +
+                `${input.canonicalUserId} ${score} on "${target.name}" ` +
+                `(tournament ${target.tournament_id}): ${reasons.join('; ')}`,
             );
             // Held out of THIS board only. The play still counts for the
             // player's own record when the device allows it — the same path an
@@ -938,12 +966,13 @@ export class VpxScoreIngestService {
                 finishRefusal: async onABoard => {
                     const fallback = await VpxScoreIngestService.refusalFallback(input, score, needles, routing, onABoard);
                     await VpxScoreIngestService.trail(input, score, playedAt, {
-                        outcome: 'not_sanctioned', ...where, integrityMode: mode, verdict,
+                        outcome: 'not_sanctioned', ...where, integrityMode: mode, verdict: stored, reasons,
+                        midnightOnly: !unsanctioned,
                         globalScoreId: fallback?.globalScoreId ?? null,
                     });
                     return {
-                        status: 'not_sanctioned', reason: verdict.reasons.join('; '), ...where,
-                        verdict: 'flagged', reasons: verdict.reasons,
+                        status: 'not_sanctioned', reason: reasons.join('; '), ...where,
+                        verdict: stored?.verdict ?? null, reasons,
                         fallback: fallback ? (fallback.status as VpxIngestResult['fallback']) : null,
                         globalScoreId: fallback?.globalScoreId ?? null,
                     };
@@ -1017,6 +1046,7 @@ export class VpxScoreIngestService {
                         score,
                         discordUserId: input.canonicalUserId,
                         source: 'vpx',
+                        historyId: id,
                         tournamentId: target.tournament_id ?? null,
                     }))
                     .catch(() => {}),
@@ -1208,7 +1238,13 @@ export class VpxScoreIngestService {
                 );
             } else {
                 const { WitnessEvidenceService } = await import('./WitnessEvidenceService.js');
+                const { MidnightService } = await import('./MidnightService.js');
                 await WitnessEvidenceService.record({
+                    // W123 — nothing of the play is left to check, which is itself the answer on its titles.
+                    midnightResult: await MidnightService.resultFor(
+                        { rom: input.rom, evidence: null, startedTs: null, endedTs: input.endedTs },
+                        { gameId: input.game.id, gameName: input.game.name },
+                    ),
                     deviceId: input.deviceId, canonicalUserId: input.canonicalUserId, outcome: 'ingested',
                     gameId: input.game.id, tournamentId: input.game.tournamentId, gameRoomId: input.game.gameRoomId,
                     scoreHistoryId: id, reasons,
@@ -1472,7 +1508,7 @@ export class VpxScoreIngestService {
      */
     private static badgeVerdict(input: VpxScoreInput, verdict: Verdict): Verdict | null {
         if (input.deviceType !== 'desktop') return null;
-        if (!input.evidence) return null;
+        if (!integrityEvidenceOf(input.evidence)) return null;
         return verdict;
     }
 
@@ -1520,6 +1556,49 @@ export class VpxScoreIngestService {
         return Date.now() - ms <= VpxScoreIngestService.REPEAT_WINDOW_SEC * 1000;
     }
 
+    /** W123 — the start time the device itself sent, or null when it sent none. */
+    private static deviceStart(input: VpxScoreInput): number | null {
+        return input.deviceStartedTs !== undefined ? input.deviceStartedTs : input.startedTs;
+    }
+
+    /**
+     * W123 — the midnight rule's answer for this play on one destination
+     * (`MidnightService`, `src/utils/midnightRule.ts`); null = not one of its
+     * titles. Reads the device's own times and the identity `match` uses. A
+     * failed lookup is null too: it must never cost the score or its trail row.
+     */
+    private static async midnightResult(
+        input: VpxScoreInput, where: { gameId?: string | null; gameName?: string | null },
+    ): Promise<MidnightResult | null> {
+        try {
+            const { MidnightService } = await import('./MidnightService.js');
+            return await MidnightService.resultFor({
+                rom: input.rom ?? null, evidence: input.evidence ?? null,
+                startedTs: VpxScoreIngestService.deviceStart(input), endedTs: input.endedTs,
+            }, {
+                gameId: where.gameId ?? null, gameName: where.gameName ?? null,
+                identity: async () => (await VpxScoreIngestService.identityFor(input))?.keys ?? [],
+            });
+        } catch (err) {
+            logWarn(`VPX ingest: midnight rule not evaluated (${err instanceof Error ? err.message : String(err)})`);
+            return null;
+        }
+    }
+
+    /**
+     * W123.2 (ADR 0050) — why this tournament's board refuses this play as a
+     * midnight game, or null when it does not (the box is off, or the game is
+     * not one, or it could not be checked). Shared with a move's preview, so
+     * the preview can never promise a board the landing would refuse.
+     */
+    static async midnightRefusal(
+        input: VpxScoreInput, target: Pick<CandidateRow, 'id' | 'name' | 'refuse_midnight'>,
+    ): Promise<string | null> {
+        if (target.refuse_midnight !== 1) return null;
+        const result = await VpxScoreIngestService.midnightResult(input, { gameId: target.id, gameName: target.name });
+        return isMidnightGame(result) ? MIDNIGHT_REFUSAL_TEXT[result] : null;
+    }
+
     /**
      * G14 (ADR 0037) - the activity row for one ingest outcome, written beside
      * its evidence trail row (every outcome passes through `trail`). A play
@@ -1531,7 +1610,7 @@ export class VpxScoreIngestService {
         input: VpxScoreInput, score: number, playedAt: string,
         extra: {
             outcome: string; gameId?: string | null; tournamentId?: string | null; gameRoomId?: string | null;
-            gameName?: string; verdict?: Verdict | null; reasons?: string[];
+            gameName?: string; verdict?: Verdict | null; reasons?: string[]; midnightOnly?: boolean;
         },
     ): void {
         // Owner ruling 2026-11-07: a repeat writes no row (its landing row already exists).
@@ -1553,6 +1632,9 @@ export class VpxScoreIngestService {
         // its own sentence, and never a problem row.
         const isPractice = extra.outcome === 'attempt_refused' && reasons.includes('practice');
         if (isPractice) SUMMARY.attempt_refused = `Practice game on ${where}: score ${fmt} used no attempt and did not count`;
+        // W123.2 — refused by the midnight box alone: Sanctioned play had no part in it.
+        const isMidnight = extra.outcome === 'not_sanctioned' && extra.midnightOnly === true;
+        if (isMidnight) SUMMARY.not_sanctioned = `Score ${fmt} on ${where} kept off the board${why}`;
         const problem = !isPractice && (['attempt_refused', 'not_sanctioned', 'no_match', 'invalid'].includes(extra.outcome)
             || (extra.outcome === 'global' && reasons.length > 0));
         const roomId = extra.gameRoomId ?? null;
@@ -1560,7 +1642,7 @@ export class VpxScoreIngestService {
         void ActivityLogService.record({
             roomId: isRoomRow ? roomId : null,
             category: 'score',
-            eventType: isPractice ? 'witness_practice' : `witness_${extra.outcome}`,
+            eventType: isPractice ? 'witness_practice' : isMidnight ? 'witness_midnight_refused' : `witness_${extra.outcome}`,
             severity: problem ? 'problem' : 'info',
             userId: input.canonicalUserId,
             deviceId: input.deviceId ?? null,
@@ -1594,6 +1676,8 @@ export class VpxScoreIngestService {
             scoreHistoryId?: number | null; globalScoreId?: string | null;
             /** v2.167.0 — stored reasons when there is no verdict (an attempt refusal's machine reason). */
             reasons?: string[];
+            /** W123.2 — a `not_sanctioned` row the midnight box alone refused (for the activity row's words). */
+            midnightOnly?: boolean;
         },
     ): Promise<void> {
         VpxScoreIngestService.activity(input, score, playedAt, extra);
@@ -1618,6 +1702,8 @@ export class VpxScoreIngestService {
                 score,
                 playedAt,
                 evidence: input.evidence ?? null,
+                deviceStartedTs: VpxScoreIngestService.deviceStart(input),
+                midnightResult: await VpxScoreIngestService.midnightResult(input, extra),
                 ballPoints: input.ballPoints ?? null,
                 quit: input.quit ?? null,
                 signature: VpxScoreIngestService.signatures.get(input) ?? null,
@@ -2091,6 +2177,7 @@ export class VpxScoreIngestService {
                     g.start_date, g.tournament_id, g.game_room_id, g.global_game_id,
                     g.required_vps_table_id, g.required_rom, g.required_fingerprint,
                     t.format, t.end_grace_sec, t.platform_rules, t.integrity_mode, t.sanctioned_rules,
+                    t.refuse_midnight,
                     t.max_attempts, t.checkin_required, t.require_attempt_start, t.entry_mode,
                     t.practice_games,
                     t.name AS tournament_name, gr.name AS room_name,

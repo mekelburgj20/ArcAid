@@ -510,7 +510,11 @@ export class ScoreSyncPoller {
                     // who wants provenance enters the score in Arcaid.
                     const syncEngine = UNKNOWN;
                     const syncDevice = UNKNOWN;
-                    await db.run(`
+                    // F13 — a sync raises a score, never lowers it. `existing`
+                    // was read before this loop, so the write checks the row
+                    // itself: a payload can hold two entries for one player,
+                    // and another route can write while the loop runs.
+                    const written = await db.run(`
                         INSERT INTO submissions (
                             id, game_id, iscored_username, score, timestamp, discord_user_id,
                             submitted_from_room_id, submitted_during_tournament_id, submitted_by_user_id,
@@ -531,10 +535,12 @@ export class ScoreSyncPoller {
                             -- keeps the column non-NULL when nothing is known.
                             engine = COALESCE(NULLIF(excluded.engine, 'unknown'), submissions.engine, 'unknown'),
                             device = COALESCE(NULLIF(excluded.device, 'unknown'), submissions.device, 'unknown')
+                        WHERE excluded.score > submissions.score
                     `, syncId, localGame.id, resolvedName, scoreValue, new Date().toISOString(), discordUserId,
                         localGame.game_room_id || null, localGame.tournament_id || null,
                         submittedByUserId, submittedByAnonymousName, localGame.platform ?? null,
                         syncEngine, syncDevice);
+                    if (!written.changes) continue;
 
                     changedGameIds.add(localGame.id);
                     logDebug(`ScoreSyncPoller[${creds.gameroomName}]: ${existing ? 'updated' : 'new'} score for ${resolvedName}${resolvedName !== score.name ? ` (alias of ${score.name})` : ''} on "${gameData.gameName}": ${scoreValue.toLocaleString()}`);
@@ -542,7 +548,7 @@ export class ScoreSyncPoller {
                     if (localGame.tournament_id && localGame.game_room_id) {
                         try {
                             const { ScoreHistoryService } = await import('../services/ScoreHistoryService.js');
-                            await ScoreHistoryService.log({
+                            const historyId = await ScoreHistoryService.log({
                                 gameName: localGame.name,
                                 gameRoomId: localGame.game_room_id,
                                 gameId: localGame.id,
@@ -562,7 +568,7 @@ export class ScoreSyncPoller {
                                     .then(({ LobbyFeedGenerator }) => LobbyFeedGenerator.onScoreSubmitted({
                                         gameRoomId: localGame.game_room_id, gameName: localGame.name,
                                         username: resolvedName, score: scoreValue,
-                                        discordUserId, source: 'sync',
+                                        discordUserId, source: 'sync', historyId,
                                     }))
                                     .catch(() => {}),
                             );

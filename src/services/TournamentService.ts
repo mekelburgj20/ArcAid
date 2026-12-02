@@ -220,6 +220,8 @@ export class TournamentService {
         max_attempts?: number | null;
         /** v2.169.0 (W20) — flagged event scores: 'prevent' (default) or 'flag'. */
         witness_flag_mode?: 'prevent' | 'flag';
+        /** W123.2 (ADR 0050) — keep midnight games off the board, in either mode; default off. */
+        refuse_midnight?: boolean;
         /** v2.178.0 (W38) — "Players press Start attempts first"; default off. */
         require_attempt_start?: boolean;
         /** W126 — practice games per player per table while paused; null (default) = no pausing, 0 = unlimited. */
@@ -256,6 +258,9 @@ export class TournamentService {
             normalizeMaxAttempts(data.max_attempts),
             normalizeWitnessFlagMode(data.witness_flag_mode),
         );
+        if (data.refuse_midnight) {
+            await db.run('UPDATE tournaments SET refuse_midnight = 1 WHERE id = ?', data.id);
+        }
         if (data.require_attempt_start) {
             await db.run('UPDATE tournaments SET require_attempt_start = 1 WHERE id = ?', data.id);
         }
@@ -320,6 +325,8 @@ export class TournamentService {
         max_attempts?: number | null;
         /** v2.169.0 (W20) — omitted = unchanged. */
         witness_flag_mode?: 'prevent' | 'flag';
+        /** W123.2 (ADR 0050) — omitted = unchanged. */
+        refuse_midnight?: boolean;
         /** v2.178.0 (W38) — omitted = unchanged. */
         require_attempt_start?: boolean;
         /** W126 — omitted = unchanged, null = players cannot pause, 0 = unlimited practice. */
@@ -387,6 +394,10 @@ export class TournamentService {
                 'UPDATE tournaments SET discord_announce_routes = ? WHERE id = ?',
                 serializeTournamentAnnounceRoutes(data.discord_announce_routes) || null, id,
             );
+        }
+        // W123.2 — same omission rule: a form that predates the box never unticks it.
+        if (data.refuse_midnight !== undefined) {
+            await db.run('UPDATE tournaments SET refuse_midnight = ? WHERE id = ?', data.refuse_midnight ? 1 : 0, id);
         }
         // W38 — same omission rule as the other integrity fields.
         if (data.require_attempt_start !== undefined) {

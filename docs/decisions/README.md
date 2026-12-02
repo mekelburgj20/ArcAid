@@ -70,7 +70,7 @@ You do **not** need an ADR for routine bug fixes, code style preferences, or any
 | 0037 | [One room activity log: a filterable timeline for room admins and the super-admin](0037-room-activity-log.md) | accepted | 2026-11-07 |
 | 0038 | [Public boards show evidence, not its absence and not round timing](0038-public-boards-show-evidence-not-absence-or-timing.md) | accepted (built v2.239.0) | 2026-11-10 |
 | 0039 | [ArcAid relays Castcade match control messages: in memory, keyed by invite code, paired device required](0039-castcade-match-relay.md) | accepted (built v2.242.0) | 2026-11-12 |
-| 0040 | [A cabinet sends its logs when its player asks, and updates itself from a signed release](0040-witness-log-pull-and-signed-self-update.md) | accepted (built v2.246.0) | 2026-11-13 |
+| 0040 | [A cabinet sends its logs when its player asks, and updates itself from a signed release](0040-witness-log-pull-and-signed-self-update.md) | accepted (built v2.246.0; amended by 0049) | 2026-11-13 |
 | 0041 | [Map fixes go upstream; Arcaid does not hand players a cabinet workaround](0041-no-map-workarounds-on-player-cabinets.md) | accepted | 2026-11-19 |
 | 0042 | [Shared UI parts wear Arcaid's own look; libraries carry behaviour only](0042-arcaid-look-over-library-defaults.md) | accepted (built v2.260.0) | 2026-11-22 |
 | 0043 | [Practice mode: a player pauses their own attempts, and a pause only looks forward](0043-practice-mode.md) | accepted (built v2.266.0; amended 2026-11-29: the cabinet tile presses too) | 2026-11-24 |
@@ -80,3 +80,4 @@ You do **not** need an ADR for routine bug fixes, code style preferences, or any
 | 0047 | [Cabinet Witness versions: unreleased work rides one next version, builds tell iterations apart](0047-cabinet-versions-one-minor-per-release.md) | accepted (cabinet 1.2.0) | 2026-11-28 |
 | 0048 | ["Send scores to: Nowhere" is judged by when the game started](0048-send-scores-nowhere.md) | accepted (built v2.297.0) | 2026-11-30 |
 | 0049 | [Cabinet test builds go through the update channel: a release is a version and a build](0049-cabinet-test-builds-by-version-and-build.md) | accepted (server v2.298.0, cabinet 1.4.0); amends 0040 and 0047 | 2026-11-30 |
+| 0050 | [Midnight Madness: one rule, a mark by default, and a tournament box that keeps the game off the board](0050-midnight-madness-flag-or-refuse.md) | accepted (v2.299.5, v2.300.0) | 2026-12-01 |
