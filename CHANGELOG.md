@@ -6,6 +6,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.301.2] - 2026-12-01 - Post a game you played on Nowhere
+
+### Added
+- **A finished game played on Nowhere now shows in "Where your plays went" as "Witnessed · sent nowhere"** (W140, owner 2026-12-01, ADR 0052). Only its player can see it: not other players on a shared device, not tournament hosts. It is kept for 30 days (`witness_private_plays`, migration 235), and the player can delete it sooner. Games played before this release were not kept.
+- **Post this score.** The player picks the Global Scoreboard alone, or one or more tournaments whose table is still open. Once a table has closed, Global is the only choice. Nothing is picked for them, and posting is final. The device's whole report is kept, so a game posted later gets the same matching, evidence, badges and announcements as one sent straight away.
+- **Never to a Limited attempts or Sanctioned tournament.** A Nowhere game uses no attempt, so a player could otherwise play any number and post the best. Both kinds are already closed to score corrections and moved plays.
+- **A post that is refused leaves no trace:** the player is told why, and the game stays private. A deleted or posted game does not come back when the cabinet re-sends its last seven days.
+
+### Changed
+- The setting now reads **"Nowhere (keep my games private)"**. The note under it says what is kept, who can see it and for how long. Room pages, the home page, the Activity rows for the switch and the answer sent to devices now say "not posted" instead of "not recorded".
+- Deleting an account also deletes its private games.
+
 ## [2.301.1] - 2026-12-01 - A desktop's `pulp_fiction` table finds Pulp Fiction
 
 ### Fixed

@@ -82,3 +82,4 @@ You do **not** need an ADR for routine bug fixes, code style preferences, or any
 | 0049 | [Cabinet test builds go through the update channel: a release is a version and a build](0049-cabinet-test-builds-by-version-and-build.md) | accepted (server v2.298.0, cabinet 1.4.0); amends 0040 and 0047 | 2026-11-30 |
 | 0050 | [Midnight Madness: one rule, a mark by default, and a tournament box that keeps the game off the board](0050-midnight-madness-flag-or-refuse.md) | accepted (v2.299.5, v2.300.0) | 2026-12-01 |
 | 0051 | [Video games compete like pinball: one catalogue row per version of the code, points or time per board, and evidence tiers](0051-video-game-competition.md) | proposed | 2026-12-01 |
+| 0052 | [A game played on Nowhere is kept for its player alone, who can post it later](0052-post-a-nowhere-play-later.md) | accepted (built v2.301.2; amends 0048) | 2026-12-01 |

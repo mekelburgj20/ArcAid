@@ -3,7 +3,7 @@ status: accepted
 date: 2026-11-30
 deciders: owner (asked for the option and ruled on Limited attempts, 2026-11-30)
 supersedes:
-superseded-by:
+superseded-by: decision 3, for finished games, by ADR 0052 (2026-12-01: they are kept for their player alone, who can post one later)
 ---
 
 # "Send scores to: Nowhere" is judged by when the game started

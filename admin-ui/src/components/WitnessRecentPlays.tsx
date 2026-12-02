@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CheckCircle2, Globe, AlertTriangle, XCircle, Trash2, RefreshCw, ArrowRightLeft } from 'lucide-react';
+import { CheckCircle2, Globe, AlertTriangle, XCircle, Trash2, RefreshCw, ArrowRightLeft, EyeOff } from 'lucide-react';
 import { formatScore, scoreTitle } from '../lib/format';
 import { SIGNED_OTHER_GAME_TEXT, signedTitleFor } from '../lib/integrityBadge';
 import { midnightLabel } from '../lib/midnight';
 import { MidnightChip } from './IntegrityChip';
+import WitnessPrivatePlay from './WitnessPrivatePlay';
 import { reasonLines, whenText, type PlayDestination, type RecentPlay } from '../lib/witnessPlays';
 
 /**
@@ -72,6 +73,12 @@ export function Destination({ d, whose }: { d: PlayDestination; whose?: string }
                     <ArrowRightLeft size={12} aria-hidden="true" /> Moved to another player
                 </span>
             );
+        case 'nowhere':
+            return (
+                <span className={`${chip} bg-raised text-muted`}>
+                    <EyeOff size={12} aria-hidden="true" /> Witnessed · sent nowhere
+                </span>
+            );
         case 'deleted':
             return (
                 <span className={`${chip} bg-raised text-muted`}>
@@ -92,6 +99,8 @@ export default function WitnessRecentPlays({ playerToken }: { playerToken: strin
     const [failed, setFailed] = useState(false);
     const [all, setAll] = useState(false);
     const [loading, setLoading] = useState(false);
+    /** W140 - what the last post could not do, until the next action. */
+    const [note, setNote] = useState<string | null>(null);
 
     /** The list, or null when it could not be read. Sets no state itself. */
     const fetchPlays = useCallback(async (): Promise<RecentPlay[] | null> => {
@@ -140,7 +149,9 @@ export default function WitnessRecentPlays({ playerToken }: { playerToken: strin
             </div>
             <p className="text-xs text-faint mb-2">
                 Every game your devices reported, newest first: where it counted, or why it didn't.
+                Games played on Nowhere are here too, and only you can see them.
             </p>
+            {note && <p className="mb-2 text-xs text-neon-amber" role="status">{note}</p>}
             {failed && <p className="text-xs text-neon-coral">Couldn't load your plays. Try Refresh.</p>}
             {plays && plays.length === 0 && !failed && (
                 <p className="text-xs text-muted">No plays reported yet. Finish a game on a paired device and it shows up here.</p>
@@ -182,6 +193,13 @@ export default function WitnessRecentPlays({ playerToken }: { playerToken: strin
                                 {why.map(line => (
                                     <p key={line} className="mt-1 text-xs text-muted">{line}</p>
                                 ))}
+                                {play.privatePlay && (
+                                    <WitnessPrivatePlay
+                                        play={{ ...play, privatePlay: play.privatePlay }}
+                                        playerToken={playerToken}
+                                        onChanged={next => { setNote(next); void load(); }}
+                                    />
+                                )}
                             </li>
                         );
                     })}

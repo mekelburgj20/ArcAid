@@ -7,7 +7,9 @@
 export type PlayDestination = {
     status: 'counted' | 'already_counted' | 'global' | 'already_global' | 'not_counted' | 'deleted' | 'not_recorded'
         /** W131.4 - moved to another player, both agreeing; `reason` is who has it now. */
-        | 'moved';
+        | 'moved'
+        /** W140 - played on "Nowhere": private to the viewer, who can post or delete it. */
+        | 'nowhere';
     tournamentName: string | null;
     roundNo: number | null;
     roomName: string | null;
@@ -37,7 +39,25 @@ export type RecentPlay = {
     playId?: number;
     /** W131.4 - moved, both agreeing: `in` = to this player from `label`, `out` = from this player to `label`. */
     moved?: { direction: 'in' | 'out'; label: string | null; at: string | null } | null;
+    /** W140 - only on a private play: its id, and when it goes by itself. */
+    privatePlay?: { id: number; keptUntil: string };
 };
+
+/** W140 - where a private play can be posted now, as the server lists it. */
+export type PrivatePlayOptions = {
+    boards: Array<{
+        gameId: string; gameName: string; tournamentName: string | null; roundNo: number | null;
+        roomId: string | null; roomName: string | null;
+    }>;
+    /** Open tournaments running this table that never take a private play. */
+    locked: string[];
+};
+
+/** W140 - "Weekly round 2 · Mox Game Room". */
+export function boardLabel(b: PrivatePlayOptions['boards'][number]): string {
+    const t = `${b.tournamentName ?? b.gameName}${b.roundNo != null ? ` round ${b.roundNo}` : ''}`;
+    return b.roomName ? `${t} · ${b.roomName}` : t;
+}
 
 /** W131.3 - one play on a shared device, with who it went to and what decided it. */
 export type DevicePlay = RecentPlay & {

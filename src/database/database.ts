@@ -4000,6 +4000,29 @@ async function doInitDatabase(): Promise<Database> {
                 await db.exec(`ALTER TABLE tournaments ADD COLUMN refuse_midnight INTEGER NOT NULL DEFAULT 0`);
             }
         } },
+        // W140 (ADR 0052) - games played on "Nowhere", kept for their player
+        // alone. Read and written only by WitnessPrivatePlayService. `status`:
+        // `held` | `posting` (claimed) | `done` (posted or deleted: content
+        // wiped, `play_key` kept so a device's re-send cannot bring it back).
+        { name: '235_witness_private_plays', handler: async (db) => {
+            await db.exec(`
+                CREATE TABLE IF NOT EXISTS witness_private_plays (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    canonical_user_id TEXT NOT NULL,
+                    device_id TEXT NOT NULL,
+                    play_key TEXT NOT NULL UNIQUE,
+                    table_name TEXT NOT NULL,
+                    score INTEGER NOT NULL,
+                    played_at TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'held',
+                    created_ts INTEGER NOT NULL,
+                    decided_ts INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS idx_witness_private_plays_user
+                    ON witness_private_plays(canonical_user_id, created_ts);
+            `);
+        } },
     ];
 
     for (const migration of migrations) {

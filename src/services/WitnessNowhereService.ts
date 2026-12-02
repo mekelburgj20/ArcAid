@@ -1,12 +1,13 @@
 /**
  * W136 (ADR 0048) - "Send scores to: Nowhere": a player's plays on one Witness
- * device are not recorded while it is on.
+ * device are not posted while it is on. W140 (ADR 0052): a finished game is
+ * kept for that player alone (`WitnessPrivatePlayService`).
  *
  * `witness_nowhere_periods` (migration 231) holds one row per stretch, per
  * (device, player): `started_ts` / `ended_ts` are the SERVER's clock at the
  * switch, never backdated and never edited; at most one is open.
  *
- * **The rule: a play is not recorded when its game STARTED inside a period.**
+ * **The rule: a play is not posted when its game STARTED inside a period.**
  * Never "what is the setting when the report arrives":
  *
  * - a cabinet that was offline or restarted re-sends up to seven days of games,
@@ -24,8 +25,8 @@
 import { getDatabase } from '../database/database.js';
 import { parseClockOffset } from './WitnessPlaySessionService.js';
 
-/** What a device is told about a play or a game start that was not recorded. */
-export const SENDS_NOWHERE_TEXT = 'this device was set to send scores nowhere when this game started, so nothing was recorded';
+/** What a device is told about a play or a game start that was not posted. */
+export const SENDS_NOWHERE_TEXT = 'this device was set to send scores nowhere when this game started, so it was not posted';
 
 /** The server-clock second a game started, or null when the report has no usable time. */
 export function playStartOnServer(startedTs: unknown, rawClockOffset: unknown): number | null {

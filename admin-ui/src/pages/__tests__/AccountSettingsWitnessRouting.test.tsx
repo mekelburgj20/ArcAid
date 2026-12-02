@@ -149,10 +149,10 @@ describe('AccountSettings — Witness cabinet score routing', () => {
         const { patches } = stubFetch({ device: { nowhere: true } });
         renderPage();
 
-        const picker = await screen.findByDisplayValue("Nowhere (don't record my games)");
+        const picker = await screen.findByDisplayValue("Nowhere (keep my games private)");
         const note = screen.getByTestId('witness-nowhere');
-        expect(note).toHaveTextContent(/are not recorded/);
-        expect(note).toHaveTextContent(/can't be added later/);
+        expect(note).toHaveTextContent(/are not posted anywhere/);
+        expect(note).toHaveTextContent(/only you can see them, post them or delete them/);
         expect(note.className).toContain('text-neon-amber');
         // The other choices' caption would promise the next score counts; here it would not.
         expect(screen.queryByText(/applies to the very next score/)).toBeNull();
