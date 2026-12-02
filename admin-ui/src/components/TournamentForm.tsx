@@ -937,11 +937,11 @@ function MidnightField({ value, onChange }: { value: boolean; onChange: (v: bool
       <label className="flex items-start gap-2 text-sm text-primary cursor-pointer">
         <input type="checkbox" className="mt-0.5" checked={value} onChange={e => onChange(e.target.checked)} />
         <span>
-          Keep midnight games off the board
+          Deny Midnight Madness
           <span className="block text-xs text-faint mt-0.5">
             {value
-              ? "A midnight game does not count here. It can still count in other tournaments, or it goes to the player's Global Scoreboard if their device sends scores there. With limited attempts, it still uses its attempt."
-              : 'Off: a midnight game counts like any other, and shows a mark.'}
+              ? "Midnight Madness games don't count here. They still use an attempt."
+              : 'Off: Midnight Madness games count, with a mark.'}
           </span>
         </span>
       </label>

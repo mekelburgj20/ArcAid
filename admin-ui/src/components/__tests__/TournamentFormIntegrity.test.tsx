@@ -48,14 +48,14 @@ const DEFAULT_WIRE = {
 describe('TournamentForm — the midnight box (W123.2)', () => {
   it('is unticked by default and can be ticked and unticked in Open play and in Sanctioned play', () => {
     render(<Harness />);
-    const midnight = () => screen.getByRole('checkbox', { name: /Keep midnight games off the board/ }) as HTMLInputElement;
+    const midnight = () => screen.getByRole('checkbox', { name: /Deny Midnight Madness/ }) as HTMLInputElement;
     expect(midnight().checked).toBe(false);
     expect(payload()).toMatchObject({ refuse_midnight: false, integrity_mode: 'open' });
-    expect(screen.getByText(/a midnight game counts like any other/)).toBeInTheDocument();
+    expect(screen.getByText(/Off: Midnight Madness games count, with a mark/)).toBeInTheDocument();
 
     fireEvent.click(midnight());
     expect(payload()).toMatchObject({ refuse_midnight: true, integrity_mode: 'open' });
-    expect(screen.getByText(/it still uses its attempt/)).toBeInTheDocument();
+    expect(screen.getByText(/They still use an attempt/)).toBeInTheDocument();
 
     // Changing the mode leaves it alone, and it is not one of the Sanctioned rules.
     fireEvent.click(screen.getByRole('button', { name: 'Sanctioned play' }));

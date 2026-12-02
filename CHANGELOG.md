@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.301.4] - 2026-12-02 - The Midnight Madness box says "Deny Midnight Madness"
+
+### Changed
+- **The tournament form's Midnight Madness box is shorter.** It reads "Deny Midnight Madness", with "Midnight Madness games don't count here. They still use an attempt." under it when ticked and "Off: Midnight Madness games count, with a mark." when not (owner 2026-12-01). Room Admin -> Activity names the setting the same way. Text only: what the box does is unchanged.
+
 ## [2.301.3] - 2026-12-02 - Catalogue links stay put, and OPDB adds Taito's Titan
 
 ### Fixed
