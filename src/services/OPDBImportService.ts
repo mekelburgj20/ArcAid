@@ -1,4 +1,4 @@
-import { GlobalGameService, GlobalGameInput, isHomebrewRow } from './GlobalGameService.js';
+import { GlobalGameService, GlobalGameInput, isHomebrewRow, extractIpdbMachineId } from './GlobalGameService.js';
 import { SyncLogService } from './SyncLogService.js';
 import { getDatabase } from '../database/database.js';
 import { logInfo, logWarn, logError } from '../utils/logger.js';
@@ -203,10 +203,15 @@ export class OPDBImportService {
 
         // Same name and (nearly) the same year, and no OPDB id yet: most likely
         // this machine with its maker spelled another way ("Video Dens"). A
-        // fan-made table is never the real machine.
+        // fan-made table is never the real machine, and nor is a row whose
+        // IPDB number is a different one (Taito's 1983 Titan is not Gottlieb's).
         const year = input.year;
-        const twin = year == null ? undefined : possible.find(g =>
-            !g.opdb_id && !isHomebrewRow(g) && g.year != null && Math.abs(g.year - year) <= 1);
+        const ipdb = extractIpdbMachineId(input.ipdb_url);
+        const twin = year == null ? undefined : possible.find(g => {
+            const theirs = extractIpdbMachineId(g.ipdb_url);
+            return !g.opdb_id && !isHomebrewRow(g) && g.year != null && Math.abs(g.year - year) <= 1
+                && !(ipdb && theirs && ipdb !== theirs);
+        });
         const fullName = `${input.name} (${input.manufacturer}, ${year})`;
         if (twin) return { skip: true, lookalike: `${fullName} ~ ${twin.name} (${twin.manufacturer}, ${twin.year})` };
 

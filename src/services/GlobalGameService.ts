@@ -42,7 +42,7 @@ import { logInfo, logWarn, logError, logDebug } from '../utils/logger.js';
  * Accepts both "http://" and "https://" schemes.
  * Returns null if the URL is missing or unparseable.
  */
-function extractIpdbMachineId(url: string | null | undefined): string | null {
+export function extractIpdbMachineId(url: string | null | undefined): string | null {
     if (!url) return null;
     const match = url.match(/ipdb\.org\/machine\.cgi\?id=(\d+)/i);
     return match ? match[1]! : null;
@@ -1026,9 +1026,16 @@ export class GlobalGameService {
                 input.imported_from && existing.imported_from &&
                 input.imported_from !== existing.imported_from
             );
+            // Only the source that imported this row may replace (and so prune)
+            // a link list, and only one it supplies (VPS always sends all three,
+            // empty or not; the Wizard never sends rules). Every other write,
+            // to a row with no recorded source or from an input with none (a
+            // room creating a game), only adds links: replacing blanked
+            // downloads, tutorials and rules nightly (v2.301.3).
+            const ownsLinks = !!input.imported_from && input.imported_from === existing.imported_from;
 
             const appendByUrl = (existingJson: string | null, newItems?: Array<{ url?: string }>): string | null => {
-                if (!isCrossSource && !input.fill_only) {
+                if (ownsLinks && !input.fill_only && newItems !== undefined) {
                     return newItems && newItems.length > 0 ? JSON.stringify(newItems) : null;
                 }
                 const ax: Array<{ url?: string }> = existingJson ? JSON.parse(existingJson) : [];

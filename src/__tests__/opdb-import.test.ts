@@ -175,6 +175,17 @@ describe('OPDB import', () => {
         expect(log?.summary).not.toContain('Wizard');
     });
 
+    it('a different IPDB number is never a likely duplicate (Titan)', async () => {
+        await row('gottlieb', { name: 'Titan', normalized_name: 'titan', manufacturer: 'Gottlieb', year: 1982, ipdb_url: 'https://www.ipdb.org/machine.cgi?id=5330' });
+        await row('dens', { name: 'Break', normalized_name: 'break', manufacturer: 'Video Dens', year: 1986, ipdb_url: 'https://www.ipdb.org/machine.cgi?id=5569' });
+        await run(
+            entry({ opdbId: 'G1-M1', name: 'Titan', manufacturer: { name: 'Taito' }, year: 1983, ipdbId: 5651 }),
+            entry({ opdbId: 'G2-M1', name: 'Break', manufacturer: { name: 'Videodens' }, year: 1986, ipdbId: 5569 }),
+        );
+        expect(await names()).toEqual(['Break', 'Titan', 'Titan (Taito, 1983)']);
+        expect(await read('gottlieb')).toMatchObject({ opdb_id: null, ipdb_url: 'https://www.ipdb.org/machine.cgi?id=5330' });
+    });
+
     it('adds a machine whose name is taken under its maker and year, once', async () => {
         await row('sega', { name: 'Lost in Space', normalized_name: 'lost in space', manufacturer: 'Sega', year: 1998, vps_id: 'v1' });
         await row('arcade', { name: 'Defender', normalized_name: 'defender', type: 'video_game', platforms: '["mame"]' });
@@ -207,7 +218,7 @@ describe('OPDB import', () => {
 
     it('other importers still replace values and links', async () => {
         await row('a', { name: 'Plain', manufacturer: 'Bally', year: 1990, vps_id: 'v1', imported_from: 'vps', players: 2, rules_urls: '[{"url":"https://x/3"}]' });
-        await GlobalGameService.upsert({ name: 'Plain', manufacturer: 'Bally', year: 1990, vps_id: 'v1', imported_from: 'vps', players: 4 });
+        await GlobalGameService.upsert({ name: 'Plain', manufacturer: 'Bally', year: 1990, vps_id: 'v1', imported_from: 'vps', players: 4, rules_urls: [] });
         expect(await read('a')).toMatchObject({ players: 4, rules_urls: null });
     });
 });

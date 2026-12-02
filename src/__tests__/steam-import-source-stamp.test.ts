@@ -66,7 +66,7 @@ describe('C9: Steam Pinball importer is a cross-source writer', () => {
         expect(row?.imported_from).toBe('steam-pinball');
     });
 
-    it('the pre-C9 shape (no stamp) is what wiped the entries — locks the mechanism the fix relies on', async () => {
+    it('an unstamped write no longer wipes the entries (v2.301.3: only the owner replaces a list)', async () => {
         await GlobalGameService.upsert({
             name: 'Mechanism Check', type: 'pinball', platforms: ['vpx'], vps_id: 'mechchk', imported_from: 'vps',
         });
@@ -74,12 +74,12 @@ describe('C9: Steam Pinball importer is a cross-source writer', () => {
             name: 'Mechanism Check', type: 'pinball', platforms: ['vpx'], vps_id: 'mechchk', imported_from: 'wizard',
             table_download_urls: [{ format: 'wizard', url: wizardUrl }],
         });
-        // An unstamped write is treated as the owner re-syncing: supplied-wins, nothing supplied → null.
+        // Before v2.301.3 an unstamped write counted as the owner re-syncing and nulled the list.
         await GlobalGameService.upsert({ name: 'Mechanism Check', type: 'pinball', platforms: ['vpx'], vps_id: 'mechchk' });
         const db = await getDatabase();
         const row = await db.get<{ table_download_urls: string | null }>(
             'SELECT table_download_urls FROM global_games WHERE vps_id = ?', 'mechchk',
         );
-        expect(row?.table_download_urls).toBeNull();
+        expect(JSON.parse(row!.table_download_urls!)).toEqual([{ format: 'wizard', url: wizardUrl }]);
     });
 });
