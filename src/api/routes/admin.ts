@@ -1552,6 +1552,18 @@ router.post('/catalogue/merge-ipdb-duplicates', async (req, res) => {
 // pairs and the merge runs each through GlobalGameService.merge. The rules
 // live in WizardLegacyMergeService.
 
+// C23.1 (ADR 0053 decision 7): the catalogue health report, computed live and
+// read-only, with the last nightly snapshot beside it for the trend.
+router.get('/catalogue/health', async (_req, res) => {
+    try {
+        const { CatalogueHealthService } = await import('../../services/CatalogueHealthService.js');
+        res.json(await CatalogueHealthService.report());
+    } catch (error) {
+        logError('API Error (GET /api/admin/catalogue/health):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 router.get('/catalogue/old-wizard-rows', async (_req, res) => {
     try {
         const { WizardLegacyMergeService } = await import('../../services/WizardLegacyMergeService.js');

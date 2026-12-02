@@ -52,6 +52,31 @@ export function isReadmeEraWizardRow(row: {
 }
 
 /**
+ * C23.1 (ADR 0053): a README-era row that was never stamped. Some README rows
+ * carry no `imported_from` at all (37 on 2026-12-02, "X-Files (Sega 1997)"
+ * among them), so `isReadmeEraWizardRow` and Old Wizard Rows cannot see them;
+ * their `field_sources` still names the Wizard. No VPS id and no catalog-site
+ * link, as above. The health report counts them; C23.2 stamps them.
+ */
+export function isUnstampedWizardRow(row: {
+    imported_from?: string | null;
+    vps_id?: string | null;
+    external_url?: string | null;
+    field_sources?: string | null;
+}): boolean {
+    if (row.imported_from && row.imported_from.trim()) return false;
+    if (row.vps_id) return false;
+    if (typeof row.external_url === 'string' && CATALOG_SITE.test(row.external_url)) return false;
+    let sources: unknown;
+    try {
+        sources = JSON.parse(row.field_sources || '{}');
+    } catch {
+        return false;
+    }
+    return !!sources && typeof sources === 'object' && Object.values(sources as Record<string, unknown>).includes('wizard');
+}
+
+/**
  * Features that describe a FILE Legends Unchained distributes, not the game:
  * how it installs (`vpxs`, `vpxs_manual`, `wizard_auto`, `wizard_manual`),
  * what ships with it (`has_backglass`, `has_puppack`, `requires_rom`) and its
