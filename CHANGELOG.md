@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.301.5] - 2026-12-02 - A deploy no longer downloads sqlite3 from GitHub
+
+### Fixed
+- **A deploy could fail on its first try while installing sqlite3** (X6, owner 2026-12-01). sqlite3's own install step downloads a ready-built binary from GitHub's release servers, and a failed download failed the build: three deploys on 2026-12-01 (2.296.2, 2.296.3, 2.296.5) and two on 2026-08-12 needed a rerun. The Docker build's tsc stage now runs no install scripts (its packages never reach the image), and the production image and the CI test job install the binary from `vendor/sqlite3/`, the release's own file (sha256 checked against GitHub's digest). A Docker build with GitHub blocked now succeeds; the same build of the old Dockerfile failed. `src/__tests__/vendor-sqlite3.test.ts` fails when sqlite3's version changes until the folder is updated (steps in `vendor/sqlite3/README.md`). No change to the site.
+
 ## [2.301.4] - 2026-12-02 - The Midnight Madness box says "Deny Midnight Madness"
 
 ### Changed
