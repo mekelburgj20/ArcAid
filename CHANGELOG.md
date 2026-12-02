@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.301.3] - 2026-12-02 - Catalogue links stay put, and OPDB adds Taito's Titan
+
+### Fixed
+- **Download, tutorial and rules links no longer vanish from catalogue entries overnight.** An import that landed on one of the 477 entries with no recorded source treated it as its own and replaced its link lists, blanking them when it had none to give; the Wizard did the same to the tutorials and rules on entries it had imported itself. VPS put them back each night, but the Wizard runs 17 seconds after VPS, so on about 40 tables the tutorials or rules were blank all day (Tales of the Arabian Nights, Star Wars (Original, 2025), Black Belt, The X Files, Police Force), and Steam and AtGames blanked the downloads of four (Future World, Tales of the Arabian Nights, El Dorado: City of Gold, Time Machine (Zaccaria, 1983)). Now only the source that imported an entry replaces a list, and only a list it supplies (the Wizard never supplies rules); every other write only adds. A room creating a game could also blank the links of an entry its name loosely matched; it no longer can. VPS still prunes links on its own entries.
+- **OPDB no longer holds back a machine as a likely duplicate when the IPDB numbers differ.** Taito's 1983 Titan (IPDB 5651) was held as Gottlieb's 1982 Titan (5330); it is added as "Titan (Taito, 1983)".
+
+### Notes
+- Prod data alongside this release: the 195 entries with a VPS id and no recorded source are labelled VPS (VPS already treated them as its own, so it keeps pruning them), and Meteor, Break, Adventure, Electric Road and Rally are linked to the OPDB machines with the same IPDB number. A two-night replay of every import on a copy of the catalogue found no other change, and every real cabinet title still lands on the same entry.
+
 ## [2.301.2] - 2026-12-01 - Post a game you played on Nowhere
 
 ### Added
