@@ -115,6 +115,7 @@ Each line is the rule; the named rule file has the detail and the why.
 | 2026-11-30 | "Send scores to: Nowhere": a game started on it is never posted by itself and uses no Limited-attempts attempt, whatever the host's Practice mode setting | ADR 0048, `nowhere.md` |
 | 2026-12-01 | Midnight Madness: a mark by default; a tournament's own box keeps such a game off its board in either mode, its attempt stays used; `ran` false clears the clock except on Junk Yard | ADR 0050, `midnight.md` |
 | 2026-12-01 | A game played on Nowhere shows only to its player, who can post it later: Global, or a tournament while its table is open (once it is over, Global only); never to a Limited attempts or Sanctioned tournament (owner 2026-12-02) | ADR 0052, `nowhere.md` |
+| 2026-12-02 | Pinball catalogue identity is the VPS game id (else the listing source's id); names are labels; an import that cannot be placed becomes a provisional game in the review queue, usable at once | ADR 0053, `catalogue.md` (C23) |
 | ADR 0018 | Personal rooms were REJECTED; Throwdowns are room-less | `events.md` |
 | ADR 0034 | The room owner decides whether a room is listed | `rooms-tournaments.md` |
 
