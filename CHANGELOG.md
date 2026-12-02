@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.302.0] - 2026-12-02 - Catalogue health
+
+### Added
+- **Super Admin -> Global Catalogue -> Catalogue health.** One line for each way the catalogue falls short of one row per real game anchored on a source id (ADR 0053): a source id held by two rows, likely duplicates (the same game spelled two ways with the same maker and year, such as "X-Files (Sega 1997)" and "The X Files (Sega, 1997)"), rows with no recorded source, old Wizard rows (and those Old Wizard Rows cannot see yet because no source was recorded), rows no source id vouches for (split by whether a score, room game, rating, My Tables entry or pin holds them), and names held by more than one row. Each shows its count, the change since last night, and its rows with links to the game pages. Read-only: it changes nothing (C23.1).
+- **The nightly catalogue run checks it too.** After the 04:30 catalogue syncs the counts are stored (migration 236), and when one of them rose since the night before the operator alert names it (shared names excepted: different machines share names).
+
 ## [2.301.6] - 2026-12-02 - A score never lands on another machine's Global board
 
 ### Fixed

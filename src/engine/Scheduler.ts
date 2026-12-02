@@ -160,14 +160,19 @@ export class Scheduler {
         const task = cron.schedule('30 4 * * *', async () => {
             try {
                 const { CatalogueSyncService } = await import('../services/CatalogueSyncService.js');
-                if (!(await CatalogueSyncService.isEnabled())) {
+                if (await CatalogueSyncService.isEnabled()) {
+                    await CatalogueSyncService.runScheduled();
+                } else {
                     logInfo('Nightly catalogue sync skipped (CATALOGUE_AUTOSYNC_ENABLED=false).');
-                    return;
                 }
-                await CatalogueSyncService.runScheduled();
             } catch (error) {
                 logError('Nightly catalogue sync error:', error);
             }
+            // C23.1 (ADR 0053): the health report runs after the syncs, synced
+            // or not, so each night's counts describe what the imports left.
+            // `recordNightly` never throws.
+            const { CatalogueHealthService } = await import('../services/CatalogueHealthService.js');
+            await CatalogueHealthService.recordNightly();
         }, { timezone });
 
         this.tasks.set('__catalogue_sync__', task);

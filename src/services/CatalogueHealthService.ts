@@ -1,0 +1,301 @@
+import { getDatabase } from '../database/database.js';
+import { normalizeGameName } from '../utils/catalogueUtils.js';
+import { frontFormOf } from '../utils/sortFormName.js';
+import { isReadmeEraWizardRow, isUnstampedWizardRow } from '../utils/wizardLegacy.js';
+import { OpsAlertService } from './OpsAlertService.js';
+import { logError, logInfo } from '../utils/logger.js';
+
+/**
+ * C23.1 (ADR 0053 decision 7): the catalogue health report.
+ *
+ * READ-ONLY. It measures how far the catalogue is from "one row per real
+ * game, anchored on a source id": the baseline for C23 and the yardstick for
+ * each later step. Every check reads the APPROVED rows (the catalogue players
+ * see); pending proposals are their own queue.
+ *
+ * Nightly (after the catalogue syncs) `recordNightly` stores the counts in
+ * `catalogue_health_snapshots` and alerts the operator when a count that
+ * should only go down went up. `GET /api/admin/catalogue/health` computes it
+ * live and shows the last stored night beside it.
+ */
+
+export type HealthCheckKey =
+    | 'shared_ids'
+    | 'likely_duplicates'
+    | 'no_source'
+    | 'old_wizard_rows'
+    | 'old_wizard_rows_hidden'
+    | 'no_id_unused'
+    | 'no_id_used'
+    | 'shared_names';
+
+export interface HealthRow {
+    id: string;
+    name: string;
+    manufacturer: string | null;
+    year: number | null;
+    type: string;
+    imported_from: string | null;
+    vps_id: string | null;
+    opdb_id: string | null;
+    igdb_id: number | null;
+    atgames_id: number | null;
+    ra_id: number | null;
+    ipdb_url: string | null;
+}
+
+export interface HealthItem {
+    /** What the rows share, for a grouped check ("vps_id ImqfuWt4"); absent for one-row items. */
+    label?: string;
+    rows: HealthRow[];
+}
+
+export interface HealthCheck {
+    key: HealthCheckKey;
+    /** Groups for a grouped check, rows otherwise. Always the true total. */
+    count: number;
+    /** A rise in this count is news (alerts). `shared_names` is not: distinct machines share names. */
+    alerts: boolean;
+    /** At most `ITEM_CAP` of them. */
+    items: HealthItem[];
+}
+
+export interface HealthSnapshot {
+    takenAt: string;
+    counts: Partial<Record<HealthCheckKey, number>>;
+}
+
+export interface HealthReport {
+    checkedAt: string;
+    approvedRows: number;
+    checks: HealthCheck[];
+    /** The last nightly snapshot, null before the first night. */
+    previous: HealthSnapshot | null;
+}
+
+/** Items returned per check; the count is never capped. */
+export const ITEM_CAP = 200;
+/** Nightly snapshots kept. */
+const SNAPSHOT_KEEP = 120;
+
+const ID_COLUMNS = ['vps_id', 'opdb_id', 'igdb_id', 'atgames_id', 'ra_id'] as const;
+
+interface CatalogueRow extends HealthRow {
+    field_sources: string | null;
+    external_url: string | null;
+}
+
+const ROW_COLUMNS = `id, name, manufacturer, year, type, imported_from, vps_id, opdb_id, igdb_id,
+    atgames_id, ra_id, ipdb_url, field_sources, external_url`;
+
+const toHealthRow = (r: CatalogueRow): HealthRow => ({
+    id: r.id, name: r.name, manufacturer: r.manufacturer, year: r.year, type: r.type,
+    imported_from: r.imported_from, vps_id: r.vps_id, opdb_id: r.opdb_id, igdb_id: r.igdb_id,
+    atgames_id: r.atgames_id, ra_id: r.ra_id, ipdb_url: r.ipdb_url,
+});
+
+const hasSourceId = (r: CatalogueRow): boolean =>
+    ID_COLUMNS.some(c => r[c] !== null && r[c] !== undefined && String(r[c]).trim() !== '')
+    || !!(r.ipdb_url && r.ipdb_url.trim());
+
+/**
+ * The REPORT's duplicate key: the same game spelled two ways. Flagging only,
+ * never stored and never used to match an import (ADR 0053: names do not
+ * decide identity), so it may be looser than `normalizeGameName`: a sort-form
+ * name is turned to the front ("X Files, The") and an in-word hyphen is a
+ * space ("X-Files"). Maker and year must also agree.
+ */
+export function duplicateKey(r: { name: string; manufacturer: string | null; year: number | null; type: string }): string | null {
+    const maker = (r.manufacturer ?? '').trim().toLowerCase();
+    if (!maker || r.year === null || r.year === undefined) return null;
+    const name = normalizeGameName(frontFormOf(r.name) ?? r.name).replace(/-/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!name) return null;
+    return `${r.type}\u0000${name}\u0000${maker}\u0000${r.year}`;
+}
+
+function groupBy<T>(rows: T[], key: (r: T) => string | null): Map<string, T[]> {
+    const out = new Map<string, T[]>();
+    for (const r of rows) {
+        const k = key(r);
+        if (k === null) continue;
+        const list = out.get(k);
+        if (list) list.push(r); else out.set(k, [r]);
+    }
+    return out;
+}
+
+function check(key: HealthCheckKey, alerts: boolean, items: HealthItem[]): HealthCheck {
+    return { key, count: items.length, alerts, items: items.slice(0, ITEM_CAP) };
+}
+
+const byName = (a: HealthRow, b: HealthRow) => a.name.localeCompare(b.name);
+const single = (rows: CatalogueRow[]): HealthItem[] =>
+    rows.map(toHealthRow).sort(byName).map(r => ({ rows: [r] }));
+
+export class CatalogueHealthService {
+    /** Compute every check, live. */
+    static async report(): Promise<HealthReport> {
+        const db = await getDatabase();
+        const rows = await db.all<CatalogueRow[]>(
+            `SELECT ${ROW_COLUMNS} FROM global_games WHERE status = 'approved'`,
+        );
+        const used = await CatalogueHealthService.usedIds();
+
+        const checks: HealthCheck[] = [];
+
+        // 1. A source id held by two rows: the one hard rule of ADR 0053.
+        const sharedIds: HealthItem[] = [];
+        for (const col of ID_COLUMNS) {
+            for (const [value, group] of groupBy(rows, r => {
+                const v = r[col];
+                return v === null || v === undefined || String(v).trim() === '' ? null : String(v).trim();
+            })) {
+                if (group.length > 1) sharedIds.push({ label: `${col} ${value}`, rows: group.map(toHealthRow).sort(byName) });
+            }
+        }
+        checks.push(check('shared_ids', true, sharedIds));
+
+        // 2. The same game spelled two ways (same maker and year).
+        const dupes: HealthItem[] = [];
+        for (const group of groupBy(rows, duplicateKey).values()) {
+            if (group.length > 1) dupes.push({ label: group[0]!.name, rows: group.map(toHealthRow).sort(byName) });
+        }
+        dupes.sort((a, b) => a.label!.localeCompare(b.label!));
+        checks.push(check('likely_duplicates', true, dupes));
+
+        // 3. No recorded source.
+        checks.push(check('no_source', true, single(rows.filter(r => !r.imported_from || !r.imported_from.trim()))));
+
+        // 4. README-era Wizard rows (C14), and the ones Old Wizard Rows cannot see.
+        checks.push(check('old_wizard_rows', true, single(rows.filter(r => isReadmeEraWizardRow(r)))));
+        checks.push(check('old_wizard_rows_hidden', true, single(rows.filter(r => isUnstampedWizardRow(r)))));
+
+        // 5. No id from any source: nothing vouches for the row. Split by
+        //    whether anything uses it (C23.6 decides what happens to those).
+        const noId = rows.filter(r => !hasSourceId(r));
+        checks.push(check('no_id_unused', true, single(noId.filter(r => !used(r)))));
+        checks.push(check('no_id_used', true, single(noId.filter(r => used(r)))));
+
+        // 6. Names held by more than one row: what a name-only lookup cannot
+        //    resolve (C23.4). Not an alert: distinct machines share names.
+        const sharedNames: HealthItem[] = [];
+        for (const group of groupBy(rows, r => r.name.trim().toLowerCase()).values()) {
+            if (group.length > 1) sharedNames.push({ label: group[0]!.name, rows: group.map(toHealthRow).sort(byName) });
+        }
+        sharedNames.sort((a, b) => a.label!.localeCompare(b.label!));
+        checks.push(check('shared_names', false, sharedNames));
+
+        return {
+            checkedAt: new Date().toISOString(),
+            approvedRows: rows.length,
+            checks,
+            previous: await CatalogueHealthService.lastSnapshot(),
+        };
+    }
+
+    /**
+     * Whether anything holds a row: any table keyed on its id (the ones
+     * `GlobalGameService.merge` moves, less the source facts `global_game_roms`
+     * / `global_game_tables` and the reports in `game_feedback`), or a room
+     * game or score under its exact name (room rows are name-keyed).
+     */
+    private static async usedIds(): Promise<(r: CatalogueRow) => boolean> {
+        const db = await getDatabase();
+        const ids = new Set<string>();
+        const idTables = [
+            'global_scores', 'games', 'game_room_game_library', 'global_game_ratings',
+            'global_game_comments', 'room_game_tags', 'player_tables', 'global_game_pins',
+        ];
+        for (const table of idTables) {
+            const res = await db.all<Array<{ id: string }>>(
+                `SELECT DISTINCT global_game_id AS id FROM ${table} WHERE global_game_id IS NOT NULL`,
+            );
+            for (const r of res) ids.add(r.id);
+        }
+        const names = new Set<string>();
+        for (const sql of [
+            'SELECT DISTINCT LOWER(name) AS n FROM games',
+            'SELECT DISTINCT LOWER(game_name) AS n FROM score_history WHERE game_name IS NOT NULL',
+        ]) {
+            const res = await db.all<Array<{ n: string | null }>>(sql);
+            for (const r of res) if (r.n) names.add(r.n);
+        }
+        return (r: CatalogueRow) => ids.has(r.id) || names.has(r.name.toLowerCase());
+    }
+
+    static countsOf(report: HealthReport): Partial<Record<HealthCheckKey, number>> {
+        const out: Partial<Record<HealthCheckKey, number>> = {};
+        for (const c of report.checks) out[c.key] = c.count;
+        return out;
+    }
+
+    static async lastSnapshot(): Promise<HealthSnapshot | null> {
+        const db = await getDatabase();
+        const row = await db.get<{ taken_at: string; counts: string }>(
+            'SELECT taken_at, counts FROM catalogue_health_snapshots ORDER BY id DESC LIMIT 1',
+        );
+        if (!row) return null;
+        try {
+            return { takenAt: row.taken_at, counts: JSON.parse(row.counts) };
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * The checks whose count rose since `previous`, alerting checks only.
+     * Pure, so the nightly message is tested without Discord.
+     */
+    static rises(report: HealthReport, previous: HealthSnapshot | null): Array<{ key: HealthCheckKey; from: number; to: number }> {
+        if (!previous) return [];
+        const out: Array<{ key: HealthCheckKey; from: number; to: number }> = [];
+        for (const c of report.checks) {
+            const from = previous.counts[c.key];
+            if (c.alerts && typeof from === 'number' && c.count > from) out.push({ key: c.key, from, to: c.count });
+        }
+        return out;
+    }
+
+    /**
+     * The nightly pass: compute, alert on a rise against the last night,
+     * store. Never throws (a report must not break the cron that runs it).
+     */
+    static async recordNightly(): Promise<void> {
+        try {
+            const report = await CatalogueHealthService.report();
+            const rises = CatalogueHealthService.rises(report, report.previous);
+            const db = await getDatabase();
+            await db.run(
+                'INSERT INTO catalogue_health_snapshots (counts) VALUES (?)',
+                JSON.stringify(CatalogueHealthService.countsOf(report)),
+            );
+            await db.run(
+                `DELETE FROM catalogue_health_snapshots WHERE id NOT IN (
+                    SELECT id FROM catalogue_health_snapshots ORDER BY id DESC LIMIT ?)`,
+                SNAPSHOT_KEEP,
+            );
+            logInfo(`Catalogue health: ${report.checks.map(c => `${c.key}=${c.count}`).join(', ')}.`);
+            if (rises.length > 0) {
+                await OpsAlertService.sendOperatorAlert(
+                    'Catalogue health got worse overnight:\n' +
+                    rises.map(r => `- ${HEALTH_LABELS[r.key]}: ${r.from} -> ${r.to}`).join('\n') +
+                    '\nSuper Admin -> Global Catalogue -> Catalogue health.',
+                );
+            }
+        } catch (error) {
+            logError('Catalogue health nightly pass failed (non-fatal):', error);
+        }
+    }
+}
+
+/** Plain names for the alert; the page carries its own longer wording. */
+export const HEALTH_LABELS: Record<HealthCheckKey, string> = {
+    shared_ids: 'A source id on more than one row',
+    likely_duplicates: 'Likely duplicates',
+    no_source: 'Rows with no source',
+    old_wizard_rows: 'Old Wizard rows',
+    old_wizard_rows_hidden: 'Old Wizard rows Old Wizard Rows cannot see',
+    no_id_unused: 'No source id, nothing uses it',
+    no_id_used: 'No source id, in use',
+    shared_names: 'Names held by more than one row',
+};

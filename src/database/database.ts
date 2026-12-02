@@ -4023,6 +4023,19 @@ async function doInitDatabase(): Promise<Database> {
                     ON witness_private_plays(canonical_user_id, created_ts);
             `);
         } },
+        // C23.1 (ADR 0053): one row per nightly catalogue health report, the
+        // counts as JSON keyed by check (`CatalogueHealthService`). The next
+        // night compares against the newest and alerts on a rise; the newest
+        // 120 are kept. No FKs: counts, not rows.
+        { name: '236_catalogue_health_snapshots', handler: async (db) => {
+            await db.exec(`
+                CREATE TABLE IF NOT EXISTS catalogue_health_snapshots (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    taken_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    counts TEXT NOT NULL
+                );
+            `);
+        } },
     ];
 
     for (const migration of migrations) {

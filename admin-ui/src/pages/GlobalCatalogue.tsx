@@ -7,6 +7,7 @@ import DataTable from '../components/DataTable';
 import RAGameSearch from '../components/RAGameSearch';
 import RenameCatalogueGameModal from '../components/RenameCatalogueGameModal';
 import OldWizardRowsCard from '../components/OldWizardRowsCard';
+import CatalogueHealthCard from '../components/CatalogueHealthCard';
 import { Search, RefreshCw, ChevronDown, ChevronUp, Check, X, Trash2, ExternalLink, GitMerge, AlertTriangle, Layers, Flag, Pencil } from 'lucide-react';
 import { parseServerDate } from '../lib/format';
 
@@ -840,6 +841,9 @@ export default function GlobalCatalogue() {
           </div>
         )}
       </NeonCard>
+
+      {/* C23.1 (ADR 0053) — how far the catalogue is from one row per real game */}
+      <CatalogueHealthCard />
 
       {/* C14 (v2.257.0) — fold the README-era Wizard rows into their VPS games */}
       <OldWizardRowsCard />
