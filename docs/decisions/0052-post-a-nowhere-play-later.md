@@ -1,7 +1,7 @@
 ---
 status: accepted
 date: 2026-12-01
-deciders: owner (asked for it 2026-12-01, after the first game on Nowhere); decision 4's Sanctioned half follows earlier owner rulings
+deciders: owner (asked for it 2026-12-01, after the first game on Nowhere); decision 4 (no Limited attempts or Sanctioned tournament) confirmed by the owner 2026-12-02, after trying it
 supersedes: decision 3 of ADR 0048 (nothing about the play is kept), for finished games only
 superseded-by:
 ---

@@ -114,7 +114,7 @@ Each line is the rule; the named rule file has the detail and the why.
 | 2026-11-28 | Cabinet Witness semver: unreleased work rides one next version, iterations are build numbers; since 2026-11-30 test builds go through Test builds, and Everyone gets only the approved build | ADR 0047, ADR 0049, `witness.md` |
 | 2026-11-30 | "Send scores to: Nowhere": a game started on it is never posted by itself and uses no Limited-attempts attempt, whatever the host's Practice mode setting | ADR 0048, `nowhere.md` |
 | 2026-12-01 | Midnight Madness: a mark by default; a tournament's own box keeps such a game off its board in either mode, its attempt stays used; `ran` false clears the clock except on Junk Yard | ADR 0050, `midnight.md` |
-| 2026-12-01 | A game played on Nowhere shows only to its player, who can post it later: Global, or a tournament while its table is open (once it is over, Global only) | ADR 0052, `nowhere.md` |
+| 2026-12-01 | A game played on Nowhere shows only to its player, who can post it later: Global, or a tournament while its table is open (once it is over, Global only); never to a Limited attempts or Sanctioned tournament (owner 2026-12-02) | ADR 0052, `nowhere.md` |
 | ADR 0018 | Personal rooms were REJECTED; Throwdowns are room-less | `events.md` |
 | ADR 0034 | The room owner decides whether a room is listed | `rooms-tournaments.md` |
 
