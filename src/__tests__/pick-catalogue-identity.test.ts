@@ -269,6 +269,44 @@ describe('every reader uses the same row', () => {
         expect(saved?.globalGameId).toBe('override');
     });
 
+    // B37 (ADR 0053): the last step of the Global lookup took `LIMIT 1` of a
+    // name, so a score could land on another machine's Global board.
+    it('a name two rows hold, with nothing to tell them apart, files no Global copy', async () => {
+        await turtles();
+        const db = await getDatabase();
+        const { roomId, tournamentId } = await tournament(null);
+        await unlinked(roomId, tournamentId, TMNT, 'ACTIVE');
+
+        const saved = await fanOut(roomId, TMNT, { catalogueTournamentId: tournamentId });
+
+        expect(saved).toBeNull();
+        expect((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM global_scores'))?.n).toBe(0);
+    });
+
+    it('a name only one row holds still reaches Global with no link', async () => {
+        await row('domino-g', 'Domino', 'Gottlieb', 1968, ['vpx']);
+        await row('other', 'Black Gold', 'Williams', 1975, ['vpx']);
+        const { roomId } = await tournament(null);
+
+        const saved = await fanOut(roomId, 'Domino', {});
+
+        expect(saved?.globalGameId).toBe('domino-g');
+    });
+
+    it('the room library still decides a name two rows hold', async () => {
+        await turtles();
+        const db = await getDatabase();
+        const { roomId } = await tournament(null);
+        await db.run(
+            'INSERT INTO game_room_game_library (game_room_id, game_name, global_game_id) VALUES (?, ?, ?)',
+            roomId, TMNT, 'stern',
+        );
+
+        const saved = await fanOut(roomId, TMNT, {});
+
+        expect(saved?.globalGameId).toBe('stern');
+    });
+
     it('the card shows the linked row\'s art and game info', async () => {
         await turtles();
         const { roomId, tournamentId } = await tournament(ATGAMES_ONLY);

@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.301.6] - 2026-12-02 - A score never lands on another machine's Global board
+
+### Fixed
+- **A room score could land on the wrong machine's Global Scoreboard board.** When a room's game was not linked to a catalogue row, the Global copy took the first catalogue row with that name, and 201 names are held by more than one row (Domino is Gottlieb's 1968 machine and Williams' 1952 one). The Global copy now uses a name only when exactly one catalogue row holds it; otherwise the score stays on its room board and is not copied to Global, and the server log says why. A game linked to its catalogue row (every pick since 2.296.6, every pin) or named in the room's library is unaffected (B37, ADR 0053).
+
 ## [2.301.5] - 2026-12-02 - A deploy no longer downloads sqlite3 from GitHub
 
 ### Fixed

@@ -329,7 +329,8 @@ export class GlobalScoreService {
      * Resolution order for global_game_id:
      *   1. Explicit `gameId` argument → games.global_game_id
      *   2. game_room_game_library row matching (roomId, gameName)
-     *   3. global_games row matching (LOWER(name)) with status='approved'
+     *   3. the ONE approved global_games row of that name (B37, ADR 0053):
+     *      when two or more rows hold the name, nothing is guessed
      *
      * Silently skips (returns null) if:
      *   - The room has GLOBAL_SCOREBOARD_ENABLED = 'false'
@@ -477,27 +478,24 @@ export class GlobalScoreService {
             }
 
             if (!globalGameId) {
-                // Catalogue (approved entries)
-                const row = await db.get(
-                    `SELECT id AS global_game_id, name FROM global_games
-                     WHERE LOWER(name) = LOWER(?) AND status = 'approved' LIMIT 1`,
+                // The catalogue by name, only when exactly one approved row
+                // holds it (B37, ADR 0053). Names are not unique (Domino is
+                // Gottlieb's 1968 machine and Williams' 1952 one); the old
+                // `LIMIT 1` filed the score on whichever row SQLite returned
+                // first, i.e. possibly another machine's Global board.
+                const rows = await db.all<Array<{ id: string; name: string }>>(
+                    `SELECT id, name FROM global_games
+                     WHERE LOWER(name) = LOWER(?) AND status = 'approved' LIMIT 2`,
                     opts.gameName
                 );
-                if (row?.global_game_id) {
-                    globalGameId = row.global_game_id;
-                    globalGameName = row.name;
-                }
-            }
-
-            if (!globalGameId) {
-                // Direct lookup in global_games catalogue by name
-                const row = await db.get(
-                    `SELECT id, name FROM global_games WHERE LOWER(name) = LOWER(?) AND status = 'approved' LIMIT 1`,
-                    opts.gameName
-                );
-                if (row) {
-                    globalGameId = row.id;
-                    globalGameName = row.name;
+                if (rows.length === 1) {
+                    globalGameId = rows[0]!.id;
+                    globalGameName = rows[0]!.name;
+                } else if (rows.length > 1) {
+                    logWarn(
+                        `Global fan-out skipped: "${opts.gameName}" (room ${opts.gameRoomId}) names more than one catalogue row ` +
+                        'and the game is not linked to one, so its Global board cannot be known (B37, ADR 0053).',
+                    );
                 }
             }
 
