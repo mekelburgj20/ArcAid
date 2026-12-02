@@ -80,3 +80,4 @@ You do **not** need an ADR for routine bug fixes, code style preferences, or any
 | 0047 | [Cabinet Witness versions: unreleased work rides one next version, builds tell iterations apart](0047-cabinet-versions-one-minor-per-release.md) | accepted (cabinet 1.2.0) | 2026-11-28 |
 | 0048 | ["Send scores to: Nowhere" is judged by when the game started](0048-send-scores-nowhere.md) | accepted (built v2.297.0) | 2026-11-30 |
 | 0049 | [Cabinet test builds go through the update channel: a release is a version and a build](0049-cabinet-test-builds-by-version-and-build.md) | accepted (server v2.298.0, cabinet 1.4.0); amends 0040 and 0047 | 2026-11-30 |
+| 0050 | [Midnight Madness: one rule, a mark by default, and a tournament box that keeps the game off the board](0050-midnight-madness-flag-or-refuse.md) | accepted (v2.299.5, v2.300.0) | 2026-12-01 |

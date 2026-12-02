@@ -49,6 +49,8 @@ type IntegrityResponse = {
     verdicts: Record<string, { verdict: 'pass' | 'flagged'; reasons: string[] }>;
     /** v2.167.0 (ADR 0029) — attempts per player per table; null / absent = unlimited. */
     maxAttempts?: number | null;
+    /** W123.2 (ADR 0050) — midnight games are kept off this board, in either mode. Absent on an older server. */
+    refuseMidnight?: boolean;
 };
 
 /** One row of `GET .../admin/tournaments/:id/attempts` (`AttemptAdminRow` in `AttemptService.ts`). */
@@ -468,6 +470,19 @@ const OUTCOME_LABEL: Record<string, string> = {
     attempt_refused: 'held out (attempts)',
 };
 
+/**
+ * W123.2 - `not_sanctioned` is also what a tournament's midnight box answers,
+ * in either mode. Sanctioned play held a score out only in that mode and only
+ * on a flagged verdict; otherwise it was the box.
+ */
+function outcomeLabel(row: EvidenceRow): string {
+    if (row.outcome === 'not_sanctioned' && isMidnightBy(row.midnightResult)
+        && !(row.integrityMode === 'sanctioned' && row.verdict === 'flagged')) {
+        return 'held out (midnight)';
+    }
+    return OUTCOME_LABEL[row.outcome] ?? row.outcome;
+}
+
 const CHECK_TONE: Record<RuleCheck['status'], string> = {
     pass: 'text-emerald-400',
     fail: 'text-amber-400',
@@ -636,6 +651,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
     const [romDrafts, setRomDrafts] = useState<Record<string, string>>({});
     const [expanded, setExpanded] = useState<number | null>(null);
     const [maxAttempts, setMaxAttempts] = useState<number | null>(null);
+    const [refuseMidnight, setRefuseMidnight] = useState(false);
 
     const base = `/rooms/${roomId}/tournaments/${tournament.id}`;
 
@@ -653,6 +669,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                 setMode(normalizeIntegrityMode(integrity.mode));
                 setGames(integrity.games);
                 setMaxAttempts(typeof integrity.maxAttempts === 'number' && integrity.maxAttempts >= 1 ? integrity.maxAttempts : null);
+                setRefuseMidnight(integrity.refuseMidnight === true);
                 setRomDrafts(Object.fromEntries(integrity.games.map(g => [g.gameId, g.requiredRom ?? ''])));
                 setEvidence(ev.evidence ?? []);
                 // One table list per catalogue game, shared by games that resolve
@@ -706,8 +723,13 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                             {' — '}
                             {mode === 'sanctioned'
                                 ? 'a Castcade score that fails a rule is held out of this tournament and lands on the player\'s Global Scoreboard. Change the mode and rules on Edit.'
-                                : 'every score lands on the board; what Castcade measured is shown as a badge. Change the mode and rules on Edit.'}
+                                : `${refuseMidnight ? 'every score except a midnight game' : 'every score'} lands on the board; what Castcade measured is shown as a badge. Change the mode and rules on Edit.`}
                         </p>
+                        {refuseMidnight && (
+                            <p className="text-xs text-muted mt-1" data-testid="integrity-refuse-midnight">
+                                Midnight games are kept off this board. Change that on Edit.
+                            </p>
+                        )}
                     </div>
                     <NeonButton variant="ghost" onClick={onClose} className="text-xs px-3 py-1">Close</NeonButton>
                 </div>
@@ -873,7 +895,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                                 </ul>
                                                             )}
                                                         </td>
-                                                        <td className="py-1.5 pr-2 text-muted whitespace-nowrap">{OUTCOME_LABEL[row.outcome] ?? row.outcome}</td>
+                                                        <td className="py-1.5 pr-2 text-muted whitespace-nowrap">{outcomeLabel(row)}</td>
                                                         <td className="py-1.5 text-right">
                                                             <button type="button" onClick={() => setExpanded(open ? null : row.id)}
                                                                 aria-label={open ? 'Hide details' : 'Show details'} aria-expanded={open}

@@ -232,14 +232,22 @@ export class WitnessPlayMoveService {
                 );
                 for (const r of rows) names.set(r.id, { t: r.name, r: r.room });
             }
+            // W123.2 (ADR 0050) - a board that keeps midnight games off would refuse it on landing.
+            const taking: typeof m.targets = [];
+            let refused: string | null = null;
+            for (const t of m.targets) {
+                const why = await VpxScoreIngestService.midnightRefusal(input, t);
+                if (why) refused = why;
+                else taking.push(t);
+            }
             return {
-                counts: m.targets.map(t => ({
+                counts: taking.map(t => ({
                     gameName: t.name,
                     tournamentName: t.tournament_id ? names.get(t.tournament_id)?.t ?? null : null,
                     roomName: t.tournament_id ? names.get(t.tournament_id)?.r ?? null : null,
                 })),
-                global: false,
-                reason: null,
+                global: taking.length === 0 && m.routing.globalFallback,
+                reason: taking.length === 0 ? refused : null,
                 locked: m.targets.some(t => isSelfCorrectionLocked(t)),
             };
         }

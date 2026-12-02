@@ -351,6 +351,8 @@ export type TournamentIntegrity = {
     tournamentId: string;
     mode: IntegrityMode;
     rules: SanctionedRules;
+    /** W123.2 (ADR 0050) — midnight games are kept off this tournament's board, in either mode. */
+    refuseMidnight: boolean;
     games: Array<{
         gameId: string; name: string; status: string;
         /**
@@ -774,9 +776,9 @@ export class WitnessEvidenceService {
         const db = await getDatabase();
         const t = await db.get<{
             id: string; integrity_mode: string | null; sanctioned_rules: string | null; max_attempts: number | null;
-            require_attempt_start: number | null; practice_games: number | null;
+            require_attempt_start: number | null; practice_games: number | null; refuse_midnight: number | null;
         }>(
-            'SELECT id, integrity_mode, sanctioned_rules, max_attempts, require_attempt_start, practice_games FROM tournaments WHERE id = ?', tournamentId,
+            'SELECT id, integrity_mode, sanctioned_rules, max_attempts, require_attempt_start, practice_games, refuse_midnight FROM tournaments WHERE id = ?', tournamentId,
         );
         if (!t) return null;
         const games = await db.all<Array<{
@@ -802,6 +804,7 @@ export class WitnessEvidenceService {
             practiceGames: maxAttempts != null ? normalizePracticeGames(t.practice_games) : null,
             mode: normalizeIntegrityMode(t.integrity_mode),
             rules: normalizeSanctionedRules(t.sanctioned_rules),
+            refuseMidnight: t.refuse_midnight === 1,
             games: games.map(g => ({
                 gameId: g.id, name: g.name, status: g.status, globalGameId: g.global_game_id,
                 requiredVpsTableId: g.required_vps_table_id, requiredRom: g.required_rom, requiredFingerprint: g.required_fingerprint,
