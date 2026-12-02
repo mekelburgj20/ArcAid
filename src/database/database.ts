@@ -3977,6 +3977,20 @@ async function doInitDatabase(): Promise<Database> {
             const { witnessReleaseBuilds } = await import('./migrations/witnessReleaseBuilds.js');
             await witnessReleaseBuilds(db);
         } },
+        // W123.1 (castcade §25) - Midnight Madness on the evidence trail.
+        // `utc_offset` = the device's minutes EAST of UTC, `midnight` = JSON of
+        // what it knows about the mode,
+        // `device_started_ts` = the game's start on the DEVICE'S own clock, as it
+        // sent it (its end is `played_at`), `midnight_result` = the rule's answer
+        // (src/utils/midnightRule.ts; NULL = not one of its titles). A badge: no
+        // rank reads it. No backfill: older rows never carried the data.
+        { name: '233_witness_evidence_midnight', handler: async (db) => {
+            const cols = new Set((await db.all<Array<{ name: string }>>('PRAGMA table_info(witness_evidence)')).map(c => c.name));
+            if (!cols.has('utc_offset')) await db.exec('ALTER TABLE witness_evidence ADD COLUMN utc_offset INTEGER');
+            if (!cols.has('midnight')) await db.exec('ALTER TABLE witness_evidence ADD COLUMN midnight TEXT');
+            if (!cols.has('device_started_ts')) await db.exec('ALTER TABLE witness_evidence ADD COLUMN device_started_ts INTEGER');
+            if (!cols.has('midnight_result')) await db.exec('ALTER TABLE witness_evidence ADD COLUMN midnight_result TEXT');
+        } },
     ];
 
     for (const migration of migrations) {

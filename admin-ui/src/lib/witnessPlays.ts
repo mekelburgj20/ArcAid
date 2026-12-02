@@ -26,6 +26,8 @@ export type RecentPlay = {
     /** v2.191.0 (W53) - true = quit before game over; null/absent = unknown. A badge only. */
     quit?: boolean | null;
     quitBall?: number | null;
+    /** W123 - a midnight game, and how it is known; null/absent otherwise. A badge only. */
+    midnight?: 'counted' | 'clock' | null;
     /** W72 - the signer when the launcher's own record of the play verified ("lu-scoreserver"); null/absent otherwise. */
     signedBy?: string | null;
     /** W72 - the launcher's signed record covered a different game of this sitting (no badge; it still counted). */

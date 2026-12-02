@@ -1442,7 +1442,8 @@ router.get('/witness/score', witnessIngestLimiter, async (req, res) => {
             // adjustments, the builds, later the playfield fingerprint. Every
             // param is optional and a malformed one is dropped, never a 400:
             // the score is the record, the evidence is about it. A cabinet
-            // sends none of them.
+            // sends none of them, except W123's `utc_offset` and `midnight`, which
+            // are kept even when they are all that came.
             evidence: parseWitnessEvidence(req.query as Record<string, unknown>),
             // v2.166.0 — `play_device=vr_headset` from the companion when the
             // game ran in a headset (Castcade 0.2.10). Anything else reads as

@@ -1,5 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { logError, logInfo, logWarn } from '../utils/logger.js';
+import { isMidnightGame } from '../utils/midnightRule.js';
+import { integrityEvidenceOf } from '../utils/sanctionedRules.js';
 import { isSelfCorrectionLocked } from '../utils/scoreCorrectionPolicy.js';
 import { ActivityLogService } from './ActivityLogService.js';
 import type { DbRow } from './WitnessEvidenceService.js';
@@ -168,7 +170,13 @@ export class WitnessPlayMoveService {
         }
         const { rowToEvidence } = await import('./WitnessEvidenceService.js');
         const parsed = play.rows.map(r => rowToEvidence(r));
-        const withEvidence = parsed.find(p => p.evidence);
+        // W123 - a row can hold midnight facts alone: the integrity evidence comes
+        // from the row that has it, the midnight facts from the row that flagged
+        // the play (else any that has them), so a move loses neither.
+        const integrityRow = parsed.find(p => integrityEvidenceOf(p.evidence));
+        const midnightRow = parsed.find(p => isMidnightGame(p.midnightResult))
+            ?? parsed.find(p => p.evidence?.midnight || p.evidence?.utcOffset != null);
+        const baseEvidence = (integrityRow ?? midnightRow)?.evidence ?? null;
         const withQuit = parsed.find(p => p.quit != null);
         const withBalls = parsed.find(p => p.ballPoints && p.ballPoints.length > 0);
         const endedTs = sqliteSeconds(first.played_at);
@@ -189,10 +197,16 @@ export class WitnessPlayMoveService {
             rom: first.rom,
             score: first.score,
             startedTs: obs?.launch_ts ?? endedTs,
+            // W123 - the midnight rule reads only what the device itself sent.
+            deviceStartedTs: (midnightRow ?? parsed.find(p => p.deviceStartedTs != null))?.deviceStartedTs ?? null,
             endedTs,
             target,
             deviceId,
-            evidence: withEvidence?.evidence ?? null,
+            evidence: baseEvidence && {
+                ...baseEvidence,
+                utcOffset: midnightRow?.evidence?.utcOffset ?? null,
+                midnight: midnightRow?.evidence?.midnight ?? null,
+            },
             ballPoints: withBalls?.ballPoints ?? null,
             quit: withQuit ? { quit: withQuit.quit === true, quitBall: withQuit.quitBall } : null,
             attribution: null,

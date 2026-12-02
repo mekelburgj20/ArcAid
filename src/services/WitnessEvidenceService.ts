@@ -4,6 +4,10 @@ import {
     normalizeIntegrityMode, normalizeSanctionedRules, parseEngineEvidence, parseScorePlausibility,
     type GameRequirements, type IntegrityMode, type SanctionedRules, type Verdict, type WitnessEvidence,
 } from '../utils/sanctionedRules.js';
+import {
+    isMidnightGame, normalizeMidnightResult, parseMidnightEvidence, parseUtcOffset,
+    type MidnightGameResult, type MidnightResult,
+} from '../utils/midnightRule.js';
 
 /**
  * Integrity mode — storage and the runner's view (v2.165.0, ADR 0027).
@@ -47,6 +51,10 @@ export type EvidenceRecordInput = {
     /** SQLite UTC datetime of the play's end. */
     playedAt: string;
     evidence: WitnessEvidence | null;
+    /** W123 — the game's start on the DEVICE'S own clock, as it sent it (its end is `playedAt`). */
+    deviceStartedTs?: number | null;
+    /** W123 — the midnight rule's answer; null = not one of its titles. */
+    midnightResult?: MidnightResult | null;
     /** v2.180.0 (W48) — the launcher's per-ball points for the game, raw (cabinet 1.0.6+); null when not sent. */
     ballPoints?: number[] | null;
     /** v2.189.0 (W49) — quit before game over; null = the companion could not tell. */
@@ -92,6 +100,10 @@ export type EvidenceRow = {
     score: number;
     playedAt: string;
     evidence: WitnessEvidence | null;
+    /** W123 — the midnight rule's answer; null = not one of its titles, or a score from before it. */
+    midnightResult: MidnightResult | null;
+    /** W123 — the game's start on the device's own clock (epoch seconds), as it sent it. */
+    deviceStartedTs: number | null;
     /** v2.180.0 (W48) — the launcher's per-ball points, raw; null when the device sent none. */
     ballPoints: number[] | null;
     /** v2.189.0 (W49) — true = quit before game over, false = reached it, null = unknown. */
@@ -137,6 +149,8 @@ export type RecentPlay = {
     quit: boolean | null;
     /** The ball in play when they quit, when the machine reported it. */
     quitBall: number | null;
+    /** W123 - a midnight game, and how it is known (the machine counted the mode, or the clock). A badge only. */
+    midnight: MidnightGameResult | null;
     /** W72 — the key source when the launcher's signed record verified for this play (`lu-scoreserver`); null otherwise. A badge only. */
     signedBy: string | null;
     /** W72 — the launcher's signed record covered a DIFFERENT game of this sitting (no badge; the play still counted). */
@@ -201,7 +215,7 @@ type PlayFoldRow = {
     game_name: string | null; round_no: number | null; tournament_name: string | null;
     room_name: string | null; room_slug: string | null;
     global_score_id: string | null; global_game_id: string | null;
-    quit: number | null; quit_ball: number | null;
+    quit: number | null; quit_ball: number | null; midnight_result: string | null;
     signature_ok: number | null; signed_by: string | null; signature_reason: string | null;
     id: number; moved_to_move_id: number | null; moved_from_move_id: number | null;
 };
@@ -209,7 +223,7 @@ type PlayFoldRow = {
 const PLAY_FOLD_COLUMNS = `e.id, e.device_id, e.outcome, e.reasons, e.table_name, e.score, e.played_at,
                     g.name AS game_name, g.round_no, t.name AS tournament_name,
                     gr.name AS room_name, gr.slug AS room_slug,
-                    e.global_score_id, gs.global_game_id, e.quit, e.quit_ball,
+                    e.global_score_id, gs.global_game_id, e.quit, e.quit_ball, e.midnight_result,
                     e.signature_ok, e.signed_by, e.signature_reason,
                     e.moved_to_move_id, e.moved_from_move_id`;
 
@@ -240,7 +254,7 @@ async function foldPlays<R extends PlayFoldRow, P extends RecentPlay>(
         let play = plays.get(key);
         if (!play) {
             if (plays.size >= cap) continue;
-            play = onNew({ key, playedAt: r.played_at, tableName: r.table_name, score: r.score, deviceId: r.device_id, quit: null, quitBall: null, signedBy: null, signedOtherGame: false, destinations: [], playId: r.id, moved: null }, r);
+            play = onNew({ key, playedAt: r.played_at, tableName: r.table_name, score: r.score, deviceId: r.device_id, quit: null, quitBall: null, midnight: null, signedBy: null, signedOtherGame: false, destinations: [], playId: r.id, moved: null }, r);
             plays.set(key, play);
         }
         // W131.4 - a play moved away is no longer this player's: one "moved" line
@@ -263,6 +277,9 @@ async function foldPlays<R extends PlayFoldRow, P extends RecentPlay>(
         // One play, one fact: any of its rows saying it quit marks the play.
         if (r.quit === 1) { play.quit = true; if (typeof r.quit_ball === 'number') play.quitBall = r.quit_ball; }
         else if (r.quit === 0 && play.quit == null) play.quit = false;
+        // W123 - the same, and what the machine counted outranks the clock.
+        const midnight = normalizeMidnightResult(r.midnight_result);
+        if (isMidnightGame(midnight) && play.midnight !== 'counted') play.midnight = midnight;
         const reasons = parseJson<string[]>(r.reasons, []);
         const board = {
             tournamentName: r.tournament_name, roundNo: r.round_no, roomName: r.room_name,
@@ -367,6 +384,11 @@ export type DbRow = {
     engine: string | null;
     /** v2.170.0 (migration 189, W41) — flag only, never read by a rule. */
     score_plausibility: string | null;
+    /** W123 (migration 233) — minutes east of UTC; JSON of the known parts; the device's own start; the rule's answer. */
+    utc_offset?: number | null;
+    midnight?: string | null;
+    device_started_ts?: number | null;
+    midnight_result?: string | null;
     /** v2.180.0 (migration 195, W48) — JSON array of the launcher's per-ball points. */
     ball_points: string | null;
     /** v2.189.0 (migration 196, W49) — NULL unknown, 0 reached game over, 1 quit. */
@@ -387,6 +409,9 @@ function parseJson<T>(s: string | null, fallback: T): T {
 export function rowToEvidence(r: DbRow): EvidenceRow {
     const hasEvidence = r.vps_game || r.vps_table || r.table_sha256 || r.fingerprint || r.ini || r.adjustments || r.build || r.engine;
     // score_plausibility is deliberately not in hasEvidence: it never makes a score "evidenced" (W41).
+    // Neither do W123's midnight facts, but they come back even when they are alone (`midnightOnly`).
+    const utcOffset = parseUtcOffset(r.utc_offset);
+    const midnight = parseMidnightEvidence(parseJson<unknown>(r.midnight ?? null, null));
     return {
         id: r.id,
         deviceId: r.device_id,
@@ -406,7 +431,7 @@ export function rowToEvidence(r: DbRow): EvidenceRow {
         rom: r.rom,
         score: r.score,
         playedAt: r.played_at,
-        evidence: hasEvidence ? {
+        evidence: hasEvidence || utcOffset != null || midnight ? {
             vpsGame: r.vps_game, vpsTable: r.vps_table, tableSha256: r.table_sha256, tableSaveRev: r.table_save_rev,
             fingerprint: r.fingerprint,
             ini: parseJson(r.ini, null), adjustments: parseJson(r.adjustments, null), build: parseJson(r.build, null),
@@ -414,7 +439,10 @@ export function rowToEvidence(r: DbRow): EvidenceRow {
             // on VPX's 0–100 scale and the parser normalizes it (W40 / castcade F10).
             engine: parseEngineEvidence(parseJson(r.engine, null)),
             scorePlausibility: parseScorePlausibility(parseJson(r.score_plausibility, null)),
+            utcOffset, midnight, midnightOnly: !hasEvidence,
         } : null,
+        midnightResult: normalizeMidnightResult(r.midnight_result),
+        deviceStartedTs: r.device_started_ts ?? null,
         // Not part of hasEvidence: per-ball points never make a score "evidenced" (a cabinet sends them).
         ballPoints: parseJson<number[] | null>(r.ball_points, null),
         quit: r.quit === 1 ? true : r.quit === 0 ? false : null,
@@ -439,9 +467,10 @@ export class WitnessEvidenceService {
                 table_name, rom, score, played_at,
                 vps_game, vps_table, table_sha256, table_save_rev, fingerprint, ini, adjustments, build, engine,
                 score_plausibility, ball_points, quit, quit_ball,
+                utc_offset, midnight, device_started_ts, midnight_result,
                 signature_ok, signed_by, signature_reason,
                 attribution, play_session_id, moved_from_move_id
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             input.deviceId, input.canonicalUserId, input.outcome,
             input.gameId ?? null, input.tournamentId ?? null, input.gameRoomId ?? null,
             input.scoreHistoryId ?? null, input.globalScoreId ?? null,
@@ -460,6 +489,10 @@ export class WitnessEvidenceService {
             input.ballPoints && input.ballPoints.length > 0 ? JSON.stringify(input.ballPoints) : null,
             input.quit ? (input.quit.quit ? 1 : 0) : null,
             input.quit?.quit ? input.quit.quitBall : null,
+            e?.utcOffset ?? null,
+            e?.midnight ? JSON.stringify(e.midnight) : null,
+            typeof input.deviceStartedTs === 'number' && Number.isFinite(input.deviceStartedTs) ? Math.floor(input.deviceStartedTs) : null,
+            input.midnightResult ?? null,
             input.signature ? input.signature.ok : null,
             input.signature?.signedBy ?? null,
             input.signature?.ok === 0 && input.signature.reason ? input.signature.reason.slice(0, 500) : null,
@@ -665,6 +698,31 @@ export class WitnessEvidenceService {
         );
         const out: Record<string, { ball: number | null }> = {};
         for (const r of rows) out[String(r.score_history_id)] = { ball: r.quit_ball ?? null };
+        return out;
+    }
+
+    /**
+     * Midnight Madness badges (W123): `score_history.id` -> how it is known, for
+     * the scores of one tournament that were midnight games. Its own map for the
+     * quit map's reason: a cabinet never gets a verdict. It is not the `flagged`
+     * verdict: no rank reads it, `witness_flag_mode` included. What the machine
+     * counted outranks the clock when a score has more than one row.
+     */
+    static async midnightMap(tournamentId: string): Promise<Record<string, { by: MidnightGameResult }>> {
+        const db = await getDatabase();
+        const rows = await db.all<Array<{ score_history_id: number; midnight_result: string }>>(
+            `SELECT score_history_id, midnight_result
+               FROM witness_evidence
+              WHERE tournament_id = ? AND score_history_id IS NOT NULL AND midnight_result IS NOT NULL
+              ORDER BY id ASC`,
+            tournamentId,
+        );
+        const out: Record<string, { by: MidnightGameResult }> = {};
+        for (const r of rows) {
+            const by = normalizeMidnightResult(r.midnight_result);
+            const id = String(r.score_history_id);
+            if (isMidnightGame(by) && out[id]?.by !== 'counted') out[id] = { by };
+        }
         return out;
     }
 

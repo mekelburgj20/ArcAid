@@ -10,11 +10,12 @@ import SubmissionSheet from '../components/SubmissionSheet';
 import ShareButton from '../components/ShareButton';
 import PlayerNameLink from '../components/PlayerNameLink';
 import ProvenanceTags from '../components/ProvenanceTags';
-import IntegrityChip, { QuitChip, SignedChip } from '../components/IntegrityChip';
+import IntegrityChip, { MidnightChip, QuitChip, SignedChip } from '../components/IntegrityChip';
 import {
   integrityChipFor, quitLabelFor, signedLabelFor,
   type IntegrityVerdictMap, type QuitMap, type QuitLabelSpec, type SignedMap, type SignedLabelSpec,
 } from '../lib/integrityBadge';
+import { midnightLabelFor, type MidnightLabelSpec, type MidnightMap } from '../lib/midnight';
 import { getEngineCategoryLabel, getEngineDisplay } from '../lib/scoreProvenance';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import { useRoom } from '../contexts/RoomContext';
@@ -301,6 +302,8 @@ export default function GameDetail() {
       tournamentId: string; mode: 'open' | 'sanctioned'; verdicts: IntegrityVerdictMap;
       /** v2.189.0 (W49) — games quit before game over, by score_history id. A badge only. */
       quits: QuitMap;
+      /** W123 — the scores that were a midnight game, and how it is known. A badge only. */
+      midnights: MidnightMap;
       /** W72 (v2.205.0) — scores whose launcher record was signed and verified. Additive badge. */
       signed: SignedMap;
       /** v2.167.0 (ADR 0029) — attempts per player per table; null = unlimited. */
@@ -749,7 +752,7 @@ export default function GameDetail() {
     roomFetch(`/api/rooms/${roomId}/tournaments/${tournamentId}/integrity`)
       .then(r => r.ok ? r.json() : null)
       .then((data: {
-        mode?: string; verdicts?: IntegrityVerdictMap; quits?: QuitMap; signed?: SignedMap;
+        mode?: string; verdicts?: IntegrityVerdictMap; quits?: QuitMap; midnights?: MidnightMap; signed?: SignedMap;
         maxAttempts?: number | null; attempts?: Record<string, Record<string, number>>;
         requireAttemptStart?: boolean; attemptPlayers?: Record<string, string>;
         practiceGames?: number | null;
@@ -760,6 +763,7 @@ export default function GameDetail() {
           mode: data.mode === 'sanctioned' ? 'sanctioned' : 'open',
           verdicts: data.verdicts && typeof data.verdicts === 'object' ? data.verdicts : {},
           quits: data.quits && typeof data.quits === 'object' ? data.quits : {},
+          midnights: data.midnights && typeof data.midnights === 'object' ? data.midnights : {},
           signed: data.signed && typeof data.signed === 'object' ? data.signed : {},
           maxAttempts: typeof data.maxAttempts === 'number' && data.maxAttempts >= 1 ? data.maxAttempts : null,
           attempts: data.attempts && typeof data.attempts === 'object' ? data.attempts : {},
@@ -1524,6 +1528,8 @@ export default function GameDetail() {
                             <IntegrityChip chip={integrityChipFor(integrity?.verdicts, entry.history_id, integrity?.mode)} />
                             {/* v2.189.0 (W49): the player quit this game before game over. Neutral; it still counts. */}
                             <QuitChip quit={quitLabelFor(integrity?.quits, entry.history_id)} />
+                            {/* W123: Midnight Madness ran, or the game was in play at the device's midnight. Still counts. */}
+                            <MidnightChip midnight={midnightLabelFor(integrity?.midnights, entry.history_id)} />
                             {/* W72: the launcher signed its own record of this game and it matches. Additive. */}
                             <SignedChip signed={signedLabelFor(integrity?.signed, entry.history_id)} />
                             {/* v2.167.0 (ADR 0029): attempts used on this table. */}
@@ -1638,6 +1644,7 @@ export default function GameDetail() {
                                             onDelete={() => handleDeleteScoreHistory(h)}
                                             witness={leaderboard?.witnessByHistoryId?.[String(h.id)]}
                                             quit={quitLabelFor(integrity?.quits, h.id)}
+                                            midnight={midnightLabelFor(integrity?.midnights, h.id)}
                                             signed={signedLabelFor(integrity?.signed, h.id)}
                                             canCorrect={canCorrectScoreHistory(h)}
                                             onCorrect={() => setPendingCorrect({
@@ -1674,6 +1681,7 @@ export default function GameDetail() {
                                             onDelete={() => handleDeleteScoreHistory(h)}
                                             witness={leaderboard?.witnessByHistoryId?.[String(h.id)]}
                                             quit={quitLabelFor(integrity?.quits, h.id)}
+                                            midnight={midnightLabelFor(integrity?.midnights, h.id)}
                                             signed={signedLabelFor(integrity?.signed, h.id)}
                                             canCorrect={canCorrectScoreHistory(h)}
                                             onCorrect={() => setPendingCorrect({
@@ -2587,7 +2595,7 @@ export default function GameDetail() {
     just admin/owner rows) — it opens the ScorePhotoModal for this exact row
     rather than performing the share itself; the modal's own Share button does
     the copy/native-share. */
-function ScoreHistoryRow({ h, canDelete, onDelete, witness, quit, signed, canCorrect, onCorrect, canVerify, onToggleVerified, canReport, onReport, onShare }: {
+function ScoreHistoryRow({ h, canDelete, onDelete, witness, quit, midnight, signed, canCorrect, onCorrect, canVerify, onToggleVerified, canReport, onReport, onShare }: {
   h: ScoreHistoryEntry;
   canDelete: boolean;
   onDelete: () => void;
@@ -2595,6 +2603,8 @@ function ScoreHistoryRow({ h, canDelete, onDelete, witness, quit, signed, canCor
   witness?: WitnessVerdict | null;
   /** v2.191.0 (W53) - the quit badge (same map as the ranked rows). Neutral; it still counts. */
   quit?: QuitLabelSpec | null;
+  /** W123 - the midnight badge (same map as the ranked rows). It still counts. */
+  midnight?: MidnightLabelSpec | null;
   /** W72 - the launcher-signed badge (same map as the ranked rows). Additive. */
   signed?: SignedLabelSpec | null;
   canCorrect?: boolean;
@@ -2620,6 +2630,7 @@ function ScoreHistoryRow({ h, canDelete, onDelete, witness, quit, signed, canCor
         <SourceChip source={h.source} />
         <WitnessBadge witness={witness} />
         <QuitChip quit={quit ?? null} />
+        <MidnightChip midnight={midnight ?? null} />
         <SignedChip signed={signed ?? null} />
         {isVerified && (
           <span
