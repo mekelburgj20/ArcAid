@@ -302,7 +302,10 @@ describe('what each game is stored and shipped as', () => {
         const now = Math.floor(Date.now() / 1000);
         const play = { table: 'Congo', rom: 'congo_21', score: 1000, reason: 'game_over', started: now - 600, ended: now - 5 };
         expect((await send(DESKTOP, token, { ...play, midnight: '{"ran":true}' })).body.status).toBe('ingested');
-        expect((await send(DESKTOP, token, { ...play, midnight: '{"ran":false}', utc_offset: 0 })).body.status).toBe('ingested');
+        // No utc_offset: the play is timed from the real clock, so with an
+        // offset it could straddle that offset's midnight and read `cleared`
+        // (it did, run just after 00:00 UTC). Without one, `ran` false decides.
+        expect((await send(DESKTOP, token, { ...play, midnight: '{"ran":false}' })).body.status).toBe('ingested');
         const rows = await stored(1000);
         expect(rows.map(r => [r.outcome, r.midnight_result])).toEqual([['ingested', 'counted'], ['duplicate', 'not_counted']]);
         expect((await publicRead(tournamentId)).midnights).toEqual({ [String(rows[0]!.score_history_id)]: { by: 'counted' } });
