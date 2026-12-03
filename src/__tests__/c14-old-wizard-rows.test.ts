@@ -129,7 +129,7 @@ describe('wizardLegacy rules', () => {
         expect(wizardFolderSlugs({ table_download_urls: 'not json' })).toEqual([]);
     });
 
-    it('C23.3a: reads the folder from the README picture, named after it, after the links', () => {
+    it('C23.3.1: reads the folder from the README picture, named after it, after the links', () => {
         const PIC = 'https://raw.githubusercontent.com/LegendsUnchained/vpx-standalone-alp4k/main/images/vpx-xfileshanibal.png';
         expect(wizardFolderSlugs({ image_url: PIC })).toEqual(['vpx-xfileshanibal']);
         expect(wizardFolderSlugs({ image_url: 'https://github.com/LegendsUnchained/vpx-standalone-alp4k/raw/main/images/VPX-TAF.webp' })).toEqual(['vpx-taf']);
@@ -316,7 +316,7 @@ describe('WizardLegacyMergeService', () => {
         expect(summary).toEqual({ total: 4, suggested: 3, preselected: 2, ambiguous: 0, none: 1 });
     });
 
-    it('C23.3a: pairs a row whose picture is the only record of its folder, and checks maker and year', async () => {
+    it('C23.3.1: pairs a row whose picture is the only record of its folder, and checks maker and year', async () => {
         const db = await getDatabase();
         const { WizardLegacyMergeService } = await import('../services/WizardLegacyMergeService.js');
         const xFiles = await insertGame({ name: 'The X Files (Sega, 1997)', manufacturer: 'Sega', year: 1997, vps_id: 'ImqfuWt4', imported_from: 'vps' });

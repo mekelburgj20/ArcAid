@@ -124,7 +124,7 @@ const REPO_FOLDER =
     /^https?:\/\/(?:github\.com\/LegendsUnchained\/vpx-standalone-alp4k\/(?:tree|blob)\/[^/]+|raw\.githubusercontent\.com\/LegendsUnchained\/vpx-standalone-alp4k\/(?:refs\/heads\/)?[^/]+)\/(?:tables|external)\/([^/?#]+)/i;
 const CATALOG_FOLDER = /^https?:\/\/vpxtablemanager\.com\/catalog\/?#table=([^&?#]+)/i;
 /**
- * C23.3a (ADR 0053): the README's picture of a table, `images/<folder>.png` in
+ * C23.3.1 (ADR 0053): the README's picture of a table, `images/<folder>.png` in
  * the repo. It is named after the install folder, and for 148 old rows on
  * 2026-12-02 it is the only place the folder survives ("X-Files (Sega 1997)":
  * `images/vpx-xfileshanibal.png`). Read from the row's picture only.
