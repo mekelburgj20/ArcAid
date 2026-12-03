@@ -4046,6 +4046,33 @@ async function doInitDatabase(): Promise<Database> {
             const total = Object.values(tally).reduce((a, b) => a + b, 0);
             console.log(`[migration 237] catalogue rows given a source: ${total} ${JSON.stringify(tally)}`);
         } },
+        // C23.3.2 (ADR 0053 decision 2): the crosswalk. One row per source
+        // record of a game, `(source, source_key)` unique, pointing at one
+        // catalogue row (`CatalogueRecordService`). No declared FK, like
+        // `global_game_roms` / `global_game_tables`: `GlobalGameService.merge`
+        // moves a game's records and `delete` drops them. Filled from the id
+        // columns, the Wizard folder map and the README-era rows' own folders.
+        { name: '238_catalogue_records', handler: async (db) => {
+            await db.exec(`
+                CREATE TABLE IF NOT EXISTS catalogue_records (
+                    source TEXT NOT NULL,
+                    source_key TEXT NOT NULL,
+                    global_game_id TEXT NOT NULL,
+                    name TEXT,
+                    manufacturer TEXT,
+                    year INTEGER,
+                    placed_by TEXT NOT NULL,
+                    first_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+                    PRIMARY KEY (source, source_key)
+                );
+                CREATE INDEX IF NOT EXISTS idx_catalogue_records_game ON catalogue_records(global_game_id);
+            `);
+            const { backfillCatalogueRecords } = await import('./migrations/catalogueRecords.js');
+            const tally = await backfillCatalogueRecords(db);
+            const total = Object.values(tally).reduce((a, b) => a + b, 0);
+            console.log(`[migration 238] catalogue records filed: ${total} ${JSON.stringify(tally)}`);
+        } },
     ];
 
     for (const migration of migrations) {

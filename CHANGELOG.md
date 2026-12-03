@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.302.3] - 2026-12-02 - Old Wizard Rows reads the picture; the catalogue crosswalk
+
+### Changed
+- **Old Wizard Rows pairs 16 more old rows by their install folder** (C23.3.1, ADR 0053). An old README row's picture is the repo's `images/<folder>.png`, named after the Wizard install folder, and on 148 rows it is the only place that folder is still recorded. Global Catalogue -> Old Wizard Rows now reads it, so a row whose folder today's manifest still lists pairs with that folder's VPS game, the strongest evidence the tool has: "X-Files (Sega 1997)" pairs with "The X Files (Sega, 1997)" (folder `vpx-xfileshanibal`), and so do Batman - The Dark Knight, The Addams Family, Back to the Future and twelve more (measured on the public catalogue and today's manifest). A pair is pre-ticked only when maker and year agree too; "Vortex (Taito do Brasil 1981)" names a 1983 table and is suggested, not ticked.
+
+### Added
+- **The catalogue crosswalk** (C23.3.2, ADR 0053 decision 2). A new table, `catalogue_records`, holds every source's record of a game: a VPS game id, an OPDB machine, an AtGames title, a Wizard install folder, a table in a Steam product. Each record points at one game and keeps what that source calls it. Every import files the records it carries, a merge moves them onto the surviving row, and an import never moves one silently: a record that lands on a different game stays put and is logged. Migration 238 fills it from what the catalogue already holds (on the public catalogue: 2,672 VPS, 2,115 OPDB, 285 AtGames, 402 Wizard folders on their VPS games, 176 folders on the old README rows that still hold them). Steam tables had no key at all; each now files `<app id>:<table>` on its next sync.
+- **Catalogue health counts a source record as a voucher.** On the public catalogue "No source id" falls from 322 rows to 167 at once, and to about 81 after the next nightly Steam sync; most of the rest are old Wizard rows Old Wizard Rows now pairs. Records are only filed in this step; matching an import by its record, and new games waiting for review, come next (C23.3.3).
+
 ## [2.302.2] - 2026-12-02 - Three flaky admin tests fixed
 
 ### Tests

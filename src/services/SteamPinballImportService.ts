@@ -6,6 +6,7 @@ import { logInfo, logError, logWarn } from '../utils/logger.js';
 import { getDatabase } from '../database/database.js';
 import { PACK_CONTENTS, SW_VR_SEED_TABLES } from './steamPinballPackContents.js';
 import { foldCataloguePlatforms } from '../utils/scoreProvenance.js';
+import { steamRecordKey } from './CatalogueRecordService.js';
 
 /**
  * v2.5.0 — Steam Pinball catalogue importer.
@@ -564,6 +565,9 @@ export class SteamPinballImportService {
             // tables both catalogues share. The FE source filter and labels
             // already know `steam-pinball`.
             imported_from: 'steam-pinball',
+            // C23.3.2 (ADR 0053): Steam has no id column, so its record of the
+            // table is the product's app id plus the table's cleaned name.
+            source_record: { source: 'steam', key: steamRecordKey(product.appId, name) },
         };
 
         const result = await GlobalGameService.upsert(input);

@@ -123,11 +123,20 @@ export function readmeEraFeatureCarry(sourceFeatures: string[], targetFeatures: 
 const REPO_FOLDER =
     /^https?:\/\/(?:github\.com\/LegendsUnchained\/vpx-standalone-alp4k\/(?:tree|blob)\/[^/]+|raw\.githubusercontent\.com\/LegendsUnchained\/vpx-standalone-alp4k\/(?:refs\/heads\/)?[^/]+)\/(?:tables|external)\/([^/?#]+)/i;
 const CATALOG_FOLDER = /^https?:\/\/vpxtablemanager\.com\/catalog\/?#table=([^&?#]+)/i;
+/**
+ * C23.3.1 (ADR 0053): the README's picture of a table, `images/<folder>.png` in
+ * the repo. It is named after the install folder, and for 148 old rows on
+ * 2026-12-02 it is the only place the folder survives ("X-Files (Sega 1997)":
+ * `images/vpx-xfileshanibal.png`). Read from the row's picture only.
+ */
+const REPO_IMAGE =
+    /^https?:\/\/(?:github\.com\/LegendsUnchained\/vpx-standalone-alp4k\/(?:raw|blob)\/[^/]+|raw\.githubusercontent\.com\/LegendsUnchained\/vpx-standalone-alp4k\/(?:refs\/heads\/)?[^/]+)\/images\/([^/?#]+?)\.(?:png|jpe?g|webp|gif)(?:[?#].*)?$/i;
 
 /**
  * The Wizard install folder(s) a row's links name: the repo folder of a README
- * link (`tables/<slug>` or `external/<slug>`, live or dead) or a catalog-site
- * page. The folder is the strongest pairing evidence there is: the manifest
+ * link (`tables/<slug>` or `external/<slug>`, live or dead), a catalog-site
+ * page, or the README picture named after the folder (`images/<slug>.png`).
+ * The folder is the strongest pairing evidence there is: the manifest
  * maps it to a VPS game (`wizard_table_slugs`), so an old row whose folder is
  * listed today belongs on that game's row.
  */
@@ -154,6 +163,9 @@ export function wizardFolderSlugs(row: {
         const slug = m?.[1] ? decodeURIComponent(m[1]).toLowerCase() : null;
         if (slug && !slugs.includes(slug)) slugs.push(slug);
     }
+    const picture = row.image_url ? REPO_IMAGE.exec(row.image_url.trim()) : null;
+    const pictured = picture?.[1] ? decodeURIComponent(picture[1]).toLowerCase() : null;
+    if (pictured && !slugs.includes(pictured)) slugs.push(pictured);
     return slugs;
 }
 

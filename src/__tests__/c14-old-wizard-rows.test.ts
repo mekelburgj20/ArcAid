@@ -129,6 +129,17 @@ describe('wizardLegacy rules', () => {
         expect(wizardFolderSlugs({ table_download_urls: 'not json' })).toEqual([]);
     });
 
+    it('C23.3.1: reads the folder from the README picture, named after it, after the links', () => {
+        const PIC = 'https://raw.githubusercontent.com/LegendsUnchained/vpx-standalone-alp4k/main/images/vpx-xfileshanibal.png';
+        expect(wizardFolderSlugs({ image_url: PIC })).toEqual(['vpx-xfileshanibal']);
+        expect(wizardFolderSlugs({ image_url: 'https://github.com/LegendsUnchained/vpx-standalone-alp4k/raw/main/images/VPX-TAF.webp' })).toEqual(['vpx-taf']);
+        // A link's folder comes first; the picture adds a second only when it differs.
+        expect(wizardFolderSlugs({ external_url: DEAD_TREE, image_url: PIC })).toEqual(['vpx-getaway', 'vpx-xfileshanibal']);
+        // Only the repo's images/ folder, and only from the picture.
+        expect(wizardFolderSlugs({ image_url: 'https://virtualpinballspreadsheet.github.io/vps-db/img/abc.webp' })).toEqual([]);
+        expect(wizardFolderSlugs({ external_url: PIC })).toEqual([]);
+    });
+
     it('drops only the dead download entries', () => {
         const raw = JSON.stringify([{ format: 'wizard', url: DEAD_TREE }, { format: 'vps', url: 'https://vpuniverse.com/x' }]);
         expect(withoutRetiredDownloads(raw)).toEqual({ value: JSON.stringify([{ format: 'vps', url: 'https://vpuniverse.com/x' }]), changed: true });
@@ -303,6 +314,33 @@ describe('WizardLegacyMergeService', () => {
         expect(by.get(oldSkate)!.preselect).toBe(false);
         expect(by.get(orphan)!.suggestion).toBeNull();
         expect(summary).toEqual({ total: 4, suggested: 3, preselected: 2, ambiguous: 0, none: 1 });
+    });
+
+    it('C23.3.1: pairs a row whose picture is the only record of its folder, and checks maker and year', async () => {
+        const db = await getDatabase();
+        const { WizardLegacyMergeService } = await import('../services/WizardLegacyMergeService.js');
+        const xFiles = await insertGame({ name: 'The X Files (Sega, 1997)', manufacturer: 'Sega', year: 1997, vps_id: 'ImqfuWt4', imported_from: 'vps' });
+        await insertGame({ name: 'The X Files', manufacturer: 'Sega', year: 1997, vps_id: '5NfcMMW_Ap', imported_from: 'vps' });
+        await db.run(`INSERT INTO wizard_table_slugs (slug, vps_id) VALUES ('vpx-xfileshanibal', 'ImqfuWt4')`);
+        const oldXFiles = await insertGame(oldRow('X-Files (Sega 1997)', {
+            manufacturer: 'Sega', year: 1997, external_url: '',
+            image_url: 'https://raw.githubusercontent.com/LegendsUnchained/vpx-standalone-alp4k/main/images/vpx-xfileshanibal.png',
+        }));
+        // A picture that names a folder on a different machine is suggested, never pre-ticked.
+        await insertGame({ name: 'Vortex', manufacturer: 'Taito do Brasil', year: 1983, vps_id: 'vps-vortex', imported_from: 'vps' });
+        await db.run(`INSERT INTO wizard_table_slugs (slug, vps_id) VALUES ('vpx-vortex', 'vps-vortex')`);
+        const oldVortex = await insertGame(oldRow('Vortex (Taito do Brasil 1981)', {
+            manufacturer: 'Taito do Brasil', year: 1981, external_url: '',
+            image_url: 'https://raw.githubusercontent.com/LegendsUnchained/vpx-standalone-alp4k/main/images/vpx-vortex.png',
+        }));
+
+        const by = new Map((await WizardLegacyMergeService.preview()).rows.map(r => [r.id, r]));
+        expect(by.get(oldXFiles)!.folder).toBe('vpx-xfileshanibal');
+        expect(by.get(oldXFiles)!.suggestion).toMatchObject({ tier: 'folder', target: { id: xFiles }, disagreements: [] });
+        expect(by.get(oldXFiles)!.preselect).toBe(true);
+        expect(by.get(oldVortex)!.suggestion).toMatchObject({ tier: 'folder' });
+        expect(by.get(oldVortex)!.suggestion!.disagreements.length).toBeGreaterThan(0);
+        expect(by.get(oldVortex)!.preselect).toBe(false);
     });
 
     it('shows a maker/year disagreement and an ADR 0014 conflict, and pre-ticks neither', async () => {

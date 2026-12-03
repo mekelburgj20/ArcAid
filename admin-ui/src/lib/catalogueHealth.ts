@@ -64,11 +64,11 @@ export const CHECK_TEXT: Record<HealthCheckKey, { label: string; about: string }
   },
   no_id_unused: {
     label: 'No source id, nothing uses it',
-    about: 'No source vouches for the row and no score, room game, rating, My Tables entry or pin holds it.',
+    about: 'No source vouches for the row (no id, Wizard folder or Steam table names it) and no score, room game, rating, My Tables entry or pin holds it.',
   },
   no_id_used: {
     label: 'No source id, in use',
-    about: 'No source vouches for the row, but something holds it: a merge keeps those, a delete would not.',
+    about: 'No source vouches for the row (no id, Wizard folder or Steam table names it), but something holds it: a merge keeps those, a delete would not.',
   },
   shared_names: {
     label: 'Names held by more than one row',

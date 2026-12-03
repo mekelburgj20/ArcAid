@@ -3,6 +3,7 @@ import { normalizeGameName } from '../utils/catalogueUtils.js';
 import { frontFormOf } from '../utils/sortFormName.js';
 import { isReadmeEraWizardRow, isUnstampedWizardRow } from '../utils/wizardLegacy.js';
 import { OpsAlertService } from './OpsAlertService.js';
+import { CatalogueRecordService } from './CatalogueRecordService.js';
 import { logError, logInfo } from '../utils/logger.js';
 
 /**
@@ -140,6 +141,8 @@ export class CatalogueHealthService {
             `SELECT ${ROW_COLUMNS} FROM global_games WHERE status = 'approved'`,
         );
         const used = await CatalogueHealthService.usedIds();
+        // C23.3.2: a source record vouches for a row too (a Wizard folder, a Steam table).
+        const recorded = await CatalogueRecordService.recordedGameIds(db);
 
         const checks: HealthCheck[] = [];
 
@@ -172,7 +175,7 @@ export class CatalogueHealthService {
 
         // 5. No id from any source: nothing vouches for the row. Split by
         //    whether anything uses it (C23.6 decides what happens to those).
-        const noId = rows.filter(r => !hasSourceId(r));
+        const noId = rows.filter(r => !hasSourceId(r) && !recorded.has(r.id));
         checks.push(check('no_id_unused', true, single(noId.filter(r => !used(r)))));
         checks.push(check('no_id_used', true, single(noId.filter(r => used(r)))));
 

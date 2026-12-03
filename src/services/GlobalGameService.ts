@@ -6,6 +6,7 @@ import { foldCataloguePlatforms } from '../utils/scoreProvenance.js';
 import { nameRankSqlCase, nameRankSqlParams } from '../utils/searchRank.js';
 import { isReadmeEraWizardRow, isRetiredWizardExternalUrl, readmeEraFeatureCarry } from '../utils/wizardLegacy.js';
 import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
+import { CatalogueRecordService, type SourceRecordKey } from './CatalogueRecordService.js';
 
 /**
  * Fold an inbound catalogue payload so `platforms` is an ENGINE list and
@@ -255,6 +256,12 @@ export interface GlobalGameInput {
     igdb_id?: number | null;
     ra_id?: number | null;
     atgames_id?: number | null;
+    /**
+     * C23.3.2 (ADR 0053 decision 2): this source's own key for the game when it
+     * has no id column (Steam: `steamRecordKey(appId, table)`). Filed in
+     * `catalogue_records` beside the id columns above; it does not match yet.
+     */
+    source_record?: SourceRecordKey | null;
     studio?: string | null;
     /**
      * Alternate name to run the step-4 normalized-name walk against, when the
@@ -683,6 +690,8 @@ export class GlobalGameService {
     ): Promise<{
         existing: GlobalGame | undefined;
         nameMatches: GlobalGame[];
+        /** Which step found `existing` (C23.3.2: how the input's records were placed). */
+        matchedBy: 'id' | 'ipdb' | 'name' | null;
     }> {
         const db = await getDatabase();
         const inputType = input.type || 'pinball';
@@ -714,6 +723,8 @@ export class GlobalGameService {
             );
             existing = undefined;
         }
+
+        const matchedById = !!existing;
 
         // 3. IPDB URL cross-reference (pinball only)
         //    Match on the IPDB machine ID extracted from the URL — ignore http/https
@@ -752,6 +763,8 @@ export class GlobalGameService {
                 }
             }
         }
+
+        const matchedByIpdb = !matchedById && !!existing;
 
         // 4. Normalized name match with strict secondary confirmation.
         //
@@ -928,7 +941,8 @@ export class GlobalGameService {
             }
         }
 
-        return { existing, nameMatches };
+        const matchedBy = !existing ? null : matchedById ? 'id' : matchedByIpdb ? 'ipdb' : 'name';
+        return { existing, nameMatches, matchedBy };
     }
 
     /**
@@ -955,6 +969,21 @@ export class GlobalGameService {
     }
 
     static async upsert(input: GlobalGameInput): Promise<{ id: string; action: 'inserted' | 'updated' | 'skipped' }> {
+        const result = await GlobalGameService.upsertRow(input);
+        // C23.3.2 (ADR 0053 decision 2): every record the input carries is
+        // filed on the row it reached. A new row was made from them (`id`);
+        // otherwise the dedup step that found the row says how.
+        if (result.action !== 'skipped') {
+            const placedBy = result.action === 'inserted' || result.matchedBy === 'id' ? 'id'
+                : result.matchedBy === 'ipdb' ? 'ipdb' : 'name';
+            await CatalogueRecordService.recordUpsert(input, result.id, placedBy);
+        }
+        return { id: result.id, action: result.action };
+    }
+
+    private static async upsertRow(input: GlobalGameInput): Promise<{
+        id: string; action: 'inserted' | 'updated' | 'skipped'; matchedBy: 'id' | 'ipdb' | 'name' | null;
+    }> {
         const db = await getDatabase();
 
         // catalogue-dedup-hardening: normalize the input BEFORE the dedup walk
@@ -994,7 +1023,7 @@ export class GlobalGameService {
 
         const inputType = input.type || 'pinball';
 
-        const { existing } = await this.resolveDedupCandidates(input);
+        const { existing, matchedBy } = await this.resolveDedupCandidates(input);
 
         if (existing) {
             // The identity-collision retry below re-runs the dedup walk, so it
@@ -1176,7 +1205,7 @@ export class GlobalGameService {
 
             try {
                 await db.run(updateSql, ...updateParams);
-                return { id: existing.id, action: 'updated' };
+                return { id: existing.id, action: 'updated', matchedBy };
             } catch (e: unknown) {
                 const err = e as { code?: string };
                 if (err?.code !== 'SQLITE_CONSTRAINT') throw e;
@@ -1210,7 +1239,7 @@ export class GlobalGameService {
                     `Merging ${existing.id} -> ${colliding.id} and retrying.`
                 );
                 await GlobalGameService.merge(colliding.id, existing.id);
-                return await GlobalGameService.upsert(asSupplied);
+                return await GlobalGameService.upsertRow(asSupplied);
             }
         }
 
@@ -1275,7 +1304,7 @@ export class GlobalGameService {
             input.source_updated_at ?? null,
             stampFieldSources('{}', input, { isInsert: true, sourceLabel: insertSource })
         );
-        return { id, action: 'inserted' };
+        return { id, action: 'inserted', matchedBy: null };
     }
 
     /**
@@ -1877,6 +1906,12 @@ export class GlobalGameService {
                 `UPDATE global_game_tables SET global_game_id = ? WHERE global_game_id = ?`,
                 targetId, sourceId
             );
+            // C23.3.2: the absorbed row's source records are records of the
+            // survivor now (keyed on the record, so a plain move cannot collide).
+            await db.run(
+                `UPDATE catalogue_records SET global_game_id = ? WHERE global_game_id = ?`,
+                targetId, sourceId
+            );
 
             // --- Data union onto target ---
 
@@ -2083,6 +2118,8 @@ export class GlobalGameService {
             await db.run('DELETE FROM global_leaderboard_cache WHERE global_game_id = ?', id);
             // v2.193.0 (W12) - no FK; the ROM map would otherwise keep naming a gone game.
             await db.run('DELETE FROM global_game_roms WHERE global_game_id = ?', id);
+            // C23.3.2: no FK either; the source's next import files its record again.
+            await db.run('DELETE FROM catalogue_records WHERE global_game_id = ?', id);
             // v2.296.6 - a pseudo-FK. Every pick carries this link now; unlinked,
             // the game resolves by name again instead of pointing at nothing.
             await db.run('UPDATE games SET global_game_id = NULL WHERE global_game_id = ?', id);

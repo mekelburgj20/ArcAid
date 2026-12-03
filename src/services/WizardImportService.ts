@@ -4,6 +4,8 @@ import { createHash } from 'crypto';
 import { GlobalGameService, GlobalGameInput } from './GlobalGameService.js';
 import { SyncLogService } from './SyncLogService.js';
 import { GlobalGameSlugService } from './GlobalGameSlugService.js';
+import { CatalogueRecordService } from './CatalogueRecordService.js';
+import { getDatabase } from '../database/database.js';
 import { logInfo, logWarn, logError } from '../utils/logger.js';
 import { isWizardFileFeature } from '../utils/wizardLegacy.js';
 
@@ -598,6 +600,9 @@ export class WizardImportService {
             // catalogue pass above.
             try {
                 const slugs = await GlobalGameSlugService.storeFromManifest(tables);
+                // C23.3.2: each folder is the Wizard's record of its VPS game's row.
+                const folderRecords = await CatalogueRecordService.placeWizardFolders(await getDatabase());
+                if (folderRecords.placed > 0) logInfo(`Wizard Import: ${folderRecords.placed} install folder record(s) filed`);
                 logInfo(
                     `Wizard Import: slug map — ${slugs.stored} folder(s) stored` +
                     (slugs.removed > 0 ? `, ${slugs.removed} removed (no VPS id)` : ''),
