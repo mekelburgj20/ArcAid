@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.302.2] - 2026-12-02 - Three flaky admin tests fixed
+
+### Tests
+- **Three admin-UI tests that failed CI at random no longer race the page's own loads** (X21, X23, X28; three failures on 2026-12-02/03, about 20 minutes a re-run). None was a product bug.
+  - `PicksQueueTabs` "the All tab is read-only": the queue opens on All and moves to the selected tournament's tab once the tournaments arrive. On a slow runner the click on All came first and the move undid it, so the All view never showed. The test now waits for the move before clicking (reproduced by delaying the tournaments answer: the old test fails with the CI error, the new one passes).
+  - `ScoreboardWysiwygParity` "scroll arrows": it already waited 5 s, so the arrow never came. jsdom has no layout, so the test fakes an overflowing rail once; a later fetch can re-render the board onto a scroller the fake never reached. Each try of the wait now fakes it again on the scroller that is there.
+  - `SeasonPanel`: every poll card is read with `findByTestId`; the poll list is its own fetch and can land after the season progress the tests waited for.
+
 ## [2.302.1] - 2026-12-02 - Every catalogue row records its source
 
 ### Changed
