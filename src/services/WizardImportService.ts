@@ -291,17 +291,36 @@ async function downloadWizardImage(url: string, slug: string): Promise<string | 
         if (!resp.ok) return undefined;
         const buffer = Buffer.from(await resp.arrayBuffer());
         fs.writeFileSync(filePath, buffer);
-        // v2.201.0: the art moved from launcher.png to the manifest branch's
-        // WebP re-encode; the PNG this slug downloaded before is dead weight
-        // (~1.2 MB each) once the row points at the WebP, which the caller
-        // does in the same pass.
-        if (ext !== '.png') {
-            const stalePng = path.join(dir, `${safe}.png`);
-            if (fs.existsSync(stalePng)) fs.unlinkSync(stalePng);
-        }
         return relPath;
     } catch {
         return undefined;
+    }
+}
+
+/**
+ * v2.201.0 moved the art from launcher.png to the manifest branch's WebP, so
+ * the PNG a folder downloaded before is dead weight (~1.2 MB) once the row
+ * points at the WebP. But the art pass repoints only the row holding the
+ * folder's catalog link: a README-era entry for the same folder is a separate
+ * row still pointing at the PNG, and deleting it left 43 entries with a
+ * broken picture (C24, v2.304.1). So the PNG goes only when no row names it.
+ * Called after the caller has repointed its row. Never throws. Exported for tests.
+ */
+export async function removeStalePngIfUnused(slug: string, root: string = process.cwd()): Promise<void> {
+    try {
+        const safe = slug.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+        const stalePng = path.join(root, 'data', 'catalogue-images', 'wizard', `${safe}.png`);
+        if (!fs.existsSync(stalePng)) return;
+        const relPng = `data/catalogue-images/wizard/${safe}.png`;
+        const db = await getDatabase();
+        const user = await db.get(
+            `SELECT 1 FROM global_games WHERE local_image_path = ? OR wheel_image_path = ? LIMIT 1`,
+            relPng, relPng,
+        );
+        if (user) return;
+        fs.unlinkSync(stalePng);
+    } catch (err) {
+        logWarn(`Wizard image cleanup: could not check/remove the old PNG for "${slug}": ${err}`);
     }
 }
 
@@ -323,6 +342,7 @@ async function downloadWizardImagesInBackground(tables: WizardTable[]): Promise<
                 wizardSourceUrl(t.slug),
                 { image_url: url, local_image_path: localPath }
             );
+            if (!localPath.endsWith('.png')) await removeStalePngIfUnused(t.slug);
             successes++;
         } catch (err) {
             logError(`Wizard image download failed for "${t.name}":`, err);
