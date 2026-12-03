@@ -6,7 +6,8 @@ import { foldCataloguePlatforms } from '../utils/scoreProvenance.js';
 import { nameRankSqlCase, nameRankSqlParams } from '../utils/searchRank.js';
 import { isReadmeEraWizardRow, isRetiredWizardExternalUrl, readmeEraFeatureCarry } from '../utils/wizardLegacy.js';
 import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
-import { CatalogueRecordService, type SourceRecordKey } from './CatalogueRecordService.js';
+import { CatalogueRecordService, recordKeysOf, type SourceRecordKey } from './CatalogueRecordService.js';
+import { CatalogueReviewService, startsProvisional } from './CatalogueReviewService.js';
 
 /**
  * Fold an inbound catalogue payload so `platforms` is an ENGINE list and
@@ -166,6 +167,8 @@ function applySourceFilter(
 export interface GlobalGame {
     id: string;
     name: string;
+    /** C23.3.3: set while the game waits in the review queue; NULL = settled. */
+    provisional_since?: string | null;
     display_name: string | null;
     manufacturer: string | null;
     year: number | null;
@@ -696,9 +699,18 @@ export class GlobalGameService {
         const db = await getDatabase();
         const inputType = input.type || 'pinball';
 
-        // 1. External ID match (authoritative)
+        // 0. C23.3.3 (ADR 0053 decision 3): a record the crosswalk already
+        //    holds places the input on its game. Ahead of the id columns
+        //    because a merge moves records, not every column: a queued game
+        //    merged away, or an old row's OPDB id, still finds its survivor.
         let existing: GlobalGame | undefined;
-        if (input.opdb_id) existing = await this.findByExternalId('opdb', input.opdb_id);
+        const recordGameId = await CatalogueRecordService.gameForKeys(recordKeysOf(input));
+        if (recordGameId) {
+            existing = await db.get('SELECT * FROM global_games WHERE id = ?', recordGameId) as GlobalGame | undefined;
+        }
+
+        // 1. External ID match (authoritative)
+        if (!existing && input.opdb_id) existing = await this.findByExternalId('opdb', input.opdb_id);
         if (!existing && input.vps_id) existing = await this.findByExternalId('vps', input.vps_id);
         if (!existing && input.igdb_id) existing = await this.findByExternalId('igdb', input.igdb_id);
         // RA joins the external-id set as a peer, NOT a special case: a
@@ -978,6 +990,8 @@ export class GlobalGameService {
                 : result.matchedBy === 'ipdb' ? 'ipdb' : 'name';
             await CatalogueRecordService.recordUpsert(input, result.id, placedBy);
         }
+        // C23.3.3: a VPS id landing on a provisional game anchors it.
+        if (result.action === 'updated') await CatalogueReviewService.settleIfAnchored(result.id, input);
         return { id: result.id, action: result.action };
     }
 
@@ -1251,6 +1265,7 @@ export class GlobalGameService {
         }
         const id = crypto.randomUUID();
         const now = new Date().toISOString();
+        const provisional = startsProvisional(input);
         await db.run(
             `INSERT INTO global_games (
                 id, name, normalized_name, display_name, manufacturer, year, type, subtype,
@@ -1262,7 +1277,8 @@ export class GlobalGameService {
                 table_authors, table_download_urls, tutorial_urls, rules_urls,
                 description, source_rating, features,
                 status, submitted_by, reviewed_by, global_leaderboard,
-                imported_from, imported_at, source_updated_at, field_sources
+                imported_from, imported_at, source_updated_at, field_sources,
+                provisional_since
             ) VALUES (
                 ?, ?, ?, ?, ?, ?, ?, ?,
                 ?, ?, ?, ?,
@@ -1273,7 +1289,8 @@ export class GlobalGameService {
                 ?, ?, ?, ?,
                 ?, ?, ?,
                 ?, ?, ?, ?,
-                ?, ?, ?, ?
+                ?, ?, ?, ?,
+                ?
             )`,
             // migration 130: the dedup key is written with the row it belongs
             // to. The UPDATE branch above never touches `name`, so a row's key
@@ -1302,8 +1319,11 @@ export class GlobalGameService {
             input.global_leaderboard !== false ? 1 : 0,
             insertSource, now,
             input.source_updated_at ?? null,
-            stampFieldSources('{}', input, { isInsert: true, sourceLabel: insertSource })
+            stampFieldSources('{}', input, { isInsert: true, sourceLabel: insertSource }),
+            // C23.3.3: an unanchored game from a queue source waits for review.
+            provisional ? now : null,
         );
+        if (provisional) logInfo(`upsert: "${input.name}" (${insertSource}) is a new provisional game, listed for review (C23.3.3)`);
         return { id, action: 'inserted', matchedBy: null };
     }
 

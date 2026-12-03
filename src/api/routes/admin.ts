@@ -1564,6 +1564,70 @@ router.get('/catalogue/health', async (_req, res) => {
     }
 });
 
+// C23.3.3 (ADR 0053 decision 3): New games to review. Provisional games (an
+// import no VPS id anchors, from Steam / AtGames / Wizard / FX) are usable at
+// once; the owner keeps each one or merges it into the right game. Rules in
+// CatalogueReviewService; the game search is Old Wizard Rows' target search.
+router.get('/catalogue/review', async (_req, res) => {
+    try {
+        const { CatalogueReviewService } = await import('../../services/CatalogueReviewService.js');
+        res.json(await CatalogueReviewService.list());
+    } catch (error) {
+        logError('API Error (GET /api/admin/catalogue/review):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+router.post('/catalogue/review/keep', async (req, res) => {
+    try {
+        const { CatalogueReviewService, CatalogueReviewError } = await import('../../services/CatalogueReviewService.js');
+        try {
+            const result = await CatalogueReviewService.keep(req.body?.ids);
+            await AuditService.log({
+                actor: req.user!.discordId || req.user!.username || req.user!.localAdminId || 'admin',
+                action: 'catalogue.review_keep',
+                target_type: 'global_game',
+                target_id: 'bulk',
+                details: JSON.stringify({ ids: req.body?.ids, ...result }),
+                ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+                correlation_id: req.correlationId || '',
+            });
+            res.json({ success: true, ...result });
+        } catch (err) {
+            if (err instanceof CatalogueReviewError) return res.status(400).json({ error: err.message });
+            throw err;
+        }
+    } catch (error) {
+        logError('API Error (POST /api/admin/catalogue/review/keep):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+router.post('/catalogue/review/merge', async (req, res) => {
+    try {
+        const { CatalogueReviewService, CatalogueReviewError } = await import('../../services/CatalogueReviewService.js');
+        try {
+            const result = await CatalogueReviewService.merge(req.body?.pairs);
+            await AuditService.log({
+                actor: req.user!.discordId || req.user!.username || req.user!.localAdminId || 'admin',
+                action: 'catalogue.review_merge',
+                target_type: 'global_game',
+                target_id: 'bulk',
+                details: JSON.stringify(result),
+                ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+                correlation_id: req.correlationId || '',
+            });
+            res.json({ success: true, ...result });
+        } catch (err) {
+            if (err instanceof CatalogueReviewError) return res.status(400).json({ error: err.message });
+            throw err;
+        }
+    } catch (error) {
+        logError('API Error (POST /api/admin/catalogue/review/merge):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 router.get('/catalogue/old-wizard-rows', async (_req, res) => {
     try {
         const { WizardLegacyMergeService } = await import('../../services/WizardLegacyMergeService.js');

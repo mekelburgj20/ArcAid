@@ -12,6 +12,7 @@ export type HealthCheckKey =
   | 'old_wizard_rows_hidden'
   | 'no_id_unused'
   | 'no_id_used'
+  | 'review_waiting'
   | 'shared_names';
 
 export interface HealthRow {
@@ -69,6 +70,10 @@ export const CHECK_TEXT: Record<HealthCheckKey, { label: string; about: string }
   no_id_used: {
     label: 'No source id, in use',
     about: 'No source vouches for the row (no id, Wizard folder or Steam table names it), but something holds it: a merge keeps those, a delete would not.',
+  },
+  review_waiting: {
+    label: 'New games waiting for review over a week',
+    about: 'Provisional games an import made more than seven days ago that nobody has kept or merged yet. See New games to review below.',
   },
   shared_names: {
     label: 'Names held by more than one row',
