@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.303.0] - 2026-12-03 - New games to review
+
+### Added
+- **New games to review** (C23.3.3, ADR 0053 decision 3). When Steam, AtGames, the Wizard or FX brings a pinball table the catalogue cannot match to a game it already has, and no VPS id anchors it, the import still makes the game, so players can use it at once, but marks it provisional and lists it under Global Catalogue -> New games to review. Each shows where it came from, its source ids and the games with the same name; keep it if it really is new, or merge it into the right game (scores, ratings and room links move, its name becomes a search alias). A real machine only OPDB lists is accepted as before and never queued (owner 2026-12-03); so are VPS rows, rows people make and video games. A provisional game the VPS sync later lands on is settled by it. The Catalogue health card gains "New games waiting for review over a week".
+
+### Changed
+- **An import lands on the game its source id already points at.** The crosswalk from 2.302.3 now places imports: a table whose Steam key, AtGames id, OPDB id or VPS id is on record goes straight to that game, before any name matching. So a table merged in the review queue (or in Old Wizard Rows) is never re-created by the next sync, even when its old id was left behind by the merge.
+
 ## [2.302.4] - 2026-12-02 - VPinMAME's "cheat" option no longer counts against a score
 
 ### Fixed

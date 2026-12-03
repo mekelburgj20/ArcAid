@@ -8,6 +8,7 @@ import RAGameSearch from '../components/RAGameSearch';
 import RenameCatalogueGameModal from '../components/RenameCatalogueGameModal';
 import OldWizardRowsCard from '../components/OldWizardRowsCard';
 import CatalogueHealthCard from '../components/CatalogueHealthCard';
+import ReviewQueueCard from '../components/ReviewQueueCard';
 import { Search, RefreshCw, ChevronDown, ChevronUp, Check, X, Trash2, ExternalLink, GitMerge, AlertTriangle, Layers, Flag, Pencil } from 'lucide-react';
 import { parseServerDate } from '../lib/format';
 
@@ -844,6 +845,9 @@ export default function GlobalCatalogue() {
 
       {/* C23.1 (ADR 0053) — how far the catalogue is from one row per real game */}
       <CatalogueHealthCard />
+
+      {/* C23.3.3 (ADR 0053) — provisional games an import made: keep or merge */}
+      <ReviewQueueCard />
 
       {/* C14 (v2.257.0) — fold the README-era Wizard rows into their VPS games */}
       <OldWizardRowsCard />

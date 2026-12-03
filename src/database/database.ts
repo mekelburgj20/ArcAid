@@ -4073,6 +4073,16 @@ async function doInitDatabase(): Promise<Database> {
             const total = Object.values(tally).reduce((a, b) => a + b, 0);
             console.log(`[migration 238] catalogue records filed: ${total} ${JSON.stringify(tally)}`);
         } },
+        // C23.3.3 (ADR 0053 decision 3): a provisional game. Set when an import
+        // makes a pinball game no VPS id anchors (Steam, AtGames, Wizard, FX);
+        // the game is approved and usable at once, and waits in Global
+        // Catalogue -> New games to review until kept or merged
+        // (`CatalogueReviewService`). NULL = settled; every existing row is.
+        { name: '239_provisional_games', handler: async (db) => {
+            const cols = new Set((await db.all<Array<{ name: string }>>(`PRAGMA table_info(global_games)`)).map(c => c.name));
+            if (!cols.has('provisional_since')) await db.exec(`ALTER TABLE global_games ADD COLUMN provisional_since TEXT`);
+            await db.exec(`CREATE INDEX IF NOT EXISTS idx_global_games_provisional ON global_games(provisional_since) WHERE provisional_since IS NOT NULL`);
+        } },
     ];
 
     for (const migration of migrations) {

@@ -11,10 +11,9 @@ import { logWarn } from '../utils/logger.js';
  * machine, an AtGames title, a Wizard install folder, a table in a Steam
  * product) is a record of that game. Until now each source's key lived in its
  * own column or table, and a source with no column (Steam) had no key at all,
- * so nothing could say which Steam table a row was. Records are additive in
- * this step: placement still runs through `GlobalGameService.upsert`'s dedup
- * walk, and every upsert files the records its input carries. Readers move to
- * records in C23.3.3 (placing an import by its record, provisional games).
+ * so nothing could say which Steam table a row was. Every upsert files the
+ * records its input carries, and since C23.3.3 the dedup walk's step 0 places
+ * an input by a record it already holds (`gameForKeys`).
  *
  * - **One record, one game.** The key is the primary key. A record is never
  *   moved by an import: an input that lands on another game than the one the
@@ -179,6 +178,33 @@ export class CatalogueRecordService {
             if (out === 'new') placed++;
         }
         return { placed, unplaced };
+    }
+
+    /**
+     * C23.3.3 (ADR 0053 decision 3, first row): the game the crosswalk already
+     * places one of these keys on, in the order given (ids before the source's
+     * own key). Keys naming two different games: the first wins and a WARN
+     * says so (a review case, never a silent pick).
+     */
+    static async gameForKeys(keys: SourceRecordKey[]): Promise<string | null> {
+        if (keys.length === 0) return null;
+        const db = await getDatabase();
+        let found: { gameId: string; key: SourceRecordKey } | null = null;
+        for (const k of keys) {
+            const row = await db.get<{ global_game_id: string }>(
+                `SELECT r.global_game_id FROM catalogue_records r
+                   JOIN global_games g ON g.id = r.global_game_id
+                  WHERE r.source = ? AND r.source_key = ?`,
+                k.source, k.key,
+            );
+            if (!row) continue;
+            if (!found) { found = { gameId: row.global_game_id, key: k }; continue; }
+            if (row.global_game_id !== found.gameId) {
+                logWarn(`CatalogueRecords: ${found.key.source} "${found.key.key}" names game ${found.gameId} but ` +
+                    `${k.source} "${k.key}" names ${row.global_game_id}; placed on the first.`);
+            }
+        }
+        return found?.gameId ?? null;
     }
 
     /** A game's records, sources in a stable order. */

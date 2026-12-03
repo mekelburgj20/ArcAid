@@ -4,6 +4,7 @@ import { frontFormOf } from '../utils/sortFormName.js';
 import { isReadmeEraWizardRow, isUnstampedWizardRow } from '../utils/wizardLegacy.js';
 import { OpsAlertService } from './OpsAlertService.js';
 import { CatalogueRecordService } from './CatalogueRecordService.js';
+import { REVIEW_STALE_DAYS } from './CatalogueReviewService.js';
 import { logError, logInfo } from '../utils/logger.js';
 
 /**
@@ -28,6 +29,7 @@ export type HealthCheckKey =
     | 'old_wizard_rows_hidden'
     | 'no_id_unused'
     | 'no_id_used'
+    | 'review_waiting'
     | 'shared_names';
 
 export interface HealthRow {
@@ -84,10 +86,11 @@ const ID_COLUMNS = ['vps_id', 'opdb_id', 'igdb_id', 'atgames_id', 'ra_id'] as co
 interface CatalogueRow extends HealthRow {
     field_sources: string | null;
     external_url: string | null;
+    provisional_since: string | null;
 }
 
 const ROW_COLUMNS = `id, name, manufacturer, year, type, imported_from, vps_id, opdb_id, igdb_id,
-    atgames_id, ra_id, ipdb_url, field_sources, external_url`;
+    atgames_id, ra_id, ipdb_url, field_sources, external_url, provisional_since`;
 
 const toHealthRow = (r: CatalogueRow): HealthRow => ({
     id: r.id, name: r.name, manufacturer: r.manufacturer, year: r.year, type: r.type,
@@ -178,6 +181,11 @@ export class CatalogueHealthService {
         const noId = rows.filter(r => !hasSourceId(r) && !recorded.has(r.id));
         checks.push(check('no_id_unused', true, single(noId.filter(r => !used(r)))));
         checks.push(check('no_id_used', true, single(noId.filter(r => used(r)))));
+
+        // 5b. C23.3.3 (ADR 0053 decision 7): a provisional game nobody has
+        //     reviewed for a week. The queue needs regular attention.
+        const staleBefore = new Date(Date.now() - REVIEW_STALE_DAYS * 86_400_000).toISOString();
+        checks.push(check('review_waiting', true, single(rows.filter(r => !!r.provisional_since && r.provisional_since < staleBefore))));
 
         // 6. Names held by more than one row: what a name-only lookup cannot
         //    resolve (C23.4). Not an alert: distinct machines share names.
@@ -300,5 +308,6 @@ export const HEALTH_LABELS: Record<HealthCheckKey, string> = {
     old_wizard_rows_hidden: 'Old Wizard rows Old Wizard Rows cannot see',
     no_id_unused: 'No source id, nothing uses it',
     no_id_used: 'No source id, in use',
+    review_waiting: 'New games waiting for review over a week',
     shared_names: 'Names held by more than one row',
 };
