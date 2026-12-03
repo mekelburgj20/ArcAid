@@ -120,6 +120,100 @@ export async function resolveCatalogueEntry(opts: {
 }
 
 /**
+ * C23.4 (ADR 0053 decision 5) — the ONE chain from a room game to the
+ * catalogue row it is, shared by the Global fan-out, `rememberCatalogueEntry`
+ * and migration 240's backfill, so a link stored today names the row a score
+ * filed yesterday went to:
+ *
+ *  1. `linked`  the game row's own link (only when `gameId` is given)
+ *  2. `rules`   several approved rows hold the name and exactly one fits the
+ *               tournament's rules (with the room's tags), as at pick time
+ *  3. `library` the room's game list links that name to an approved row
+ *               (`game_room_game_library.global_game_id`; a merge moves it)
+ *  4. `only`    exactly one approved row holds the name
+ *
+ * Several rows and none of the above: `'tie'`, never the first. No row at
+ * all: null. Takes `db` so a migration can run it (`getDatabase` waits for
+ * the migrations to finish).
+ */
+export type CatalogueLinkVia = 'linked' | 'rules' | 'library' | 'only';
+export interface CatalogueLink { id: string; name: string; via: CatalogueLinkVia }
+export const NO_GAME_YET = '[Pending Pick]';
+
+type LinkDb = Pick<Awaited<ReturnType<typeof getDatabase>>, 'get' | 'all'>;
+
+export async function catalogueLinkFor(game: {
+    name: string;
+    gameId?: string | null;
+    tournamentId?: string | null;
+    roomId?: string | null;
+}, dbIn?: LinkDb): Promise<CatalogueLink | 'tie' | null> {
+    const db = dbIn ?? await getDatabase();
+    const name = (game.name ?? '').trim();
+    if (!name || name === NO_GAME_YET) return null;
+
+    if (game.gameId) {
+        const linked = await db.get<{ id: string; name: string }>(
+            `SELECT gg.id, gg.name FROM games g
+               JOIN global_games gg ON gg.id = g.global_game_id AND gg.status = 'approved'
+              WHERE g.id = ?`,
+            game.gameId,
+        );
+        if (linked) return { ...linked, via: 'linked' };
+    } else if (game.tournamentId) {
+        // No game row given: the tournament's live game of that name.
+        const linked = await db.get<{ id: string; name: string }>(
+            `SELECT gg.id, gg.name FROM games g
+               JOIN global_games gg ON gg.id = g.global_game_id AND gg.status = 'approved'
+              WHERE g.tournament_id = ? AND g.status = 'ACTIVE' AND LOWER(g.name) = LOWER(?)
+              ORDER BY g.start_date DESC LIMIT 1`,
+            game.tournamentId, name,
+        );
+        if (linked) return { ...linked, via: 'linked' };
+    }
+
+    const rows = await db.all<Row[]>(
+        `SELECT ${ROW_COLUMNS} FROM global_games gg
+          WHERE LOWER(gg.name) = LOWER(?) AND gg.status = 'approved' ORDER BY gg.id`,
+        name,
+    );
+
+    const t = game.tournamentId
+        ? await db.get<{ mode: string | null; game_room_id: string | null; platform_rules: string | null }>(
+            'SELECT mode, game_room_id, platform_rules FROM tournaments WHERE id = ?', game.tournamentId,
+        )
+        : undefined;
+    const roomId = game.roomId ?? t?.game_room_id ?? null;
+    if (rows.length > 1 && t && game.tournamentId) {
+        const rules = parseTournamentRules(t.platform_rules, game.tournamentId);
+        const tags = t.game_room_id
+            ? (await db.all<Array<{ tag: string }>>(
+                `SELECT DISTINCT rgt.tag FROM room_game_tags rgt
+                   JOIN global_games gg ON gg.id = rgt.global_game_id
+                  WHERE rgt.game_room_id = ? AND LOWER(gg.name) = LOWER(?)`,
+                t.game_room_id, name,
+            )).map(r => r.tag)
+            : [];
+        const fits = rows.filter(row => variantQualifies({ mode: row.mode, ...toEntry(row) }, t.mode, rules, tags));
+        if (fits.length === 1) return { id: fits[0]!.id, name: fits[0]!.name, via: 'rules' };
+    }
+
+    if (roomId) {
+        const lib = await db.get<{ id: string; name: string }>(
+            `SELECT gg.id, gg.name FROM game_room_game_library grl
+               JOIN global_games gg ON gg.id = grl.global_game_id AND gg.status = 'approved'
+              WHERE grl.game_room_id = ? AND LOWER(grl.game_name) = LOWER(?)
+              LIMIT 1`,
+            roomId, name,
+        );
+        if (lib) return { ...lib, via: 'library' };
+    }
+
+    if (rows.length === 1) return { id: rows[0]!.id, name: rows[0]!.name, via: 'only' };
+    return rows.length > 1 ? 'tie' : null;
+}
+
+/**
  * Store a tournament game's catalogue row on the game, once, when it is
  * certain. A guess (`first`) is never stored, an existing link is never
  * changed, and a `[Pending Pick]` placeholder has no game yet.
@@ -134,19 +228,25 @@ export async function resolveCatalogueEntry(opts: {
 export async function rememberCatalogueEntry(gameRowId: string): Promise<void> {
     try {
         const db = await getDatabase();
-        const game = await db.get<{ name: string; tournament_id: string | null; global_game_id: string | null }>(
-            'SELECT name, tournament_id, global_game_id FROM games WHERE id = ?', gameRowId,
+        const game = await db.get<{ name: string; tournament_id: string | null; game_room_id: string | null; global_game_id: string | null }>(
+            'SELECT name, tournament_id, game_room_id, global_game_id FROM games WHERE id = ?', gameRowId,
         );
-        if (!game || game.global_game_id || !game.tournament_id || game.name === '[Pending Pick]') return;
-        const match = await resolveCatalogueEntry({
-            gameName: game.name, gameId: gameRowId, tournamentId: game.tournament_id,
-        });
-        if (!match || match.via === 'first') return;
+        if (!game || game.global_game_id || game.name === NO_GAME_YET) return;
+        // C23.4: the chain the Global fan-out uses, so the link names the row
+        // a score of this game would have gone to anyway.
+        const link = await catalogueLinkFor({
+            name: game.name, tournamentId: game.tournament_id, roomId: game.game_room_id,
+        }, db);
+        if (!link || link === 'tie') {
+            if (link === 'tie') logWarn(`Room game ${gameRowId} "${game.name}" is not linked: more than one catalogue row has that name (C23.4, ADR 0053).`);
+            return;
+        }
         await db.run(
             'UPDATE games SET global_game_id = ? WHERE id = ? AND global_game_id IS NULL',
-            match.entry.id, gameRowId,
+            link.id, gameRowId,
         );
     } catch (error) {
         logWarn(`rememberCatalogueEntry failed for game ${gameRowId} (it still resolves by name):`, error);
     }
 }
+

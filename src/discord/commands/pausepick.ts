@@ -45,10 +45,14 @@ export const pausepick: Command = {
                 return;
             }
 
+            const injectedId = uuidv4();
             await db.run(`
-                INSERT INTO games (id, tournament_id, name, status) 
+                INSERT INTO games (id, tournament_id, name, status)
                 VALUES (?, ?, ?, 'QUEUED')
-            `, uuidv4(), tournamentId, gameName);
+            `, injectedId, tournamentId, gameName);
+            // C23.4: every new room game is linked to its catalogue row.
+            const { rememberCatalogueEntry } = await import('../../services/CatalogueEntryResolver.js');
+            await rememberCatalogueEntry(injectedId);
 
             await interaction.editReply(`**Manual Override Successful!**\nThe game **${gameName}** has been injected into the next available slot for tournament \`${tournamentId}\`.`);
         } catch (error) {

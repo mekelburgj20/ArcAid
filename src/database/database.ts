@@ -4083,6 +4083,16 @@ async function doInitDatabase(): Promise<Database> {
             if (!cols.has('provisional_since')) await db.exec(`ALTER TABLE global_games ADD COLUMN provisional_since TEXT`);
             await db.exec(`CREATE INDEX IF NOT EXISTS idx_global_games_provisional ON global_games(provisional_since) WHERE provisional_since IS NOT NULL`);
         } },
+        // C23.4 (ADR 0053 decision 5): every unlinked room game gets the row
+        // the one chain names (`catalogueLinkFor`); a tied name stays unlinked.
+        { name: '240_room_game_links', handler: async (db) => {
+            const { backfillRoomGameLinks } = await import('./migrations/roomGameLinks.js');
+            const r = await backfillRoomGameLinks(db);
+            const via = Object.entries(r.byVia).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
+            const tied = r.tiedNames.slice(0, 15).map(t => `"${t.name}" x${t.games}`).join(', ');
+            console.log(`[migration] 240: room game links: ${r.linked} of ${r.examined} unlinked games linked (${via}); ` +
+                `${r.tiedGames} games over ${r.tiedNames.length} tied names left unlinked${tied ? ` (${tied})` : ''}; ${r.noRow} name no catalogue row.`);
+        } },
     ];
 
     for (const migration of migrations) {

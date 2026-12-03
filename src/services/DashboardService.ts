@@ -5,6 +5,7 @@ import { roomTimezonesFor, resolveTimezone } from '../utils/roomTimezone.js';
 import { normalizeImageUrl } from './LeaderboardService.js';
 import { EventService, type EventState, type EventRoundRow } from './EventService.js';
 import { EventResultService } from './EventResultService.js';
+import { onlyRowOfItsNameSql } from '../utils/catalogueNameSql.js';
 
 interface ActiveTournamentInfo {
     tournament_id: string;
@@ -153,10 +154,12 @@ export async function getDashboardData(gameRoomId?: string): Promise<DashboardDa
             g.id AS game_id,
             g.name AS game_name,
             g.start_date AS game_start_date,
-            COALESCE(gg.local_image_path, gg.wheel_image_path, gg.image_url) AS game_image_url
+            COALESCE(gl.local_image_path, gl.wheel_image_path, gl.image_url, gg.local_image_path, gg.wheel_image_path, gg.image_url) AS game_image_url
         FROM tournaments t
         LEFT JOIN games g ON g.tournament_id = t.id AND g.status = 'ACTIVE'
-        LEFT JOIN global_games gg ON LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved'
+        -- C23.4: the game's own catalogue row; its name only when one row holds it.
+        LEFT JOIN global_games gl ON gl.id = g.global_game_id AND gl.status = 'approved'
+        LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved' AND ${onlyRowOfItsNameSql('gg')}
         WHERE t.is_active = 1${roomFilter}
         -- Same-name approved globals can coexist (different mfg/year/type —
         -- see idx_global_games_identity), so the gg name-match can multiply

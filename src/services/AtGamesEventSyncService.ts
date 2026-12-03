@@ -586,7 +586,7 @@ export class AtGamesEventSyncService {
         canonicalUserId: string | null,
         atMs: number,
     ): Promise<boolean> {
-        const engine = await this.resolveEngine(round.name);
+        const engine = await this.resolveEngine(round.name, round.id, tournament.id);
         const score = typeof row.score === 'number' ? row.score : Number(row.score);
 
         const id = await ScoreHistoryService.log({
@@ -630,14 +630,14 @@ export class AtGamesEventSyncService {
         return id != null;
     }
 
-    /** The catalogue row's engine when it names exactly one, else `'unknown'`. */
-    private static async resolveEngine(gameName: string): Promise<string> {
+    /** The round's catalogue row's engine when it names exactly one, else `'unknown'` (C23.4: its link, never the first row of a tied name). */
+    private static async resolveEngine(gameName: string, gameId: string, tournamentId: string): Promise<string> {
         try {
             const db = await getDatabase();
-            const row = await db.get<{ platforms: string | null }>(
-                `SELECT platforms FROM global_games WHERE LOWER(name) = LOWER(?) LIMIT 1`,
-                gameName,
-            );
+            const { catalogueLinkFor } = await import('./CatalogueEntryResolver.js');
+            const link = await catalogueLinkFor({ name: gameName, gameId, tournamentId }, db);
+            if (!link || link === 'tie') return 'unknown';
+            const row = await db.get<{ platforms: string | null }>('SELECT platforms FROM global_games WHERE id = ?', link.id);
             if (!row?.platforms) return 'unknown';
             const parsed: unknown = JSON.parse(row.platforms);
             if (Array.isArray(parsed) && parsed.length === 1 && typeof parsed[0] === 'string') {
