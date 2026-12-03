@@ -450,7 +450,8 @@ const RULE_LABEL: Record<string, string> = {
     stock_physics: 'Stock physics',
     factory_adjustments: 'Factory adjustments',
     known_build: 'Known build',
-    cheat: 'VPinMAME cheat',
+    // Only in verdicts stored before v2.302.4: `build.cheat` is no longer a rule (W127).
+    cheat: 'Startup test skipped (retired rule)',
     tilt_sensitivity: 'Tilt sensitivity',
     accel_gain: 'Accelerometer gain',
     nudge_filter: 'Nudge filter',
@@ -611,7 +612,7 @@ function EvidenceDetails({ row }: { row: EvidenceRow }) {
                         <Measurement label="Non-factory adj." value={ev.adjustments ? (ev.adjustments.non_factory?.length ? ev.adjustments.non_factory.join(', ') : 'none') : null} />
                         <Measurement label="VPX build" value={describeBinary(ev.build?.vpx ?? null)} />
                         <Measurement label="VPinMAME build" value={describeBinary(ev.build?.vpinmame ?? null)} />
-                        <Measurement label="VPinMAME cheat" value={ev.build?.cheat == null ? null : ev.build.cheat ? 'ON' : 'off'} />
+                        <Measurement label="Startup test skipped" value={ev.build?.cheat == null ? null : ev.build.cheat ? 'yes' : 'no'} />
                         <Measurement label="In the game" value={describeEngine(ev.engine?.start)} />
                         {ev.engine && ev.engine.changes.length > 0 && (
                             <Measurement

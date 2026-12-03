@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.302.4] - 2026-12-02 - VPinMAME's "cheat" option no longer counts against a score
+
+### Fixed
+- **A Castcade score with VPinMAME's "cheat" option on is no longer refused or Flagged.** That option is the checkbox VPinMAME calls "Skip Pinball Startup Test", a shortcut past the machine's start-up check. Until now a Sanctioned tournament refused such a score and Open play marked it Flagged (Krobs' Congo scores), with no switch to turn it off. Per the owner's ruling of 2026-11-24 it matters in no kind of tournament, so it is no longer a rule in either mode (W127, Castcade F30).
+- **The Integrity panel says what the option does.** The measurement reads "Startup test skipped: yes / no" instead of "VPinMAME cheat: ON". The value is still recorded with every score. Verdicts stored before this release are not re-judged: a score Flagged only for this keeps its Flagged mark, and its rule line now reads "Startup test skipped (retired rule)".
+
 ## [2.302.3] - 2026-12-02 - Old Wizard Rows reads the picture; the catalogue crosswalk
 
 ### Changed

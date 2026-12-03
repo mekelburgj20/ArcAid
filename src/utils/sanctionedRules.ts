@@ -164,7 +164,11 @@ export type BinaryEvidence = {
 export type BuildEvidence = {
     vpx: BinaryEvidence | null;
     vpinmame: BinaryEvidence | null;
-    /** VPinMAME's per-ROM cheat option. */
+    /**
+     * VPinMAME's per-ROM `cheat` option: the checkbox VPinMAME calls "Skip Pinball Startup Test".
+     * Stored and shown, never judged (owner ruling 2026-11-24, W127 / castcade B27.1: it matters in
+     * no kind of tournament, Sanctioned included).
+     */
     cheat: boolean | null;
 };
 
@@ -544,7 +548,7 @@ export type GameRequirements = {
 
 export type RuleId =
     | 'evidence' | 'named_table' | 'rom' | 'fingerprint' | 'stock_physics'
-    | 'factory_adjustments' | 'known_build' | 'cheat' | 'tilt_sensitivity' | 'accel_gain' | 'nudge_filter'
+    | 'factory_adjustments' | 'known_build' | 'tilt_sensitivity' | 'accel_gain' | 'nudge_filter'
     /** v2.168.0: the values in force during the game, from inside the table (castcade hook 0.4.0). */
     | 'engine';
 
@@ -733,9 +737,8 @@ export function evaluateSanctioned(input: EvaluateInput): Verdict {
         else pass('known_build', describeBuilds(build));
     }
 
-    if (build?.cheat === true) fail('cheat', 'VPinMAME cheat option is ON for this ROM');
-    else if (build) pass('cheat', 'cheat off');
-    else skip('cheat', 'builds were not reported');
+    // `build.cheat` is never a rule (W127, owner 2026-11-24). A verdict stored before v2.302.4 may
+    // still carry a `cheat` check: stored verdicts are not re-evaluated.
 
     // --- accelerometer -----------------------------------------------------------
     // Only when an accelerometer is in play: `accel` null means the key is

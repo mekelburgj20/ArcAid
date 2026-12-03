@@ -207,6 +207,9 @@ describe('IntegrityPanel', () => {
     expect(screen.getByText('200')).toBeInTheDocument();
     expect(screen.getByText('150 / 150%')).toBeInTheDocument();
     expect(screen.getByText('10.8.0 (official)')).toBeInTheDocument();
+    // W127: VPinMAME's `cheat` option is shown by what it does, never as "cheat".
+    expect(screen.getByText('Startup test skipped').nextElementSibling).toHaveTextContent('no');
+    expect(screen.queryByText(/cheat/i)).toBeNull();
     // v2.168.0: what was in force inside the table, and that it changed mid-game.
     expect(screen.getByText('difficulty 20% · slope 6.50° · physics set 0 · tilt 200')).toBeInTheDocument();
     expect(screen.getByText('1 change → difficulty 80% · slope 6.50° · physics set 0 · tilt 200')).toBeInTheDocument();

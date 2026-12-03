@@ -138,7 +138,7 @@ describe('evaluateSanctioned', () => {
         expect(run(rigEvidence({ adjustments: { total: 52, items: [], non_factory: ['Balls Per Game'] } }), { adjustments_allowed: ['balls per game'] }).verdict).toBe('pass');
     });
 
-    it('builds: official and Panasony pass; nightly passes unless the runner turns it off; an old or unversioned build needs a blessed hash; cheat always fails', () => {
+    it('builds: official and Panasony pass; nightly passes unless the runner turns it off; an old or unversioned build needs a blessed hash', () => {
         expect(run(rigEvidence(), { allow_nightly_builds: false }).reasons[0]).toMatch(/VPinMAME .* nightly/);
         const old = rigEvidence({ build: { vpx: { sha256: SHA, version: '10.7.4.0', known: null, family: 'unknown' } } });
         expect(run(old).reasons).toEqual(['VPX 10.7.4.0 is older than 10.8.0 and the runner has not blessed it']);
@@ -146,8 +146,17 @@ describe('evaluateSanctioned', () => {
         const unversioned = rigEvidence({ build: { vpx: { sha256: SHA, version: null, known: null, family: 'unknown' } } });
         expect(run(unversioned).reasons).toEqual(['VPX is an unrecognised build the runner has not blessed']);
         expect(run(unversioned, { blessed_build_hashes: [SHA] }).verdict).toBe('pass');
-        expect(run(rigEvidence({ build: { cheat: true } })).reasons).toEqual(['VPinMAME cheat option is ON for this ROM']);
-        expect(run(rigEvidence({ build: { cheat: true } }), { require_known_build: false }).reasons).toEqual(['VPinMAME cheat option is ON for this ROM']);
+    });
+
+    it('W127 (owner 2026-11-24): VPinMAME\'s cheat option ("Skip Pinball Startup Test") is stored, never judged', () => {
+        const skipped = rigEvidence({ build: { cheat: true } });
+        expect(skipped.build?.cheat).toBe(true);
+        for (const rules of [{}, { require_known_build: false }]) {
+            const v = run(skipped, rules);
+            expect(v).toMatchObject({ verdict: 'pass', reasons: [] });
+            expect(v.checks.map(c => c.rule)).not.toContain('cheat');
+        }
+        expect(run(rigEvidence()).checks.map(c => c.rule)).not.toContain('cheat');
     });
 
     it('W125 (owner 2026-11-24): every VPX from 10.8.0 and VPinMAME from 3.6.0 passes, whatever family the companion named', () => {

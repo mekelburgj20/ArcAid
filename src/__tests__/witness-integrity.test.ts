@@ -260,6 +260,18 @@ describe('Integrity mode — the ingest', () => {
         expect(await db.get(`SELECT verdict FROM witness_evidence WHERE game_id = ?`, gameId)).toMatchObject({ verdict: 'pass' });
     });
 
+    it('Sanctioned play: VPinMAME\'s cheat option on (its startup test skipped) lands with a pass, and the value is kept (W127)', async () => {
+        const { gameId } = await createRotationGame(roomId, 'Tales from the Crypt (Data East 1993)', { mode: 'sanctioned' });
+        await designate(DESKTOP, roomId);
+        const res = await request(app).get('/api/witness/score').query({ device: DESKTOP, token, ...scoreQuery(), ...evidence({ build: { cheat: true } }) });
+        expect(res.body).toMatchObject({ ok: true, status: 'ingested' });
+        const db = await getDatabase();
+        const row = await db.get<{ verdict: string; checks: string; build: string }>(`SELECT verdict, checks, build FROM witness_evidence WHERE game_id = ?`, gameId);
+        expect(row).toMatchObject({ verdict: 'pass' });
+        expect(JSON.parse(row!.checks).map((c: { rule: string }) => c.rule)).not.toContain('cheat');
+        expect(JSON.parse(row!.build)).toMatchObject({ cheat: true });
+    });
+
     it('Sanctioned play: a FLAGGED score_plausibility still lands with a pass, and the runner sees it (W41, flag only)', async () => {
         const { tournamentId, gameId } = await createRotationGame(roomId, 'Tales from the Crypt (Data East 1993)', { mode: 'sanctioned' });
         await designate(DESKTOP, roomId);
