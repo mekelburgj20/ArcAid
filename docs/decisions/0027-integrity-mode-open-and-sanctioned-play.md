@@ -42,7 +42,8 @@ in which a tournament can genuinely require a named table and stock conditions.
    `require_stock_physics`, `require_factory_adjustments` + `adjustments_allowed` (default `['Free Play']`),
    `require_known_build` + `allow_nightly_builds` (default on) + `blessed_build_hashes`,
    `min_tilt_sensitivity` (default 300), `max_accel_gain` (default 150 = VPX's default),
-   `require_nudge_filter` (default off). The cheat flag is refused unconditionally. **"Known build" is an
+   `require_nudge_filter` (default off). The cheat flag is refused unconditionally (**amended 2026-11-24, owner, W127, v2.302.4:** it is
+   VPinMAME's "Skip Pinball Startup Test" and is no longer a rule in either mode; still stored and shown). **"Known build" is an
    allow-list, never "official only":** `official` and `panasony` pass, `nightly` passes behind the toggle,
    `unknown` passes only with a blessed hash. **Widened 2026-11-24 (owner, W125, v2.267.0):** every VPX
    from 10.8.0 and every VPinMAME from 3.6.0 passes by its reported version, whatever the family (the
