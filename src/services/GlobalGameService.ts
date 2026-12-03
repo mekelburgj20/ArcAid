@@ -5,6 +5,7 @@ import { catalogueMatchTokens } from '../utils/platformRules.js';
 import { foldCataloguePlatforms } from '../utils/scoreProvenance.js';
 import { nameRankSqlCase, nameRankSqlParams } from '../utils/searchRank.js';
 import { isReadmeEraWizardRow, isRetiredWizardExternalUrl, readmeEraFeatureCarry } from '../utils/wizardLegacy.js';
+import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 
 /**
  * Fold an inbound catalogue payload so `platforms` is an ENGINE list and
@@ -308,7 +309,13 @@ export interface GlobalGameInput {
     submitted_by?: string | null;
     reviewed_by?: string | null;
     global_leaderboard?: boolean;
-    imported_from?: string | null;
+    /**
+     * The import (or `manual`, a person) that owns the row (C23.2, ADR 0053
+     * decision 4): required on every write. An insert records it; an update
+     * uses it to decide who may replace link lists. Labels:
+     * `CATALOGUE_IMPORT_SOURCES` + `MANUAL_SOURCE` (src/utils/catalogueSource.ts).
+     */
+    imported_from: string;
     source_updated_at?: string | null;
     /**
      * C19 (v2.258.0) — this source's `manufacturer` / `year` only fill a blank
@@ -404,6 +411,18 @@ function stampFieldSources(
         out['artwork'] = src;
     }
     return JSON.stringify(out);
+}
+
+/** A dedup lookup (read-only): a game's identity fields, no source needed. */
+export type CandidateQuery = Omit<GlobalGameInput, 'imported_from'> & { imported_from?: string };
+
+/**
+ * C23.2 (ADR 0053 decision 4): `field_sources` for a row inserted outside
+ * `upsert` (a room's pending proposal, the CSV import), so every row says who
+ * wrote each field, as an `upsert` insert does.
+ */
+export function fieldSourcesForInsert(input: Partial<GlobalGameInput>, source: string): string {
+    return stampFieldSources('{}', input, { isInsert: true, sourceLabel: source });
 }
 
 export class GlobalGameService {
@@ -565,7 +584,7 @@ export class GlobalGameService {
      * Callers that legitimately author rows (VPS, OPDB, IGDB, RA — all of
      * which carry real metadata) keep using `upsert` and are unaffected.
      */
-    static async resolveForTagging(input: GlobalGameInput): Promise<{
+    static async resolveForTagging(input: CandidateQuery): Promise<{
         match: GlobalGame | null;
         candidates: GlobalGame[];
         ambiguous: boolean;
@@ -594,7 +613,7 @@ export class GlobalGameService {
      * e.g. input.vps_id='abc' and candidate.vps_id='xyz' → conflict (distinct VPS games).
      * Empty fields on either side never create a conflict.
      */
-    private static hasExternalIdConflict(input: GlobalGameInput, candidate: GlobalGame): boolean {
+    private static hasExternalIdConflict(input: CandidateQuery, candidate: GlobalGame): boolean {
         if (input.opdb_id && candidate.opdb_id && candidate.opdb_id !== input.opdb_id) return true;
         if (input.vps_id && candidate.vps_id && candidate.vps_id !== input.vps_id) return true;
         if (input.igdb_id && candidate.igdb_id && candidate.igdb_id !== input.igdb_id) return true;
@@ -608,7 +627,7 @@ export class GlobalGameService {
      * the same game. Empty manufacturer on either side is a pass. Year tolerance ±1
      * because sources sometimes disagree on release date by a year.
      */
-    private static manufacturerYearAgree(input: GlobalGameInput, candidate: GlobalGame): boolean {
+    private static manufacturerYearAgree(input: CandidateQuery, candidate: GlobalGame): boolean {
         const inputMfg = canonicalManufacturer(input.manufacturer);
         const candidateMfg = canonicalManufacturer(candidate.manufacturer);
         if (inputMfg && candidateMfg && inputMfg !== candidateMfg) return false;
@@ -659,7 +678,7 @@ export class GlobalGameService {
      * change which row an import merges into.
      */
     private static async resolveDedupCandidates(
-        input: GlobalGameInput,
+        input: CandidateQuery,
         opts?: { includeNameMatches?: boolean },
     ): Promise<{
         existing: GlobalGame | undefined;
@@ -921,7 +940,7 @@ export class GlobalGameService {
      *
      * No writes. Safe to call from public-facing proposal preview routes.
      */
-    static async findCandidates(input: GlobalGameInput): Promise<{
+    static async findCandidates(input: CandidateQuery): Promise<{
         exact: GlobalGame | null;
         possible: GlobalGame[];
     }> {
@@ -1195,7 +1214,12 @@ export class GlobalGameService {
             }
         }
 
-        // Insert new game
+        // Insert new game. C23.2: a row always records its source; a caller
+        // that slips one past the type (JS, a cast) gets `manual` and a WARN.
+        const insertSource = input.imported_from?.trim() || MANUAL_SOURCE;
+        if (!input.imported_from?.trim()) {
+            logWarn(`GlobalGameService.upsert: no imported_from for new row "${input.name}"; recorded as manual (C23.2).`);
+        }
         const id = crypto.randomUUID();
         const now = new Date().toISOString();
         await db.run(
@@ -1247,9 +1271,9 @@ export class GlobalGameService {
             input.status || 'approved',
             input.submitted_by ?? null, input.reviewed_by ?? null,
             input.global_leaderboard !== false ? 1 : 0,
-            input.imported_from ?? null, now,
+            insertSource, now,
             input.source_updated_at ?? null,
-            stampFieldSources('{}', input, { isInsert: true, sourceLabel: input.imported_from })
+            stampFieldSources('{}', input, { isInsert: true, sourceLabel: insertSource })
         );
         return { id, action: 'inserted' };
     }
