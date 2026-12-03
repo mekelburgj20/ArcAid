@@ -113,19 +113,19 @@ describe('SeasonPanel', () => {
     // fetched progress lands after it, so wait for the TEXT, not the element.
     await waitFor(() => expect(screen.getByTestId('season-progress')).toHaveTextContent('Week 6 of 12'));
 
-    const resolved = screen.getByTestId('poll-p-res');
+    const resolved = await screen.findByTestId('poll-p-res');
     expect(within(resolved).getByText('Resolved')).toBeTruthy();
     expect(within(resolved).getByText('Tie')).toBeTruthy();
     expect(within(resolved).getByText('Twilight Zone')).toBeTruthy();
     expect(within(resolved).getByText('9 votes in total')).toBeTruthy();
 
-    const open = screen.getByTestId('poll-p-open');
+    const open = await screen.findByTestId('poll-p-open');
     expect(within(open).getByText('Open')).toBeTruthy();
     expect(within(open).getByText('Which table next?')).toBeTruthy();
     expect(within(open).getByRole('link', { name: /Discord/ }).getAttribute('href')).toBe('https://discord.com/channels/1/123/456');
     expect(within(open).getByText('2 votes')).toBeTruthy();
 
-    expect(within(screen.getByTestId('poll-p-d2')).getByText(/table count is already reached/)).toBeTruthy();
+    expect(within(await screen.findByTestId('poll-p-d2')).getByText(/table count is already reached/)).toBeTruthy();
 
     // Voters are collapsed until asked for.
     expect(within(resolved).queryByText('PinWizard')).toBeNull();
@@ -186,7 +186,7 @@ describe('SeasonPanel', () => {
   it('an open poll locks everything but an earlier close time', async () => {
     renderPanel();
     await screen.findByTestId('season-progress');
-    fireEvent.click(within(screen.getByTestId('poll-p-open')).getByRole('button', { name: 'Change close time' }));
+    fireEvent.click(within(await screen.findByTestId('poll-p-open')).getByRole('button', { name: 'Change close time' }));
 
     const editor = screen.getByRole('region', { name: 'Poll editor' });
     expect((within(editor).getByLabelText(/Question/) as HTMLInputElement).disabled).toBe(true);
@@ -212,7 +212,7 @@ describe('SeasonPanel', () => {
   it('the tie override chooses among the tied positions', async () => {
     renderPanel();
     await screen.findByTestId('season-progress');
-    const resolved = screen.getByTestId('poll-p-res');
+    const resolved = await screen.findByTestId('poll-p-res');
     expect((within(resolved).getByRole('button', { name: 'Attack from Mars (queued)' }) as HTMLButtonElement).disabled).toBe(true);
     // Not tied — no button for it.
     expect(within(resolved).queryByRole('button', { name: 'Play Twilight Zone' })).toBeNull();
@@ -291,11 +291,11 @@ describe('SeasonPanel', () => {
   it('poll actions hit their routes', async () => {
     renderPanel();
     await screen.findByTestId('season-progress');
-    fireEvent.click(within(screen.getByTestId('poll-p-open')).getByRole('button', { name: 'Close now' }));
+    fireEvent.click(within(await screen.findByTestId('poll-p-open')).getByRole('button', { name: 'Close now' }));
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith(`${BASE}/polls/p-open/close`, {}));
 
     // Week 8 is the first draft after an open poll: it can move down, not up.
-    const d1 = screen.getByTestId('poll-p-d1');
+    const d1 = await screen.findByTestId('poll-p-d1');
     expect((within(d1).getByRole('button', { name: 'Move week 8 up' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(d1).getByRole('button', { name: 'Move week 8 down' }));
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith(`${BASE}/polls/p-d1/reorder`, { slot_no: 13 }));

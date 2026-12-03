@@ -159,7 +159,11 @@ describe('Picks — F2 per-tournament queue tabs', () => {
     stubFetch();
     renderPicks();
 
+    // X23: the queue opens on All and the tab sync moves it to Daily Grind's
+    // tab once the tournaments land. Clicking All before that sync lets the
+    // sync undo the click on a slow runner, so wait for the synced tab first.
     await screen.findByText('DG Second');
+    await waitFor(() => expect(screen.queryByText('WG Only')).not.toBeInTheDocument());
     fireEvent.click(screen.getByTestId('picks-queue-tab-all'));
 
     const allView = await screen.findByTestId('picks-queue-all-view');

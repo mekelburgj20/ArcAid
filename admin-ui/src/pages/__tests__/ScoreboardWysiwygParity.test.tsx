@@ -249,21 +249,26 @@ describe('admin Leaderboard mirrors the public Scoreboard', () => {
       const view = renderPage(page);
       await screen.findByTestId('card');
 
-      const scroller = view.container.querySelector('.scoreboard-hscroll-layout') as HTMLElement;
-      expect(scroller).toBeInTheDocument();
-      Object.defineProperty(scroller, 'scrollWidth', { value: 3000, configurable: true });
-      Object.defineProperty(scroller, 'clientWidth', { value: 800, configurable: true });
-      fireEvent.scroll(scroller);
-      await act(async () => {
-        document.dispatchEvent(new MouseEvent('mousemove', { clientX: 0, clientY: 0, bubbles: true }));
-      });
+      // jsdom has no layout, so the test fakes an overflowing rail and a
+      // cursor at its edge. X28: a fetch that lands after the first card can
+      // re-render the board onto a fresh scroller, which the fake never
+      // reached, and nothing scrolls it again; the wait then ran out at 5 s.
+      // So every try fakes it again on the scroller that is there now.
+      const reveal = () => {
+        const scroller = view.container.querySelector('.scoreboard-hscroll-layout') as HTMLElement;
+        expect(scroller).toBeInTheDocument();
+        Object.defineProperty(scroller, 'scrollWidth', { value: 3000, configurable: true });
+        Object.defineProperty(scroller, 'clientWidth', { value: 800, configurable: true });
+        fireEvent.scroll(scroller);
+        fireEvent.mouseMove(document, { clientX: 0, clientY: 0 });
+      };
+      await act(async () => { reveal(); });
 
-      // The arrow mounts on a state update that may not have flushed yet
-      // under CI load (documented flake — assert-after-scroll needs waitFor).
       // Only the public page waits: on admin the arrow must never appear, and
       // a synchronous absence check can only yield the expected `false`.
       if (page === 'public') {
         await waitFor(() => {
+          if (!screen.queryByRole('button', { name: 'Scroll right' })) reveal();
           expect(screen.getByRole('button', { name: 'Scroll right' })).toBeInTheDocument();
         });
       }
