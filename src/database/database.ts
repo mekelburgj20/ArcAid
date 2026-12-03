@@ -4093,6 +4093,19 @@ async function doInitDatabase(): Promise<Database> {
             console.log(`[migration] 240: room game links: ${r.linked} of ${r.examined} unlinked games linked (${via}); ` +
                 `${r.tiedGames} games over ${r.tiedNames.length} tied names left unlinked${tied ? ` (${tied})` : ''}; ${r.noRow} name no catalogue row.`);
         } },
+        // C24: old Wizard entries whose saved picture the art pass deleted
+        // get the same folder's WebP (else the dead path is cleared).
+        { name: '241_wizard_art_repair', handler: async (db) => {
+            const { repairMissingWizardArt } = await import('./migrations/wizardArtRepair.js');
+            const r = await repairMissingWizardArt(db);
+            if (r.skippedNoImages) {
+                console.log('[migration] 241: no Wizard pictures on this machine; nothing to repair.');
+                return;
+            }
+            const names = r.names.slice(0, 15).map(n => `"${n}"`).join(', ');
+            console.log(`[migration] 241: Wizard art: ${r.examined} entries named a missing picture; ` +
+                `${r.repointed} now use the folder's WebP, ${r.cleared} cleared${names ? ` (${names}${r.names.length > 15 ? ', ...' : ''})` : ''}.`);
+        } },
     ];
 
     for (const migration of migrations) {

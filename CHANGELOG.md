@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.304.1] - 2026-12-03 - Old Wizard tables get their pictures back
+
+### Fixed
+- **43 catalogue games showed a broken picture** (C24). Each is an old Wizard entry from before the Wizard moved to its manifest. Since 2.201.0 the nightly Wizard art pass saved each table's new WebP picture and deleted the old PNG for that table, without checking whether another entry still used it. These old entries did, and their original picture links point into a folder Legends Unchained deleted, so their cards and game pages showed nothing. RTX Pinball's live Weekly Grind - VPXS card "Nascar - JP's (Original 2015)" was one (fixed by hand the same day by merging it into "JP's Nascar Race" in Old Wizard Rows).
+- **The art pass now keeps an old PNG while any catalogue entry still uses it**, and deletes it only once none does.
+- **Migration 241 repairs the entries already broken**: each one whose saved Wizard picture is missing now uses the same table's WebP. If no WebP exists, the missing picture is cleared from the entry. The original picture link is left as it is, because Old Wizard Rows uses it to pair the entry with its VPS game.
+
 ## [2.304.0] - 2026-12-03 - Room games point at catalogue games by id
 
 ### Changed
