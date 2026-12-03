@@ -30,6 +30,7 @@ export type HealthCheckKey =
     | 'no_id_unused'
     | 'no_id_used'
     | 'review_waiting'
+    | 'room_games_tied'
     | 'shared_names';
 
 export interface HealthRow {
@@ -194,6 +195,29 @@ export class CatalogueHealthService {
             if (group.length > 1) sharedNames.push({ label: group[0]!.name, rows: group.map(toHealthRow).sort(byName) });
         }
         sharedNames.sort((a, b) => a.label!.localeCompare(b.label!));
+
+        // 6b. C23.4 (ADR 0053 decision 5): a live room game with no catalogue
+        //     link whose name more than one row holds. Nothing can say which
+        //     machine it is, so its scores stay off Global and its card takes
+        //     no catalogue art; the tie is reported, never guessed.
+        const byLowerName = new Map(sharedNames.map(i => [i.label!.trim().toLowerCase(), i.rows]));
+        const liveUnlinked = await db.all<Array<{ name: string; room: string | null; games: number }>>(
+            `SELECT g.name, COALESCE(r.name, '(no room)') AS room, COUNT(*) AS games
+               FROM games g
+               LEFT JOIN tournaments t ON t.id = g.tournament_id
+               LEFT JOIN game_rooms r ON r.id = COALESCE(g.game_room_id, t.game_room_id)
+               LEFT JOIN global_games gg ON gg.id = g.global_game_id AND gg.status = 'approved'
+              WHERE g.status IN ('ACTIVE', 'QUEUED', 'SCHEDULED') AND gg.id IS NULL AND g.name <> '[Pending Pick]'
+              GROUP BY LOWER(g.name), r.id`,
+        );
+        const tiedGames: HealthItem[] = liveUnlinked
+            .filter(g => byLowerName.has(g.name.trim().toLowerCase()))
+            .map(g => ({
+                label: `${g.name} in ${g.room}${g.games > 1 ? ` (${g.games} games)` : ''}`,
+                rows: byLowerName.get(g.name.trim().toLowerCase())!,
+            }))
+            .sort((a, b) => a.label.localeCompare(b.label));
+        checks.push(check('room_games_tied', true, tiedGames));
         checks.push(check('shared_names', false, sharedNames));
 
         return {
@@ -309,5 +333,6 @@ export const HEALTH_LABELS: Record<HealthCheckKey, string> = {
     no_id_unused: 'No source id, nothing uses it',
     no_id_used: 'No source id, in use',
     review_waiting: 'New games waiting for review over a week',
+    room_games_tied: 'Live room games whose name more than one row holds',
     shared_names: 'Names held by more than one row',
 };

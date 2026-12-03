@@ -18,6 +18,7 @@ import { EventResultService, type EventScoreRow } from './EventResultService.js'
 import { eventEndGraceSec } from './EventSubmissionGate.js';
 import type { WitnessVerdict } from './WitnessVerifyService.js';
 import type { WitnessFlagMode } from '../utils/witnessFlagMode.js';
+import { onlyRowOfItsNameSql } from '../utils/catalogueNameSql.js';
 
 /**
  * v2.0.3: translate stored catalogue paths (`data/catalogue-images/…`) to the
@@ -1044,7 +1045,7 @@ export class LeaderboardService {
             LEFT JOIN tournaments t ON g.tournament_id = t.id
             -- The game's own catalogue row; the name only when it has none.
             LEFT JOIN global_games gl ON gl.id = g.global_game_id AND gl.status = 'approved'
-            LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved'
+            LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved' AND ${onlyRowOfItsNameSql('gg')}
             LEFT JOIN style_catalogue sc_bg ON g.bg_style_id = sc_bg.id
             LEFT JOIN style_catalogue sc_logo ON g.logo_style_id = sc_logo.id
             LEFT JOIN style_catalogue sc_cat ON g.catalogue_style_id = sc_cat.id
@@ -1113,7 +1114,7 @@ export class LeaderboardService {
                            ) as rn
                     FROM games g
                     LEFT JOIN global_games gl ON gl.id = g.global_game_id AND gl.status = 'approved'
-                    LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved'
+                    LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved' AND ${onlyRowOfItsNameSql('gg')}
                     LEFT JOIN style_catalogue sc_bg ON g.bg_style_id = sc_bg.id
                     LEFT JOIN style_catalogue sc_logo ON g.logo_style_id = sc_logo.id
                     LEFT JOIN style_catalogue sc_cat ON g.catalogue_style_id = sc_cat.id

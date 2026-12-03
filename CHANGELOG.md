@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.304.0] - 2026-12-03 - Room games point at catalogue games by id
+
+### Changed
+- **Every room game is linked to its catalogue game** (C23.4, ADR 0053 decision 5). One rule now decides which catalogue game a room game is: the game's own link; else, when several catalogue games share the name, the one the tournament's platform rules allow; else the one the room's game list points at; else the only catalogue game with that name. A name several catalogue games share with nothing to settle it is left unlinked, never given the first one. The Global Scoreboard copy of a score, every newly queued, activated, renamed or injected (`/pause-pick`) game, event rounds, autopick's display name, a new card's display name and link, and the AtGames engine all use that one rule, so a game's link always names the board its scores went to. Migration 240 links every game that had no link yet, finished ones included.
+- **Score cards, the single-game board, event round art and the room dashboard read the link first**, and fall back to a game's name only when exactly one catalogue game has it. Before, a shared name such as Domino (Gottlieb 1968, Williams 1952) showed whichever came first, and the room dashboard did not read the link at all.
+
+### Added
+- **Catalogue health: "Live room games whose name more than one row holds"** lists each live, queued or scheduled room game that is not linked under a shared name, with the catalogue games it could be. Its scores stay off the Global Scoreboard until it is linked.
+
 ## [2.303.0] - 2026-12-03 - New games to review
 
 ### Added

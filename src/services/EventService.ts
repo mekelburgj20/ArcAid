@@ -2,9 +2,9 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDatabase } from '../database/database.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
 import { applyLibraryDefaults } from '../utils/gameLibraryDefaults.js';
-import { catalogueIdForName } from '../utils/ratingTarget.js';
 import { logInfo } from '../utils/logger.js';
 import type { EventAggregateMethod } from '../types/index.js';
+import { catalogueLinkFor } from './CatalogueEntryResolver.js';
 
 /**
  * Live Event format — write side (v2.135.0, ADR 0017).
@@ -224,10 +224,11 @@ export class EventService {
                             input.gameName, input.scheduledStartAt, input.scheduledEndAt,
                             tournament.game_room_id, prior.id,
                         );
+                        // C23.4: link first (the one chain), so the defaults read the new game's row.
+                        await db.run('UPDATE games SET global_game_id = ? WHERE id = ?', await roundCatalogueId(db, input.gameName, tournamentId, tournament.game_room_id), prior.id);
                         if (prior.name.toLowerCase() !== input.gameName.toLowerCase()) {
                             await applyLibraryDefaults(db, tournament.game_room_id, prior.id, input.gameName);
                         }
-                        await db.run('UPDATE games SET global_game_id = ? WHERE id = ?', await catalogueIdForName(db, input.gameName), prior.id);
                     }
                     continue;
                 }
@@ -238,10 +239,11 @@ export class EventService {
                     gameId, tournamentId, input.gameName, tournament.game_room_id,
                     input.roundNo, input.scheduledStartAt, input.scheduledEndAt,
                 );
-                await applyLibraryDefaults(db, tournament.game_room_id, gameId, input.gameName);
                 // v2.233.0 (A34): the round names its catalogue game, so the Global
                 // Scoreboard fan-out reads the id instead of re-matching the name.
-                await db.run('UPDATE games SET global_game_id = ? WHERE id = ?', await catalogueIdForName(db, input.gameName), gameId);
+                // C23.4: the one chain, and before the defaults that read it.
+                await db.run('UPDATE games SET global_game_id = ? WHERE id = ?', await roundCatalogueId(db, input.gameName, tournamentId, tournament.game_room_id), gameId);
+                await applyLibraryDefaults(db, tournament.game_room_id, gameId, input.gameName);
             }
 
             await db.run(
@@ -519,4 +521,13 @@ export class EventService {
         );
         return row?.n ?? 0;
     }
+}
+
+/** C23.4: a round's catalogue row through the one chain; a tie or no row links nothing. */
+async function roundCatalogueId(
+    db: Parameters<typeof catalogueLinkFor>[1],
+    gameName: string, tournamentId: string, roomId: string | null,
+): Promise<string | null> {
+    const link = await catalogueLinkFor({ name: gameName, tournamentId, roomId }, db);
+    return link && link !== 'tie' ? link.id : null;
 }

@@ -2755,11 +2755,13 @@ export class TournamentEngine {
 
         // Create game record as ACTIVE immediately
         const gameId = uuidv4();
-        // Propagate display_name from catalogue.
-        const libRow = await db.get(
-            `SELECT display_name FROM global_games WHERE LOWER(name) = LOWER(?) AND status = 'approved' LIMIT 1`,
-            pick.name,
-        );
+        // Propagate display_name from the catalogue row this game will be
+        // linked to (C23.4: the one chain, never the first of a tied name).
+        const { catalogueLinkFor } = await import('../services/CatalogueEntryResolver.js');
+        const pickLink = await catalogueLinkFor({ name: pick.name, tournamentId, roomId: tournamentRow.game_room_id ?? null }, db);
+        const libRow = pickLink && pickLink !== 'tie'
+            ? await db.get('SELECT display_name FROM global_games WHERE id = ?', pickLink.id) as { display_name: string | null } | undefined
+            : undefined;
         let catalogueStyleId: string | null = null;
         let logoStyleId: string | null = null;
         let bgStyleId: string | null = null;

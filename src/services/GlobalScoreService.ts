@@ -447,55 +447,25 @@ export class GlobalScoreService {
                 }
             }
 
-            // No link on that game row: the tournament's own game, or the one
-            // same-named row its rules allow. `only` and `first` fall through,
-            // so a unique name resolves exactly as it always has.
-            const catalogueTournamentId = opts.catalogueTournamentId ?? opts.tournamentId ?? null;
-            if (!globalGameId && catalogueTournamentId) {
-                const { resolveCatalogueEntry } = await import('./CatalogueEntryResolver.js');
-                const match = await resolveCatalogueEntry({
-                    gameName: opts.gameName, gameId: opts.gameId, tournamentId: catalogueTournamentId,
-                });
-                if (match && (match.via === 'linked' || match.via === 'rules')) {
-                    globalGameId = match.entry.id;
-                    globalGameName = match.entry.name;
-                }
-            }
-
+            // No link on that game row: the ONE chain (C23.4, ADR 0053 decision 5):
+            // the tournament's rules among same-named rows, the room's game list,
+            // the one approved row of that name. Several rows and none of those is
+            // a tie: the score stays off Global (B37), never on the first row.
             if (!globalGameId) {
-                // Room-specific game library override
-                const row = await db.get(
-                    `SELECT grl.global_game_id, gg.name
-                     FROM game_room_game_library grl
-                     LEFT JOIN global_games gg ON gg.id = grl.global_game_id
-                     WHERE grl.game_room_id = ? AND LOWER(grl.game_name) = LOWER(?)`,
-                    opts.gameRoomId, opts.gameName
-                );
-                if (row?.global_game_id) {
-                    globalGameId = row.global_game_id;
-                    globalGameName = row.name;
-                }
-            }
-
-            if (!globalGameId) {
-                // The catalogue by name, only when exactly one approved row
-                // holds it (B37, ADR 0053). Names are not unique (Domino is
-                // Gottlieb's 1968 machine and Williams' 1952 one); the old
-                // `LIMIT 1` filed the score on whichever row SQLite returned
-                // first, i.e. possibly another machine's Global board.
-                const rows = await db.all<Array<{ id: string; name: string }>>(
-                    `SELECT id, name FROM global_games
-                     WHERE LOWER(name) = LOWER(?) AND status = 'approved' LIMIT 2`,
-                    opts.gameName
-                );
-                if (rows.length === 1) {
-                    globalGameId = rows[0]!.id;
-                    globalGameName = rows[0]!.name;
-                } else if (rows.length > 1) {
+                const { catalogueLinkFor } = await import('./CatalogueEntryResolver.js');
+                const link = await catalogueLinkFor({
+                    name: opts.gameName,
+                    tournamentId: opts.catalogueTournamentId ?? opts.tournamentId ?? null,
+                    roomId: opts.gameRoomId,
+                }, db);
+                if (link === 'tie') {
                     logWarn(
                         `Global fan-out skipped: "${opts.gameName}" (room ${opts.gameRoomId}) names more than one catalogue row ` +
                         'and the game is not linked to one, so its Global board cannot be known (B37, ADR 0053).',
                     );
+                } else if (link) {
+                    globalGameId = link.id;
+                    globalGameName = link.name;
                 }
             }
 

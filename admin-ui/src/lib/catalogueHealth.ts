@@ -13,6 +13,7 @@ export type HealthCheckKey =
   | 'no_id_unused'
   | 'no_id_used'
   | 'review_waiting'
+  | 'room_games_tied'
   | 'shared_names';
 
 export interface HealthRow {
@@ -74,6 +75,10 @@ export const CHECK_TEXT: Record<HealthCheckKey, { label: string; about: string }
   review_waiting: {
     label: 'New games waiting for review over a week',
     about: 'Provisional games an import made more than seven days ago that nobody has kept or merged yet. See New games to review below.',
+  },
+  room_games_tied: {
+    label: 'Live room games whose name more than one row holds',
+    about: 'A room game that is live, queued or scheduled, not linked to a catalogue game, under a name two or more rows hold. Nothing can say which machine it is, so its scores stay off the Global Scoreboard. If the rows are the same game, merge them; if not, the game needs linking to the right one.',
   },
   shared_names: {
     label: 'Names held by more than one row',

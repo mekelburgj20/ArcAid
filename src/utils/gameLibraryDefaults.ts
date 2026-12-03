@@ -63,11 +63,23 @@ export async function applyLibraryDefaults(
             );
         }
 
-        const libGame = await db.get<CatalogueDefaultsRow>(
-            `SELECT display_name, external_url FROM global_games
-             WHERE LOWER(name) = LOWER(?) AND status = 'approved' LIMIT 1`,
-            gameName,
+        // C23.4: the game's own catalogue row (its link, else the one chain),
+        // never the first of several rows sharing the name.
+        const own = await db.get<{ global_game_id: string | null; tournament_id: string | null }>(
+            'SELECT global_game_id, tournament_id FROM games WHERE id = ?', gameId,
         );
+        let catalogueId = own?.global_game_id ?? null;
+        if (!catalogueId) {
+            const { catalogueLinkFor } = await import('../services/CatalogueEntryResolver.js');
+            const link = await catalogueLinkFor({ name: gameName, tournamentId: own?.tournament_id ?? null, roomId: gameRoomId });
+            catalogueId = link && link !== 'tie' ? link.id : null;
+        }
+        const libGame = catalogueId
+            ? await db.get<CatalogueDefaultsRow>(
+                `SELECT display_name, external_url FROM global_games WHERE id = ? AND status = 'approved'`,
+                catalogueId,
+            )
+            : undefined;
         if (libGame?.display_name || libGame?.external_url) {
             await db.run(
                 'UPDATE games SET display_name = COALESCE(?, display_name), external_url = COALESCE(?, external_url) WHERE id = ?',
