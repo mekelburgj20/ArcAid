@@ -4384,23 +4384,32 @@ router.post('/:roomId/game_library/submit_to_global', requireAuth, requireRoomAc
         // row with a NULL key still dedups correctly but falls into
         // `findByNormalizedName`'s scan branch instead of the index.
         const { normalizeGameName } = await import('../../utils/catalogueUtils.js');
+        // C23.2 (ADR 0053 decision 4): a room's proposal is a person's row; it
+        // records its source and who wrote each field, as an upsert insert does.
+        const { fieldSourcesForInsert } = await import('../../services/GlobalGameService.js');
+        const { MANUAL_SOURCE } = await import('../../utils/catalogueSource.js');
+        const proposedPlatforms = [...proposedFold.engines, ...proposedFold.dropped];
         await db.run(
             `INSERT INTO global_games (
                 id, name, normalized_name, manufacturer, year, type, platforms, features, status,
-                submitted_by_user_id, submitted_by_room_id, submitted_at, created_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+                submitted_by_user_id, submitted_by_room_id, submitted_at, created_at,
+                imported_from, imported_at, field_sources
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
             newId,
             name,
             normalizeGameName(name || ''),
             manufacturer ?? null,
             year ?? null,
             type,
-            JSON.stringify([...proposedFold.engines, ...proposedFold.dropped]),
+            JSON.stringify(proposedPlatforms),
             JSON.stringify(proposedFold.features),
             submittedByUserId,
             roomId,
             now,
             now,
+            MANUAL_SOURCE,
+            now,
+            fieldSourcesForInsert({ name, type, manufacturer: manufacturer ?? null, year: year ?? null, platforms: proposedPlatforms }, MANUAL_SOURCE),
         );
 
         res.status(201).json({ ok: true, gameName: name, globalGameId: newId, status: 'pending' });
@@ -4514,11 +4523,15 @@ router.post('/:roomId/game_library/import-csv-commit', requireAuth, requireRoomA
                 const now = new Date().toISOString();
                 // migration 130 — same reason as submit_to_global above.
                 const { normalizeGameName } = await import('../../utils/catalogueUtils.js');
+                // C23.2: a person's row, as in submit_to_global above.
+                const { fieldSourcesForInsert } = await import('../../services/GlobalGameService.js');
+                const { MANUAL_SOURCE } = await import('../../utils/catalogueSource.js');
                 await db.run(
                     `INSERT INTO global_games (
                         id, name, normalized_name, manufacturer, year, type, platforms, status,
-                        submitted_by_user_id, submitted_by_room_id, submitted_at, created_at
-                     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+                        submitted_by_user_id, submitted_by_room_id, submitted_at, created_at,
+                        imported_from, imported_at, field_sources
+                     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
                     newId,
                     input.name,
                     normalizeGameName(input.name || ''),
@@ -4530,6 +4543,13 @@ router.post('/:roomId/game_library/import-csv-commit', requireAuth, requireRoomA
                     roomId,
                     now,
                     now,
+                    MANUAL_SOURCE,
+                    now,
+                    fieldSourcesForInsert({
+                        name: input.name, type: input.type,
+                        manufacturer: input.manufacturer ?? null, year: input.year ?? null,
+                        platforms: input.platforms,
+                    }, MANUAL_SOURCE),
                 );
                 counts.submitted_pending++;
             } catch (err) {

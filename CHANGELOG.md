@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.302.1] - 2026-12-02 - Every catalogue row records its source
+
+### Changed
+- **Every catalogue row now says which import it came from.** 282 rows had no source recorded (Catalogue health, 2026-12-02): rows from before the importers stamped one, and rows a room made. A migration fills them from what each row already records: the import that created it, else the only import that wrote it, else its strongest source id (VPS, OPDB, AtGames, IGDB, RetroAchievements), else a link into the Wizard repo, else "manual" (made by a person). On the public catalogue that is 85 Steam Pinball, 102 AtGames, 38 Wizard and 19 OPDB rows. The 38 old Wizard rows that Global Catalogue -> Old Wizard Rows could not see ("X-Files (Sega 1997)" among them) now show there (C23.2, ADR 0053).
+- **A new row always records one.** Every importer already did; a pin of a game the catalogue lacked, a room's proposal and a room's CSV import now record "manual" and which fields they wrote. The health report's "Rows with no source" line should stay at zero; a rise sends the nightly alert.
+
 ## [2.302.0] - 2026-12-02 - Catalogue health
 
 ### Added

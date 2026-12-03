@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { logError, logInfo, logWarn } from '../utils/logger.js';
 import { IScoredSessionRegistry } from './IScoredSessionRegistry.js';
 import { getIScoredCredsForRoom } from '../utils/iscoredCreds.js';
+import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 
 /**
  * Result of a pin-to-scoreboard operation. iScored mirroring is best-effort —
@@ -86,6 +87,8 @@ export async function pinGameToScoreboard(opts: PinGameOptions): Promise<PinGame
             name: opts.gameName,
             type,
             status: 'approved',
+            // C23.2: a pin of a name the catalogue lacked is a person's row.
+            imported_from: MANUAL_SOURCE,
         });
         globalGameId = id;
     }

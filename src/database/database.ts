@@ -4036,6 +4036,16 @@ async function doInitDatabase(): Promise<Database> {
                 );
             `);
         } },
+        // C23.2 (ADR 0053 decision 4): every catalogue row records its source.
+        // Fills `imported_from` where it is empty from the row's own evidence
+        // (`inferImportedFrom`: creator stamp, only source named, strongest
+        // id, a Wizard link, else `manual`). Writers stamp from now on.
+        { name: '237_backfill_catalogue_sources', handler: async (db) => {
+            const { backfillCatalogueSources } = await import('./migrations/catalogueSources.js');
+            const tally = await backfillCatalogueSources(db);
+            const total = Object.values(tally).reduce((a, b) => a + b, 0);
+            console.log(`[migration 237] catalogue rows given a source: ${total} ${JSON.stringify(tally)}`);
+        } },
     ];
 
     for (const migration of migrations) {
