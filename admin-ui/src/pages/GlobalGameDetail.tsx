@@ -26,6 +26,8 @@ import { getCardCategoryLabel, getLegacyPlatformLabel, UNSPECIFIED_CATEGORY } fr
 import { formatScore } from '../lib/format';
 import { getPortal } from '../lib/portal';
 import { toCatalogueUrl } from '../lib/catalogueImage';
+import { useMyRooms } from '../hooks/useMyRooms';
+import { findScopeRoom, scopeRoomById, scopeRoomOptions } from '../lib/globalBoardScope';
 
 interface GlobalGame {
   id: string;
@@ -200,7 +202,10 @@ export default function GlobalGameDetail() {
   const [chartOpen, setChartOpen] = useState(false);
   // v2.0.1: when navigated with ?from=<slug>, treat the Submit as a room-scoped
   // freeplay submission rather than a direct global submission.
-  const [fromRoom, setFromRoom] = useState<{ id: string; discordEnabled: boolean } | null>(null);
+  const [fromRoom, setFromRoom] = useState<{ id: string; slug: string; name: string; discordEnabled: boolean } | null>(null);
+  // B38 — the viewer's own rooms (unlisted and approval rooms included) are
+  // board filters too; `GET /api/rooms` holds listed rooms only.
+  const { rooms: myRooms } = useMyRooms();
 
   // Rating state
   const [ratingInfo, setRatingInfo] = useState<RatingInfo | null>(null);
@@ -255,6 +260,8 @@ export default function GlobalGameDetail() {
         if (cancelled) return;
         setFromRoom({
             id: roomId,
+            slug: p.slug || fromSlug,
+            name: p.name,
             discordEnabled: cfg.DISCORD_ENABLED !== 'false',
         });
       } catch { /* ignore — fall back to global */ }
@@ -262,42 +269,41 @@ export default function GlobalGameDetail() {
     return () => { cancelled = true; };
   }, [fromSlug]);
 
+  // B38 (v2.304.3) — every room the board can be filtered to: the viewer's
+  // rooms, the room they came from, the listed rooms (lib/globalBoardScope.ts).
+  const scopeRooms = useMemo(() => scopeRoomOptions({
+    myRooms,
+    fromRoom: fromRoom ? { id: fromRoom.id, slug: fromRoom.slug, name: fromRoom.name } : null,
+    listedRooms: rooms,
+  }), [myRooms, fromRoom, rooms]);
+
   // Sprint 12 — sync scope with ?room=<slug> for shareable room-filtered views.
-  // Default behavior: when navigated with ?from=<slug> and no ?room= param,
-  // default scope to that room (the user just clicked a card on that room's
-  // scoreboard; they expect to see *that room's* numbers). Picking "All rooms
-  // (global)" from the dropdown writes ?room=global as an explicit sentinel so
-  // the choice survives URL sharing and doesn't auto-revert to the from-room.
+  // B38 (v2.304.3): with no ?room= the board is All rooms, whatever ?from=
+  // says. Every link here from a room page is a "Global" link (the game
+  // page's "Global scoreboard", the room's Global tab, the quick view), and
+  // the old from-room default showed one room's scores under the label "All
+  // rooms (global)" whenever the room was unlisted. `?room=global` (written
+  // by older versions of this page) still means All rooms.
   useEffect(() => {
     const slug = searchParams.get('room');
-    if (slug === 'global') {
+    if (!slug || slug.toLowerCase() === 'global') {
       if (scope !== 'global') setScope('global');
       return;
     }
-    if (!slug) {
-      // No explicit ?room=. If we have a ?from=<slug> AND that room has been
-      // resolved, default to it. Otherwise fall back to global.
-      if (fromRoom && scope !== fromRoom.id) { setScope(fromRoom.id); return; }
-      if (!fromSlug && scope !== 'global') setScope('global');
-      return;
-    }
-    if (rooms.length === 0) return;
-    const match = rooms.find(r => r.slug.toLowerCase() === slug.toLowerCase());
+    const match = findScopeRoom(scopeRooms, slug);
     if (match && scope !== match.id) setScope(match.id);
-  }, [searchParams, rooms, fromRoom, fromSlug]);
+  }, [searchParams, scopeRooms]);
 
   const setScopeFromSlug = (slug: string | null) => {
     const next = new URLSearchParams(searchParams);
-    // null = user picked "All rooms (global)" from the dropdown. Write the
-    // explicit sentinel so it overrides the from-room default.
+    // null = "All rooms (global)", the page's default: no parameter needed.
     if (slug) next.set('room', slug);
-    else next.set('room', 'global');
+    else next.delete('room');
     setSearchParams(next, { replace: true });
   };
   const selectScopeFromRoomId = (roomId: string) => {
-    const room = rooms.find(r => r.id === roomId);
+    const room = scopeRoomById(scopeRooms, roomId);
     if (room) setScopeFromSlug(room.slug);
-    else setScope(roomId);
   };
 
   /**
@@ -735,6 +741,7 @@ export default function GlobalGameDetail() {
               <Trophy className="w-4 h-4 text-neon-cyan" /> Leaderboard
             </h2>
             <select
+              aria-label="Show scores from"
               value={scope}
               onChange={e => {
                 if (e.target.value === 'global') setScopeFromSlug(null);
@@ -743,7 +750,18 @@ export default function GlobalGameDetail() {
               className="px-3 py-1.5 rounded border border-border bg-surface text-primary text-sm"
             >
               <option value="global">All rooms (global)</option>
-              {rooms.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+              {scopeRooms.yours.length > 0 && (
+                <optgroup label="Your rooms">
+                  {scopeRooms.yours.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                </optgroup>
+              )}
+              {scopeRooms.others.length > 0 && (
+                scopeRooms.yours.length > 0 ? (
+                  <optgroup label="Other rooms">
+                    {scopeRooms.others.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+                  </optgroup>
+                ) : scopeRooms.others.map(r => <option key={r.id} value={r.id}>{r.name}</option>)
+              )}
             </select>
           </div>
 

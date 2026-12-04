@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.304.3] - 2026-12-04 - The Global scoreboard link opens the whole Global board
+
+### Fixed
+- **A room game page's "Global scoreboard" link showed only that room's scores** (B38). The link opens the game's Global page with the room it came from (`/games/<id>?from=<room>`), and that page filtered its board to the room. For a room that is not listed publicly, such as Mox's Game Room, the room filter had no entry for it and read "All rooms (global)" over a board of one room's scores: Mox's Spider-Man (Vault Edition) page showed 4 players where the Global board has 23. Choosing another room and then All rooms showed the whole board, which is how it was found (owner, 2026-12-04).
+- **The Global page now opens on All rooms whatever room you came from.** The room still sets the page's Back link and where Submit Your Score sends a score. A room filter is only ever chosen in the filter or by a `?room=<room>` link; an old link that says `?room=global` still opens All rooms.
+- **The room filter lists every room it can show:** your own rooms first under "Your rooms" (rooms that are not listed publicly included), then the room you came from, then the other listed rooms. Signed out, it lists the room you came from and the listed rooms.
+
 ## [2.304.2] - 2026-12-03 - Catalogue names are stored trimmed
 
 ### Fixed
