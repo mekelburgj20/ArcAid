@@ -4106,6 +4106,12 @@ async function doInitDatabase(): Promise<Database> {
             console.log(`[migration] 241: Wizard art: ${r.examined} entries named a missing picture; ` +
                 `${r.repointed} now use the folder's WebP, ${r.cleared} cleared${names ? ` (${names}${r.names.length > 15 ? ', ...' : ''})` : ''}.`);
         } },
+        // C23.7: catalogue names are stored trimmed; unlinked room games under
+        // a spaced name are linked to its row first. A collision is left.
+        { name: '242_trim_catalogue_names', handler: async (db) => {
+            const { trimCatalogueNames, describeTrimResult } = await import('./migrations/trimCatalogueNames.js');
+            console.log(describeTrimResult(await trimCatalogueNames(db)));
+        } },
     ];
 
     for (const migration of migrations) {
