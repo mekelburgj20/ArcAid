@@ -1236,7 +1236,9 @@ export class GlobalGameService {
                 // colliding row, merge `existing` into it (the merge
                 // primitive unions data and cascades FK refs), then retry
                 // the upsert against the consolidated target.
-                const newName = input.name || existing.name;
+                // The UPDATE never writes `name`, so the row keeps its stored
+                // one (which migration 242 may have left spaced: C23.7).
+                const newName = existing.name;
                 const newMfg = writeManufacturer ?? existing.manufacturer ?? '';
                 const newYear = writeYear ?? existing.year ?? 0;
                 const colliding = await db.get(

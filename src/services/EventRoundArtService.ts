@@ -81,7 +81,7 @@ export class EventRoundArtService {
                         sc_cat.has_background AS cat_has_bg, sc_cat.has_header AS cat_has_header
                    FROM r
                    LEFT JOIN global_games gl ON gl.id = r.global_game_id AND gl.status = 'approved'
-                   LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(r.name) AND gg.status = 'approved' AND ${onlyRowOfItsNameSql('gg')}
+                   LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(TRIM(r.name)) AND gg.status = 'approved' AND ${onlyRowOfItsNameSql('gg')}
                    LEFT JOIN style_catalogue sc_bg ON sc_bg.id = r.bg_style_id
                    LEFT JOIN style_catalogue sc_logo ON sc_logo.id = r.logo_style_id
                    LEFT JOIN style_catalogue sc_cat ON sc_cat.id = r.catalogue_style_id

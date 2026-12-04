@@ -30,9 +30,9 @@ export interface CatalogueNameMatch {
  * Never a guess: two candidates on a tier resolve nothing.
  */
 export class GameArtService {
-    /** The map key for a game name. */
+    /** The map key for a game name: trimmed (catalogue names are stored trimmed, C23.7) and lowercased. */
     static key(name: string): string {
-        return name.toLowerCase();
+        return name.trim().toLowerCase();
     }
 
     /**

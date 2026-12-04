@@ -546,7 +546,7 @@ router.get('/:roomId/leaderboard/:gameId', async (req, res) => {
             FROM games g
             LEFT JOIN tournaments t ON g.tournament_id = t.id
             LEFT JOIN global_games gl ON gl.id = g.global_game_id AND gl.status = 'approved'
-            LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved' AND ${onlyRowOfItsNameSql('gg')}
+            LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(TRIM(g.name)) AND gg.status = 'approved' AND ${onlyRowOfItsNameSql('gg')}
             WHERE g.id = ?
         `, gameId);
         // v2.292.4: a name no catalogue row holds exactly gets the card's own

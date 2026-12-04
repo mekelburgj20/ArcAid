@@ -16,10 +16,12 @@ type Db = {
 
 /** The catalogue row a room game's NAME denotes for ratings: exactly one approved row, case-insensitive. */
 export async function catalogueIdForName(db: Db, gameName: string): Promise<string | null> {
-    if (!gameName) return null;
+    // Trimmed: catalogue names are stored trimmed (C23.7), room names may not be.
+    const name = (gameName ?? '').trim();
+    if (!name) return null;
     const rows = await db.all<Array<{ id: string }>>(
         `SELECT id FROM global_games WHERE LOWER(name) = LOWER(?) AND status = 'approved' LIMIT 2`,
-        gameName,
+        name,
     );
     // Zero rows, or an ambiguous name (ADR 0004 lets same-name tables from
     // different manufacturers coexist) - never guess between them.

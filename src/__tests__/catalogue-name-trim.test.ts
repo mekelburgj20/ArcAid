@@ -3,6 +3,8 @@ import { setupTestDb, createTestRoom, createTestTournament, createTestGame } fro
 import { getDatabase } from '../database/database.js';
 import { GlobalGameService } from '../services/GlobalGameService.js';
 import { catalogueLinkFor } from '../services/CatalogueEntryResolver.js';
+import { GameArtService } from '../services/GameArtService.js';
+import { catalogueIdForName } from '../utils/ratingTarget.js';
 import { trimCatalogueNames, describeTrimResult } from '../database/migrations/trimCatalogueNames.js';
 import { normalizeGameName, trimCatalogueName } from '../utils/catalogueUtils.js';
 
@@ -131,6 +133,19 @@ describe('migration 242: trim catalogue names', () => {
         const db = await getDatabase();
         expect(await trimCatalogueNames(db)).toEqual({ trimmed: 2, linked: 0, left: [] });
         expect(await linkOf(game)).toBeNull();
+    });
+});
+
+describe('name readers and a spaced room-game name', () => {
+    beforeEach(async () => { await setupTestDb(); });
+
+    it('the rating store and the art lookup still reach the trimmed row', async () => {
+        await rawRow('ph', 'Phantogram');
+        const db = await getDatabase();
+        await db.run(`UPDATE global_games SET image_url = 'https://example.test/ph.webp' WHERE id = 'ph'`);
+        expect(await catalogueIdForName(db, 'Phantogram ')).toBe('ph');
+        const matches = await GameArtService.catalogueForNames(['Phantogram ']);
+        expect(matches.get(GameArtService.key('Phantogram '))?.globalGameId).toBe('ph');
     });
 });
 
