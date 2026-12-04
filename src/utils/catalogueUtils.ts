@@ -32,6 +32,19 @@ const MULTI_SPACE = /\s+/g;
 const SEPARATOR_HYPHEN = /\s+-\s+/g;
 
 /**
+ * C23.7: the form a catalogue name (`global_games.name`, `display_name`) is
+ * stored in: the name as given, without leading or trailing whitespace (JS
+ * `trim`, so a no-break space too). VPS spells a few names with a trailing
+ * space, and every exact-name read (`LOWER(name) = LOWER(?)`) misses such a
+ * row. Inner spacing is left alone: that is the name.
+ */
+export function trimCatalogueName(name: string): string;
+export function trimCatalogueName(name: string | null | undefined): string | null | undefined;
+export function trimCatalogueName(name: string | null | undefined): string | null | undefined {
+    return typeof name === 'string' ? name.trim() : name;
+}
+
+/**
  * Normalizes a game name for dedup matching.
  *
  * Algorithm:

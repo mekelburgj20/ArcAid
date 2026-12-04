@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { getDatabase } from '../database/database.js';
-import { normalizeGameName } from '../utils/catalogueUtils.js';
+import { normalizeGameName, trimCatalogueName } from '../utils/catalogueUtils.js';
 import { catalogueMatchTokens } from '../utils/platformRules.js';
 import { foldCataloguePlatforms } from '../utils/scoreProvenance.js';
 import { nameRankSqlCase, nameRankSqlParams } from '../utils/searchRank.js';
@@ -981,6 +981,9 @@ export class GlobalGameService {
     }
 
     static async upsert(input: GlobalGameInput): Promise<{ id: string; action: 'inserted' | 'updated' | 'skipped' }> {
+        // C23.7: a name is stored trimmed (VPS spells a few with a trailing
+        // space), and the dedup walk and the record label see that form too.
+        input = { ...input, name: trimCatalogueName(input.name), display_name: trimCatalogueName(input.display_name) };
         const result = await GlobalGameService.upsertRow(input);
         // C23.3.2 (ADR 0053 decision 2): every record the input carries is
         // filed on the row it reached. A new row was made from them (`id`);
@@ -1233,7 +1236,9 @@ export class GlobalGameService {
                 // colliding row, merge `existing` into it (the merge
                 // primitive unions data and cascades FK refs), then retry
                 // the upsert against the consolidated target.
-                const newName = input.name || existing.name;
+                // The UPDATE never writes `name`, so the row keeps its stored
+                // one (which migration 242 may have left spaced: C23.7).
+                const newName = existing.name;
                 const newMfg = writeManufacturer ?? existing.manufacturer ?? '';
                 const newYear = writeYear ?? existing.year ?? 0;
                 const colliding = await db.get(
@@ -1605,6 +1610,10 @@ export class GlobalGameService {
             }
             fields = next;
         }
+        // C23.7: a rename is stored trimmed, like an import. Only the keys the
+        // partial carries (`'k' in fields` decides what is written).
+        if (typeof fields.name === 'string') fields = { ...fields, name: trimCatalogueName(fields.name) };
+        if (typeof fields.display_name === 'string') fields = { ...fields, display_name: trimCatalogueName(fields.display_name) };
         const sets: string[] = [];
         const params: any[] = [];
 

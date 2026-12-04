@@ -159,7 +159,7 @@ export async function getDashboardData(gameRoomId?: string): Promise<DashboardDa
         LEFT JOIN games g ON g.tournament_id = t.id AND g.status = 'ACTIVE'
         -- C23.4: the game's own catalogue row; its name only when one row holds it.
         LEFT JOIN global_games gl ON gl.id = g.global_game_id AND gl.status = 'approved'
-        LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved' AND ${onlyRowOfItsNameSql('gg')}
+        LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(TRIM(g.name)) AND gg.status = 'approved' AND ${onlyRowOfItsNameSql('gg')}
         WHERE t.is_active = 1${roomFilter}
         -- Same-name approved globals can coexist (different mfg/year/type —
         -- see idx_global_games_identity), so the gg name-match can multiply

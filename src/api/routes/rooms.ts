@@ -107,6 +107,7 @@ import { EventService, EventConfigError } from '../../services/EventService.js';
 import { EventSlugService } from '../../services/EventSlugService.js';
 import { PreferencesService } from '../../services/PreferencesService.js';
 import { onlyRowOfItsNameSql } from '../../utils/catalogueNameSql.js';
+import { trimCatalogueName } from '../../utils/catalogueUtils.js';
 import {
     isMachineReportedScore, MACHINE_SCORE_NOT_EDITABLE_MESSAGE, SELF_CORRECTION_LOCKED_MESSAGE,
 } from '../../utils/scoreCorrectionPolicy.js';
@@ -545,7 +546,7 @@ router.get('/:roomId/leaderboard/:gameId', async (req, res) => {
             FROM games g
             LEFT JOIN tournaments t ON g.tournament_id = t.id
             LEFT JOIN global_games gl ON gl.id = g.global_game_id AND gl.status = 'approved'
-            LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved' AND ${onlyRowOfItsNameSql('gg')}
+            LEFT JOIN global_games gg ON gl.id IS NULL AND LOWER(gg.name) = LOWER(TRIM(g.name)) AND gg.status = 'approved' AND ${onlyRowOfItsNameSql('gg')}
             WHERE g.id = ?
         `, gameId);
         // v2.292.4: a name no catalogue row holds exactly gets the card's own
@@ -4349,7 +4350,10 @@ router.post('/:roomId/game_library/submit_to_global', requireAuth, requireRoomAc
         const validationResult = validate(GameProposalSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
         const roomId = req.params.roomId as string;
-        const { name, manufacturer, year, type, platforms } = validationResult.data;
+        const { manufacturer, year, type, platforms } = validationResult.data;
+        // C23.7: a catalogue name is stored trimmed.
+        const name = trimCatalogueName(validationResult.data.name);
+        if (!name) return res.status(400).json({ error: 'A game needs a name' });
 
         const { GlobalGameService } = await import('../../services/GlobalGameService.js');
         const candidates = await GlobalGameService.findCandidates({
@@ -4502,7 +4506,13 @@ router.post('/:roomId/game_library/import-csv-commit', requireAuth, requireRoomA
 
         for (let i = 0; i < validationResult.data.games.length; i++) {
             const entry = validationResult.data.games[i]!;
-            const { input } = entry;
+            // C23.7: a catalogue name is stored trimmed.
+            const input = { ...entry.input, name: trimCatalogueName(entry.input.name) };
+            if (!input.name) {
+                counts.errors++;
+                errors.push({ index: i, error: 'A game needs a name' });
+                continue;
+            }
             const platformsJson = JSON.stringify(input.platforms || []);
 
             try {
