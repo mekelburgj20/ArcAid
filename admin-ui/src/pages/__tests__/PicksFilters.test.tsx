@@ -234,7 +234,7 @@ describe('Picks page — engine pills, chips and multi-field search', () => {
     expect(within(dialog).getByText('Krobs')).toBeInTheDocument();
   });
 
-  it('says nothing about scores for a game that has none', async () => {
+  it('says plainly that a game has no scores in this room yet', async () => {
     stubFetch('nostat_room');
     renderPicks('nostat_room');
 
@@ -243,9 +243,11 @@ describe('Picks page — engine pills, chips and multi-field search', () => {
     fireEvent.click(titles[0]!);
 
     const dialog = await screen.findByRole('dialog');
-    // Neither the leaderboard's empty-state copy nor an orphan stat label.
+    // A51.4 (approved mockup): the stat keeps its place and says so for this
+    // room, never the leaderboard's "No scores yet".
     expect(within(dialog).queryByText('No scores yet')).not.toBeInTheDocument();
-    expect(within(dialog).queryByText('All-Time High')).not.toBeInTheDocument();
+    expect(within(dialog).getByText('All-Time High')).toBeInTheDocument();
+    expect(within(dialog).getByText('No scores in this room yet')).toBeInTheDocument();
     // The popup still does its job: it names the game and shows its identity.
     // G23c: the Arcaid dialog is named by its title, the table (it was "<name> preview").
     expect(dialog).toHaveAccessibleName('Attack from Mars');

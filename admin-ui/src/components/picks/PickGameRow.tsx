@@ -1,15 +1,22 @@
 import { Crosshair } from 'lucide-react';
 import PlatformChips from '../PlatformChips';
 import RatingBadge from '../RatingBadge';
-import PickGameName from './PickGameName';
+import PickGameName, { type PreviewTrigger } from './PickGameName';
+import GamePreviewCard from './GamePreviewCard';
+import type { GameInfoView } from './gameInfo';
+import type { HoverPreview } from './useHoverPreview';
 import type { GameAvailabilityEntry } from './types';
 
 /**
  * One game in the Picks list (A51.3, Redesign B). `PickGameRow` is the desktop
  * row (picture | name block | three facts | status + Pick); `PickGameCard` is
  * the phone card with a full-width Pick. `picks.css` shows one or the other at
- * 760 px. The picture and the name both open the game's quick view today; they
- * are the seam for the hover preview and game pop-up (A51.4).
+ * 760 px.
+ *
+ * A51.4: on the desktop row, hovering (or focusing) the picture or the name,
+ * and nothing else in the row, opens the hover card; a click on either opens
+ * the game pop-up. On the phone card (no hover) a tap on the picture opens the
+ * preview inside the card, and a tap on it or on the name opens the pop-up.
  */
 
 interface RowProps {
@@ -22,7 +29,25 @@ interface RowProps {
   turn: boolean;
   /** The row's game, so a pick names its catalogue game (A51.2), not only its name. */
   onPick: (game: GameAvailabilityEntry) => void;
+  /** Opens the game pop-up. */
   onOpen: (game: GameAvailabilityEntry) => void;
+  /** The game's facts and tables, as far as they are loaded (A51.4). */
+  info: GameInfoView;
+  /** Ask for a game's facts and tables (cached per game id). */
+  ensure: (globalGameId: string | null | undefined) => void;
+}
+
+interface DeskRowProps extends RowProps {
+  /** The list's one hover card. */
+  hover: HoverPreview;
+  /** This row's key in it. */
+  hoverKey: string;
+}
+
+interface PhoneCardProps extends RowProps {
+  /** The preview is open inside this card. */
+  tapOpen: boolean;
+  onTapPicture: (game: GameAvailabilityEntry) => void;
 }
 
 /** The name a screen reader hears: with its A51.2 label when another game shares the name. */
@@ -50,14 +75,32 @@ function lastWinner(g: GameAvailabilityEntry): string {
   return g.lastPlayedDate && g.lastStatus === 'ACTIVE' ? 'In progress' : '--';
 }
 
-function Thumb({ game, onOpen }: { game: GameAvailabilityEntry; onOpen: (g: GameAvailabilityEntry) => void }) {
+/** Whether the browser drew a keyboard focus ring (no `:focus-visible` support: assume so). */
+function keyboardFocus(el: Element): boolean {
+  try { return el.matches(':focus-visible'); } catch { return true; }
+}
+
+/**
+ * The row's picture. On the desktop row it opens the pop-up (and, hovered or
+ * focused, the hover card); on the phone card a tap opens the preview inside
+ * the card (`expanded` says whether it is open).
+ */
+function Thumb({ game, onPress, trigger, expanded }: {
+  game: GameAvailabilityEntry;
+  onPress: (g: GameAvailabilityEntry) => void;
+  trigger?: PreviewTrigger;
+  expanded?: boolean;
+}) {
   const sub = subLine(game);
+  const named = `${fullName(game)}${!game.disambiguation && sub ? ` (${sub})` : ''}`;
   return (
     <button
+      {...trigger}
       type="button"
       className="pk-thumb-btn"
-      onClick={() => onOpen(game)}
-      aria-label={`More about ${fullName(game)}${!game.disambiguation && sub ? ` (${sub})` : ''}`}
+      onClick={() => onPress(game)}
+      aria-label={expanded === undefined ? `More about ${named}` : `Preview ${named}`}
+      aria-expanded={expanded}
     >
       {game.image_url ? (
         <img className="pk-thumb" src={game.image_url} alt="" loading="lazy" />
@@ -108,15 +151,37 @@ function PickButton({ game, turn, onPick, wide = false }: { game: GameAvailabili
   );
 }
 
-export function PickGameRow({ game, slug, owned, canPick, turn, onPick, onOpen }: RowProps) {
+export function PickGameRow({ game, slug, owned, canPick, turn, onPick, onOpen, info, ensure, hover, hoverKey }: DeskRowProps) {
   const sub = subLine(game);
   const status = statusOf(game);
+  const trigger: PreviewTrigger = {
+    onMouseEnter: () => hover.enter(hoverKey),
+    onMouseLeave: hover.leaveSoon,
+    // Keyboard focus only: focus coming back from a pop-up opened by a click
+    // must not open the card under the mouse.
+    onFocus: (e) => { if (keyboardFocus(e.currentTarget)) hover.enterNow(hoverKey); },
+    onBlur: hover.leaveSoon,
+  };
   return (
     <div className="pk-item">
       <div className="pk-row">
-        <Thumb game={game} onOpen={onOpen} />
-        <div className="flex flex-col gap-1 min-w-0">
-          <PickGameName game={game} slug={slug} onOpen={onOpen} />
+        <Thumb game={game} onPress={onOpen} trigger={trigger} />
+        <div className="pk-namecell flex flex-col gap-1 min-w-0">
+          <PickGameName game={game} slug={slug} onOpen={onOpen} trigger={trigger} />
+          {/* Right after the name in the DOM, so Tab goes name -> card -> the rest of the row. */}
+          {hover.openId === hoverKey && (
+            <GamePreviewCard
+              game={game}
+              info={info}
+              variant="hover"
+              ensure={ensure}
+              onOpen={() => onOpen(game)}
+              onMouseEnter={hover.keep}
+              onMouseLeave={hover.leaveSoon}
+              onFocusInside={hover.keep}
+              onBlurInside={hover.leaveSoon}
+            />
+          )}
           {sub && <span className="text-xs text-muted break-words leading-tight">{sub}</span>}
           <NameChips game={game} slug={slug} owned={owned} />
         </div>
@@ -142,13 +207,13 @@ export function PickGameRow({ game, slug, owned, canPick, turn, onPick, onOpen }
   );
 }
 
-export function PickGameCard({ game, slug, owned, canPick, turn, onPick, onOpen }: RowProps) {
+export function PickGameCard({ game, slug, owned, canPick, turn, onPick, onOpen, info, ensure, tapOpen, onTapPicture }: PhoneCardProps) {
   const sub = subLine(game);
   const status = statusOf(game);
   return (
     <div className="pk-panel px-3.5 py-3">
       <div className="flex gap-3 items-start">
-        <Thumb game={game} onOpen={onOpen} />
+        <Thumb game={game} onPress={onTapPicture} expanded={tapOpen} />
         <div className="flex flex-col gap-1 min-w-0 flex-1">
           <PickGameName game={game} slug={slug} onOpen={onOpen} />
           {sub && <span className="text-xs text-muted break-words leading-tight">{sub}</span>}
@@ -156,6 +221,9 @@ export function PickGameCard({ game, slug, owned, canPick, turn, onPick, onOpen 
         </div>
         <span className={`text-xs font-medium text-right max-w-[84px] ${status.cls}`}>{status.text}</span>
       </div>
+      {tapOpen && (
+        <GamePreviewCard game={game} info={info} variant="inline" ensure={ensure} onOpen={() => onOpen(game)} />
+      )}
       <div className="grid grid-cols-3 gap-x-3 gap-y-1 mt-2.5 text-xs">
         <div><p className="text-faint">Last played</p><p className="text-muted">{lastPlayed(game)}</p></div>
         <div><p className="text-faint">All-time high</p><p className="text-primary tabular-nums break-words">{game.allTimeHigh != null ? game.allTimeHigh.toLocaleString() : '--'}</p></div>

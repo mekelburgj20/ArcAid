@@ -2947,6 +2947,7 @@ a.part-row__name::after, button.part-row__name::after { content: ""; position: a
   font-size: 15px; line-height: 1.45; font-weight: 500;
 }
 .arc-dialog--md { width: min(32rem, 100%); }
+.arc-dialog--lg { width: min(60rem, 100%); }
 .arc-dialog--form { max-height: min(100%, 46rem); }
 .arc-dialog--pink { --t: var(--arc-pink); }
 .arc-dialog--red { --t: var(--arc-red); }

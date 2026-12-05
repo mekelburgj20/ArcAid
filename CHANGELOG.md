@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.309.0] - 2026-12-05 - Picks shows each game's tables and lets you choose one
+
+### Added
+- **A preview card when you point at a game on the Picks page** (A51.4). On a computer, resting the mouse on a game's picture or its name (nothing else in the row) opens a card after a moment: a big picture, the name, who made it and what kind of machine it is, whether it is available, its rating, how many players on Arcaid have it (a number, never names), how many tables VPS lists for it, and the all-time high. You can move the mouse onto the card, and clicking anywhere on it opens the game's pop-up. The keyboard opens it too, and Escape closes it. On a phone, tapping the picture opens the same preview inside the game's card.
+- **The game pop-up lists the game's tables** and stays on the Picks page. Besides the picture, the all-time high, "View full info" and "Global Scoreboard", it now shows whether the game is available, its rating, how many players have it, its themes, what comes with it (backglass, PuP pack, ROM, wheel art, when the catalogue knows), and every table VPS lists for it. Open a table to see its picture, everyone who made it, its features, VPS's note, a link to its download page (in a new tab) and "Pick this table". "Pick this game" sits at the bottom. On a phone it is a sheet from the bottom of the screen.
+- **Choose the table when you pick.** When VPS lists two or more tables for a game, Pick first asks which one: a card for each (picture, makers, version, format, features, last update, download page), or "Any of these is fine". The button says what happens and where ("Queue v1.8 for Tuesday VPX Rotation", or "Start v1.8" on your turn). A game with one table goes straight to the Pick window as before.
+- **My queue names the table** for each pick ("table v2.0 by Bord and 1 other"), or says "any of its 3 tables" when none was chosen. A game's tables are looked up only when you point at it, open it, pick it or have it queued, never for the whole list at once.
+
 ## [2.308.0] - 2026-12-05 - The Picks page shows which tournament you are picking for
 
 ### Changed

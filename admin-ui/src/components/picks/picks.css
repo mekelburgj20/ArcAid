@@ -171,6 +171,88 @@
   padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer;
 }
 
+/* --- The game preview, pop-up tables and table chooser (A51.4) ------------
+   The hover card opens under the row's name (or above it near the bottom of
+   the window); the mouse can cross the 8 px gap onto it. On a phone the same
+   card opens inside the game's card. */
+.pk-namecell { position: relative; }
+.pk-name-trig:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pk-pop { position: absolute; left: 0; top: 100%; z-index: 40; width: min(400px, calc(100vw - 32px)); padding-top: 8px; }
+.pk-pop[data-up] { top: auto; bottom: 100%; padding-top: 0; padding-bottom: 8px; }
+.pk-pcard {
+  overflow: hidden; border-radius: 8px; cursor: pointer; text-align: left;
+  background: var(--color-raised); border: 1px solid color-mix(in srgb, var(--color-neon-cyan) 40%, transparent);
+  transition: border-color .12s;
+}
+.pk-pcard:hover { border-color: var(--color-neon-cyan); }
+.pk-pcard--hover { box-shadow: 0 12px 32px rgba(0, 0, 0, .55); }
+.pk-pcard__img { display: block; width: 100%; height: 210px; object-fit: cover; background: var(--color-deep); }
+.pk-mob .pk-pcard__img { height: 190px; }
+.pk-pcard__body { display: flex; flex-direction: column; gap: 7px; padding: 12px 14px; }
+.pk-pcard__name {
+  margin: 0 0 2px; font-family: var(--font-display); font-weight: 700; font-size: 14px; line-height: 1.3;
+  color: var(--color-primary); overflow-wrap: anywhere;
+}
+.pk-pcard__label { font-family: var(--font-sans, inherit); font-weight: 400; font-size: 12px; color: var(--color-muted); }
+.pk-pcard__ath { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 14px; }
+.pk-pcard__tables {
+  display: flex; flex-direction: column; gap: 3px; padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--color-border) 50%, transparent);
+}
+.pk-pcard__kicker { margin: 0 0 1px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--color-faint); }
+.pk-pcard__more {
+  align-self: flex-start; padding: 2px 0 0; border: 0; background: none; font: inherit; font-size: 12px; text-align: left;
+  color: var(--color-neon-cyan); cursor: pointer;
+}
+.pk-pcard__more:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* The pop-up's table list: a row per table that opens to its picture and details. */
+.pk-vt { border-bottom: 1px solid color-mix(in srgb, var(--color-border) 35%, transparent); padding: 2px 0; }
+.pk-vt__row {
+  width: 100%; display: flex; gap: 10px; align-items: flex-start; padding: 8px; border: 0; border-radius: 6px;
+  background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.pk-vt__row:hover { background: color-mix(in srgb, var(--color-neon-cyan) 8%, transparent); }
+.pk-vt__mini { width: 56px; height: 42px; flex-shrink: 0; object-fit: cover; border-radius: 4px; background: var(--color-deep); }
+.pk-vt__none {
+  display: flex; align-items: center; justify-content: center; text-align: center; line-height: 1.15;
+  font-size: 12px; color: var(--color-faint);
+}
+.pk-vt__chev { flex-shrink: 0; margin-top: 2px; color: var(--color-faint); transition: transform .15s; }
+.pk-vt__row[aria-expanded="true"] .pk-vt__chev { transform: rotate(180deg); }
+.pk-vt__open { display: flex; flex-direction: column; gap: 8px; padding: 4px 8px 12px; }
+.pk-shot { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--color-deep); }
+.pk-shot--none { display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--color-faint); }
+.pk-feat {
+  display: inline-block; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--color-border);
+  font-size: 12px; line-height: 1.4; color: var(--color-muted);
+}
+.pk-dl { font-size: 12px; color: var(--color-neon-cyan); text-decoration: none; }
+.pk-dl:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* The table chooser: a card per table (three across from 640 px), then "Any of these is fine". */
+.pk-choose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: 0; padding: 0; list-style: none; }
+@media (min-width: 640px) { .pk-choose { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.pk-choice {
+  display: flex; flex-direction: column; overflow: hidden; border-radius: 8px;
+  background: var(--color-surface); border: 1px solid var(--color-border);
+  transition: border-color .12s, box-shadow .12s;
+}
+.pk-choice:hover { border-color: color-mix(in srgb, var(--color-neon-cyan) 55%, var(--color-border)); }
+.pk-choice--on, .pk-choice--on:hover { border-color: var(--color-neon-cyan); box-shadow: 0 0 0 2px var(--color-neon-cyan); }
+.pk-choice__pick {
+  display: flex; flex-direction: column; padding: 0; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer;
+}
+.pk-choice__info { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px 4px; }
+.pk-choice__dl { padding: 4px 12px 12px; margin-top: auto; }
+.pk-any {
+  width: 100%; margin-top: 12px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--color-border);
+  background: transparent; color: var(--color-muted); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+}
+.pk-any:hover { color: var(--color-primary); }
+.pk-any[aria-pressed="true"] { border-color: var(--color-neon-cyan); color: var(--color-neon-cyan); box-shadow: 0 0 0 1px var(--color-neon-cyan); }
+
 /* --- Widths -------------------------------------------------------------- */
 @media (max-width: 1179px) {
   .pk-work { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "queue" "list"; }
@@ -192,5 +274,5 @@
   .pk-mob { display: none !important; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pk-qrow, .pk-tcard, .pk-fchip, .pk-pick, .pk-ibtn, .pk-opt { transition: none; }
+  .pk-qrow, .pk-tcard, .pk-fchip, .pk-pick, .pk-ibtn, .pk-opt, .pk-pcard, .pk-vt__chev, .pk-choice { transition: none; }
 }

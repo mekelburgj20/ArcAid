@@ -33,6 +33,11 @@ import QueueList from '../components/picks/QueueList';
 import IfIWinPanel from '../components/picks/IfIWinPanel';
 import { PickGameCard, PickGameRow } from '../components/picks/PickGameRow';
 import { pickTimeSpan } from '../components/picks/pickTime';
+import TableChooser from '../components/picks/TableChooser';
+import { useHoverPreview } from '../components/picks/useHoverPreview';
+import {
+  makerLine, ownersLine, ratingLine, statusLine, tableLine, typeLine, useGameInfo, type VpsTable,
+} from '../components/picks/gameInfo';
 import type { DispositionKind, GameAvailabilityEntry, PendingPick, QueuedGame } from '../components/picks/types';
 import '../components/picks/picks.css';
 
@@ -174,6 +179,17 @@ export default function Picks() {
    * scroll position and every active filter exactly as they were.
    */
   const [quickView, setQuickView] = useState<GameAvailabilityEntry | null>(null);
+  /**
+   * A51.4: each game's catalogue facts and VPS tables, fetched the first time
+   * its hover card, pop-up, Pick or queue row needs them and kept per game.
+   */
+  const { ensure: ensureInfo, loadTables, view: infoView } = useGameInfo();
+  /** The desktop list's one hover card. */
+  const hover = useHoverPreview();
+  /** The phone card whose picture was tapped: its preview is open inside it. */
+  const [tapKey, setTapKey] = useState<string | null>(null);
+  /** The table chooser, for a game with two or more VPS tables. */
+  const [chooser, setChooser] = useState<{ game: GameAvailabilityEntry; tables: VpsTable[]; initialTableId: string | null } | null>(null);
 
   const { discordUser, playerToken, loginWithDiscord, loginWithGoogle } = useViewerAuth();
   const { toast } = useToast();
@@ -181,6 +197,8 @@ export default function Picks() {
   const [pickTarget, setPickTarget] = useState<string | null>(null);
   // A51.2: the catalogue game the Pick button was on (names are not unique).
   const [pickTargetId, setPickTargetId] = useState<string | null>(null);
+  // A51.4: the one VPS table a one-table game's pick names ("Pick this table").
+  const [pickTable, setPickTable] = useState<VpsTable | null>(null);
   // F4: the queue row a fresh pick landed in wears "Just added" for a moment.
   const [highlightRowId, setHighlightRowId] = useState<string | null>(null);
   // The confirmation line in the header, for the tournament it was said about.
@@ -376,7 +394,12 @@ export default function Picks() {
     return () => window.clearInterval(id);
   }, [hasDeadline]);
 
-  const handlePickConfirm = async (tournamentId: string) => {
+  /**
+   * The one pick write: the Pick window and the table chooser both land here.
+   * A51.4: `table` is the VPS table the pick names (it must be one of the
+   * game's); none means any of its tables.
+   */
+  const submitPick = async (tournamentId: string, gameName: string, globalGameId: string | null, table: VpsTable | null) => {
     if (!roomId || !playerToken) return;
     const res = await fetch(`/api/rooms/${roomId}/pick-game`, {
       method: 'POST',
@@ -384,15 +407,22 @@ export default function Picks() {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${playerToken}`,
       },
-      body: JSON.stringify({ tournamentId, gameName: pickTarget, ...(pickTargetId ? { globalGameId: pickTargetId } : {}) }),
+      body: JSON.stringify({
+        tournamentId,
+        gameName,
+        ...(globalGameId ? { globalGameId } : {}),
+        ...(globalGameId && table ? { vpsTableId: table.vpsTableId } : {}),
+      }),
     });
     const result = await res.json();
     if (!res.ok) throw new Error(result.error || 'Pick failed');
 
     setPickTarget(null);
+    setChooser(null);
+    const withTable = table ? `, ${tableLine(table)}` : '';
     if (result.status === 'activated') {
       toast(`${result.gameName} is now active for ${result.tournamentName}!`, 'success');
-      setNotice({ tournamentId, text: `${result.gameName} starts now in ${result.tournamentName}.` });
+      setNotice({ tournamentId, text: `${result.gameName} starts now in ${result.tournamentName}${withTable}.` });
     } else {
       // F4 — newest-first means a fresh queue always lands at position 1
       // within its tournament (after any held rows), but we still look the
@@ -407,10 +437,10 @@ export default function Picks() {
       const landed = ownRows.find(g => g.game_name === result.gameName);
       if (pos > 0) {
         toast(`${result.gameName} queued #${pos} for ${result.tournamentName}`, 'success');
-        setNotice({ tournamentId, text: `Queued #${pos} for ${result.tournamentName}: ${result.gameName}.` });
+        setNotice({ tournamentId, text: `Queued #${pos} for ${result.tournamentName}: ${result.gameName}${withTable}.` });
       } else {
         toast(`${result.gameName} queued for ${result.tournamentName}`, 'success');
-        setNotice({ tournamentId, text: `Queued for ${result.tournamentName}: ${result.gameName}.` });
+        setNotice({ tournamentId, text: `Queued for ${result.tournamentName}: ${result.gameName}${withTable}.` });
       }
       setQueueOpen(true);
       if (landed) {
@@ -423,6 +453,9 @@ export default function Picks() {
     refreshPickAlerts();
     if (selectedTournamentId) loadLibrary();
   };
+
+  const handlePickConfirm = (tournamentId: string) =>
+    submitPick(tournamentId, pickTarget ?? '', pickTargetId, pickTable);
 
   const handleDeleteQueued = async (gameId: string) => {
     if (!roomId || !playerToken) return;
@@ -579,7 +612,56 @@ export default function Picks() {
     return parts.length ? parts.join(' · ') : null;
   };
 
-  const pickGame = (g: GameAvailabilityEntry) => { setPickTarget(g.name); setPickTargetId(g.global_game_id ?? null); };
+  /**
+   * Pick, from a row, the game pop-up or one of its tables (A51.4). A game with
+   * two or more VPS tables opens the table chooser (with `tableId` selected,
+   * when one was named); a game with one or none goes straight to the Pick
+   * window, as before. The tables are fetched here when no preview has yet.
+   */
+  const startPick = async (g: GameAvailabilityEntry, tableId: string | null = null) => {
+    hover.close();
+    setTapKey(null);
+    setQuickView(null);
+    const gid = g.global_game_id ?? null;
+    ensureInfo(gid); // the chooser's "Solid state, 4 players" line
+    const known = gid ? await loadTables(gid) : null;
+    const tables = known?.tables ?? [];
+    if (tables.length >= 2) {
+      setChooser({ game: g, tables, initialTableId: tableId });
+      return;
+    }
+    setPickTarget(g.name);
+    setPickTargetId(gid);
+    setPickTable(tableId ? tables.find(t => t.vpsTableId === tableId) ?? null : null);
+  };
+  const pickGame = (g: GameAvailabilityEntry) => { void startPick(g); };
+
+  /** The game pop-up, from a row's picture or name, or a preview card. */
+  const openGame = (g: GameAvailabilityEntry) => {
+    hover.close();
+    setTapKey(null);
+    ensureInfo(g.global_game_id);
+    setQuickView(g);
+  };
+
+  // A51.4: the queue names each pick's table, so the queued games' tables are
+  // fetched (only theirs, and once per game).
+  const queuedGameIds = [...new Set(queueRows.map(q => q.global_game_id).filter((id): id is string => !!id))].join('|');
+  useEffect(() => {
+    if (!queuedGameIds) return;
+    for (const id of queuedGameIds.split('|')) void loadTables(id);
+  }, [queuedGameIds, loadTables]);
+  /** "table v2.0 by Bord and 1 other", or "any of its 3 tables" when the pick named none. */
+  const tableFor = (q: QueuedGame): string | null => {
+    if (!q.global_game_id) return null;
+    const tables = infoView(q.global_game_id).tables;
+    if (!tables) return null;
+    if (q.picked_vps_table_id) {
+      const t = tables.find(x => x.vpsTableId === q.picked_vps_table_id);
+      return t ? tableLine(t) : null;
+    }
+    return tables.length >= 2 ? `any of its ${tables.length} tables` : null;
+  };
   const pickTargetLabel = pickTargetId ? gamesById.get(pickTargetId)?.disambiguation ?? null : null;
 
   const railItems = buildRailItems({
@@ -801,6 +883,7 @@ export default function Picks() {
                       <QueueList
                         rows={queueRows}
                         subFor={subFor}
+                        tableFor={tableFor}
                         ineligibleIds={ineligibleIds}
                         highlightRowId={highlightRowId}
                         onReorder={ids => { if (selectedTournamentId) commitReorder(selectedTournamentId, ids); }}
@@ -937,7 +1020,11 @@ export default function Picks() {
                         canPick={canPickHere && game.available}
                         turn={isTurn}
                         onPick={pickGame}
-                        onOpen={setQuickView}
+                        onOpen={openGame}
+                        info={infoView(game.global_game_id)}
+                        ensure={ensureInfo}
+                        hover={hover}
+                        hoverKey={gameKey(game)}
                       />
                     ))}
                   </div>
@@ -951,7 +1038,11 @@ export default function Picks() {
                         canPick={canPickHere && game.available}
                         turn={isTurn}
                         onPick={pickGame}
-                        onOpen={setQuickView}
+                        onOpen={openGame}
+                        info={infoView(game.global_game_id)}
+                        ensure={ensureInfo}
+                        tapOpen={tapKey === gameKey(game)}
+                        onTapPicture={g => setTapKey(cur => (cur === gameKey(g) ? null : gameKey(g)))}
                       />
                     ))}
                   </div>
@@ -965,20 +1056,59 @@ export default function Picks() {
       {/* Peek at a game to confirm it's the one you meant, then close and pick
           up exactly where you left off — no navigation, so scroll position and
           the active filters survive. */}
-      {quickView && (
-        <GameQuickView
-          lb={{
-            gameName: quickView.name,
-            imageUrl: quickView.image_url ?? null,
-            globalGameId: quickView.global_game_id ?? null,
-          }}
-          slug={slug || ''}
-          highlightStat={{
-            label: 'All-Time High',
-            value: quickView.allTimeHigh ?? null,
-            player: quickView.allTimeHighPlayer,
-          }}
-          onClose={() => setQuickView(null)}
+      {quickView && (() => {
+        // A51.4: the pop-up stays on this page; its Pick goes through the
+        // chooser (two or more tables) or the Pick window, like a row's.
+        const info = infoView(quickView.global_game_id);
+        const pickable = canPickHere && quickView.available;
+        return (
+          <GameQuickView
+            lb={{
+              gameName: quickView.name,
+              imageUrl: quickView.image_url ?? null,
+              globalGameId: quickView.global_game_id ?? null,
+              tournamentName: selectedName || null,
+            }}
+            slug={slug || ''}
+            highlightStat={{
+              label: 'All-Time High',
+              value: quickView.allTimeHigh ?? null,
+              player: quickView.allTimeHighPlayer,
+            }}
+            picks={{
+              label: quickView.disambiguation ?? null,
+              status: statusLine(quickView),
+              rating: ratingLine(quickView),
+              owners: ownersLine(quickView.owner_count),
+              meta: info.meta,
+              tables: quickView.global_game_id ? info.tables : [],
+              hasRom: info.hasRom,
+              tablesFailed: info.tablesFailed,
+              pickLabel: isTurn ? 'Pick and start' : 'Pick this game',
+              onPickGame: pickable ? (openTableId) => { void startPick(quickView, openTableId); } : undefined,
+              onPickTable: pickable ? (tableId) => { void startPick(quickView, tableId); } : undefined,
+            }}
+            onClose={() => setQuickView(null)}
+          />
+        );
+      })()}
+
+      {/* A51.4: the table chooser, for a game with two or more VPS tables. */}
+      {chooser && selectedTournamentId && selectedName && (
+        <TableChooser
+          gameName={chooser.game.name}
+          subLine={[makerLine(chooser.game), typeLine(infoView(chooser.game.global_game_id).meta)].filter(Boolean).join(' · ') || null}
+          tables={chooser.tables}
+          initialTableId={chooser.initialTableId}
+          tournament={{ id: selectedTournamentId, name: selectedName }}
+          turn={isTurn}
+          onConfirm={(vpsTableId) => submitPick(
+            selectedTournamentId,
+            chooser.game.name,
+            chooser.game.global_game_id ?? null,
+            chooser.tables.find(t => t.vpsTableId === vpsTableId) ?? null,
+          )}
+          onClose={() => setChooser(null)}
         />
       )}
 
@@ -988,7 +1118,7 @@ export default function Picks() {
           onClose={() => setShowPicker(false)}
           roomName={roomName}
           backglassUrl={roomLogoUrl}
-          onPickGame={canPickHere ? (name) => { setShowPicker(false); setPickTarget(name); setPickTargetId(null); } : undefined}
+          onPickGame={canPickHere ? (name) => { setShowPicker(false); setPickTarget(name); setPickTargetId(null); setPickTable(null); } : undefined}
         />
       )}
 
@@ -996,6 +1126,7 @@ export default function Picks() {
       {pickTarget && pickStatus && selectedTournamentId && selectedName && (
         <PickGameModal
           gameName={pickTargetLabel ? `${pickTarget} (${pickTargetLabel})` : pickTarget}
+          tableLine={pickTable ? tableLine(pickTable) : null}
           tournament={{ id: selectedTournamentId, name: selectedName }}
           hasPendingPick={isTurn}
           onConfirm={handlePickConfirm}
