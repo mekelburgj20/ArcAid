@@ -4819,6 +4819,8 @@ router.post('/:roomId/scores/import-csv-commit', requireAuth, requireRoomAccess(
                     source: 'community',
                     // Historical backfill — never attach to a live tournament.
                     skipTournamentLink: true,
+                    // C23.4.4: the exact catalogue game the import resolved.
+                    globalGameId: r.globalGameId,
                     anonymousName: r.playerName,
                     platform: r.platform,
                     engine: r.engine,

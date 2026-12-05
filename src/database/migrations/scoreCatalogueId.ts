@@ -52,21 +52,23 @@ export async function backfillScoreCatalogueIds(db: Database): Promise<ScoreCata
     result.byGame = byGame.changes ?? 0;
 
     const { catalogueLinkFor, NO_GAME_YET } = await import('../../services/CatalogueEntryResolver.js');
-    const rows = await db.all<Array<{ id: number; game_name: string | null; game_room_id: string | null; tid: string | null }>>(
-        `SELECT id, game_name, game_room_id, submitted_during_tournament_id AS tid
+    const rows = await db.all<Array<{ id: number; game_name: string | null; game_room_id: string | null; tid: string | null; game_id: string | null }>>(
+        `SELECT id, game_name, game_room_id, submitted_during_tournament_id AS tid, game_id
            FROM score_history WHERE global_game_id IS NULL`,
     );
-    const groups = new Map<string, { name: string; room: string | null; tid: string | null; ids: number[] }>();
+    const groups = new Map<string, { name: string; room: string | null; tid: string | null; gameId: string | null; ids: number[] }>();
     for (const r of rows) {
         const name = (r.game_name ?? '').trim();
         if (!name || name === NO_GAME_YET) { result.noRowRows++; continue; }
-        const key = `${name.toLowerCase()}\u0000${r.game_room_id ?? ''}\u0000${r.tid ?? ''}`;
-        const g = groups.get(key) ?? { name, room: r.game_room_id, tid: r.tid, ids: [] };
+        const key = `${name.toLowerCase()}\u0000${r.game_room_id ?? ''}\u0000${r.tid ?? ''}\u0000${r.game_id ?? ''}`;
+        const g = groups.get(key) ?? { name, room: r.game_room_id, tid: r.tid, gameId: r.game_id, ids: [] };
         g.ids.push(r.id);
         groups.set(key, g);
     }
     for (const g of groups.values()) {
-        const link = await catalogueLinkFor({ name: g.name, tournamentId: g.tid, roomId: g.room }, db);
+        // `past`: these are old scores, so whatever the tournament runs under
+        // that name TODAY says nothing about them (a shared name stays a tie).
+        const link = await catalogueLinkFor({ name: g.name, gameId: g.gameId, tournamentId: g.tid, roomId: g.room, past: true }, db);
         if (link === null) { result.noRowRows += g.ids.length; continue; }
         if (link === 'tie') { result.tiedRows += g.ids.length; continue; }
         for (let i = 0; i < g.ids.length; i += 500) {

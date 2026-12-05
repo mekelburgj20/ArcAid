@@ -147,6 +147,11 @@ export async function catalogueLinkFor(game: {
     gameId?: string | null;
     tournamentId?: string | null;
     roomId?: string | null;
+    /**
+     * C23.4.4: the game is a PAST one (a backfilled score), so the
+     * tournament's live game of that name says nothing about it; skip that step.
+     */
+    past?: boolean;
 }, dbIn?: LinkDb): Promise<CatalogueLink | 'tie' | null> {
     const db = dbIn ?? await getDatabase();
     const name = (game.name ?? '').trim();
@@ -160,7 +165,7 @@ export async function catalogueLinkFor(game: {
             game.gameId,
         );
         if (linked) return { ...linked, via: 'linked' };
-    } else if (game.tournamentId) {
+    } else if (game.tournamentId && !game.past) {
         // No game row given: the tournament's live game of that name.
         const linked = await db.get<{ id: string; name: string }>(
             `SELECT gg.id, gg.name FROM games g

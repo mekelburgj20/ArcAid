@@ -159,6 +159,27 @@ describe('migration 246 backfill', () => {
         expect(r.byChain).toBe(1);
         expect(r.tiedRows).toBe(1);
 
+        // An OLD score of a shared name never takes the game live under that name today.
+        const stern = await addGame('TMNT', { manufacturer: 'Stern', year: 2020 });
+        await addGame('TMNT', { manufacturer: 'Data East', year: 1991 });
+        const oldGame = crypto.randomUUID();
+        await db.run(
+            `INSERT INTO games (id, tournament_id, name, status, game_room_id) VALUES (?, ?, 'TMNT', 'COMPLETED', ?)`,
+            oldGame, tournamentId, roomId,
+        );
+        await addRoomGame('TMNT', stern); // ACTIVE now, linked to Stern
+        const oldByGame = (await db.run(
+            `INSERT INTO score_history (game_name, game_room_id, game_id, iscored_username, discord_user_id, score, source, submitted_during_tournament_id)
+             VALUES ('TMNT', ?, ?, 'p1', 'u1', 1, 'tournament', ?)`, roomId, oldGame, tournamentId,
+        )).lastID as number;
+        const oldUnlinked = (await db.run(
+            `INSERT INTO score_history (game_name, game_room_id, iscored_username, discord_user_id, score, source, submitted_during_tournament_id)
+             VALUES ('TMNT', ?, 'p1', 'u1', 2, 'tournament', ?)`, roomId, tournamentId,
+        )).lastID as number;
+        await backfillScoreCatalogueIds(db);
+        expect(await stored(oldByGame)).toBeNull();
+        expect(await stored(oldUnlinked)).toBeNull();
+
         // Idempotent: nothing left to fill.
         const again = await backfillScoreCatalogueIds(db);
         expect(again.byGame + again.byChain).toBe(0);

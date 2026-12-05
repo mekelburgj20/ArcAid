@@ -462,7 +462,9 @@ export class GameNameReconcileService {
             await db.run(
                 `UPDATE score_history SET global_game_id = (
                     SELECT r.old_value FROM game_name_reconcile_rows r
-                     WHERE r.reconcile_id = ? AND r.table_name = 'score_history_catalogue' AND r.row_key = CAST(score_history.id AS TEXT))
+                     WHERE r.reconcile_id = ? AND r.table_name = 'score_history_catalogue' AND r.row_key = CAST(score_history.id AS TEXT)
+                       -- a catalogue game merged away or deleted since: NULL, never a dead id
+                       AND r.old_value IN (SELECT id FROM global_games))
                   WHERE CAST(id AS TEXT) IN (
                     SELECT row_key FROM game_name_reconcile_rows WHERE reconcile_id = ? AND table_name = 'score_history_catalogue')`,
                 reconcileId, reconcileId,
