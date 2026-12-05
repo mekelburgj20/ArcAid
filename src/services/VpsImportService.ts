@@ -39,6 +39,9 @@ interface VpsTable {
 
 interface VpsTableFile {
     id: string;
+    /** Unix ms; the file's own last change (A51.1). */
+    updatedAt?: number;
+    createdAt?: number;
     tableFormat?: string;
     features?: string[];
     authors?: string[];
@@ -334,8 +337,16 @@ async function syncTableFiles(globalGameId: string, table: VpsTable): Promise<vo
         `DELETE FROM global_game_tables WHERE global_game_id = ? AND vps_table_id NOT IN (${keep.map(() => '?').join(',')})`,
         globalGameId, ...keep,
     );
-    const updatedAt = table.updatedAt ? new Date(table.updatedAt).toISOString() : null;
+    const gameUpdatedAt = table.updatedAt ? new Date(table.updatedAt).toISOString() : null;
     for (const tf of files) {
+        // A51.1: the file's own date when VPS gives one (the chooser shows it).
+        const fileTime = tf.updatedAt ?? tf.createdAt;
+        const updatedAt = fileTime ? new Date(fileTime).toISOString() : gameUpdatedAt;
+        const imageUrl = typeof tf.imgUrl === 'string' && /^https:\/\//i.test(tf.imgUrl.trim()) ? tf.imgUrl.trim() : null;
+        const comment = typeof tf.comment === 'string' && tf.comment.trim() ? tf.comment.trim() : null;
+        const downloads = (tf.urls ?? [])
+            .filter(u => u && typeof u.url === 'string' && !u.broken && /^https?:\/\//i.test(u.url.trim()))
+            .map(u => u.url.trim());
         const authors = (tf.authors ?? []).filter(a => typeof a === 'string');
         // VPS has no per-file title; the picker shows "authors version edition"
         // the way the VPS site does, so the row carries a built name.
@@ -346,14 +357,20 @@ async function syncTableFiles(globalGameId: string, table: VpsTable): Promise<vo
         ].filter(Boolean).join(' ') || null;
         const format = tf.tableFormat ? (VPS_FORMAT_MAP[tf.tableFormat] || tf.tableFormat.toLowerCase()) : null;
         await db.run(
-            `INSERT INTO global_game_tables (vps_table_id, global_game_id, vps_game_id, name, authors, version, table_format, features, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `INSERT INTO global_game_tables (vps_table_id, global_game_id, vps_game_id, name, authors, version, table_format, features, updated_at,
+                                            image_url, comment, download_urls)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(vps_table_id) DO UPDATE SET
                 global_game_id = excluded.global_game_id, vps_game_id = excluded.vps_game_id,
                 name = excluded.name, authors = excluded.authors, version = excluded.version,
-                table_format = excluded.table_format, features = excluded.features, updated_at = excluded.updated_at`,
+                table_format = excluded.table_format, features = excluded.features, updated_at = excluded.updated_at,
+                -- a new picture drops the local copy of the old one
+                local_image_path = CASE WHEN excluded.image_url IS global_game_tables.image_url
+                                        THEN global_game_tables.local_image_path ELSE NULL END,
+                image_url = excluded.image_url, comment = excluded.comment, download_urls = excluded.download_urls`,
             tf.id, globalGameId, table.id, name, JSON.stringify(authors), tf.version ?? null, format,
             JSON.stringify((tf.features ?? []).filter(f => typeof f === 'string')), updatedAt,
+            imageUrl, comment, downloads.length > 0 ? JSON.stringify(downloads) : null,
         );
     }
 }

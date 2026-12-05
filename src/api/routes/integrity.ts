@@ -6,6 +6,7 @@ import { validate } from '../validate.js';
 import { GameRequirementsSchema } from '../schemas.js';
 import { WitnessEvidenceService } from '../../services/WitnessEvidenceService.js';
 import { resolveUserLabels } from '../../services/PlayerProfileResolver.js';
+import { VpsTableImageService } from '../../services/VpsTableImageService.js';
 
 /**
  * Integrity mode — Open play / Sanctioned play (v2.165.0, ADR 0027).
@@ -386,23 +387,48 @@ router.get('/global/games/:id/tables', async (req, res) => {
         const rows = await db.all<Array<{
             vps_table_id: string; name: string | null; authors: string; version: string | null;
             table_format: string | null; features: string; updated_at: string | null;
+            image_url: string | null; comment: string | null; download_urls: string | null;
         }>>(
-            `SELECT vps_table_id, name, authors, version, table_format, features, updated_at
+            `SELECT vps_table_id, name, authors, version, table_format, features, updated_at,
+                    image_url, comment, download_urls
                FROM global_game_tables WHERE global_game_id = ?
               ORDER BY updated_at DESC, name ASC`,
             game.id,
         );
-        const parse = (s: string): string[] => { try { const v = JSON.parse(s); return Array.isArray(v) ? v : []; } catch { return []; } };
+        const parse = (s: string | null): string[] => { try { const v = JSON.parse(s ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; } catch { return []; } };
+        const hostOf = (u: string): string | null => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return null; } };
         res.json({
             gameId: game.id,
             vpsGameId: game.vps_id,
-            tables: rows.map(r => ({
-                vpsTableId: r.vps_table_id, name: r.name, authors: parse(r.authors), version: r.version,
-                tableFormat: r.table_format, features: parse(r.features), updatedAt: r.updated_at,
-            })),
+            tables: rows.map(r => {
+                const downloads = parse(r.download_urls);
+                return {
+                    vpsTableId: r.vps_table_id, name: r.name, authors: parse(r.authors), version: r.version,
+                    tableFormat: r.table_format, features: parse(r.features), updatedAt: r.updated_at,
+                    // A51.1: the picture through our copy (made on first view), VPS's note, its download pages.
+                    imageUrl: r.image_url ? `/api/global/tables/${encodeURIComponent(r.vps_table_id)}/image` : null,
+                    note: r.comment,
+                    downloadUrls: downloads,
+                    downloadHost: downloads.length > 0 ? hostOf(downloads[0]!) : null,
+                };
+            }),
         });
     } catch (error) {
         logError('API Error (GET /api/global/games/:id/tables):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// A51.1: one VPS table's picture. Copied from VPS the first time anyone opens
+// it (`VpsTableImageService`), then served from disk.
+router.get('/global/tables/:vpsTableId/image', async (req, res) => {
+    try {
+        const file = await VpsTableImageService.localFile(req.params.vpsTableId as string);
+        if (!file) return res.status(404).json({ error: 'No picture for this table' });
+        res.set('Cache-Control', 'public, max-age=2592000');
+        res.sendFile(file);
+    } catch (error) {
+        logError('API Error (GET /api/global/tables/:vpsTableId/image):', error);
         res.status(500).json({ error: 'Internal Server Error' });
     }
 });

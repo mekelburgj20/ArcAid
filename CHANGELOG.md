@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.306.0] - 2026-12-05 - Each VPS table keeps its picture, note and download link
+
+### Added
+- **Arcaid now keeps every VPS table's picture, VPS's note about it and its download link**, not only its authors and version (A51.1). Big Trouble in Little China (2022) has three tables; each now carries its own playfield picture, a note such as which PuP pack it needs, and the page to download it from. Nothing shows them yet: the Picks page's table chooser will (A51.4). `GET /api/global/games/:id/tables` returns `imageUrl`, `note`, `downloadUrls` and `downloadHost`, and each table's date is now the file's own last change rather than the game's.
+- A table's picture is copied from VPS the first time someone opens it and served from Arcaid from then on (`GET /api/global/tables/:vpsTableId/image`). Copying all of VPS's ~5,900 table pictures up front would add about 300 MB to the server and every backup for pictures nobody opens. Only a picture address the VPS import stored is ever fetched (images only, up to 5 MB), and a table whose picture changes on VPS drops its old copy.
+
 ## [2.305.1] - 2026-12-04 - A burst of scores from one player posts once
 
 ### Fixed
