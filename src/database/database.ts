@@ -4118,6 +4118,14 @@ async function doInitDatabase(): Promise<Database> {
             const { identityByVpsId, describeIdentityByVpsId } = await import('./migrations/identityByVpsId.js');
             console.log(describeIdentityByVpsId(await identityByVpsId(db)));
         } },
+        // A51.1: each VPS table's picture (remote, and the local copy made the
+        // first time someone opens it), VPS's note and its download links.
+        { name: '244_vps_table_details', handler: async (db) => {
+            const cols = new Set((await db.all<Array<{ name: string }>>(`PRAGMA table_info(global_game_tables)`)).map(c => c.name));
+            for (const [col, type] of [['image_url', 'TEXT'], ['local_image_path', 'TEXT'], ['comment', 'TEXT'], ['download_urls', 'TEXT']] as const) {
+                if (!cols.has(col)) await db.exec(`ALTER TABLE global_game_tables ADD COLUMN ${col} ${type}`);
+            }
+        } },
     ];
 
     for (const migration of migrations) {
