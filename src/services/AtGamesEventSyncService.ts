@@ -553,7 +553,7 @@ export class AtGamesEventSyncService {
         const atgamesIdByLink = new Map<string, number>();
         if (linkIds.length > 0) {
             const linked = await db.all<Array<{ id: string; atgames_id: string | number | null }>>(
-                `SELECT id, atgames_id FROM global_games WHERE id IN (${linkIds.map(() => '?').join(', ')})`,
+                `SELECT id, atgames_id FROM global_games WHERE status = 'approved' AND id IN (${linkIds.map(() => '?').join(', ')})`,
                 ...linkIds,
             );
             for (const row of linked) {
