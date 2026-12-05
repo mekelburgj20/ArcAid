@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.308.0] - 2026-12-05 - The Picks page shows which tournament you are picking for
+
+### Changed
+- **The Picks page is laid out around your tournaments** (A51.3, the owner's Redesign B). It was hard to see which tournament a pick was for: the "Queue a pick for" switch looked like a banner, sat far above the games, and the Pick window had a tournament choice of its own, so a game could be queued for one tournament from another's list. Now the tournaments are a column of cards on the left (a row you swipe on a phone), and the one you choose is the only switch: each card says whether it is your turn, how many games you have queued and which plays next, whether the next pick is on cooldown or on hold, when it next rotates, and if it picks by poll. Beside it, a "Picking for" header names the tournament, its rest days, the Mystery Award and, on your turn, the time left to pick when the server sends it. The games sit under it in one list with the search, one row of filters (with their counts), the engines and the sort, and each game has a clear Pick button ("Pick and start" on your turn). My queue sits beside the list, with "If I win here" under it; on a tablet and a phone it folds into a one-line bar above the list.
+- **The page opens on a tournament where it is your turn** when the link names none, and a link with `?t=` still opens that tournament. A room with one tournament shows no column of cards.
+- **The Pick window picks for the tournament you have open** and has no tournament choice. A tournament that picks its games by poll has no Pick buttons (the poll is the only thing that picks there), and its queue space points to the Lobby.
+- Game names in the queue wrap instead of being cut off, the queue's buttons are named for screen readers, loading shows the shape of the page, and a guest is no longer told that spinning needs a login.
+- **A paused tournament you have games queued in stays on the column of cards**, marked Paused, so its queue can still be reordered and emptied; it has no Pick buttons while paused. A paused tournament with nothing of yours queued stays off it, and the page never opens on a paused one by itself. A drag in My queue always saves the order you let go on, and "If I win here" keeps your choice on screen while your login refreshes.
+
 ## [2.307.0] - 2026-12-05 - A pick names the exact game, not just its name
 
 ### Fixed

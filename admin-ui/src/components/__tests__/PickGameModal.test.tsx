@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import PickGameModal from '../PickGameModal';
 import { waitForRealDialog } from '../../test/dialogTestUtils';
 
-/** G23e: the pick dialog is the Arcaid dialog (`parts/Dialog`). */
+/** G23e: the pick dialog is the Arcaid dialog (`parts/Dialog`). A51.3: it picks for one tournament. */
 
 function renderModal(over: Partial<React.ComponentProps<typeof PickGameModal>> = {}) {
   const onClose = vi.fn();
@@ -11,12 +11,8 @@ function renderModal(over: Partial<React.ComponentProps<typeof PickGameModal>> =
   render(
     <PickGameModal
       gameName="Attack from Mars"
-      tournaments={[
-        { id: 't1', name: 'Weekly', type: 'weekly', mode: 'rotation' },
-        { id: 't2', name: 'Monthly', type: 'monthly', mode: 'rotation' },
-      ]}
-      pendingPicks={[]}
-      selectedTournamentId={null}
+      tournament={{ id: 't2', name: 'Monthly' }}
+      hasPendingPick={false}
       onConfirm={onConfirm}
       onClose={onClose}
       {...over}
@@ -35,19 +31,28 @@ describe('PickGameModal', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
-  it('Queue Game confirms with the chosen tournament', async () => {
+  it('has no tournament select: Queue game confirms for the tournament it was given', async () => {
     const { onConfirm } = renderModal();
     await waitForRealDialog();
-    fireEvent.change(screen.getByLabelText('Tournament'), { target: { value: 't2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Queue Game' }));
+    expect(screen.queryByLabelText('Tournament')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.getByText(/Goes to the top of your queue for/)).toHaveTextContent('Monthly');
+    fireEvent.click(screen.getByRole('button', { name: 'Queue game' }));
     await waitFor(() => expect(onConfirm).toHaveBeenCalledWith('t2'));
   });
 
-  it('says Pick & Activate when the player holds a win pick', async () => {
-    renderModal({
-      pendingPicks: [{ tournament_id: 't1', tournament_name: 'Weekly', picker_type: 'win', picker_designated_at: '2026-11-01' }],
-    });
+  it('says Pick and start when the player holds a win pick there', async () => {
+    renderModal({ hasPendingPick: true });
     await waitForRealDialog();
-    expect(screen.getByRole('button', { name: 'Pick & Activate' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pick and start' })).toBeInTheDocument();
+    expect(screen.getByText(/starts right away if a slot is open/)).toBeInTheDocument();
+  });
+
+  it('shows the server refusal and stays open', async () => {
+    const onConfirm = vi.fn().mockRejectedValue(new Error('That game is on cooldown'));
+    renderModal({ onConfirm });
+    await waitForRealDialog();
+    fireEvent.click(screen.getByRole('button', { name: 'Queue game' }));
+    expect(await screen.findByText('That game is on cooldown')).toBeInTheDocument();
   });
 });

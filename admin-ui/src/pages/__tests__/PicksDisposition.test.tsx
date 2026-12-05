@@ -134,7 +134,7 @@ describe('Picks page — next-win disposition control', () => {
 
     // Heading dropped "next" on 2026-08-17: forfeit and roll-the-dice are
     // standing preferences now, so the control is no longer next-win-only.
-    expect(await screen.findByText('If I win…')).toBeInTheDocument();
+    expect(await screen.findByText('If I win here')).toBeInTheDocument();
     expect(screen.getByText('Forfeit to runner-up')).toBeInTheDocument();
     expect(screen.getByText('Roll the dice')).toBeInTheDocument();
     expect(screen.getByText('Give my pick to…')).toBeInTheDocument();
@@ -146,7 +146,7 @@ describe('Picks page — next-win disposition control', () => {
     renderPicks('disp_guest_room');
 
     await screen.findByText('Picks');
-    expect(screen.queryByText('If I win next…')).not.toBeInTheDocument();
+    expect(screen.queryByText('If I win here')).not.toBeInTheDocument();
   });
 
   it('GET prefill: an existing nominate disposition renders the roster-resolved name', async () => {

@@ -54,7 +54,7 @@ const TOURNAMENTS = [
 ];
 
 /** @param slug unique per test — getPortal/usePickAwardEnabled memoize per slug across tests. */
-function stubFetch(slug: string, availability: object = AVAILABILITY) {
+function stubFetch(slug: string, availability: object = AVAILABILITY, queuedGames: object[] = []) {
   const fetchMock = vi.fn((url: string) => {
     const j = (body: unknown) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
     if (url.startsWith('/api/portal')) {
@@ -64,7 +64,7 @@ function stubFetch(slug: string, availability: object = AVAILABILITY) {
       return j({ manufacturer: 'Bally', year: 1995, platforms: ['vpx'] });
     }
     if (url.includes('/pick-alerts')) return j({ pendingPickCount: 0, emptyQueue: [], ineligible: [], count: 0, urgent: false });
-    if (url.includes('/pick-status')) return j({ pendingPicks: [], queuedGames: [], tournaments: TOURNAMENTS });
+    if (url.includes('/pick-status')) return j({ pendingPicks: [], queuedGames, tournaments: TOURNAMENTS });
     if (url.includes('/game-availability')) return j(availability);
     if (url.includes('/tournaments')) return j(TOURNAMENTS);
     return j([]);
@@ -119,14 +119,13 @@ describe('Picks page — engine pills, chips and multi-field search', () => {
     expect(screen.queryAllByText('Bally · 1995').length).toBeGreaterThan(0);
   });
 
-  it('labels the cooldown number so the bare duration is not a mystery', async () => {
+  it('says what the cooldown number counts', async () => {
     stubFetch('cooldown_room');
     renderPicks('cooldown_room');
 
     await screen.findAllByText('Medieval Madness');
-    // Desktop status cell + mobile card twin both carry the caption.
-    expect(screen.queryAllByText('12d').length).toBeGreaterThan(0);
-    expect(screen.queryAllByText('cooldown').length).toBeGreaterThan(0);
+    // Desktop status cell + mobile card twin both say it in words (A51.3).
+    expect(screen.queryAllByText('Cooldown, 12 days left').length).toBeGreaterThan(0);
   });
 
   it('shows one pill per distinct engine and filters the list to it', async () => {
@@ -134,7 +133,7 @@ describe('Picks page — engine pills, chips and multi-field search', () => {
     renderPicks('pills_room');
 
     const pills = await screen.findByTestId('picks-engine-pills');
-    const all = within_(pills, 'All');
+    const all = within_(pills, 'Any engine');
     expect(all).toHaveAttribute('aria-pressed', 'true');
     expect(listedGames().sort()).toEqual(['Attack from Mars', 'Medieval Madness', 'Sorcerers Lair']);
 
@@ -142,7 +141,7 @@ describe('Picks page — engine pills, chips and multi-field search', () => {
     await waitFor(() => expect(listedGames()).toEqual(['Sorcerers Lair']));
     expect(within_(pills, 'FX')).toHaveAttribute('aria-pressed', 'true');
 
-    // Clicking the active pill clears back to All.
+    // Clicking the active pill clears back to Any engine.
     fireEvent.click(within_(pills, 'FX'));
     await waitFor(() => expect(listedGames().length).toBe(3));
   });
@@ -192,7 +191,11 @@ describe('Picks page — engine pills, chips and multi-field search', () => {
 
     fireEvent.change(screen.getByLabelText('Search games'), { target: { value: 'williams' } });
     await waitFor(() => expect(listedGames()).toEqual([]));
-    expect(screen.getByText('No games match your filters.')).toBeInTheDocument();
+    expect(screen.getByText('No games match')).toBeInTheDocument();
+
+    // The empty state's action clears every filter at once.
+    fireEvent.click(screen.getByRole('button', { name: 'Show every game' }));
+    await waitFor(() => expect(listedGames().length).toBe(3));
   });
 
   it('opens the quick-view popup on a title click instead of navigating away', async () => {
@@ -260,12 +263,15 @@ describe('Picks page — engine pills, chips and multi-field search', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('shows the match count only while a filter is narrowing the list', async () => {
+  it('always says how many games the list shows, and the counts sit in the chips', async () => {
     stubFetch('count_room');
     renderPicks('count_room');
 
     await screen.findAllByText('Attack from Mars');
-    expect(screen.queryByText(/of 3 games/)).not.toBeInTheDocument();
+    expect(screen.getByText('3 of 3 games')).toBeInTheDocument();
+    expect(availabilityCard('All')).toHaveTextContent('All 3');
+    expect(availabilityCard('Available')).toHaveTextContent('Available 2');
+    expect(availabilityCard('Cooldown')).toHaveTextContent('Cooldown 1');
 
     fireEvent.change(screen.getByLabelText('Search games'), { target: { value: 'mars' } });
     expect(await screen.findByText('1 of 3 games')).toBeInTheDocument();
@@ -305,6 +311,46 @@ describe('Picks page — two catalogue games of one name (A51.2)', () => {
     fireEvent.click(within_(await screen.findByTestId('picks-engine-pills'), 'FX'));
     await waitFor(() => expect(screen.queryAllByText('(Williams 1984)')).toHaveLength(0));
     expect(screen.queryAllByText('(Taito do Brasil 1985)').length).toBeGreaterThan(0);
+  });
+
+  const signIn = () => {
+    const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const user = { discordId: '123', username: 'Tester', avatar: null };
+    localStorage.setItem('arcaid_player_token', `${b64({ alg: 'none' })}.${b64({ ...user, exp: Math.floor(Date.now() / 1000) + 3600 })}.sig`);
+    localStorage.setItem('arcaid_player_user', JSON.stringify(user));
+  };
+
+  it('My queue names a linked row by its label, and claims nothing for an unlinked one', async () => {
+    signIn();
+    stubFetch('shuttle_queue_room', TWO_SHUTTLES, [
+      { id: 'q-1', game_name: 'Space Shuttle', tournament_id: 't-1', tournament_name: 'Daily Grind', queue_order: 1, global_game_id: 'gg-ss-t' },
+      { id: 'q-2', game_name: 'Space Shuttle', tournament_id: 't-1', tournament_name: 'Daily Grind', queue_order: 2 },
+    ]);
+    renderPicks('shuttle_queue_room');
+
+    const linked = await screen.findByTestId('picks-queue-row-q-1');
+    await waitFor(() => expect(linked).toHaveTextContent('Taito do Brasil 1985'));
+    const unlinked = screen.getByTestId('picks-queue-row-q-2');
+    expect(unlinked).not.toHaveTextContent(/Williams|Taito/);
+  });
+
+  it('Pick on one of them sends that game\'s catalogue id (A51.3 layout)', async () => {
+    signIn();
+    const fetchMock = stubFetch('shuttle_pick_room', TWO_SHUTTLES);
+    renderPicks('shuttle_pick_room');
+
+    const [pick] = await screen.findAllByRole('button', { name: 'Pick Space Shuttle (Taito do Brasil 1985)' });
+    fireEvent.click(pick!);
+    await waitForRealDialog();
+    const dialog = screen.getByRole('dialog', { name: 'Pick a game' });
+    expect(dialog).toHaveTextContent('Space Shuttle (Taito do Brasil 1985)');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Queue game' }));
+
+    await waitFor(() => {
+      const post = fetchMock.mock.calls.find(c => String(c[0]).includes('/pick-game'));
+      expect(post).toBeDefined();
+      expect(JSON.parse(String((post![1] as RequestInit).body))).toMatchObject({ gameName: 'Space Shuttle', globalGameId: 'gg-ss-t' });
+    });
   });
 });
 

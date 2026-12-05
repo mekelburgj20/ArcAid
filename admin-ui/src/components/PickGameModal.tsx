@@ -2,54 +2,39 @@ import { useState } from 'react';
 import { Zap, Clock } from 'lucide-react';
 import { Dialog } from './parts/Dialog';
 import Button from './parts/Button';
-import { Select } from './parts/Field';
 
-interface PendingPick {
-  tournament_id: string;
-  tournament_name: string;
-  picker_type: string;
-  picker_designated_at: string;
-}
-
-interface TournamentOption {
-  id: string;
-  name: string;
-  type: string;
-  mode: string;
-}
-
+/**
+ * The Pick window (A51.3). It picks for ONE tournament, the one the Picks page
+ * has selected: there is no tournament select here any more, because the
+ * page's tournament rail is the one switch (picking for another tournament
+ * from here once queued a game against the wrong list's cooldowns).
+ */
 interface PickGameModalProps {
   gameName: string;
-  tournaments: TournamentOption[];
-  pendingPicks: PendingPick[];
-  selectedTournamentId: string | null;
+  tournament: { id: string; name: string };
+  /** The viewer won a pick here: the game starts at once if a slot is open. */
+  hasPendingPick: boolean;
   onConfirm: (tournamentId: string) => Promise<void>;
   onClose: () => void;
 }
 
 export default function PickGameModal({
   gameName,
-  tournaments,
-  pendingPicks,
-  selectedTournamentId,
+  tournament,
+  hasPendingPick,
   onConfirm,
   onClose,
 }: PickGameModalProps) {
-  const [tournamentId, setTournamentId] = useState(selectedTournamentId || (tournaments[0]?.id ?? ''));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const selectedTournament = tournaments.find(t => t.id === tournamentId);
-  const hasPendingPick = pendingPicks.some(p => p.tournament_id === tournamentId);
-
   const handleConfirm = async () => {
-    if (!tournamentId) return;
     setSubmitting(true);
     setError('');
     try {
-      await onConfirm(tournamentId);
-    } catch (err: any) {
-      setError(err.message || 'Failed to pick game');
+      await onConfirm(tournament.id);
+    } catch (err: unknown) {
+      setError(err instanceof Error && err.message ? err.message : 'Failed to pick game');
       setSubmitting(false);
     }
   };
@@ -59,65 +44,40 @@ export default function PickGameModal({
       open
       onOpenChange={o => { if (!o) onClose(); }}
       tone="cyan"
-      label="Picks"
+      label={`Picking for ${tournament.name}`}
       title="Pick a game"
       sheet
       footer={(
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button onClick={handleConfirm} disabled={submitting || !tournamentId}>
-            {submitting ? 'Picking...' : hasPendingPick ? 'Pick & Activate' : 'Queue Game'}
+          <Button onClick={handleConfirm} disabled={submitting}>
+            {submitting ? 'Picking...' : hasPendingPick ? 'Pick and start' : 'Queue game'}
           </Button>
         </>
       )}
     >
       <div className="space-y-4">
-        {/* Game name */}
         <div>
           <p className="text-xs text-faint uppercase tracking-wider mb-1">Game</p>
-          <p className="font-display text-primary font-medium">{gameName}</p>
+          <p className="font-display text-primary font-medium break-words">{gameName}</p>
         </div>
 
-        {/* Tournament selector */}
-        {tournaments.length === 1 ? (
-          <div>
-            <p className="text-xs text-faint uppercase tracking-wider mb-1">Tournament</p>
-            <p className="text-primary text-sm">{tournaments[0].name}</p>
-          </div>
-        ) : (
-          <Select
-            id="pick-game-tournament"
-            label="Tournament"
-            value={tournamentId}
-            onChange={e => { setTournamentId(e.target.value); setError(''); }}
-          >
-            {tournaments.map(t => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-                {pendingPicks.some(p => p.tournament_id === t.id) ? ' (your pick!)' : ''}
-              </option>
-            ))}
-          </Select>
-        )}
-
-        {/* Status indicator */}
         {hasPendingPick ? (
           <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-neon-cyan/10 border border-neon-cyan/30">
-            <Zap size={16} className="text-neon-cyan flex-shrink-0" />
+            <Zap size={16} className="text-neon-cyan flex-shrink-0" aria-hidden="true" />
             <p className="text-xs text-neon-cyan">
-              You have a win pick for <span className="font-medium">{selectedTournament?.name}</span> — this game will activate immediately if a slot is open!
+              Your turn in <span className="font-medium">{tournament.name}</span>: this game starts right away if a slot is open.
             </p>
           </div>
         ) : (
           <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-neon-cyan/10 border border-neon-cyan/30">
-            <Clock size={16} className="text-neon-cyan flex-shrink-0" />
+            <Clock size={16} className="text-neon-cyan flex-shrink-0" aria-hidden="true" />
             <p className="text-xs text-neon-cyan">
-              This game will be queued for <span className="font-medium">{selectedTournament?.name}</span> and will activate when a slot opens.
+              Goes to the top of your queue for <span className="font-medium">{tournament.name}</span>.
             </p>
           </div>
         )}
 
-        {/* Error */}
         {error && (
           <div className="px-3 py-2 rounded-lg bg-neon-coral/10 border border-neon-coral/30">
             <p className="text-xs ink-danger">{error}</p>
