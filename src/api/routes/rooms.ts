@@ -889,27 +889,34 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
             ORDER BY g.start_date DESC
         `, tournamentId, lookbackString);
 
-        // Get all-time high scores per game name (across all tournaments in this room)
+        // All-time high scores (across all tournaments in this room). A51.2:
+        // read per room GAME with its catalogue link, so two catalogue games
+        // of one name each show their own high; an unlinked game's scores
+        // count for every game of its name (nothing says which it was).
         const allTimeHighs = await db.all(`
-            SELECT LOWER(g.name) as game_key, s.score as high_score, s.iscored_username as high_score_player
+            SELECT LOWER(TRIM(g.name)) as game_key, g.global_game_id as gid,
+                   s.score as high_score, s.iscored_username as high_score_player
             FROM submissions s
             JOIN games g ON g.id = s.game_id
             WHERE g.tournament_id IN (SELECT id FROM tournaments WHERE game_room_id = ?)
               AND s.orphaned_at IS NULL
               AND s.score = (
                 SELECT MAX(s2.score) FROM submissions s2
-                JOIN games g2 ON g2.id = s2.game_id
-                WHERE LOWER(g2.name) = LOWER(g.name)
-                  AND s2.orphaned_at IS NULL
-                  AND g2.tournament_id IN (SELECT id FROM tournaments WHERE game_room_id = ?)
+                WHERE s2.game_id = g.id AND s2.orphaned_at IS NULL
               )
-            GROUP BY LOWER(g.name)
-        `, roomId, roomId);
+            GROUP BY g.id
+        `, roomId) as Array<{ game_key: string; gid: string | null; high_score: number; high_score_player: string }>;
 
-        const highScoreMap = new Map<string, { score: number; player: string }>();
-        for (const row of allTimeHighs) {
-            highScoreMap.set(row.game_key, { score: row.high_score, player: row.high_score_player });
-        }
+        const highFor = (key: string, globalGameId: string | null): { score: number; player: string } | undefined => {
+            const mine = (h: { gid: string | null }) => !globalGameId || !h.gid || h.gid === globalGameId;
+            const exact = allTimeHighs.filter(h => h.game_key === key && mine(h));
+            // Variant names (name + ' ...') stay the fallback, as before.
+            const pool = exact.length > 0
+                ? exact
+                : allTimeHighs.filter(h => h.game_key.startsWith(key + ' ') || key.startsWith(h.game_key + ' '));
+            const best = pool.reduce<typeof pool[number] | undefined>((b, h) => (!b || h.high_score > b.high_score ? h : b), undefined);
+            return best ? { score: best.high_score, player: best.high_score_player } : undefined;
+        };
 
         // Build a map of game name → most recent play info (case-insensitive, also match variants)
         //
@@ -920,20 +927,25 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
         // "Last winner" while the round was live), so winner fields are taken
         // from the most recent FINISHED row, and stay null until one exists.
         //
-        // A51.2: per catalogue game. A run linked to ANOTHER game of the same
-        // name is not this row's cooldown or winner; an unlinked run counts
-        // for every row of its name (nothing says which game it was).
+        // A51.2: per catalogue game, the same rule as `isGameEligible`. A
+        // FINISHED run of the SAME name linked to ANOTHER game is not this
+        // row's cooldown or winner. Everything else still counts: an unlinked
+        // run (nothing says which game it was), a run matched by a variant
+        // name, and a LIVE run of any game of the name (the active-twin guard
+        // is name-keyed, so the name cannot be picked while one is live).
         type RecentInfo = { playedDate: string; endDate: string | null; status: string; winnerName: string | null; winnerScore: number | null };
         const recentFor = (key: string, globalGameId: string | null): RecentInfo | undefined => {
             const runs = recentGames.filter((g: any) => {
-                if (globalGameId && g.global_game_id && g.global_game_id !== globalGameId) return false;
-                const k = String(g.name).toLowerCase();
+                const k = String(g.name).trim().toLowerCase();
+                if (globalGameId && g.global_game_id && g.global_game_id !== globalGameId
+                    && k === key && g.status !== 'ACTIVE') return false;
                 return k === key || k.startsWith(key + ' ') || key.startsWith(k + ' ');
             });
             // Exact-name runs first, as the name map did (variant names were
             // only its fallback); within each, newest first.
-            const exact = runs.filter((g: any) => String(g.name).toLowerCase() === key);
-            const pool = exact.length > 0 ? exact : runs.filter((g: any) => String(g.name).toLowerCase() === String(runs[0]?.name).toLowerCase());
+            const lname = (g: any) => String(g?.name).trim().toLowerCase();
+            const exact = runs.filter((g: any) => lname(g) === key);
+            const pool = exact.length > 0 ? exact : runs.filter((g: any) => lname(g) === lname(runs[0]));
             const latest = pool[0];
             if (!latest) return undefined;
             // Rows arrive newest-first: the first finished run supplies the
@@ -969,8 +981,7 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
             // Check exact match and variant match (name + ' ...')
             const recent = recentFor(key, lg.global_game_id ?? null);
 
-            const highScore = highScoreMap.get(key) ||
-                [...highScoreMap.entries()].find(([k]) => k.startsWith(key + ' ') || key.startsWith(k + ' '))?.[1];
+            const highScore = highFor(key, lg.global_game_id ?? null);
 
             // Catalogue metadata + this room's tags, so the Picks page can
             // render tag chips, filter/search entirely client-side, and open a

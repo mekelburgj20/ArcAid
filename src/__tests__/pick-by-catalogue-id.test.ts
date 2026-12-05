@@ -268,6 +268,94 @@ describe('cooldown and duplicates are per catalogue game when the id is known', 
     });
 });
 
+describe('what still blocks a game of a shared name (review of #593)', () => {
+    beforeEach(async () => { await setupTestDb(); PickAwardGate.invalidate(); });
+
+    async function liveRun(tournamentId: string, roomId: string, name: string, globalGameId: string) {
+        const db = await getDatabase();
+        await db.run(
+            `INSERT INTO games (id, tournament_id, name, status, start_date, game_room_id, global_game_id)
+             VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?)`,
+            crypto.randomUUID(), tournamentId, name, new Date().toISOString(), roomId, globalGameId,
+        );
+    }
+
+    it('a LIVE run of one game keeps every game of its name unpickable, as the twin guard does', async () => {
+        await bigTrouble();
+        const { roomId, tournamentId } = await setup(VPX_ONLY, 2);
+        await liveRun(tournamentId, roomId, BTILC, 'btilc-2020');
+
+        const res = await request(await app()).get(`/api/rooms/${roomId}/game-availability/${tournamentId}`).expect(200);
+        const row = (res.body.games as Array<{ global_game_id: string; available: boolean; lastStatus: string }>)
+            .find(r => r.global_game_id === 'btilc-2022')!;
+        expect(row.available).toBe(false);
+        expect(row.lastStatus).toBe('ACTIVE');
+        expect(await TournamentEngine.getInstance().isGameEligible(tournamentId, BTILC, undefined, { globalGameId: 'btilc-2022' })).toBe(false);
+
+        const choices = await buildGameAutocompleteChoices(
+            { id: tournamentId, mode: 'pinball', game_room_id: roomId, platform_rules: VPX_ONLY }, BTILC,
+        );
+        for (const c of choices) expect(c.name).toMatch(/\(recently played\)$/);
+    });
+
+    it('a recent run under a variant name still cools down a game picked by id', async () => {
+        await bigTrouble();
+        const { roomId, tournamentId } = await setup();
+        await recentRun(tournamentId, roomId, `${BTILC} (VPW)`, 'some-other-row');
+
+        const res = await pick(roomId, { tournamentId, gameName: BTILC, globalGameId: 'btilc-2022' });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/cooldown/);
+
+        const list = await request(await app()).get(`/api/rooms/${roomId}/game-availability/${tournamentId}`).expect(200);
+        const row = (list.body.games as Array<{ global_game_id: string; available: boolean }>).find(r => r.global_game_id === 'btilc-2022')!;
+        expect(row.available).toBe(false);
+    });
+
+    it('every catalogue:<id> choice carries its label even when the 25-choice cut splits its name', async () => {
+        await bigTrouble();
+        for (let i = 1; i <= 23; i++) await game(`tab-${i}`, `Big Tab ${String(i).padStart(2, '0')}`, 'Williams', 1990);
+        await game('bt-unique', 'Big Top', 'Gottlieb', 1964);
+        const { tournamentId, roomId } = await setup(VPX_ONLY);
+
+        const choices = await buildGameAutocompleteChoices(
+            { id: tournamentId, mode: 'pinball', game_room_id: roomId, platform_rules: VPX_ONLY }, 'Big T',
+        );
+
+        expect(choices).toHaveLength(25);
+        const shared = choices.filter(c => c.value.startsWith(CATALOGUE_CHOICE_PREFIX));
+        expect(shared.length).toBeGreaterThan(0);
+        expect(shared.length).toBeLessThan(3);
+        for (const c of shared) expect(c.name).toMatch(/^Big Trouble in Little China \(Original \d{4}, /);
+    });
+
+    it('each game of a shared name shows its own all-time high', async () => {
+        await bigTrouble();
+        const { roomId, tournamentId } = await setup();
+        const db = await getDatabase();
+        for (const [gid, score, who] of [['btilc-2020', 500, 'Ann'], ['btilc-2022', 300, 'Bob']] as const) {
+            const gameId = crypto.randomUUID();
+            await db.run(
+                `INSERT INTO games (id, tournament_id, name, status, start_date, end_date, game_room_id, global_game_id)
+                 VALUES (?, ?, ?, 'COMPLETED', '2025-01-01T00:00:00.000Z', '2025-01-02T00:00:00.000Z', ?, ?)`,
+                gameId, tournamentId, BTILC, roomId, gid,
+            );
+            await db.run(
+                `INSERT INTO submissions (id, game_id, discord_user_id, submitted_by_user_id, iscored_username, score, timestamp)
+                 VALUES (?, ?, 'COMMUNITY', ?, ?, ?, ?)`,
+                `${gameId}-${who.toLowerCase()}`, gameId, `u-${who}`, who, score, new Date().toISOString(),
+            );
+        }
+
+        const res = await request(await app()).get(`/api/rooms/${roomId}/game-availability/${tournamentId}`).expect(200);
+        const byId = Object.fromEntries((res.body.games as Array<{ global_game_id: string; allTimeHigh: number | null; allTimeHighPlayer: string | null }>)
+            .map(r => [r.global_game_id, [r.allTimeHigh, r.allTimeHighPlayer]]));
+        expect(byId['btilc-2020']).toEqual([500, 'Ann']);
+        expect(byId['btilc-2022']).toEqual([300, 'Bob']);
+        expect(byId['btilc-2026']).toEqual([null, null]);
+    });
+});
+
 describe('admin queue-on-behalf with a catalogue id', () => {
     beforeEach(async () => { await setupTestDb(); PickAwardGate.invalidate(); });
 

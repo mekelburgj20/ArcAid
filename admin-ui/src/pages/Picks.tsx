@@ -123,6 +123,9 @@ function chipLabelsFor(g: GameAvailabilityEntry): string[] {
   ];
 }
 
+/** A51.2: one row per catalogue game, so a shared name is not a key. */
+const gameKey = (g: GameAvailabilityEntry) => g.global_game_id ?? g.name;
+
 interface TournamentInfo {
   id: string;
   name: string;
@@ -873,10 +876,11 @@ export default function Picks() {
   const gameIndex = useMemo(() => {
     const index = new Map<string, { engines: string[]; haystack: string }>();
     for (const g of games) {
-      index.set(g.name, {
+      index.set(gameKey(g), {
         engines: engineIdsFor(g),
         haystack: [
           g.name,
+          g.disambiguation ?? '',
           g.manufacturer ?? '',
           g.year != null ? String(g.year) : '',
           ...chipLabelsFor(g),
@@ -910,7 +914,7 @@ export default function Picks() {
       if (filter === 'available' && !g.available) return false;
       if (filter === 'cooldown' && g.available) return false;
       if (filter === 'owned' && !isOwned(g)) return false;
-      const entry = gameIndex.get(g.name);
+      const entry = gameIndex.get(gameKey(g));
       if (activeEngine !== 'all' && !(entry?.engines ?? []).includes(activeEngine)) return false;
       if (q && !(entry?.haystack ?? g.name.toLowerCase()).includes(q)) return false;
       return true;

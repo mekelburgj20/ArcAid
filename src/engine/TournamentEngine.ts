@@ -1071,10 +1071,13 @@ export class TournamentEngine {
         lookbackDate.setDate(lookbackDate.getDate() - lookbackDays);
         const lookbackString = lookbackDate.toISOString();
 
-        // A51.2 (v2.307.0): with the catalogue game known, a run linked to a
-        // DIFFERENT game of the same name is not its cooldown (two VPS games
-        // named "Big Trouble in Little China" are two games). An unlinked run
-        // still counts: nothing says which game it was.
+        // A51.2 (v2.307.0): with the catalogue game known, a FINISHED run of
+        // the SAME name linked to a DIFFERENT game is not its cooldown (two
+        // VPS games named "Big Trouble in Little China" are two games).
+        // Everything else still counts: an unlinked run (nothing says which
+        // game it was), a variant-name run ("Twilight Zone (VPW)"), and a LIVE
+        // run of any game of the name, which the name-keyed active-twin guard
+        // blocks anyway.
         const globalGameId = opts?.globalGameId ?? null;
         const row = await db.get<{ count: number }>(
             `SELECT COUNT(*) as count FROM games
@@ -1082,8 +1085,9 @@ export class TournamentEngine {
              AND (name = ? OR name LIKE ? || ' %')
              AND start_date >= ?
              AND status != 'QUEUED'
-             AND (? IS NULL OR global_game_id IS NULL OR global_game_id = ?)`,
-            tournamentId, gameName, gameName, lookbackString, globalGameId, globalGameId
+             AND NOT (? IS NOT NULL AND global_game_id IS NOT NULL AND global_game_id != ?
+                      AND status != 'ACTIVE' AND LOWER(TRIM(name)) = LOWER(TRIM(?)))`,
+            tournamentId, gameName, gameName, lookbackString, globalGameId, globalGameId, gameName
         );
 
         const count = row?.count ?? 0;

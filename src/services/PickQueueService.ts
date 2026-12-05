@@ -169,12 +169,13 @@ export async function cooldownDaysRemaining(
         const t = await db.get('SELECT eligibility_days FROM tournaments WHERE id = ?', tournamentId);
         eligibilityDays = t?.eligibility_days ?? 120;
     }
-    // A51.2: with a catalogue id, a run linked to ANOTHER game of the same
-    // name is not this game's cooldown (an unlinked run still counts).
+    // A51.2: with a catalogue id, a FINISHED run linked to ANOTHER game of
+    // the same name is not this game's cooldown (`isGameEligible`'s rule; an
+    // unlinked run and a live run still count).
     const lastPlayed = await db.get(
         `SELECT start_date FROM games
          WHERE tournament_id = ? AND name = ? COLLATE NOCASE AND status != 'QUEUED'
-           AND (? IS NULL OR global_game_id IS NULL OR global_game_id = ?)
+           AND NOT (? IS NOT NULL AND global_game_id IS NOT NULL AND global_game_id != ? AND status != 'ACTIVE')
          ORDER BY start_date DESC LIMIT 1`,
         tournamentId, gameName, opts.globalGameId ?? null, opts.globalGameId ?? null,
     );

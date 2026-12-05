@@ -159,7 +159,12 @@ export async function buildGameAutocompleteChoices(
             : g.qualifying.map(v => ({ name: v.name, id: v.id, shared: true })))
         .slice(0, 25);
 
-    const labels = await disambiguationsFor(expanded.filter(c => c.shared).map(c => ({ id: c.id, name: c.name })));
+    // Labels come from each shared name's WHOLE group, so a game whose
+    // siblings fell past the 25-choice cut still carries its label.
+    const sharedNames = new Set(expanded.filter(c => c.shared).map(c => c.name.toLowerCase()));
+    const labels = await disambiguationsFor(filtered
+        .filter(g => g.qualifying.length > 1 && sharedNames.has(g.name.toLowerCase()))
+        .flatMap(g => g.qualifying.map(v => ({ id: v.id, name: v.name }))));
 
     // Check eligibility for display labels
     const engine = TournamentEngine.getInstance();
