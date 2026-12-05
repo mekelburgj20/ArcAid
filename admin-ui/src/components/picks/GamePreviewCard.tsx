@@ -16,6 +16,10 @@ import {
 
 /** The site's sticky nav and a margin: a card opened upward must clear it. */
 const NAV_ROOM = 80;
+/** Room kept, while they load, for the tables block at its fullest (heading, three lines, "and N more"). */
+const TABLES_ROOM = 110;
+/** Room kept, while it loads, for the "Solid state, 4 players" line. */
+const META_ROOM = 20;
 
 /** How many table lines the preview lists before "and N more". */
 const PREVIEW_TABLES = 3;
@@ -48,20 +52,25 @@ export default function GamePreviewCard({
 
   // A card that would run off the bottom of the window opens above the name
   // instead, but only when it fits there whole (below the site's sticky nav);
-  // otherwise it opens below and the page scrolls.
+  // otherwise it opens below and the page scrolls. The direction is decided
+  // ONCE, when the card opens, with room kept for the lines still loading:
+  // flipping later would leave the mouse behind and close the card.
   const wrap = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (variant !== 'hover' || !wrap.current) return;
-    const card = wrap.current.getBoundingClientRect();
-    const cell = wrap.current.parentElement?.getBoundingClientRect();
+    const el = wrap.current;
+    if (variant !== 'hover' || !el) return;
+    const card = el.getBoundingClientRect();
+    const cell = el.parentElement?.getBoundingClientRect();
     if (!cell || card.height === 0) return;
+    // What is still loading is read off the element, so this runs on open only.
+    const height = card.height
+      + ('waitTables' in el.dataset ? TABLES_ROOM : 0)
+      + ('waitMeta' in el.dataset ? META_ROOM : 0);
     const below = window.innerHeight - cell.bottom;
     const above = cell.top - NAV_ROOM;
     // Set on the element itself (no re-render); React never rewrites this attribute.
-    if (below < card.height && above >= card.height) wrap.current.dataset.up = 'true';
-    else delete wrap.current.dataset.up;
-    // Measured again once the tables arrive (the card grows).
-  }, [variant, info.tables, info.meta]);
+    if (below < height && above >= height) el.dataset.up = 'true';
+  }, [variant]);
 
   const hover = variant === 'hover';
   const name = game.disambiguation ? `${game.name} (${game.disambiguation})` : game.name;
@@ -151,6 +160,8 @@ export default function GamePreviewCard({
     <div
       ref={wrap}
       className="pk-pop"
+      data-wait-tables={tables === null ? '' : undefined}
+      data-wait-meta={info.meta === null ? '' : undefined}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >

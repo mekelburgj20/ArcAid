@@ -38,7 +38,7 @@ const INFO: GameInfoView = {
   tablesFailed: false,
 };
 
-function Harness({ onOpen, ensure }: { onOpen: (g: GameAvailabilityEntry) => void; ensure: (id: string | null | undefined) => void }) {
+function Harness({ onOpen, ensure, info = INFO }: { onOpen: (g: GameAvailabilityEntry) => void; ensure: (id: string | null | undefined) => void; info?: GameInfoView }) {
   const hover = useHoverPreview();
   const row = (g: GameAvailabilityEntry) => (
     <PickGameRow
@@ -50,20 +50,27 @@ function Harness({ onOpen, ensure }: { onOpen: (g: GameAvailabilityEntry) => voi
       turn={false}
       onPick={() => {}}
       onOpen={(x) => { hover.close(); onOpen(x); }}
-      info={INFO}
+      info={info}
       ensure={ensure}
       hover={hover}
       hoverKey={g.global_game_id!}
     />
   );
-  return <MemoryRouter>{row(SHUTTLE)}{row(POOL)}</MemoryRouter>;
+  return (
+    <MemoryRouter>
+      {row(SHUTTLE)}{row(POOL)}
+      {/* What the page does when a pop-up or pick window closes. */}
+      <button type="button" onClick={hover.suppressFocusOpen}>Pop-up closed</button>
+    </MemoryRouter>
+  );
 }
 
-function setup() {
+function setup(info?: GameInfoView) {
   const onOpen = vi.fn();
   const ensure = vi.fn();
-  render(<Harness onOpen={onOpen} ensure={ensure} />);
-  return { onOpen, ensure };
+  const view = render(<Harness onOpen={onOpen} ensure={ensure} info={info} />);
+  const rerender = (next: GameInfoView) => view.rerender(<Harness onOpen={onOpen} ensure={ensure} info={next} />);
+  return { onOpen, ensure, rerender };
 }
 
 const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
@@ -172,6 +179,43 @@ describe('Picks hover card (A51.4)', () => {
     expect(card()).not.toBeNull();
   });
 
+  it('focus a closing pop-up hands back opens nothing, until the next key', () => {
+    setup();
+    keyboardFocusRing();
+    fireEvent.click(screen.getByRole('button', { name: 'Pop-up closed' }));
+    act(() => { nameLink('Space Shuttle').focus(); });
+    advance(1000);
+    expect(card()).toBeNull();
+    // Escape (the key that closed the pop-up) does not lift it.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    act(() => { nameLink('Space Shuttle').blur(); nameLink('Space Shuttle').focus(); });
+    expect(card()).toBeNull();
+    // Tab does: the keyboard moves on, and the next focus opens the card as usual.
+    fireEvent.keyDown(document, { key: 'Tab' });
+    act(() => { nameLink('Pool Sharks').focus(); });
+    expect(card()).toHaveAccessibleName('Preview of Pool Sharks');
+  });
+
+  it('a pointer press lifts it too', () => {
+    setup();
+    keyboardFocusRing();
+    fireEvent.click(screen.getByRole('button', { name: 'Pop-up closed' }));
+    fireEvent.pointerDown(document.body);
+    act(() => { nameLink('Space Shuttle').focus(); });
+    expect(card()).not.toBeNull();
+  });
+
+  it('Escape closes the card wherever it is pressed, even where the key goes no further', () => {
+    setup();
+    keyboardFocusRing();
+    act(() => { nameLink('Space Shuttle').focus(); });
+    expect(card()).not.toBeNull();
+    const name = nameLink('Space Shuttle');
+    name.addEventListener('keydown', e => e.stopPropagation());
+    fireEvent.keyDown(name, { key: 'Escape' });
+    expect(card()).toBeNull();
+  });
+
   it('shows the game: picture, name, maker and kind, status, rating, owners, tables, all-time high', () => {
     const { ensure } = setup();
     fireEvent.mouseEnter(nameLink('Space Shuttle'));
@@ -204,6 +248,47 @@ describe('Picks hover card (A51.4)', () => {
     fireEvent.click(nameLink('Space Shuttle'));
     fireEvent.click(picture(/^More about Pool Sharks/));
     expect(onOpen.mock.calls.map(c => (c[0] as GameAvailabilityEntry).name)).toEqual(['Space Shuttle', 'Pool Sharks']);
+  });
+});
+
+describe('Picks hover card direction (A51.4)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  /** The name sits 500 px down a 768 px window: 248 px below it, 420 above (less the nav). */
+  function layout(cardHeight: () => number) {
+    const rect = (top: number, h: number) =>
+      ({ top, bottom: top + h, height: h, left: 0, right: 300, width: 300, x: 0, y: top, toJSON: () => ({}) }) as DOMRect;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      if (this.classList.contains('pk-pop')) return rect(520, cardHeight());
+      if (this.classList.contains('pk-namecell')) return rect(500, 20);
+      return rect(0, 0);
+    });
+  }
+  const loading: GameInfoView = { ...INFO, tables: null };
+  const opensUp = () => card()!.parentElement!.hasAttribute('data-up');
+
+  it('keeps room for the tables still loading when it decides which way to open', () => {
+    expect(window.innerHeight).toBe(768);
+    layout(() => 150); // fits below now, but not once its tables are in
+    setup(loading);
+    fireEvent.mouseEnter(nameLink('Space Shuttle'));
+    advance(HOVER_OPEN_MS);
+    expect(opensUp()).toBe(true);
+  });
+
+  it('never flips while open, however much it grows', () => {
+    let h = 100;
+    layout(() => h);
+    const { rerender } = setup(loading);
+    fireEvent.mouseEnter(nameLink('Space Shuttle'));
+    advance(HOVER_OPEN_MS);
+    expect(opensUp()).toBe(false);
+    // The tables arrive and the card grows past the room below.
+    h = 300;
+    rerender(INFO);
+    expect(card()).toHaveTextContent('2 tables on VPS');
+    expect(opensUp()).toBe(false);
   });
 });
 

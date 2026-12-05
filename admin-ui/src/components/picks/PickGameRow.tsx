@@ -29,6 +29,8 @@ interface RowProps {
   turn: boolean;
   /** The row's game, so a pick names its catalogue game (A51.2), not only its name. */
   onPick: (game: GameAvailabilityEntry) => void;
+  /** This row's Pick was pressed and is waiting on the game's tables. */
+  pending?: boolean;
   /** Opens the game pop-up. */
   onOpen: (game: GameAvailabilityEntry) => void;
   /** The game's facts and tables, as far as they are loaded (A51.4). */
@@ -135,12 +137,15 @@ function NameChips({ game, slug, owned }: { game: GameAvailabilityEntry; slug: s
   );
 }
 
-function PickButton({ game, turn, onPick, wide = false }: { game: GameAvailabilityEntry; turn: boolean; onPick: (g: GameAvailabilityEntry) => void; wide?: boolean }) {
-  const label = turn ? (wide ? 'Pick and start this game' : 'Pick and start') : (wide ? 'Pick this game' : 'Pick');
+function PickButton({ game, turn, onPick, wide = false, pending = false }: { game: GameAvailabilityEntry; turn: boolean; onPick: (g: GameAvailabilityEntry) => void; wide?: boolean; pending?: boolean }) {
+  const label = pending ? 'Opening...' : turn ? (wide ? 'Pick and start this game' : 'Pick and start') : (wide ? 'Pick this game' : 'Pick');
   return (
     <button
       type="button"
-      onClick={() => onPick(game)}
+      // Still focusable while it waits (aria-disabled, not disabled), so focus stays put.
+      onClick={() => { if (!pending) onPick(game); }}
+      aria-disabled={pending || undefined}
+      aria-busy={pending || undefined}
       className={`pk-pick${turn ? ' pk-pick--turn' : ''}${wide ? ' pk-pick--wide' : ''}`}
       aria-label={`${turn ? 'Pick and start' : 'Pick'} ${fullName(game)}`}
       data-testid="picks-pick-button"
@@ -151,14 +156,14 @@ function PickButton({ game, turn, onPick, wide = false }: { game: GameAvailabili
   );
 }
 
-export function PickGameRow({ game, slug, owned, canPick, turn, onPick, onOpen, info, ensure, hover, hoverKey }: DeskRowProps) {
+export function PickGameRow({ game, slug, owned, canPick, turn, onPick, pending, onOpen, info, ensure, hover, hoverKey }: DeskRowProps) {
   const sub = subLine(game);
   const status = statusOf(game);
   const trigger: PreviewTrigger = {
     onMouseEnter: () => hover.enter(hoverKey),
     onMouseLeave: hover.leaveSoon,
-    // Keyboard focus only: focus coming back from a pop-up opened by a click
-    // must not open the card under the mouse.
+    // Keyboard focus only (focus a mouse click gives opens nothing), and never
+    // the focus a closing pop-up hands back (`suppressFocusOpen`).
     onFocus: (e) => { if (keyboardFocus(e.currentTarget)) hover.enterNow(hoverKey); },
     onBlur: hover.leaveSoon,
   };
@@ -200,14 +205,14 @@ export function PickGameRow({ game, slug, owned, canPick, turn, onPick, onOpen, 
         </dl>
         <div className="pk-act">
           <span className={`text-xs font-medium ${status.cls}`}>{status.text}</span>
-          {canPick && <PickButton game={game} turn={turn} onPick={onPick} />}
+          {canPick && <PickButton game={game} turn={turn} onPick={onPick} pending={pending} />}
         </div>
       </div>
     </div>
   );
 }
 
-export function PickGameCard({ game, slug, owned, canPick, turn, onPick, onOpen, info, ensure, tapOpen, onTapPicture }: PhoneCardProps) {
+export function PickGameCard({ game, slug, owned, canPick, turn, onPick, pending, onOpen, info, ensure, tapOpen, onTapPicture }: PhoneCardProps) {
   const sub = subLine(game);
   const status = statusOf(game);
   return (
@@ -231,7 +236,7 @@ export function PickGameCard({ game, slug, owned, canPick, turn, onPick, onOpen,
       </div>
       {canPick && (
         <div className="border-t border-border/50 mt-2.5 pt-2.5">
-          <PickButton game={game} turn={turn} onPick={onPick} wide />
+          <PickButton game={game} turn={turn} onPick={onPick} pending={pending} wide />
         </div>
       )}
     </div>

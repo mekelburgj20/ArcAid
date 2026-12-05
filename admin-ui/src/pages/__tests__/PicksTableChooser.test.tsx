@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Picks from '../Picks';
 import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
@@ -60,21 +60,33 @@ const META = { manufacturer: 'Williams', year: 1984, platforms: ['vpx'], subtype
 
 const TOURNAMENTS = [{ id: 't-1', name: 'Daily Grind', type: 'DG', mode: 'pinball', is_active: 1, max_active_games: 1, platform_rules: '{}' }];
 
-function stubFetch(queuedGames: object[] = []) {
+const WEEKLY = { id: 't-2', name: 'Weekly Grind', type: 'WG', mode: 'pinball', is_active: 1, max_active_games: 1, platform_rules: '{}' };
+
+function stubFetch(queuedGames: object[] = [], opts: {
+  tournaments?: typeof TOURNAMENTS;
+  /** Game ids whose tables answer only when the test releases them. */
+  holdTables?: Record<string, Promise<void>>;
+} = {}) {
+  const tournaments = opts.tournaments ?? TOURNAMENTS;
   const fetchMock = vi.fn((url: string, init?: RequestInit) => {
     const j = (body: unknown) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
     if (url.startsWith('/api/portal')) return j({ id: ROOM_ID, roomId: ROOM_ID, slug: 'tbl_room', name: 'Demo Room', pick_award_enabled: true });
     const tables = url.match(/^\/api\/global\/games\/([^/]+)\/tables$/);
-    if (tables) return j({ gameId: tables[1], vpsGameId: 'v', hasRom: true, tables: TABLES[tables[1]!] ?? [] });
+    if (tables) {
+      const body = { gameId: tables[1], vpsGameId: 'v', hasRom: true, tables: TABLES[tables[1]!] ?? [] };
+      const hold = opts.holdTables?.[tables[1]!];
+      return hold ? hold.then(() => j(body)) : j(body);
+    }
     if (url.startsWith('/api/global/games/')) return j(META);
     if (url.includes('/pick-alerts')) return j({ pendingPickCount: 0, emptyQueue: [], ineligible: [], count: 0, urgent: false });
     if (url.includes('/pick-status')) {
-      return j({ pendingPicks: [], queuedGames, queueMax: 30, tournaments: TOURNAMENTS.map(t => ({ ...t, nextRotationAt: null })) });
+      return j({ pendingPicks: [], queuedGames, queueMax: 30, tournaments: tournaments.map(t => ({ ...t, nextRotationAt: null })) });
     }
-    if (url.includes('/game-availability')) return j({ tournament: TOURNAMENTS[0], eligibilityDays: 7, games: GAMES });
+    const avail = url.match(/game-availability\/(t-\d)/);
+    if (avail) return j({ tournament: tournaments.find(t => t.id === avail[1]) ?? tournaments[0], eligibilityDays: 7, games: GAMES });
     if (url.includes('/pick-game') && init?.method === 'POST') return j({ status: 'queued', gameName: 'Space Shuttle', tournamentName: 'Daily Grind' });
     if (url.includes('/pick-disposition')) return j({ disposition: null });
-    if (url.includes('/tournaments')) return j(TOURNAMENTS);
+    if (url.includes('/tournaments')) return j(tournaments);
     return j([]);
   });
   vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
@@ -266,5 +278,66 @@ describe('Picks: game pop-up, table chooser and the queue\'s table (A51.4)', () 
     const calls = tableCalls(fetchMock);
     expect(new Set(calls).size).toBe(calls.length);
     expect(calls.sort()).toEqual(['/api/global/games/gg-bt/tables', '/api/global/games/gg-ps/tables', '/api/global/games/gg-ss/tables']);
+  });
+
+  it('only the latest Pick press opens anything, and the pressed Pick says it is working', async () => {
+    signIn();
+    let release!: () => void;
+    const held = new Promise<void>(r => { release = r; });
+    stubFetch([], { holdTables: { 'gg-ss': held } });
+    renderPicks();
+    // Space Shuttle's tables are slow to come.
+    const [pickA] = await screen.findAllByRole('button', { name: 'Pick Space Shuttle' });
+    fireEvent.click(pickA!);
+    await waitFor(() => expect(pickA).toHaveAttribute('aria-busy', 'true'));
+    expect(pickA).toHaveTextContent('Opening...');
+    // A second press on it waits too; it opens nothing more.
+    fireEvent.click(pickA!);
+    // Meanwhile another game's Pick (one table: straight to the Pick window).
+    const [pickB] = screen.getAllByRole('button', { name: 'Pick Big Trouble in Little China' });
+    fireEvent.click(pickB!);
+    await waitForRealDialog();
+    const dialog = screen.getByRole('dialog', { name: 'Pick a game' });
+    expect(dialog).toHaveTextContent('Big Trouble in Little China');
+    await waitFor(() => expect(pickA).not.toHaveAttribute('aria-busy'));
+
+    // Space Shuttle's tables arrive: no chooser over the Pick window, no new name in it.
+    await act(async () => { release(); await new Promise(r => setTimeout(r, 30)); });
+    expect(screen.queryByTestId('table-chooser-confirm')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Pick a game' })).toHaveTextContent('Big Trouble in Little China');
+    expect(screen.getByRole('dialog', { name: 'Pick a game' })).not.toHaveTextContent('Space Shuttle');
+  });
+
+  it('the hover card closes when its game leaves the list, and stays closed when it comes back', async () => {
+    signIn();
+    stubFetch();
+    renderPicks();
+    const [name] = await screen.findAllByRole('link', { name: 'Space Shuttle' });
+    fireEvent.mouseEnter(name!);
+    await screen.findByTestId('picks-hover-card');
+    const search = screen.getByPlaceholderText(/Search by title/);
+    fireEvent.change(search, { target: { value: 'Pool' } });
+    await waitFor(() => expect(screen.queryAllByRole('link', { name: 'Space Shuttle' })).toHaveLength(0));
+    expect(screen.queryByTestId('picks-hover-card')).toBeNull();
+    fireEvent.change(search, { target: { value: '' } });
+    await screen.findAllByRole('link', { name: 'Space Shuttle' });
+    expect(screen.queryByTestId('picks-hover-card')).toBeNull();
+  });
+
+  it('switching tournament closes the hover card and the phone preview', async () => {
+    signIn();
+    stubFetch([], { tournaments: [...TOURNAMENTS, WEEKLY] });
+    renderPicks();
+    const [name] = await screen.findAllByRole('link', { name: 'Space Shuttle' });
+    fireEvent.mouseEnter(name!);
+    await screen.findByTestId('picks-hover-card');
+    fireEvent.click(screen.getByRole('button', { name: /^Preview Space Shuttle/ }));
+    expect(screen.getByTestId('picks-tap-preview')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('picks-rail-t-2'));
+    await waitFor(() => expect(screen.getByTestId('picks-rail-t-2')).toHaveAttribute('aria-current', 'true'));
+    await screen.findAllByRole('link', { name: 'Space Shuttle' });
+    expect(screen.queryByTestId('picks-hover-card')).toBeNull();
+    expect(screen.queryByTestId('picks-tap-preview')).toBeNull();
   });
 });

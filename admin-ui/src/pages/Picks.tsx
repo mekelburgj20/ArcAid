@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { CheckCircle, Crosshair, PauseCircle, Search } from 'lucide-react';
 import MysteryAward from '../components/MysteryAward';
@@ -92,6 +92,20 @@ function chipLabelsFor(g: GameAvailabilityEntry): string[] {
 
 /** A51.2: one row per catalogue game, so a shared name is not a key. */
 const gameKey = (g: GameAvailabilityEntry) => g.global_game_id ?? g.name;
+
+/**
+ * A51.4: Pick presses that wait on a game's tables. `next()` numbers a press;
+ * `isLatest(n)` says no later press, pick window, pop-up or tournament switch
+ * (`cancel()`) has come in since.
+ */
+function usePickRequests() {
+  const seq = useRef(0);
+  return useMemo(() => ({
+    next: () => ++seq.current,
+    isLatest: (n: number) => n === seq.current,
+    cancel: () => { seq.current++; },
+  }), []);
+}
 
 interface TournamentOption {
   id: string;
@@ -199,6 +213,10 @@ export default function Picks() {
   const [pickTargetId, setPickTargetId] = useState<string | null>(null);
   // A51.4: the one VPS table a one-table game's pick names ("Pick this table").
   const [pickTable, setPickTable] = useState<VpsTable | null>(null);
+  // A51.4: a Pick press waiting on its game's tables. Only the latest press
+  // may open anything; its button shows that it is working.
+  const pickRequests = usePickRequests();
+  const [pendingPick, setPendingPick] = useState<{ seq: number; key: string; tournamentId: string | null } | null>(null);
   // F4: the queue row a fresh pick landed in wears "Just added" for a moment.
   const [highlightRowId, setHighlightRowId] = useState<string | null>(null);
   // The confirmation line in the header, for the tournament it was said about.
@@ -417,6 +435,7 @@ export default function Picks() {
     const result = await res.json();
     if (!res.ok) throw new Error(result.error || 'Pick failed');
 
+    dialogClosed();
     setPickTarget(null);
     setChooser(null);
     const withTable = table ? `, ${tableLine(table)}` : '';
@@ -563,6 +582,24 @@ export default function Picks() {
     return filtered;
   }, [games, filter, activeEngine, search, gameIndex, isOwned, sortMode]);
 
+  // A51.4: the hover card closes when its row leaves the list (a filter, a
+  // search, another tournament), and nothing opened or pressed in one
+  // tournament carries over to the next.
+  const listedKeys = useMemo(() => new Set(filteredGames.map(gameKey)), [filteredGames]);
+  const { openId: hoverOpenId, close: closeHover } = hover;
+  useEffect(() => {
+    if (hoverOpenId && !listedKeys.has(hoverOpenId)) closeHover();
+  }, [hoverOpenId, listedKeys, closeHover]);
+  useEffect(() => {
+    pickRequests.cancel();
+    closeHover();
+  }, [selectedTournamentId, closeHover, pickRequests]);
+  const [tapTournament, setTapTournament] = useState(selectedTournamentId);
+  if (tapTournament !== selectedTournamentId) {
+    setTapTournament(selectedTournamentId);
+    setTapKey(null);
+  }
+
   const availableCount = games.filter(g => g.available).length;
   const cooldownCount = games.filter(g => !g.available).length;
   const ownedCount = games.filter(isOwned).length;
@@ -619,12 +656,19 @@ export default function Picks() {
    * window, as before. The tables are fetched here when no preview has yet.
    */
   const startPick = async (g: GameAvailabilityEntry, tableId: string | null = null) => {
+    const seq = pickRequests.next();
     hover.close();
     setTapKey(null);
+    if (quickView) hover.suppressFocusOpen();
     setQuickView(null);
     const gid = g.global_game_id ?? null;
     ensureInfo(gid); // the chooser's "Solid state, 4 players" line
+    setPendingPick({ seq, key: gameKey(g), tournamentId: selectedTournamentId ?? null });
     const known = gid ? await loadTables(gid) : null;
+    setPendingPick(p => (p?.seq === seq ? null : p));
+    // A later Pick press, another pick window, a pop-up or a tournament switch
+    // came in while the tables were on their way: this press opens nothing.
+    if (!pickRequests.isLatest(seq)) return;
     const tables = known?.tables ?? [];
     if (tables.length >= 2) {
       setChooser({ game: g, tables, initialTableId: tableId });
@@ -635,9 +679,14 @@ export default function Picks() {
     setPickTable(tableId ? tables.find(t => t.vpsTableId === tableId) ?? null : null);
   };
   const pickGame = (g: GameAvailabilityEntry) => { void startPick(g); };
+  const isPending = (g: GameAvailabilityEntry) =>
+    !!pendingPick && pendingPick.key === gameKey(g) && pendingPick.tournamentId === (selectedTournamentId ?? null);
+  /** A pop-up or pick window closed: the focus it hands back opens no hover card. */
+  const dialogClosed = () => hover.suppressFocusOpen();
 
   /** The game pop-up, from a row's picture or name, or a preview card. */
   const openGame = (g: GameAvailabilityEntry) => {
+    pickRequests.cancel();
     hover.close();
     setTapKey(null);
     ensureInfo(g.global_game_id);
@@ -1020,6 +1069,7 @@ export default function Picks() {
                         canPick={canPickHere && game.available}
                         turn={isTurn}
                         onPick={pickGame}
+                        pending={isPending(game)}
                         onOpen={openGame}
                         info={infoView(game.global_game_id)}
                         ensure={ensureInfo}
@@ -1038,6 +1088,7 @@ export default function Picks() {
                         canPick={canPickHere && game.available}
                         turn={isTurn}
                         onPick={pickGame}
+                        pending={isPending(game)}
                         onOpen={openGame}
                         info={infoView(game.global_game_id)}
                         ensure={ensureInfo}
@@ -1088,7 +1139,7 @@ export default function Picks() {
               onPickGame: pickable ? (openTableId) => { void startPick(quickView, openTableId); } : undefined,
               onPickTable: pickable ? (tableId) => { void startPick(quickView, tableId); } : undefined,
             }}
-            onClose={() => setQuickView(null)}
+            onClose={() => { dialogClosed(); setQuickView(null); }}
           />
         );
       })()}
@@ -1096,6 +1147,8 @@ export default function Picks() {
       {/* A51.4: the table chooser, for a game with two or more VPS tables. */}
       {chooser && selectedTournamentId && selectedName && (
         <TableChooser
+          // A fresh chooser (and selection) for each game and each table it was opened on.
+          key={`${gameKey(chooser.game)}|${chooser.initialTableId ?? ''}`}
           gameName={chooser.game.name}
           subLine={[makerLine(chooser.game), typeLine(infoView(chooser.game.global_game_id).meta)].filter(Boolean).join(' · ') || null}
           tables={chooser.tables}
@@ -1108,7 +1161,7 @@ export default function Picks() {
             chooser.game.global_game_id ?? null,
             chooser.tables.find(t => t.vpsTableId === vpsTableId) ?? null,
           )}
-          onClose={() => setChooser(null)}
+          onClose={() => { dialogClosed(); setChooser(null); }}
         />
       )}
 
@@ -1118,19 +1171,20 @@ export default function Picks() {
           onClose={() => setShowPicker(false)}
           roomName={roomName}
           backglassUrl={roomLogoUrl}
-          onPickGame={canPickHere ? (name) => { setShowPicker(false); setPickTarget(name); setPickTargetId(null); setPickTable(null); } : undefined}
+          onPickGame={canPickHere ? (name) => { pickRequests.cancel(); setShowPicker(false); setPickTarget(name); setPickTargetId(null); setPickTable(null); } : undefined}
         />
       )}
 
       {/* The Pick window: for the selected tournament only (the rail is the one switch). */}
       {pickTarget && pickStatus && selectedTournamentId && selectedName && (
         <PickGameModal
+          key={pickTargetId ?? pickTarget}
           gameName={pickTargetLabel ? `${pickTarget} (${pickTargetLabel})` : pickTarget}
           tableLine={pickTable ? tableLine(pickTable) : null}
           tournament={{ id: selectedTournamentId, name: selectedName }}
           hasPendingPick={isTurn}
           onConfirm={handlePickConfirm}
-          onClose={() => setPickTarget(null)}
+          onClose={() => { dialogClosed(); setPickTarget(null); }}
         />
       )}
     </main>

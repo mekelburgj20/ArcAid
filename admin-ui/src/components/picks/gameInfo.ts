@@ -142,7 +142,11 @@ export function useGameInfo() {
     setMeta(prev => ({ ...prev, [id]: 'loading' }));
     fetchMeta(id)
       .then(m => { if (alive.current) setMeta(prev => ({ ...prev, [id]: m })); })
-      .catch(() => { if (alive.current) setMeta(prev => ({ ...prev, [id]: 'failed' })); });
+      .catch(() => {
+        // Forgotten, like a failed tables fetch, so the next open asks again.
+        metaStarted.current.delete(id);
+        if (alive.current) setMeta(prev => ({ ...prev, [id]: 'failed' }));
+      });
   }, []);
 
   const ensure = useCallback((id: string | null | undefined) => {
