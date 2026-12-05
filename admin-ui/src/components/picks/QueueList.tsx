@@ -9,10 +9,12 @@ import type { QueuedGame } from './types';
  * reorder (drag, arrows, To top) is one full ordered id list for this
  * tournament, handed to `onReorder` (the page's single PUT).
  */
-export default function QueueList({ rows, subFor, ineligibleIds, highlightRowId, onReorder, onRemove }: {
+export default function QueueList({ rows, subFor, tableFor, ineligibleIds, highlightRowId, onReorder, onRemove }: {
   rows: QueuedGame[];
   /** "Bally · 1990" for a queued game (or its A51.2 label), when the tournament's list knows it. */
   subFor: (row: QueuedGame) => string | null;
+  /** A51.4: "table v2.0 by Bord and 1 other" / "any of its 3 tables", once the game's tables are known. */
+  tableFor?: (row: QueuedGame) => string | null;
   ineligibleIds: Set<string>;
   highlightRowId: string | null;
   onReorder: (orderedIds: string[]) => void;
@@ -99,6 +101,7 @@ export default function QueueList({ rows, subFor, ineligibleIds, highlightRowId,
       {displayRows.map((q, idx) => {
         const inelig = !q.held && ineligibleIds.has(q.id);
         const sub = subFor(q);
+        const table = tableFor?.(q) ?? null;
         const days = q.daysUntilAvailable;
         const cls = `pk-qrow${drag?.id === q.id ? ' pk-qrow--drag' : ''}${highlightRowId === q.id ? ' pk-qrow--fresh' : ''}`;
         return (
@@ -133,6 +136,7 @@ export default function QueueList({ rows, subFor, ineligibleIds, highlightRowId,
             <div className="min-w-0 flex flex-col gap-[3px]">
               <p className="pk-qname">{q.game_name}</p>
               {sub && <p className="pk-line">{sub}</p>}
+              {table && <p className="pk-line" data-testid={`picks-queue-table-${q.id}`}>{table}</p>}
               {q.held ? (
                 <p className="pk-line pk-line--amber" data-testid={`picks-hold-chip-${q.id}`}>
                   On hold: cooldown{days ? `, ${days} day${days === 1 ? '' : 's'} left` : ''}. It keeps its place and plays when the cooldown ends.

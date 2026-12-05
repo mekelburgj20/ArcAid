@@ -68,8 +68,8 @@ export interface DialogProps {
      * a three-height bottom sheet below. Not combined with `sheet` or `size`.
      */
     panel?: boolean;
-    /** `sm` 28rem, `md` 32rem (a form). */
-    size?: 'sm' | 'md';
+    /** `sm` 28rem, `md` 32rem (a form), `lg` 60rem (cards side by side: the Picks table chooser, A51.4). */
+    size?: 'sm' | 'md' | 'lg';
     /** Where focus starts; the first focusable element when absent (a panel's title). */
     initialFocusRef?: RefObject<HTMLElement | null>;
     /** A row that stays between the head and the scrolling body (a `RailTabs` row). */

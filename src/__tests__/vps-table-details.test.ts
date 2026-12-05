@@ -122,6 +122,14 @@ describe('VPS table details', () => {
         expect(kept?.local_image_path).toBe('data/catalogue-images/vps/tables/t-balutito.png');
     });
 
+    it('says whether VPS lists a ROM for the game (A51.4)', async () => {
+        const gameId = await seedGame();
+        expect((await request(app).get(`/api/global/games/${gameId}/tables`)).body.hasRom).toBe(false);
+        const db = await getDatabase();
+        await db.run(`INSERT INTO global_game_roms (global_game_id, rom) VALUES (?, 'btilc_10')`, gameId);
+        expect((await request(app).get(`/api/global/games/${gameId}/tables`)).body.hasRom).toBe(true);
+    });
+
     it('only an https picture from VPS is stored', async () => {
         const gameId = await seedGame();
         await VpsImportService.syncTableFiles(gameId, vps('http://plain.example/a.png') as any);

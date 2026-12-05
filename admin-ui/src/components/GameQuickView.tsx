@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Crown, Trash2, Pencil, Plus, Minus, Camera } from 'lucide-react';
 import { Dialog } from './parts/Dialog';
-import { ButtonLink } from './parts/Button';
+import Button, { ButtonLink } from './parts/Button';
+import { QuickViewPickAbout, QuickViewPickFacts, QuickViewTables, type QuickViewPickDetails } from './picks/QuickViewPickBody';
+import { typeLine } from './picks/gameInfo';
 import type { RankedEntry } from './ScoreboardComponents';
 import { PlayerAvatar, playerName } from './ScoreboardComponents';
 import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
@@ -109,11 +111,21 @@ interface Props {
   roomId?: string;
   /** Fired after a successful delete so the owning page can refetch. */
   onScoreDeleted?: () => void;
+  /**
+   * A51.4 — the Picks page's additions: status, rating, owners, themes,
+   * "Comes with", the game's VPS tables and Pick. The page has already
+   * fetched the catalogue facts (cached per game), so this popup does not.
+   * Absent, the popup is exactly what every other caller has always had.
+   */
+  picks?: QuickViewPickDetails;
   onClose: () => void;
 }
 
-export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId, onScoreDeleted, onClose }: Props) {
-  const [meta, setMeta] = useState<GlobalGameMeta | null>(null);
+export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId, onScoreDeleted, picks, onClose }: Props) {
+  const [fetchedMeta, setMeta] = useState<GlobalGameMeta | null>(null);
+  const meta: GlobalGameMeta | null = picks ? picks.meta : fetchedMeta;
+  // A51.4: the table open in the list, which the footer's Pick also picks.
+  const [openTable, setOpenTable] = useState<string | null>(null);
 
   // v2.108.0 (F4) — delete plumbing. All of it is inert without `roomId`:
   // `canDeleteRow` returns false for an undefined room, and `useScoreExpand`
@@ -173,8 +185,9 @@ export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId
 
   // Pull catalogue metadata for the subtitle. Optional — if there's no
   // globalGameId or the fetch fails, the modal just shows the tournament name.
+  const pickMode = !!picks;
   useEffect(() => {
-    if (!lb.globalGameId) return;
+    if (!lb.globalGameId || pickMode) return;
     let cancelled = false;
     fetch(`/api/global/games/${lb.globalGameId}`)
       .then(r => (r.ok ? r.json() : null))
@@ -189,7 +202,7 @@ export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId
       })
       .catch(() => { /* swallow */ });
     return () => { cancelled = true; };
-  }, [lb.globalGameId]);
+  }, [lb.globalGameId, pickMode]);
 
   // Compose links so GameDetail's back link returns to the originating tab.
   const tabSuffix = fromTab && fromTab !== 'tournaments'
@@ -208,9 +221,16 @@ export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId
     .slice(0, 10);
 
   const subtitleParts: string[] = [];
-  if (meta?.manufacturer) subtitleParts.push(meta.manufacturer);
-  if (meta?.year) subtitleParts.push(String(meta.year));
-  if (meta?.platforms?.length) {
+  // A51.4: on Picks, a shared name's label stands in for the maker and year.
+  if (picks?.label) subtitleParts.push(picks.label);
+  else {
+    if (meta?.manufacturer) subtitleParts.push(meta.manufacturer);
+    if (meta?.year) subtitleParts.push(String(meta.year));
+  }
+  // On Picks the kind of machine follows ("Solid state, 4 players, designed by ..."), not the platforms.
+  const kind = picks ? typeLine(picks.meta) : null;
+  if (kind) subtitleParts.push(kind);
+  if (!picks && meta?.platforms?.length) {
     // v2.58.0 (ADR 0016): engine/device vocabulary + dedupe, so a game on both
     // `vpx` and `vpxs` reads "Visual Pinball X" once, not twice.
     subtitleParts.push(
@@ -231,11 +251,19 @@ export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId
       footer={(
         <>
           <ButtonLink to={fullInfoHref} variant="secondary" onClick={onClose}>View full info</ButtonLink>
-          {globalHref && <ButtonLink to={globalHref} onClick={onClose}>Global Scoreboard</ButtonLink>}
+          {/* On Picks, Pick is the one lead button; the scoreboard link steps back. */}
+          {globalHref && (
+            <ButtonLink to={globalHref} variant={picks?.onPickGame ? 'secondary' : 'primary'} onClick={onClose}>Global Scoreboard</ButtonLink>
+          )}
+          {picks?.onPickGame && (
+            <Button onClick={() => picks.onPickGame!(openTable)} data-testid="quickview-pick-game">
+              {picks.pickLabel ?? 'Pick this game'}
+            </Button>
+          )}
         </>
       )}
     >
-      <div className="flex flex-col gap-3">
+      <div className={`flex flex-col ${picks ? 'gap-3.5' : 'gap-3'}`}>
         {/* The table art, as a banner (no text on it). The canvas-dark wash is the old header's. */}
         {lb.imageUrl && (
           <div
@@ -249,8 +277,36 @@ export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId
           />
         )}
 
-        {/* Body: one headline stat in presentational mode, else the top-10. */}
-        {highlightStat !== undefined ? (
+        {/* Body: one headline stat in presentational mode, else the top-10.
+            A51.4: on Picks the stat sits beside the status, rating and owners,
+            then the themes, what comes with it, and its VPS tables. */}
+        {picks && highlightStat !== undefined ? (
+          <>
+            <div className="flex justify-between items-end gap-3 flex-wrap">
+              <div className="min-w-0">
+                <p className="text-xs uppercase tracking-wider text-faint">{highlightStat.label}</p>
+                {highlightStat.value != null ? (
+                  <div className="flex items-baseline gap-2 mt-1.5 flex-wrap">
+                    <Crown size={14} className="text-neon-amber flex-shrink-0 self-center" aria-hidden="true" />
+                    <span className="font-display text-xl font-bold text-neon-amber tabular-nums">
+                      {highlightStat.value.toLocaleString()}
+                    </span>
+                    {highlightStat.player && <span className="text-sm text-muted break-words min-w-0">{highlightStat.player}</span>}
+                  </div>
+                ) : (
+                  <p className="text-sm text-faint mt-1.5">No scores in this room yet</p>
+                )}
+              </div>
+              <QuickViewPickFacts details={picks} />
+            </div>
+            <QuickViewPickAbout details={picks} />
+            <QuickViewTables
+              details={picks}
+              openId={openTable}
+              onToggle={id => setOpenTable(cur => (cur === id ? null : id))}
+            />
+          </>
+        ) : highlightStat !== undefined ? (
           highlightStat.value != null && (
             <div>
               <p className="text-xs uppercase tracking-wider text-faint">{highlightStat.label}</p>

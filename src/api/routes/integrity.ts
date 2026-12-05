@@ -395,11 +395,15 @@ router.get('/global/games/:id/tables', async (req, res) => {
               ORDER BY updated_at DESC, name ASC`,
             game.id,
         );
+        // A51.4: whether the game has any known ROM (the Picks pop-up's "Comes with"): one VPS
+        // lists, or a `consensus` ROM learned from Witness reports; any `global_game_roms` row counts.
+        const rom = await db.get<{ one: number }>('SELECT 1 AS one FROM global_game_roms WHERE global_game_id = ? LIMIT 1', game.id);
         const parse = (s: string | null): string[] => { try { const v = JSON.parse(s ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : []; } catch { return []; } };
         const hostOf = (u: string): string | null => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return null; } };
         res.json({
             gameId: game.id,
             vpsGameId: game.vps_id,
+            hasRom: !!rom,
             tables: rows.map(r => {
                 const downloads = parse(r.download_urls);
                 return {

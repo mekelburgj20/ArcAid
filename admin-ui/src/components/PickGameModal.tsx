@@ -11,6 +11,8 @@ import Button from './parts/Button';
  */
 interface PickGameModalProps {
   gameName: string;
+  /** A51.4: the VPS table the pick names ("table v1.1 by Viktor Lopez"), when it names one. */
+  tableLine?: string | null;
   tournament: { id: string; name: string };
   /** The viewer won a pick here: the game starts at once if a slot is open. */
   hasPendingPick: boolean;
@@ -20,6 +22,7 @@ interface PickGameModalProps {
 
 export default function PickGameModal({
   gameName,
+  tableLine,
   tournament,
   hasPendingPick,
   onConfirm,
@@ -60,6 +63,7 @@ export default function PickGameModal({
         <div>
           <p className="text-xs text-faint uppercase tracking-wider mb-1">Game</p>
           <p className="font-display text-primary font-medium break-words">{gameName}</p>
+          {tableLine && <p className="text-xs text-muted mt-1 break-words">The {tableLine}</p>}
         </div>
 
         {hasPendingPick ? (
