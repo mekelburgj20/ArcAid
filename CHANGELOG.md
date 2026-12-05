@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.309.1] - 2026-12-05 - AtGames event rounds find their game by its catalogue link
+
+### Fixed
+- **An AtGames event could match a round to the wrong AtGames game, or to none, when two catalogue games share a name** (C23.4.5, ADR 0053). Pulling scores from an AtGames tournament, and creating one from an event, matched each round to AtGames by the round's NAME: the first catalogue row of that name carrying an AtGames id won, and a round whose catalogue game had another name was never matched. A round now uses its own catalogue link (every round has one since 2.304.0) and that game's AtGames id. Only a round with no link, or whose game has no AtGames id, still matches by name, and only when exactly one AtGames game has that name; the server log says when it did, and refuses (and says so) when two do.
+
 ## [2.309.0] - 2026-12-05 - Picks shows each game's tables and lets you choose one
 
 ### Added

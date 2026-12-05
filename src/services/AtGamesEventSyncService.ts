@@ -103,6 +103,8 @@ interface TournamentRow {
 interface RoundRow {
     id: string;
     name: string;
+    /** The round's catalogue link (C23.4.1); its `atgames_id` places the round (C23.4.5). */
+    global_game_id: string | null;
     round_no: number | null;
     scheduled_start_at: string | null;
     scheduled_end_at: string | null;
@@ -226,7 +228,7 @@ export class AtGamesEventSyncService {
         const rankings = AtGamesPrivateClient.flattenRankings(detail);
 
         const rounds = await db.all<RoundRow[]>(
-            `SELECT id, name, round_no, scheduled_start_at, scheduled_end_at
+            `SELECT id, name, global_game_id, round_no, scheduled_start_at, scheduled_end_at
              FROM games
              WHERE tournament_id = ? AND round_no IS NOT NULL
              ORDER BY round_no ASC`,
@@ -434,7 +436,7 @@ export class AtGamesEventSyncService {
         }
 
         const rounds = await db.all<RoundRow[]>(
-            `SELECT id, name, round_no, scheduled_start_at, scheduled_end_at
+            `SELECT id, name, global_game_id, round_no, scheduled_start_at, scheduled_end_at
              FROM games WHERE tournament_id = ? AND round_no IS NOT NULL ORDER BY round_no ASC`,
             tournamentId,
         );
@@ -528,34 +530,73 @@ export class AtGamesEventSyncService {
     /**
      * Builds `AtGames game id -> rounds playing that game`.
      *
-     * The join runs through the catalogue: a round's `games.name` matches a
-     * `global_games` row, and that row carries `atgames_id` from the AtGames
-     * importer. That is the whole reason the importer chases AtGames' stable
-     * game id — without it this mapping would be a name comparison against a
-     * third party's spelling.
+     * The join runs through the catalogue, whose rows carry `atgames_id` from
+     * the AtGames importer. C23.4.5 (ADR 0053): a round is placed by its own
+     * catalogue link (`games.global_game_id`) first. Only a round with no
+     * link, or whose linked row holds no AtGames id, falls back to its NAME,
+     * and only when the approved rows of that name hold exactly one AtGames
+     * id; the fallback is logged, a tie is refused and logged.
      */
     private static async mapRoundsToAtGamesIds(rounds: RoundRow[]): Promise<Map<number, RoundRow[]>> {
         const byGameId = new Map<number, RoundRow[]>();
         if (rounds.length === 0) return byGameId;
 
         const db = await getDatabase();
-        const names = [...new Set(rounds.map(r => r.name.toLowerCase()))];
-        const placeholders = names.map(() => '?').join(', ');
-        const catalogue = await db.all<Array<{ name: string; atgames_id: string | number | null }>>(
-            `SELECT name, atgames_id FROM global_games
-             WHERE atgames_id IS NOT NULL AND LOWER(name) IN (${placeholders})`,
-            ...names,
-        );
+        const toId = (v: string | number | null): number | null => {
+            if (v === null || v === undefined || String(v).trim() === '') return null;
+            const n = Number(v);
+            return Number.isFinite(n) ? n : null;
+        };
 
-        const atgamesIdByName = new Map<string, number>();
-        for (const row of catalogue) {
-            const id = Number(row.atgames_id);
-            if (Number.isFinite(id)) atgamesIdByName.set(row.name.toLowerCase(), id);
+        // 1. By the round's catalogue link.
+        const linkIds = [...new Set(rounds.map(r => r.global_game_id).filter((x): x is string => !!x))];
+        const atgamesIdByLink = new Map<string, number>();
+        if (linkIds.length > 0) {
+            const linked = await db.all<Array<{ id: string; atgames_id: string | number | null }>>(
+                `SELECT id, atgames_id FROM global_games WHERE id IN (${linkIds.map(() => '?').join(', ')})`,
+                ...linkIds,
+            );
+            for (const row of linked) {
+                const id = toId(row.atgames_id);
+                if (id !== null) atgamesIdByLink.set(row.id, id);
+            }
+        }
+
+        // 2. By name, for the rest: one AtGames id among the name's approved rows, or nothing.
+        const unplaced = rounds.filter(r => !(r.global_game_id && atgamesIdByLink.has(r.global_game_id)));
+        const atgamesIdsByName = new Map<string, Set<number>>();
+        if (unplaced.length > 0) {
+            const names = [...new Set(unplaced.map(r => r.name.trim().toLowerCase()))];
+            const catalogue = await db.all<Array<{ name: string; atgames_id: string | number | null }>>(
+                `SELECT name, atgames_id FROM global_games
+                 WHERE atgames_id IS NOT NULL AND status = 'approved'
+                   AND LOWER(TRIM(name)) IN (${names.map(() => '?').join(', ')})`,
+                ...names,
+            );
+            for (const row of catalogue) {
+                const id = toId(row.atgames_id);
+                if (id === null) continue;
+                const key = row.name.trim().toLowerCase();
+                const set = atgamesIdsByName.get(key) ?? new Set<number>();
+                set.add(id);
+                atgamesIdsByName.set(key, set);
+            }
         }
 
         for (const round of rounds) {
-            const id = atgamesIdByName.get(round.name.toLowerCase());
-            if (id == null) continue;
+            let id: number | null = round.global_game_id ? (atgamesIdByLink.get(round.global_game_id) ?? null) : null;
+            if (id === null) {
+                const ids = atgamesIdsByName.get(round.name.trim().toLowerCase());
+                if (ids && ids.size === 1) {
+                    id = [...ids][0]!;
+                    logInfo(`AtGames sync: round "${round.name}" (${round.id}) placed by its name on AtGames game ${id} ` +
+                        (round.global_game_id ? '(its catalogue row has no AtGames id)' : '(it has no catalogue link)'));
+                } else if (ids && ids.size > 1) {
+                    logWarn(`AtGames sync: round "${round.name}" (${round.id}) has no catalogue link to an AtGames game, ` +
+                        `and ${ids.size} AtGames games share its name (${[...ids].join(', ')}); not placed`);
+                }
+            }
+            if (id === null) continue;
             const list = byGameId.get(id) ?? [];
             list.push(round);
             byGameId.set(id, list);
