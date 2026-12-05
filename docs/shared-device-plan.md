@@ -208,7 +208,7 @@ A new type, `witness_play_move` **(new)**: `PREF_TYPE_KEYS`, the prefs interface
 - **Requests:** incoming with Accept / Decline and the preview; outgoing with Cancel.
 - Words: **move**, not swap (nothing is traded). "Bob says 4 plays are his." "Alice says 4 plays are
   yours."
-- The Arcaid look (ADR 0042, `admin-ui.md` "Style guide").
+- The Arcaid look (ADR 0042, `themes-style.md` "Style guide").
 
 ## 8. The devices
 

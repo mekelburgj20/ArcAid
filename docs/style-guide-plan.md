@@ -200,7 +200,7 @@ keyboard handling, copied spinners, bare empty states).
 | UX plan phase | Where it went |
 |---|---|
 | 0. Broken animations, phantom colour classes, dev placeholders | Done: v2.258.1 (#432) |
-| 1. `PRODUCT.md` / `DESIGN.md` from an interview; protected surfaces | One rulebook: G21's section in `admin-ui.md`. Protected surfaces = decision 1 |
+| 1. `PRODUCT.md` / `DESIGN.md` from an interview; protected surfaces | One rulebook: G21's section in `admin-ui.md` (in `themes-style.md` since 2026-12-04). Protected surfaces = decision 1 |
 | 2. Scored review of Scoreboard, Picks, Room Settings | G24, before G22 starts changing pages, and again at the end |
 | 3. Primitives: dialog/sheet, toast, field, loading/empty, focus ring | G23, after G21's look parts; library choice is decision 3. Covers G5's dialog and toast half |
 | 4-5. Admin and player page passes | G22: the same PR as the page's width and look change |

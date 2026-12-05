@@ -29,7 +29,8 @@ Guidance for Claude Code working in this Arcaid repository. This file is the alw
 | `iscored.md` | iScored API/Playwright clients, session registry, poller, snapshots, delete kill-switch, Deactivate vs Delete, cleanup |
 | `catalogue.md` | `global_games`, importers (VPS/Wizard/OPDB/IGDB/Steam/FX VR/AtGames), ratings, My Tables, platform taxonomy |
 | `discord.md` | slash commands and guild scoping, command policy, announcements/mentions, chat responses, notifications, lobby feed |
-| `admin-ui.md` | anything under `admin-ui/`: layouts, scoreboard rendering, themes, service worker, score entry, live refresh |
+| `admin-ui.md` | anything under `admin-ui/`: layouts, scoreboard rendering, service worker, score entry, live refresh, toasts |
+| `themes-style.md` | the same files: themes and their resolution, contrast, the carpet floor, the Arcaid look, the shared parts (`components/parts/`), banned looks and UI mechanics |
 | `tiger-floor.md` | the Speegle theme's tiger stripes (G38): the art, and the backing that keeps its text readable |
 | `cabinet-frames.md` | cabinet frames (W132): the `/cabinet-frame` page, the frame contract, the renderer, the player's Cabinet screens panel |
 | `recaps.md` | run recaps (B31): `RunRecapService`, recap routes, the Discord recap text, recap prefs, recap UI |
@@ -107,8 +108,8 @@ Each line is the rule; the named rule file has the detail and the why.
 | 2026-11-09 | No "unwitnessed" word: public integrity marks are ✓ and ⚠ only | ADR 0038, `witness.md` |
 | 2026-11-10 | Round timing is the runner's (Room Admin → Activity), never on public boards or Discord | ADR 0038, `events.md` |
 | 2026-11-19 | No map workaround on players' cabinets: map fixes go upstream (tomlogic → LU package); a table not fixed in time is swapped | ADR 0041, `witness.md` |
-| 2026-11-22 | Shared UI parts wear Arcaid's own look, never a library default; base-ui and Sonner carry behaviour only | ADR 0042, `admin-ui.md` |
-| 2026-11-23 | The room name in the nav is one standard Arcaid button (it switches rooms), never a per-room Title Style or the pixel font | `docs/style-guide-plan.md` decision 7, `admin-ui.md` |
+| 2026-11-22 | Shared UI parts wear Arcaid's own look, never a library default; base-ui and Sonner carry behaviour only | ADR 0042, `themes-style.md` |
+| 2026-11-23 | The room name in the nav is one standard Arcaid button (it switches rooms), never a per-room Title Style or the pixel font | `docs/style-guide-plan.md` decision 7, `themes-style.md` |
 | 2026-11-24 | VPinMAME's `cheat` option ("Skip Pinball Startup Test") is never a rule in any mode; stored and shown only | ADR 0027 (amended), `witness.md`, v2.302.4 (W127) |
 | 2026-11-24 | Practice mode: each player pauses their own attempts (on the web or, owner 2026-11-29, the cabinet tile); the allowance is per table for its whole run and ends the pause when used up; off by default; no host "count this practice play" | ADR 0043, `attempts.md` |
 | 2026-11-27 | Global Standings: Arcaid Points = 100 × (N − r + 1) ÷ max(N, 10), best 20 cards; All scores / Witness only (flagged = no Witness-only points, counts in All; photos never promote); appeals need Witness logs; country + state only, birth decade only (no year stored); no teams | ADR 0044, `docs/global-standings-plan.md` (B32) |
