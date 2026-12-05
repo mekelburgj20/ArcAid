@@ -1951,6 +1951,12 @@ export class GlobalGameService {
                 `UPDATE catalogue_records SET global_game_id = ? WHERE global_game_id = ?`,
                 targetId, sourceId
             );
+            // C23.4.4: every score records its catalogue game; no FK, so a
+            // merge that left it would strand the absorbed row's scores.
+            await db.run(
+                `UPDATE score_history SET global_game_id = ? WHERE global_game_id = ?`,
+                targetId, sourceId
+            );
 
             // --- Data union onto target ---
 
@@ -2162,6 +2168,8 @@ export class GlobalGameService {
             // v2.296.6 - a pseudo-FK. Every pick carries this link now; unlinked,
             // the game resolves by name again instead of pointing at nothing.
             await db.run('UPDATE games SET global_game_id = NULL WHERE global_game_id = ?', id);
+            // C23.4.4: a pseudo-FK too; the scores stay, unplaced.
+            await db.run('UPDATE score_history SET global_game_id = NULL WHERE global_game_id = ?', id);
             const result = await db.run('DELETE FROM global_games WHERE id = ?', id);
             await db.exec('COMMIT');
             return (result.changes ?? 0) > 0;
