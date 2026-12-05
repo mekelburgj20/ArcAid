@@ -4112,6 +4112,12 @@ async function doInitDatabase(): Promise<Database> {
             const { trimCatalogueNames, describeTrimResult } = await import('./migrations/trimCatalogueNames.js');
             console.log(describeTrimResult(await trimCatalogueNames(db)));
         } },
+        // C23.8: two VPS games are two games; the identity index carries the
+        // VPS id, and a VPS record folded onto another VPS game's row is let go.
+        { name: '243_identity_by_vps_id', handler: async (db) => {
+            const { identityByVpsId, describeIdentityByVpsId } = await import('./migrations/identityByVpsId.js');
+            console.log(describeIdentityByVpsId(await identityByVpsId(db)));
+        } },
     ];
 
     for (const migration of migrations) {

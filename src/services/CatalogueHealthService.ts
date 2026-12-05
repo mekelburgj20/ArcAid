@@ -118,6 +118,16 @@ export function duplicateKey(r: { name: string; manufacturer: string | null; yea
     return `${r.type}\u0000${name}\u0000${maker}\u0000${r.year}`;
 }
 
+/**
+ * True when every row holds a VPS id and no two share one: separate VPS games
+ * that happen to agree on name, maker and year (C23.8; VPS lists 8 such
+ * pairs), never a likely duplicate.
+ */
+export function distinctVpsGames(group: Array<{ vps_id?: string | null }>): boolean {
+    const ids = group.map(r => (r.vps_id ?? '').trim());
+    return ids.every(id => id !== '') && new Set(ids).size === ids.length;
+}
+
 function groupBy<T>(rows: T[], key: (r: T) => string | null): Map<string, T[]> {
     const out = new Map<string, T[]>();
     for (const r of rows) {
@@ -165,7 +175,8 @@ export class CatalogueHealthService {
         // 2. The same game spelled two ways (same maker and year).
         const dupes: HealthItem[] = [];
         for (const group of groupBy(rows, duplicateKey).values()) {
-            if (group.length > 1) dupes.push({ label: group[0]!.name, rows: group.map(toHealthRow).sort(byName) });
+            // C23.8: rows that each hold their own VPS id are separate VPS games.
+            if (group.length > 1 && !distinctVpsGames(group)) dupes.push({ label: group[0]!.name, rows: group.map(toHealthRow).sort(byName) });
         }
         dupes.sort((a, b) => a.label!.localeCompare(b.label!));
         checks.push(check('likely_duplicates', true, dupes));
