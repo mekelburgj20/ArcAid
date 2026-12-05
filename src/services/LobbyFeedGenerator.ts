@@ -157,6 +157,8 @@ export class LobbyFeedGenerator {
                         // Lazy: resolved only once the room switch and top-N pass.
                         resolvePreviousTopName: dethroned ? () => standingLabel(dethroned) : undefined,
                         tournamentId: tournamentId ?? null,
+                        // E27: one post per player per burst, keyed on who scored.
+                        playerKey: discordUserId ?? playerKey,
                     });
                 })().catch(err => logError('Discord score post hook failed:', err)));
             }
