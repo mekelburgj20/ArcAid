@@ -114,6 +114,30 @@ export class AutoPickSignalService {
     }
 
     /**
+     * A51.2 (v2.307.0): the catalogue game a Tier 1 pick's queue rows name,
+     * read BEFORE they are consumed. Autopick ranks names; when every linked
+     * contributing row names one game it is that game (and the one table they
+     * agree on, if any). Rows naming two games of the name: undefined, and the
+     * new game links through the usual chain.
+     */
+    static async contributorsCatalogueGame(
+        contributors: AutoPickContributor[] | undefined,
+    ): Promise<{ globalGameId: string; vpsTableId: string | null } | undefined> {
+        const ids = (contributors ?? []).flatMap(c => c.gameIds);
+        if (!ids.length) return undefined;
+        const db = await getDatabase();
+        const rows = await db.all(
+            `SELECT global_game_id, picked_vps_table_id FROM games
+              WHERE id IN (${ids.map(() => '?').join(',')}) AND global_game_id IS NOT NULL`,
+            ...ids,
+        ) as Array<{ global_game_id: string; picked_vps_table_id: string | null }>;
+        const games = [...new Set(rows.map(r => r.global_game_id))];
+        if (games.length !== 1) return undefined;
+        const tables = [...new Set(rows.map(r => r.picked_vps_table_id).filter((t): t is string => !!t))];
+        return { globalGameId: games[0]!, vpsTableId: tables.length === 1 ? tables[0]! : null };
+    }
+
+    /**
      * Tier 1 consumption: delete every contributing QUEUED row (status
      * guarded, by id). Returns the players whose queues lost a row, so the
      * caller can compact + nudge each the way its own consumption site does.

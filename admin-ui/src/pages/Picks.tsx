@@ -51,6 +51,8 @@ interface GameAvailabilityEntry {
   room_tags?: string[];
   /** Catalogue identity — powers the quick-view popup's metadata fetch + Global Scoreboard link. */
   global_game_id?: string | null;
+  /** A51.2: "Original 2022, Balutito and team" when another row shares the name. */
+  disambiguation?: string | null;
   /** Catalogue artwork, already normalized server-side. */
   image_url?: string | null;
   /** C2: how many registered players own this table (My Tables). Absent on an older server. */
@@ -120,6 +122,9 @@ function chipLabelsFor(g: GameAvailabilityEntry): string[] {
     ...(g.room_tags ?? []).filter(Boolean).flatMap(t => [getLegacyPlatformLabel(t), getPlatformDisplay(t)]),
   ];
 }
+
+/** A51.2: one row per catalogue game, so a shared name is not a key. */
+const gameKey = (g: GameAvailabilityEntry) => g.global_game_id ?? g.name;
 
 interface TournamentInfo {
   id: string;
@@ -294,6 +299,8 @@ export default function Picks() {
   const { toast } = useToast();
   const [pickStatus, setPickStatus] = useState<PickStatusData | null>(null);
   const [pickTarget, setPickTarget] = useState<string | null>(null);
+  // A51.2: the catalogue game the Pick button was on (names are not unique).
+  const [pickTargetId, setPickTargetId] = useState<string | null>(null);
 
   // ---- Queue-UX redesign (F2/F3/F4) state --------------------------------
   // Active "Your Picks" tab: 'all' or a tournament id. Synced one-way off the
@@ -672,7 +679,7 @@ export default function Picks() {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${playerToken}`,
       },
-      body: JSON.stringify({ tournamentId, gameName: pickTarget }),
+      body: JSON.stringify({ tournamentId, gameName: pickTarget, ...(pickTargetId ? { globalGameId: pickTargetId } : {}) }),
     });
     const result = await res.json();
     if (!res.ok) throw new Error(result.error || 'Pick failed');
@@ -869,10 +876,11 @@ export default function Picks() {
   const gameIndex = useMemo(() => {
     const index = new Map<string, { engines: string[]; haystack: string }>();
     for (const g of games) {
-      index.set(g.name, {
+      index.set(gameKey(g), {
         engines: engineIdsFor(g),
         haystack: [
           g.name,
+          g.disambiguation ?? '',
           g.manufacturer ?? '',
           g.year != null ? String(g.year) : '',
           ...chipLabelsFor(g),
@@ -906,7 +914,7 @@ export default function Picks() {
       if (filter === 'available' && !g.available) return false;
       if (filter === 'cooldown' && g.available) return false;
       if (filter === 'owned' && !isOwned(g)) return false;
-      const entry = gameIndex.get(g.name);
+      const entry = gameIndex.get(gameKey(g));
       if (activeEngine !== 'all' && !(entry?.engines ?? []).includes(activeEngine)) return false;
       if (q && !(entry?.haystack ?? g.name.toLowerCase()).includes(q)) return false;
       return true;
@@ -1692,7 +1700,7 @@ export default function Picks() {
           </div>
           {filteredGames.map((game) => (
             <div
-              key={game.name}
+              key={game.global_game_id ?? game.name}
               className="sm:border-b sm:border-border/20 sm:last:border-0"
             >
               {/* Desktop row */}
@@ -1707,7 +1715,7 @@ export default function Picks() {
                     onClick={handleTitleClick(game)}
                     className="font-medium text-sm break-words leading-tight no-underline text-primary hover:text-neon-cyan transition-colors"
                   >
-                    {game.name}
+                    {game.name}{game.disambiguation && <span className="text-muted font-normal"> ({game.disambiguation})</span>}
                   </Link>
                   {(game.manufacturer || game.year != null) && (
                     <span className="text-[11px] text-muted break-words leading-tight">
@@ -1783,7 +1791,7 @@ export default function Picks() {
                   <div className="flex items-center justify-center">
                     {game.available ? (
                       <button
-                        onClick={() => setPickTarget(game.name)}
+                        onClick={() => { setPickTarget(game.name); setPickTargetId(game.global_game_id ?? null); }}
                         className="inline-flex items-center gap-1 px-2 py-1 rounded text-[10px] font-medium border border-neon-purple/40 bg-neon-purple/10 text-neon-purple hover:bg-neon-purple/20 transition-colors cursor-pointer"
                       >
                         <Crosshair size={12} />
@@ -1805,7 +1813,7 @@ export default function Picks() {
                       onClick={handleTitleClick(game)}
                       className="font-medium text-sm break-words no-underline text-primary hover:text-neon-cyan transition-colors leading-tight"
                     >
-                      {game.name}
+                      {game.name}{game.disambiguation && <span className="text-muted font-normal"> ({game.disambiguation})</span>}
                     </Link>
                     {(game.manufacturer || game.year != null) && (
                       <span className="text-[11px] text-muted break-words leading-tight">
@@ -1858,7 +1866,7 @@ export default function Picks() {
                 {discordUser && game.available && (
                   <div className="mt-3 pt-3 border-t border-border/40 flex justify-center">
                     <button
-                      onClick={() => setPickTarget(game.name)}
+                      onClick={() => { setPickTarget(game.name); setPickTargetId(game.global_game_id ?? null); }}
                       className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded text-[11px] font-medium border border-neon-purple/40 bg-neon-purple/10 text-neon-purple hover:bg-neon-purple/20 transition-colors cursor-pointer"
                     >
                       <Crosshair size={12} />
@@ -1894,11 +1902,11 @@ export default function Picks() {
 
       {showPicker && data && (
         <MysteryAward
-          availableGames={games.filter(g => g.available).map(g => g.name)}
+          availableGames={[...new Set(games.filter(g => g.available).map(g => g.name))]}
           onClose={() => setShowPicker(false)}
           roomName={roomName}
           backglassUrl={roomLogoUrl}
-          onPickGame={discordUser ? (name) => { setShowPicker(false); setPickTarget(name); } : undefined}
+          onPickGame={discordUser ? (name) => { setShowPicker(false); setPickTarget(name); setPickTargetId(null); } : undefined}
         />
       )}
 

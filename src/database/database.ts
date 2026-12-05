@@ -4126,6 +4126,15 @@ async function doInitDatabase(): Promise<Database> {
                 if (!cols.has(col)) await db.exec(`ALTER TABLE global_game_tables ADD COLUMN ${col} ${type}`);
             }
         } },
+        // A51.2 (v2.307.0): the VPS table a pick named, a suggestion and never
+        // a rule (owner 2026-12-04). NULL = "any of its tables". Unrelated to
+        // `required_vps_table_id` (a Sanctioned rule, migration 184).
+        { name: '245_games_picked_vps_table', handler: async (db) => {
+            const cols = (await db.all(`PRAGMA table_info(games)`)) as Array<{ name: string }>;
+            if (!cols.some(c => c.name === 'picked_vps_table_id')) {
+                await db.exec(`ALTER TABLE games ADD COLUMN picked_vps_table_id TEXT`);
+            }
+        } },
     ];
 
     for (const migration of migrations) {

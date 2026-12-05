@@ -38,11 +38,15 @@ interface AvailabilityGame {
   name: string;
   available: boolean;
   daysUntilAvailable: number;
+  /** A51.2: the catalogue game (names are not unique) and its label when another row shares the name. */
+  global_game_id?: string | null;
+  disambiguation?: string | null;
 }
 
 interface QueuedRow {
   id: string;
   name: string;
+  global_game_id?: string | null;
   queue_order: number | null;
   tournament_id: string;
   /** v2.126.0 — the engine reached this pick during its cooldown and parked
@@ -138,8 +142,12 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
 
   const filteredGames = useMemo(() => {
     const q = gameQuery.trim().toLowerCase();
-    const queued = new Set(queue.map(g => g.name.toLowerCase()));
-    const list = games.filter(g => !queued.has(g.name.toLowerCase()) && (!q || g.name.toLowerCase().includes(q)));
+    // A51.2: a queued row linked to one game of a shared name hides only that game.
+    const queuedIds = new Set(queue.map(g => g.global_game_id).filter(Boolean));
+    const queuedNames = new Set(queue.filter(g => !g.global_game_id).map(g => g.name.toLowerCase()));
+    const isQueued = (g: AvailabilityGame) =>
+      (!!g.global_game_id && queuedIds.has(g.global_game_id)) || queuedNames.has(g.name.toLowerCase());
+    const list = games.filter(g => !isQueued(g) && (!q || g.name.toLowerCase().includes(q)));
     if (q) list.sort(compareByRank(q, g => g.name));
     return list.slice(0, 12);
   }, [games, gameQuery, queue]);
@@ -151,13 +159,13 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
 
   const playerLabel = player ? (player.displayName || player.username || player.userId) : '';
 
-  const handleQueue = async (gameName: string) => {
+  const handleQueue = async (game: AvailabilityGame) => {
     if (!player || !tournamentId) return;
-    setQueueing(gameName);
+    setQueueing(game.global_game_id ?? game.name);
     try {
       const res = await api.post<{ game: { name: string }; tournament: { name: string }; queue: QueuedRow[]; queueMax?: number }>(
         `/rooms/${roomId}/admin/tournaments/${tournamentId}/queue`,
-        { forUserId: player.userId, gameName },
+        { forUserId: player.userId, gameName: game.name, ...(game.global_game_id ? { globalGameId: game.global_game_id } : {}) },
       );
       setQueue(res.queue ?? []);
       if (res.queueMax) setQueueMax(res.queueMax);
@@ -292,19 +300,21 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
                 </p>
               ) : filteredGames.map(g => (
                 <button
-                  key={g.name}
+                  key={g.global_game_id ?? g.name}
                   type="button"
-                  onClick={() => handleQueue(g.name)}
+                  onClick={() => handleQueue(g)}
                   disabled={queueing !== null}
                   className="w-full min-h-[44px] flex items-center gap-3 px-3 py-2 text-left hover:bg-border/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  <span className="text-sm text-primary truncate flex-1">{g.name}</span>
+                  <span className="text-sm text-primary truncate flex-1">
+                    {g.name}{g.disambiguation && <span className="text-muted"> ({g.disambiguation})</span>}
+                  </span>
                   {!g.available && (
                     <span className="text-[10px] text-neon-amber flex-shrink-0">
                       cooldown {g.daysUntilAvailable}d
                     </span>
                   )}
-                  {queueing === g.name && <span className="text-xs text-faint flex-shrink-0">Queueing…</span>}
+                  {queueing === (g.global_game_id ?? g.name) && <span className="text-xs text-faint flex-shrink-0">Queueing…</span>}
                 </button>
               ))}
             </div>

@@ -272,6 +272,42 @@ describe('Picks page — engine pills, chips and multi-field search', () => {
   });
 });
 
+describe('Picks page — two catalogue games of one name (A51.2)', () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+
+  const shuttle = (id: string, manufacturer: string, year: number, platforms: string[]) => ({
+    name: 'Space Shuttle', available: true, daysUntilAvailable: 0,
+    lastPlayedDate: null, lastEndDate: null, lastStatus: null,
+    winnerName: null, winnerScore: null, allTimeHigh: null, allTimeHighPlayer: null,
+    manufacturer, year, platforms, features: [], room_tags: [],
+    global_game_id: id, image_url: null, disambiguation: `${manufacturer} ${year}`,
+  });
+  const TWO_SHUTTLES = {
+    ...AVAILABILITY,
+    games: [shuttle('gg-ss-w', 'Williams', 1984, ['vpx']), shuttle('gg-ss-t', 'Taito do Brasil', 1985, ['fx'])],
+  };
+
+  it('shows each with its label, and search and engine pills reach each row on its own', async () => {
+    stubFetch('shuttle_room', TWO_SHUTTLES);
+    renderPicks('shuttle_room');
+
+    expect((await screen.findAllByText('(Williams 1984)')).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('(Taito do Brasil 1985)').length).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByLabelText('Search games'), { target: { value: 'williams' } });
+    await waitFor(() => expect(screen.queryAllByText('(Taito do Brasil 1985)')).toHaveLength(0));
+    expect(screen.queryAllByText('(Williams 1984)').length).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByLabelText('Search games'), { target: { value: '' } });
+    fireEvent.click(within_(await screen.findByTestId('picks-engine-pills'), 'FX'));
+    await waitFor(() => expect(screen.queryAllByText('(Williams 1984)')).toHaveLength(0));
+    expect(screen.queryAllByText('(Taito do Brasil 1985)').length).toBeGreaterThan(0);
+  });
+});
+
 /** The availability count card (a button whose label leads its text, e.g. "Available3"). */
 function availabilityCard(label: string): HTMLElement {
   const hit = screen.getAllByRole('button').find(b => (b.textContent ?? '').trim().startsWith(label));

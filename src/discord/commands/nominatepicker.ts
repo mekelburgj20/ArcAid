@@ -10,7 +10,7 @@ import {
     isRoomInGuildScope,
     DISCORD_FOREIGN_TOURNAMENT_MESSAGE,
 } from '../../utils/discordRoomFilter.js';
-import { buildGameAutocompleteChoices } from '../gameAutocomplete.js';
+import { buildGameAutocompleteChoices, parseGameChoice } from '../gameAutocomplete.js';
 import { queueGameOnBehalf, notifyQueuedOnBehalf } from '../../services/PickQueueService.js';
 import { trackBackground } from '../../utils/backgroundTasks.js';
 
@@ -224,10 +224,14 @@ export const nominatepicker: Command = {
                 // branch (mode, platform rules, cooldown, max-5 cap) plus a
                 // duplicate guard — typed rejection reasons come back as
                 // ready-to-render copy.
+                // A51.2: a shared name's choice is `catalogue:<id>`, checked
+                // by the same pipeline as the name (the stored name is its row's).
+                const choice = parseGameChoice(gameName);
                 const result = await queueGameOnBehalf({
                     roomId: tournament.game_room_id,
                     tournamentId,
-                    gameName,
+                    gameName: choice.gameName ?? gameName,
+                    globalGameId: choice.globalGameId,
                     forUserId: forUser.id,
                 });
 

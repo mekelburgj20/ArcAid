@@ -71,7 +71,8 @@ export type PickQueueRejectionReason =
     | 'COOLDOWN'
     | 'QUEUE_FULL'
     | 'DUPLICATE_IN_QUEUE'
-    | 'ALREADY_ACTIVE';
+    | 'ALREADY_ACTIVE'
+    | 'TABLE_MISMATCH';
 
 export interface PickEligibilityFailure {
     ok: false;
@@ -90,6 +91,10 @@ export interface PickEligibilitySuccess {
     /** Catalogue-canonical spelling of the requested game. */
     gameName: string;
     styleId: string | undefined;
+    /** The exact catalogue row the pick named (A51.2); null on a name-only pick. */
+    globalGameId: string | null;
+    /** The VPS table the pick named (A51.2); null = any of its tables. */
+    vpsTableId: string | null;
 }
 
 export type PickEligibilityResult = PickEligibilitySuccess | PickEligibilityFailure;
@@ -108,6 +113,18 @@ export interface PickEligibilityInput {
      * else's pick is the failure mode an admin would actually hit.
      */
     rejectDuplicateInQueue?: boolean;
+    /**
+     * A51.2 (v2.307.0): the exact catalogue game. Authoritative over
+     * `gameName` when given (the stored name is that row's name); it must be
+     * an approved row the tournament allows. Absent = the name path.
+     */
+    globalGameId?: string | null;
+    /**
+     * A51.2: one of that game's VPS tables (`global_game_tables`), a
+     * suggestion stored on the room game, never a rule. Without
+     * `globalGameId` the table names its game, which must carry `gameName`.
+     */
+    vpsTableId?: string | null;
 }
 
 /**
@@ -144,7 +161,7 @@ export function cooldownDaysFromLastPlayed(
 export async function cooldownDaysRemaining(
     tournamentId: string,
     gameName: string,
-    opts: { eligibilityDays?: number; minDays?: number } = {},
+    opts: { eligibilityDays?: number; minDays?: number; globalGameId?: string | null } = {},
 ): Promise<number> {
     const db = await getDatabase();
     let eligibilityDays = opts.eligibilityDays;
@@ -152,11 +169,15 @@ export async function cooldownDaysRemaining(
         const t = await db.get('SELECT eligibility_days FROM tournaments WHERE id = ?', tournamentId);
         eligibilityDays = t?.eligibility_days ?? 120;
     }
+    // A51.2: with a catalogue id, a FINISHED run linked to ANOTHER game of
+    // the same name is not this game's cooldown (`isGameEligible`'s rule; an
+    // unlinked run and a live run still count).
     const lastPlayed = await db.get(
         `SELECT start_date FROM games
          WHERE tournament_id = ? AND name = ? COLLATE NOCASE AND status != 'QUEUED'
+           AND NOT (? IS NOT NULL AND global_game_id IS NOT NULL AND global_game_id != ? AND status != 'ACTIVE')
          ORDER BY start_date DESC LIMIT 1`,
-        tournamentId, gameName,
+        tournamentId, gameName, opts.globalGameId ?? null, opts.globalGameId ?? null,
     );
     // No prior run at all → the full window is the honest answer for the
     // rejection copy, and the caller only asks when eligibility already failed.
@@ -227,14 +248,24 @@ export async function checkPickQueueEligibility(input: PickEligibilityInput): Pr
     //    row SQLite happened to return decided mode-match and platform-rules
     //    for the WHOLE pick — a fully-qualifying sibling variant could be
     //    rejected because the arbitrary row it landed on didn't qualify.
-    const gameLibRows = await db.all(
-        `SELECT name, type AS mode, platforms, features FROM global_games
-         WHERE LOWER(name) = LOWER(?) AND status = 'approved'`,
-        gameName,
-    );
+    //
+    //    A51.2: a pick that names its catalogue row (or a VPS table, which
+    //    names its row) is judged on THAT row alone.
+    const chosen = await resolveChosenCatalogueRow(input);
+    if (chosen && !chosen.ok) return chosen;
+    const chosenRow = chosen?.ok ? chosen.row : null;
+    const gameLibRows: Array<{ name: string; mode: string | null; platforms: string | null; features: string | null }> = chosenRow
+        ? [chosenRow]
+        : await db.all(
+            `SELECT name, type AS mode, platforms, features FROM global_games
+             WHERE LOWER(name) = LOWER(?) AND status = 'approved'`,
+            gameName,
+        );
     if (gameLibRows.length === 0) {
         return { ok: false, reason: 'GAME_NOT_FOUND', status: 404, message: `Game "${gameName}" not found in the catalogue` };
     }
+    const chosenId: string | null = chosenRow?.id ?? null;
+    const chosenTable: string | null = chosen?.ok ? chosen.vpsTableId : null;
 
     // 3+4. Mode match, then platform rules. Game's effective platforms =
     //    catalogue ∪ room tags; features carry the device-axis availability
@@ -244,7 +275,7 @@ export async function checkPickQueueEligibility(input: PickEligibilityInput): Pr
     //    platforms are never paired with another's features (v2.144.1) — the
     //    pick is eligible iff SOME row passes both checks.
     const platformRules = parseTournamentRules(tournament);
-    const roomTags = await RoomGameTagsService.getTagsForGameName(roomId, gameName);
+    const roomTags = await RoomGameTagsService.getTagsForGameName(roomId, chosenRow?.name ?? gameName);
     const variants: Array<QualificationVariant & { name: string }> = gameLibRows.map(r => ({
         name: r.name,
         mode: r.mode,
@@ -274,11 +305,12 @@ export async function checkPickQueueEligibility(input: PickEligibilityInput): Pr
 
     // 5. Check cooldown (eligibility)
     const engine = TournamentEngine.getInstance();
-    const isEligible = await engine.isGameEligible(tournamentId, gameLibEntry.name);
+    const isEligible = await engine.isGameEligible(tournamentId, gameLibEntry.name, undefined, { globalGameId: chosenId });
     if (!isEligible) {
         const daysRemaining = await cooldownDaysRemaining(tournamentId, gameLibEntry.name, {
             eligibilityDays: tournament.eligibility_days ?? undefined,
             minDays: 1,
+            globalGameId: chosenId,
         });
         return {
             ok: false, reason: 'COOLDOWN', status: 400,
@@ -305,8 +337,9 @@ export async function checkPickQueueEligibility(input: PickEligibilityInput): Pr
         const dup = await db.get(
             `SELECT id FROM games
              WHERE tournament_id = ? AND status = 'QUEUED' AND name != '[Pending Pick]'
-               AND picker_discord_id = ? AND LOWER(name) = LOWER(?)`,
-            tournamentId, forUserId, gameLibEntry.name,
+               AND picker_discord_id = ? AND LOWER(name) = LOWER(?)
+               AND (? IS NULL OR global_game_id IS NULL OR global_game_id = ?)`,
+            tournamentId, forUserId, gameLibEntry.name, chosenId, chosenId,
         );
         if (dup) {
             return {
@@ -324,7 +357,99 @@ export async function checkPickQueueEligibility(input: PickEligibilityInput): Pr
         // above (pre-v2.144.1 either) — always `undefined`. Preserved as-is;
         // not in scope of the variant-qualification fix.
         styleId: undefined,
+        globalGameId: chosenId,
+        vpsTableId: chosenTable,
     };
+}
+
+interface ChosenCatalogueRow {
+    id: string;
+    name: string;
+    mode: string | null;
+    platforms: string | null;
+    features: string | null;
+}
+
+/**
+ * A51.2: `resolveChosenCatalogueRow` plus "does the tournament allow it"
+ * (mode, then platform rules over the row ∪ the room's tags), for a path that
+ * does not run the whole `checkPickQueueEligibility` pipeline (Discord
+ * `/pick-game`, which has its own cooldown/cap checks). Null when the pick
+ * named no row.
+ */
+export async function checkChosenCatalogueGame(input: {
+    tournament: { id: string; mode: string | null; platform_rules?: string | null; game_room_id?: string | null };
+    gameName?: string | null;
+    globalGameId?: string | null;
+    vpsTableId?: string | null;
+}): Promise<{ ok: true; globalGameId: string; name: string; vpsTableId: string | null } | PickEligibilityFailure | null> {
+    const chosen = await resolveChosenCatalogueRow(input);
+    if (!chosen || !chosen.ok) return chosen;
+    const { row } = chosen;
+    const rules = parseTournamentRules(input.tournament.platform_rules ?? null, input.tournament.id);
+    const tags = input.tournament.game_room_id
+        ? await RoomGameTagsService.getTagsForGameName(input.tournament.game_room_id, row.name)
+        : [];
+    const variant: QualificationVariant = {
+        mode: row.mode,
+        platforms: parsePlatformsList(row.platforms || '[]'),
+        features: parsePlatformsList(row.features || '[]'),
+    };
+    if (!firstQualifyingVariant([variant], input.tournament.mode, rules, tags)) {
+        if (!catalogueTypeMatchesTournamentMode(row.mode, input.tournament.mode)) {
+            return { ok: false, reason: 'MODE_MISMATCH', status: 400, message: `Game mode "${row.mode}" does not match tournament mode "${input.tournament.mode}"` };
+        }
+        return {
+            ok: false, reason: 'PLATFORM_RESTRICTED', status: 400,
+            message: rules.restrictedText || 'This game is not available for this tournament type (platform restriction)',
+        };
+    }
+    return { ok: true, globalGameId: row.id, name: row.name, vpsTableId: chosen.vpsTableId };
+}
+
+/**
+ * A51.2: the catalogue row a pick NAMED, by id or through one of its VPS
+ * tables. Null when the pick named neither (the name path decides). A failure
+ * is ready-to-render copy, like the rest of the pipeline. Whether the row
+ * fits the tournament (mode, platform rules) is the caller's next step.
+ */
+export async function resolveChosenCatalogueRow(input: {
+    gameName?: string | null;
+    globalGameId?: string | null;
+    vpsTableId?: string | null;
+}): Promise<{ ok: true; row: ChosenCatalogueRow; vpsTableId: string | null } | PickEligibilityFailure | null> {
+    const globalGameId = input.globalGameId?.trim() || null;
+    const vpsTableId = input.vpsTableId?.trim() || null;
+    if (!globalGameId && !vpsTableId) return null;
+    const db = await getDatabase();
+
+    let table: { global_game_id: string } | undefined;
+    if (vpsTableId) {
+        table = await db.get<{ global_game_id: string }>(
+            'SELECT global_game_id FROM global_game_tables WHERE vps_table_id = ?', vpsTableId,
+        );
+        if (!table) {
+            return { ok: false, reason: 'TABLE_MISMATCH', status: 400, message: 'That table is not in the catalogue. Choose another table, or "Any of these is fine".' };
+        }
+        if (globalGameId && table.global_game_id !== globalGameId) {
+            return { ok: false, reason: 'TABLE_MISMATCH', status: 400, message: 'That table belongs to a different game. Choose one of this game\'s tables, or "Any of these is fine".' };
+        }
+    }
+
+    const id = globalGameId ?? table!.global_game_id;
+    const row = await db.get<ChosenCatalogueRow>(
+        `SELECT id, name, type AS mode, platforms, features FROM global_games
+          WHERE id = ? AND status = 'approved'`,
+        id,
+    );
+    if (!row) {
+        return { ok: false, reason: 'GAME_NOT_FOUND', status: 404, message: 'That game is not in the catalogue any more (it may have been merged). Reload the list and pick again.' };
+    }
+    // A table alone names its game, so a name sent beside it must agree.
+    if (!globalGameId && input.gameName && input.gameName.trim().toLowerCase() !== row.name.trim().toLowerCase()) {
+        return { ok: false, reason: 'TABLE_MISMATCH', status: 400, message: `That table belongs to "${row.name}", not "${input.gameName}".` };
+    }
+    return { ok: true, row, vpsTableId };
 }
 
 /**
@@ -351,6 +476,10 @@ export interface QueuedGameRow {
     held: boolean;
     /** Days until a HELD pick clears its cooldown; null for unheld rows. */
     daysUntilAvailable: number | null;
+    /** The catalogue game this row is (A51.2), when linked. */
+    global_game_id: string | null;
+    /** The VPS table the pick named (A51.2); null = any of its tables. */
+    picked_vps_table_id: string | null;
 }
 
 /**
@@ -364,7 +493,7 @@ export interface QueuedGameRow {
 export async function getPlayerQueue(tournamentId: string, forUserId: string): Promise<QueuedGameRow[]> {
     const db = await getDatabase();
     const rows = await db.all(
-        `SELECT id, name, queue_order, tournament_id, queue_held_at FROM games
+        `SELECT id, name, queue_order, tournament_id, queue_held_at, global_game_id, picked_vps_table_id FROM games
          WHERE tournament_id = ? AND status = 'QUEUED' AND name != '[Pending Pick]'
            AND picker_discord_id = ?
          ORDER BY ${QUEUE_ORDER_SQL}`,
@@ -375,7 +504,7 @@ export async function getPlayerQueue(tournamentId: string, forUserId: string): P
         ...row,
         held: !!row.queue_held_at,
         daysUntilAvailable: row.queue_held_at
-            ? await cooldownDaysRemaining(tournamentId, row.name, { minDays: 1 })
+            ? await cooldownDaysRemaining(tournamentId, row.name, { minDays: 1, globalGameId: row.global_game_id })
             : null,
     })));
 }
@@ -401,6 +530,8 @@ export async function queueGameOnBehalf(opts: {
     tournamentId: string;
     gameName: string;
     forUserId: string;
+    globalGameId?: string | null;
+    vpsTableId?: string | null;
 }): Promise<QueueOnBehalfResult> {
     const eligibility = await checkPickQueueEligibility({ ...opts, rejectDuplicateInQueue: true });
     if (!eligibility.ok) return eligibility;
@@ -416,6 +547,7 @@ export async function queueGameOnBehalf(opts: {
     const engine = TournamentEngine.getInstance();
     const game = await engine.queueGame(
         opts.tournamentId, eligibility.gameName, eligibility.styleId, undefined, opts.forUserId,
+        { globalGameId: eligibility.globalGameId, vpsTableId: eligibility.vpsTableId },
     );
 
     return {

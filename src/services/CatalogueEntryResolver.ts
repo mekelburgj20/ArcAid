@@ -213,6 +213,14 @@ export async function catalogueLinkFor(game: {
     return rows.length > 1 ? 'tie' : null;
 }
 
+/** A51.2 (v2.307.0): what a pick named beyond its name. */
+export interface PickedCatalogueGame {
+    /** The catalogue row the pick named; checked against the tournament by the pick path. */
+    globalGameId?: string | null;
+    /** One of its VPS tables (`games.picked_vps_table_id`), a suggestion; null = any. */
+    vpsTableId?: string | null;
+}
+
 /**
  * Store a tournament game's catalogue row on the game, once, when it is
  * certain. A guess (`first`) is never stored, an existing link is never
@@ -224,14 +232,33 @@ export async function catalogueLinkFor(game: {
  * place before the first score, not after.
  *
  * Never throws: an unlinked game still resolves by name and rules.
+ *
+ * `chosen.globalGameId` (A51.2, v2.307.0): the exact row a pick named (the
+ * Picks page, a Discord choice for a shared name). The pick path has already
+ * checked it against the tournament; it is stored when it is an approved row
+ * whose name is the game's, else the chain below decides as before.
  */
-export async function rememberCatalogueEntry(gameRowId: string): Promise<void> {
+export async function rememberCatalogueEntry(
+    gameRowId: string,
+    chosen?: PickedCatalogueGame,
+): Promise<void> {
     try {
         const db = await getDatabase();
         const game = await db.get<{ name: string; tournament_id: string | null; game_room_id: string | null; global_game_id: string | null }>(
             'SELECT name, tournament_id, game_room_id, global_game_id FROM games WHERE id = ?', gameRowId,
         );
         if (!game || game.global_game_id || game.name === NO_GAME_YET) return;
+        if (chosen?.globalGameId) {
+            const res = await db.run(
+                `UPDATE games SET global_game_id = ?
+                  WHERE id = ? AND global_game_id IS NULL
+                    AND EXISTS (SELECT 1 FROM global_games gg
+                                 WHERE gg.id = ? AND gg.status = 'approved'
+                                   AND LOWER(TRIM(gg.name)) = LOWER(TRIM(games.name)))`,
+                chosen.globalGameId, gameRowId, chosen.globalGameId,
+            );
+            if ((res?.changes ?? 0) === 1) return;
+        }
         // C23.4: the chain the Global fan-out uses, so the link names the row
         // a score of this game would have gone to anyway.
         const link = await catalogueLinkFor({

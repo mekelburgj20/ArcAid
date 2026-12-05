@@ -93,7 +93,7 @@ export default function MysteryAwardPage() {
             .then(r => r.ok ? r.json() : null)
             .then((data: AvailabilityData | null) => {
                 if (!data) return;
-                setAvailableGames(data.games.filter(g => g.available).map(g => g.name));
+                setAvailableGames([...new Set(data.games.filter(g => g.available).map(g => g.name))]);
                 setReady(true);
             })
             .catch(() => setReady(true));

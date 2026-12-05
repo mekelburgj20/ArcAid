@@ -31,7 +31,7 @@ import { tournamentUrlSlug } from '../utils/tournamentSlug.js';
 import { QUEUE_ORDER_SQL } from '../utils/queueOrder.js';
 import { resolveTournamentTimezone, serverTimezone } from '../utils/roomTimezone.js';
 import { applyLibraryDefaults } from '../utils/gameLibraryDefaults.js';
-import { rememberCatalogueEntry } from '../services/CatalogueEntryResolver.js';
+import { rememberCatalogueEntry, type PickedCatalogueGame } from '../services/CatalogueEntryResolver.js';
 import { RotationAuditService, type RotationSource } from '../services/RotationAuditService.js';
 import { rankAutoPick } from '../utils/autoPickRanking.js';
 import { AutoPickSignalService } from '../services/AutoPickSignalService.js';
@@ -189,7 +189,7 @@ export class TournamentEngine {
      * kept the next poll from opening). Player picks do not pass it: a
      * player's pick must not consume somebody else's queue row.
      */
-    public async activateGame(tournamentId: string, gameName: string, styleId?: string, iscoredId?: string, completeExisting: boolean = true, audit?: ActivationAudit, opts?: { promoteQueued?: boolean }): Promise<Game> {
+    public async activateGame(tournamentId: string, gameName: string, styleId?: string, iscoredId?: string, completeExisting: boolean = true, audit?: ActivationAudit, opts?: { promoteQueued?: boolean; chosen?: PickedCatalogueGame }): Promise<Game> {
         const db = await getDatabase();
         const game: Game = {
             id: uuidv4(),
@@ -234,21 +234,24 @@ export class TournamentEngine {
         const tournament = await db.get('SELECT game_room_id, name FROM tournaments WHERE id = ?', tournamentId);
 
         if (opts?.promoteQueued) {
-            const promoted = await this.promoteQueuedTwin(db, tournamentId, tournament, game, completeExisting, audit);
+            const promoted = await this.promoteQueuedTwin(db, tournamentId, tournament, game, completeExisting, audit, opts.chosen);
             if (promoted) return promoted;
         }
 
         // Insert the new game
         await db.run(
-            'INSERT INTO games (id, tournament_id, name, iscored_id, style_id, status, start_date, game_room_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-            game.id, game.tournamentId, game.name, game.iscoredId, game.styleId, game.status, game.startDate?.toISOString(), tournament?.game_room_id ?? null
+            'INSERT INTO games (id, tournament_id, name, iscored_id, style_id, status, start_date, game_room_id, picked_vps_table_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            game.id, game.tournamentId, game.name, game.iscoredId, game.styleId, game.status, game.startDate?.toISOString(), tournament?.game_room_id ?? null,
+            opts?.chosen?.vpsTableId ?? null
         );
 
+        // A51.2: the link first, so the library defaults below read the
+        // picked game's display name, not a guess from its name.
+        await rememberCatalogueEntry(game.id, opts?.chosen);
         // Auto-apply default catalogue style and display_name from room's game
         // library (if set). v2.135.0: extracted to a shared helper so the Live
         // Event scheduler's round activation applies the identical overlay.
         await applyLibraryDefaults(db, tournament?.game_room_id, game.id, gameName);
-        await rememberCatalogueEntry(game.id);
 
         await RotationAuditService.log({
             gameRoomId: tournament?.game_room_id ?? null,
@@ -280,26 +283,32 @@ export class TournamentEngine {
         game: Game,
         completeExisting: boolean,
         audit: ActivationAudit | undefined,
+        chosen?: PickedCatalogueGame,
     ): Promise<Game | null> {
+        // A51.2: activating a named catalogue game promotes a queued copy of
+        // THAT game (or an unlinked one), never another game of its name.
+        const chosenId = chosen?.globalGameId ?? null;
         const queued = await db.get(
             `SELECT * FROM games
               WHERE tournament_id = ? AND status = 'QUEUED' AND name != '[Pending Pick]' AND LOWER(name) = LOWER(?)
+                AND (? IS NULL OR global_game_id IS NULL OR global_game_id = ?)
               ORDER BY ${QUEUE_ORDER_SQL} LIMIT 1`,
-            tournamentId, game.name,
+            tournamentId, game.name, chosenId, chosenId,
         );
         if (!queued) return null;
         const res = await db.run(
             `UPDATE games SET status = 'ACTIVE', start_date = ?, end_date = NULL,
                     iscored_id = COALESCE(?, iscored_id), style_id = COALESCE(?, style_id),
-                    queue_order = NULL, queue_held_at = NULL
+                    queue_order = NULL, queue_held_at = NULL,
+                    picked_vps_table_id = COALESCE(?, picked_vps_table_id)
               WHERE id = ? AND status = 'QUEUED'`,
-            game.startDate!.toISOString(), game.iscoredId ?? null, game.styleId ?? null, queued.id,
+            game.startDate!.toISOString(), game.iscoredId ?? null, game.styleId ?? null, chosen?.vpsTableId ?? null, queued.id,
         );
         if (res?.changes !== 1) return null;
         logInfo(`   -> Promoted the queued "${queued.name}" (${queued.id}) instead of adding a second copy.`);
 
+        await rememberCatalogueEntry(queued.id, chosen);
         await applyLibraryDefaults(db, tournament?.game_room_id, queued.id, queued.name);
-        await rememberCatalogueEntry(queued.id);
         await this.afterQueueConsumed(tournamentId, queued.picker_discord_id);
 
         await RotationAuditService.log({
@@ -431,7 +440,7 @@ export class TournamentEngine {
      * there), which `compactQueue` self-heals the next time this player's
      * queue is touched (delete, or the next queue insert's own shift+insert).
      */
-    public async queueGame(tournamentId: string, gameName: string, styleId?: string, iscoredId?: string, pickerDiscordId?: string): Promise<Game> {
+    public async queueGame(tournamentId: string, gameName: string, styleId?: string, iscoredId?: string, pickerDiscordId?: string, chosen?: PickedCatalogueGame): Promise<Game> {
         const db = await getDatabase();
 
         await db.run(
@@ -456,10 +465,11 @@ export class TournamentEngine {
 
         const qTournament = await db.get('SELECT game_room_id FROM tournaments WHERE id = ?', tournamentId);
         await db.run(
-            'INSERT INTO games (id, tournament_id, name, iscored_id, style_id, status, picker_discord_id, queue_order, game_room_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            game.id, game.tournamentId, game.name, game.iscoredId, game.styleId, game.status, pickerDiscordId || null, queueOrder, qTournament?.game_room_id ?? null
+            'INSERT INTO games (id, tournament_id, name, iscored_id, style_id, status, picker_discord_id, queue_order, game_room_id, picked_vps_table_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            game.id, game.tournamentId, game.name, game.iscoredId, game.styleId, game.status, pickerDiscordId || null, queueOrder, qTournament?.game_room_id ?? null,
+            chosen?.vpsTableId ?? null
         );
-        await rememberCatalogueEntry(game.id);
+        await rememberCatalogueEntry(game.id, chosen);
         // G14 (ADR 0037) - a pick entering the queue is a lifecycle row.
         void ActivityLogService.record({
             roomId: qTournament?.game_room_id ?? null, category: 'lifecycle', eventType: 'pick_queued',
@@ -1045,7 +1055,7 @@ export class TournamentEngine {
      * `{ quiet: true }` for such read-only probes so a per-navigation check
      * doesn't emit a log line per queued game.
      */
-    public async isGameEligible(tournamentId: string, gameName: string, lookbackDaysParam?: number, opts?: { quiet?: boolean }): Promise<boolean> {
+    public async isGameEligible(tournamentId: string, gameName: string, lookbackDaysParam?: number, opts?: { quiet?: boolean; globalGameId?: string | null }): Promise<boolean> {
         const db = await getDatabase();
 
         // Read from tournament column, fallback to parameter, then hardcoded default
@@ -1061,13 +1071,23 @@ export class TournamentEngine {
         lookbackDate.setDate(lookbackDate.getDate() - lookbackDays);
         const lookbackString = lookbackDate.toISOString();
 
+        // A51.2 (v2.307.0): with the catalogue game known, a FINISHED run of
+        // the SAME name linked to a DIFFERENT game is not its cooldown (two
+        // VPS games named "Big Trouble in Little China" are two games).
+        // Everything else still counts: an unlinked run (nothing says which
+        // game it was), a variant-name run ("Twilight Zone (VPW)"), and a LIVE
+        // run of any game of the name, which the name-keyed active-twin guard
+        // blocks anyway.
+        const globalGameId = opts?.globalGameId ?? null;
         const row = await db.get<{ count: number }>(
             `SELECT COUNT(*) as count FROM games
              WHERE tournament_id = ?
              AND (name = ? OR name LIKE ? || ' %')
              AND start_date >= ?
-             AND status != 'QUEUED'`,
-            tournamentId, gameName, gameName, lookbackString
+             AND status != 'QUEUED'
+             AND NOT (? IS NOT NULL AND global_game_id IS NOT NULL AND global_game_id != ?
+                      AND status != 'ACTIVE' AND LOWER(TRIM(name)) = LOWER(TRIM(?)))`,
+            tournamentId, gameName, gameName, lookbackString, globalGameId, globalGameId, gameName
         );
 
         const count = row?.count ?? 0;
@@ -1356,7 +1376,7 @@ export class TournamentEngine {
                 // once the cooldown clears. Pre-v2.126.0 this branch DELETEd —
                 // which is also what made the 2026-08-20 stale-snapshot bug
                 // destructive rather than merely wrong.
-                const stillEligible = await this.isGameEligible(tournamentId, queuedRow.name);
+                const stillEligible = await this.isGameEligible(tournamentId, queuedRow.name, undefined, { globalGameId: queuedRow.global_game_id });
                 if (!stillEligible) {
                     if (!queuedRow.queue_held_at) {
                         // Guarded on `status = 'QUEUED'` so a stale view of the
@@ -2532,7 +2552,7 @@ export class TournamentEngine {
             tournamentId, playerId,
         );
         for (const row of rows) {
-            if (await this.isGameEligible(tournamentId, row.name)) return row;
+            if (await this.isGameEligible(tournamentId, row.name, undefined, { globalGameId: row.global_game_id })) return row;
             if (!row.queue_held_at) {
                 // Constrained to QUEUED rows so this walker can never stamp a
                 // row that changed status underneath it (same defensive shape
@@ -2755,10 +2775,16 @@ export class TournamentEngine {
 
         // Create game record as ACTIVE immediately
         const gameId = uuidv4();
+        // A51.2: a Tier 1 pick is the game its queue rows named, when they agree.
+        const chosen = ranked.tier === 1
+            ? await AutoPickSignalService.contributorsCatalogueGame(ranked.contributors)
+            : undefined;
         // Propagate display_name from the catalogue row this game will be
         // linked to (C23.4: the one chain, never the first of a tied name).
         const { catalogueLinkFor } = await import('../services/CatalogueEntryResolver.js');
-        const pickLink = await catalogueLinkFor({ name: pick.name, tournamentId, roomId: tournamentRow.game_room_id ?? null }, db);
+        const pickLink = chosen
+            ? { id: chosen.globalGameId }
+            : await catalogueLinkFor({ name: pick.name, tournamentId, roomId: tournamentRow.game_room_id ?? null }, db);
         const libRow = pickLink && pickLink !== 'tie'
             ? await db.get('SELECT display_name FROM global_games WHERE id = ?', pickLink.id) as { display_name: string | null } | undefined
             : undefined;
@@ -2778,14 +2804,15 @@ export class TournamentEngine {
         }
 
         await db.run(
-            `INSERT INTO games (id, tournament_id, name, status, start_date, iscored_id, style_id, display_name, catalogue_style_id, logo_style_id, bg_style_id, game_room_id)
-             VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO games (id, tournament_id, name, status, start_date, iscored_id, style_id, display_name, catalogue_style_id, logo_style_id, bg_style_id, game_room_id, picked_vps_table_id)
+             VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             gameId, tournamentId, pick.name, new Date().toISOString(),
             iscoredId, pick.style_id || null,
             libRow?.display_name || null,
-            catalogueStyleId, logoStyleId, bgStyleId, tournamentRow.game_room_id ?? null
+            catalogueStyleId, logoStyleId, bgStyleId, tournamentRow.game_room_id ?? null,
+            chosen?.vpsTableId ?? null
         );
-        await rememberCatalogueEntry(gameId);
+        await rememberCatalogueEntry(gameId, chosen);
         logInfo(`   -> Activated in DB: ${pick.name}`);
 
         // Tier 1: the queues that chose it spend their rows on it (the new
