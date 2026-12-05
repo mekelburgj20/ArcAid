@@ -117,7 +117,7 @@ describe('Picks page - "I own" filter (C2)', () => {
 
     const chip = await screen.findByTestId('picks-owned-filter');
     // Only LISTED games count - the third owned id is not in this tournament.
-    await waitFor(() => expect(chip.textContent).toBe('I own2'));
+    await waitFor(() => expect(chip.textContent).toBe('I own 2'));
     expect(screen.getAllByText('Owned').length).toBeGreaterThan(0);
     expect(listedGames().sort()).toEqual(['Attack from Mars', 'Medieval Madness', 'Twilight Zone']);
 

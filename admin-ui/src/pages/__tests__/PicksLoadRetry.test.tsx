@@ -97,7 +97,7 @@ describe('Picks when its loads fail for now', () => {
     await settle();
 
     expect(screen.getByTestId('picks-load-failed')).toHaveTextContent("Couldn't load the game list");
-    expect(screen.queryByText('No game library configured for this tournament.')).not.toBeInTheDocument();
+    expect(screen.queryByText('This tournament has no game list yet')).not.toBeInTheDocument();
   });
 
   it('asks again by itself and the games appear', async () => {
@@ -128,14 +128,14 @@ describe('Picks when its loads fail for now', () => {
     expect(calls('/game-availability')).toBe(2);
   });
 
-  it('a tournament that answered with no library keeps the existing text and is not retried', async () => {
+  it('a tournament that answered with no library says it has no game list and is not retried', async () => {
     libraryMode = 'missing';
     stubFetch('retry_d');
     renderPicks('retry_d');
     await settle();
     await settle();
 
-    expect(screen.getByText('No game library configured for this tournament.')).toBeInTheDocument();
+    expect(screen.getByText('This tournament has no game list yet')).toBeInTheDocument();
     expect(screen.queryByTestId('picks-load-failed')).not.toBeInTheDocument();
     await advance(45_000);
     expect(calls('/game-availability')).toBe(1);
@@ -160,7 +160,7 @@ describe('Picks when its loads fail for now', () => {
     await settle();
 
     expect(screen.getByTestId('picks-tournaments-load-failed')).toHaveTextContent("Couldn't load the picks");
-    expect(screen.queryByText('No game library configured for this tournament.')).not.toBeInTheDocument();
+    expect(screen.queryByText('This tournament has no game list yet')).not.toBeInTheDocument();
 
     tournamentsLimited = false;
     await advance(1_000);

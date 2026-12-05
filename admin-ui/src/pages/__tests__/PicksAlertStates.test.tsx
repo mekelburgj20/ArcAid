@@ -15,8 +15,8 @@ import { ToastProvider } from '../../components/Toast';
  *
  * The page now reads the SAME `/pick-alerts` endpoint the badge reads, so
  * every counted state has something to look at. These tests lock that: an
- * `emptyQueue` entry must produce a banner naming the tournament, and an
- * `ineligible` entry must mark the queued row it refers to.
+ * empty queue says so in My queue (A51.3: the rail chip with two or more
+ * tournaments), and an `ineligible` entry marks the queued row it refers to.
  *
  * jsdom resolves no media queries, so the mobile/desktop split introduced in
  * the same release is covered by the 390px/1280px screenshot pass instead.
@@ -97,43 +97,41 @@ describe('Picks page — renders every badge state', () => {
     localStorage.clear();
   });
 
-  it('renders a soft banner per emptyQueue alert, naming the tournament', async () => {
+  it('an empty queue says so where the queue goes, naming the tournament', async () => {
     signIn();
     stubFetch('eq_room', EMPTY_STATUS, {
       pendingPickCount: 0,
-      emptyQueue: [
-        { tournamentId: 't-1', tournamentName: 'Daily Grind' },
-        { tournamentId: 't-2', tournamentName: 'Weekly Grind' },
-      ],
+      emptyQueue: [{ tournamentId: 't-1', tournamentName: 'Daily Grind' }],
       ineligible: [],
-      count: 2,
+      count: 1,
       urgent: false,
     });
 
     renderPicks('eq_room');
 
-    const banner = await screen.findByTestId('picks-empty-queue-banner');
-    expect(banner).toHaveTextContent('Nothing queued for');
-    expect(banner).toHaveTextContent('Daily Grind');
-    expect(banner).toHaveTextContent('Weekly Grind');
-    expect(banner).toHaveTextContent('line up your next pick');
+    // A51.3: the old banner is the queue's own empty state (and, with two or
+    // more tournaments, the rail's "Nothing queued" chip: PicksRail.test.tsx).
+    const empty = await screen.findByTestId('picks-queue-empty');
+    expect(empty).toHaveTextContent('Nothing queued here yet');
+    expect(empty).toHaveTextContent('When you win in Daily Grind');
   });
 
-  it('renders no banner when the server reports nothing to do', async () => {
+  it('a queue with a pick in it shows no empty note', async () => {
     signIn();
-    stubFetch('eq_clear_room', EMPTY_STATUS, {
+    stubFetch('eq_clear_room', {
+      ...EMPTY_STATUS,
+      queuedGames: [{ id: 'q-1', game_name: 'Fresh Game', tournament_id: 't-1', tournament_name: 'Daily Grind', queue_order: 1 }],
+    }, {
       pendingPickCount: 0, emptyQueue: [], ineligible: [], count: 0, urgent: false,
     });
 
     renderPicks('eq_clear_room');
 
-    await screen.findByText('Picks');
-    await waitFor(() => {
-      expect(screen.queryByTestId('picks-empty-queue-banner')).not.toBeInTheDocument();
-    });
+    await screen.findByText('Fresh Game');
+    expect(screen.queryByTestId('picks-queue-empty')).not.toBeInTheDocument();
   });
 
-  it('marks the queued row an ineligible alert refers to with a cooldown chip', async () => {
+  it('marks the queued row an ineligible alert refers to with an amber cooldown line', async () => {
     signIn();
     stubFetch(
       'inelig_room',
@@ -156,7 +154,7 @@ describe('Picks page — renders every badge state', () => {
     renderPicks('inelig_room');
 
     const chip = await screen.findByTestId('picks-cooldown-chip-q-1');
-    expect(chip).toHaveTextContent('On cooldown');
+    expect(chip).toHaveTextContent('On cooldown. At the next rotation it waits here at the front');
     // The healthy row behind it stays unmarked — the server only ever flags
     // the head of the queue, and a blanket marker would be noise.
     expect(screen.queryByTestId('picks-cooldown-chip-q-2')).not.toBeInTheDocument();
@@ -188,7 +186,7 @@ describe('Picks page — renders every badge state', () => {
     renderPicks('alerts_fail_room');
 
     await screen.findByText('Picks');
-    expect(screen.queryByTestId('picks-empty-queue-banner')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('picks-queue-empty')).toBeInTheDocument();
   });
 
   it('never probes /pick-alerts for a guest', async () => {
@@ -201,8 +199,9 @@ describe('Picks page — renders every badge state', () => {
 
     await screen.findByText('Picks');
     await waitFor(() => {
-      expect(screen.queryByTestId('picks-empty-queue-banner')).not.toBeInTheDocument();
+      expect(screen.getByTestId('picks-guest')).toBeInTheDocument();
     });
+    expect(screen.queryByTestId('picks-queue-empty')).not.toBeInTheDocument();
     const urls = fetchMock.mock.calls.map(c => String(c[0]));
     expect(urls.some(u => u.includes('/pick-alerts'))).toBe(false);
   });
