@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.310.0] - 2026-12-05 - A game's page opens on its leaderboard and has a Stats tab
+
+### Changed
+- **The Community tab is gone from a room's game page** (B39, owner 2026-12-04). It listed only scores typed on the website in that room, so scores from Arcaid Witness, AtGames, iScored and Discord never showed there, and most tables read "No community scores yet" over a full leaderboard. Every game now opens on Leaderboard, Submit Score sits at its top, and a game with no score in the room says so there and offers Submit Score. The Freeplay leaders read (`/community-scores/:game/leaders`, unused by the site) now lists every kind of score, like Top Players.
+- **Player Stats is now Stats, and it starts with you** (B40.1). Signed in, the You panel shows your rank, best score, plays, when you last played and your recent scores as a line, found from your account, so there is no name to type. Signed out, it offers Log in; with no score here yet, it offers Submit Score. You are marked in Top Players, and Player Lookup no longer opens on a remembered name.
+- **The score ladder** (B40.1): for each kind of table (Visual Pinball X, AtGames, ...; scores only compare on one kind), the median, the score that reaches the top 25 %, the top 10 % and the record, each a real player's best in the room. It replaces the Avg Score tile, an average of every play that said little.
+- **The tiles above the tabs say they count this room** ("In this room"), and "Times Featured" reads "Tournament runs".
+
 ## [2.309.2] - 2026-12-05 - Every score records which catalogue game it was played on
 
 ### Added

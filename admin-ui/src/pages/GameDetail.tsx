@@ -143,24 +143,24 @@ interface PlayerGameStats {
   trend: Array<{ date: string; score: number; rank: number }>;
 }
 
-interface CommunityLeaderboardEntry {
-  /** Identity-collapse key: `submitted_by_user_id` or `iscored:<name>` fallback. */
-  player_key?: string;
-  iscored_username: string;
-  /** v2.8.0: user-chosen global display name. */
-  display_name?: string | null;
-  best_score: number;
-  times_played: number;
-  last_played: string;
+/** B40.1 — one engine's rungs on the room's ladder (each a real player's best). */
+interface ScoreLadderRung {
+  engine: string;
+  players: number;
+  median: number;
+  top25: number;
+  top10: number;
+  record: number;
 }
 
-interface CommunityHistoryEntry {
-  id: number;
-  iscored_username: string;
-  /** v2.8.0: user-chosen global display name. */
-  display_name?: string | null;
-  score: number;
-  created_at: string;
+/** B40.1 — the signed-in player's own numbers on this game in this room. */
+interface ViewerGameStats {
+  rank: number;
+  players: number;
+  best: number;
+  plays: number;
+  lastPlayed: string;
+  trend: Array<{ score: number; at: string }>;
 }
 
 interface GameComment {
@@ -195,6 +195,8 @@ interface ScoreHistoryEntry {
 
 interface GamePlayerRanking {
   rank: number;
+  /** B40.1 — the player's account id, or `iscored:<name>` for an unlinked name. */
+  player_key?: string;
   iscored_username: string;
   /** v2.8.0: user-chosen global display name. */
   display_name?: string | null;
@@ -221,23 +223,13 @@ interface CatalogueGameInfo {
   platforms?: string[];
 }
 
-type Tab = 'leaderboard' | 'community' | 'tips' | 'player-stats';
-
 /**
- * Community "Best Scores" board cells (desktop grid only).
- *
- * `self-stretch` keeps the per-cell bottom borders at one height, so the row
- * rule reads as an unbroken line rather than a dashed one — a rank glyph is
- * shorter than a name, and an empty header cell has no height at all. Padding
- * lives on the cell instead of a grid gap for the same reason: a column gap
- * would chop the divider into segments.
+ * B39 (v2.310.0): the Community tab is gone. It read `community_scores` alone
+ * (scores typed on the website in this room), so Witness, AtGames, iScored and
+ * Discord scores never showed there. Every game now opens on Leaderboard, which
+ * carries Submit Score. B40.1: Player Stats became Stats.
  */
-const CB_HEAD = 'flex items-center self-stretch py-2 border-b border-border/50 text-[10px] text-faint uppercase tracking-wider';
-const CB_CELL = 'flex items-center self-stretch min-w-0 py-3 border-b border-border/20';
-
-/** Podium colouring for the rank glyph, shared by both layouts. */
-const communityRankColor = (i: number) =>
-  i === 0 ? 'text-neon-amber' : i === 1 ? 'text-neon-cyan' : i === 2 ? 'text-neon-green' : 'text-faint';
+type Tab = 'leaderboard' | 'tips' | 'stats';
 
 // v2.157.0: SourceChip moved to components/SourceChip.tsx so the Global game
 // page shares it; re-exported here for existing importers.
@@ -368,13 +360,8 @@ export default function GameDetail() {
   // A14.2 - land a `#ratings` link on the rating block once it has mounted
   // (it renders only after the ratings fetch AND the page load resolve).
   useScrollToHash(!!ratingInfo && !loading);
-  // Initial 'community' is the safe pre-data default; the leaderboard tab does
-  // not exist until `stats` loads. Once stats resolves we default to
-  // 'leaderboard' when tournament data exists (see tabInitialized effect below).
-  const [activeTab, setActiveTab] = useState<Tab>('community');
-  // Guards the one-time default-tab decision so an async stats load (or a
-  // back-nav re-fetch) never yanks the user off a tab they manually selected.
-  const tabInitialized = useRef(false);
+  // B39: every game has the Leaderboard tab, so it is the one opening tab.
+  const [activeTab, setActiveTab] = useState<Tab>('leaderboard');
   // Callback ref on the highlighted leaderboard row — scrolls it into view once
   // when it mounts (stable identity, so React only invokes it on mount/unmount).
   const highlightRowRef = useCallback((node: HTMLDivElement | null) => {
@@ -399,12 +386,19 @@ export default function GameDetail() {
   // the pre-P3 bug where tabs were labelled from alias-folded values and then
   // queried raw, so a tab could match zero rows.
   const [distinctEngines, setDistinctEngines] = useState<string[]>([]);
+  /**
+   * B39 — `${roomId}|${name}` once the board reads have answered (an active
+   * board, or the Room Scores read answered with or without a card), so the
+   * "no scores yet" message never shows while a board is still on its way.
+   */
+  const [boardAnsweredFor, setBoardAnsweredFor] = useState<string | null>(null);
 
   /** What follows the room's board list: this game's board, or the Room Scores card. */
   const applyBoardList = (rid: string, gameName: string, boards: GameLeaderboard[]) => {
         const match = boards.find(b => b.gameName.toLowerCase() === gameName.toLowerCase());
         if (match) {
           setLeaderboard(match);
+          setBoardAnsweredFor(`${rid}|${gameName}`);
           // Fetch score counts for conditional expand icons
           roomFetch(`/api/rooms/${rid}/score-counts/${match.gameId}`)
             .then(r => r.ok ? r.json() : {})
@@ -445,6 +439,8 @@ export default function GameDetail() {
           .then(r => r.ok ? r.json() : null)
           .then((payload: { data?: GameLeaderboard[] } | null) => {
             const card = payload?.data?.find(c => c.gameName.toLowerCase() === gameName.toLowerCase());
+            // An answer either way: the game has a card, or no score here.
+            if (payload) setBoardAnsweredFor(`${rid}|${gameName}`);
             if (!card) return;
             setLeaderboard(card);
             // Score counts keyed by name (fallback cards have no games-table
@@ -490,15 +486,19 @@ export default function GameDetail() {
 
   // Player rankings + lookup state
   const [gamePlayerRankings, setGamePlayerRankings] = useState<GamePlayerRanking[]>([]);
-  const [playerName, setPlayerName] = useState(() => localStorage.getItem('arcaid-player-name') || '');
+  // B40.1: Player Lookup is for looking up OTHER players; the viewer's own
+  // numbers are the You panel, so the box no longer opens on a remembered name.
+  const [playerName, setPlayerName] = useState('');
   const [playerStats, setPlayerStats] = useState<PlayerGameStats | null>(null);
   const [playerScoreHistory, setPlayerScoreHistory] = useState<ScoreHistoryEntry[]>([]);
   const [playerLoading, setPlayerLoading] = useState(false);
   const [playerError, setPlayerError] = useState('');
 
-  // Community scores state
-  const [communityBoard, setCommunityBoard] = useState<CommunityLeaderboardEntry[]>([]);
-  const [communityHistory, setCommunityHistory] = useState<CommunityHistoryEntry[]>([]);
+  // B40.1 — the Stats tab's room reads: the score ladder per engine, and the
+  // signed-in viewer's own row (undefined = not loaded, null = no score here).
+  const [ladder, setLadder] = useState<ScoreLadderRung[]>([]);
+  const [myStats, setMyStats] = useState<{ key: string; stats: ViewerGameStats | null } | null>(null);
+
   const [submissionOpen, setSubmissionOpen] = useState(false);
   // Room config for SubmissionSheet — photo requirement comes from game-info/portal.
   const [requirePhoto, setRequirePhoto] = useState(false);
@@ -558,9 +558,6 @@ export default function GameDetail() {
 
     loadScores(roomId, name);
 
-    // Load community scores
-    loadCommunityData(roomId, name);
-
     // Load comments and tips
     loadComments(roomId, name);
 
@@ -600,18 +597,6 @@ export default function GameDetail() {
     return () => { cancelled = true; };
   }, [roomId, slug, name, scoreParam]);
 
-  // Default the active tab once the game-data load settles: 'leaderboard' when
-  // tournament data exists (same `!!stats` signal that gates the tab list),
-  // else keep 'community'. Guarded by tabInitialized so this runs exactly once
-  // — a manual tab switch or a back-nav re-fetch won't override the user.
-  useEffect(() => {
-    // Wait for an answer (not just "a try failed"), or a stats read that
-    // is still being retried would pin the page to Community for good.
-    if (statsPhase !== 'ready' || tabInitialized.current) return;
-    tabInitialized.current = true;
-    setActiveTab(stats ? 'leaderboard' : 'community');
-  }, [statsPhase, stats]);
-
   // v2.58.0: fetch engine-filtered rankings whenever the user picks a
   // non-"All" tab. "All" uses the unfiltered rankings already in `leaderboard`.
   useEffect(() => {
@@ -645,14 +630,13 @@ export default function GameDetail() {
   //
   // The handler goes through a ref so the socket effect can depend only on
   // (roomId, name) while the refresh always sees current state
-  // (selectedEngine, the community tab's loaders).
+  // (selectedEngine, the Stats tab's reads).
   const refreshScoresRef = useRef<() => void>(() => {});
   refreshScoresRef.current = () => {
     if (!roomId || !name) return;
     loadScores(roomId, name);
     // B35: attempts used move with the scores (and on the 60 s poll).
     setIntegrityRefresh(n => n + 1);
-    loadCommunityData(roomId, name);
     // The engine-filtered view is fetched by its own effect keyed on
     // (roomId, gameId, selectedEngine) — none of which change on a new
     // score — so nudge it directly, same as the delete paths do.
@@ -860,27 +844,27 @@ export default function GameDetail() {
     // Load all-time player rankings for this game
     roomFetch(`/api/rooms/${rid}/stats/game/${encodeURIComponent(gameName)}/players`)
       .then(r => r.ok ? r.json() : [])
-      .then(setGamePlayerRankings)
+      .then(rows => { if (Array.isArray(rows)) setGamePlayerRankings(rows); })
       .catch(() => {});
+
+    // B40.1 — the Stats tab's ladder, and the viewer's own row. Both move with
+    // the scores, so they ride every score refresh (live, poll, after a submit).
+    roomFetch(`/api/rooms/${rid}/stats/game/${encodeURIComponent(gameName)}/ladder`)
+      .then(r => r.ok ? r.json() : null)
+      .then(rows => { if (Array.isArray(rows)) setLadder(rows); })
+      .catch(() => {});
+    loadMyStats(rid, gameName);
   };
 
-  const loadCommunityData = (rid: string, gameName: string) => {
-    roomFetch(`/api/rooms/${rid}/community-scores/${encodeURIComponent(gameName)}`)
-      .then(r => r.ok ? r.json() : [])
-      .then(setCommunityBoard)
-      .catch(() => {});
-
-    roomFetch(`/api/rooms/${rid}/community-scores/${encodeURIComponent(gameName)}?history=1`)
-      .then(r => r.ok ? r.json() : [])
-      .then(() => {
-        // Load recent history separately
-        roomFetch(`/api/rooms/${rid}/community-scores/recent`)
-          .then(r => r.ok ? r.json() : [])
-          .then((all: CommunityHistoryEntry[]) => {
-            // Filter to this game
-            setCommunityHistory(all.filter((e: any) => e.game_name?.toLowerCase() === gameName.toLowerCase()));
-          })
-          .catch(() => {});
+  /** B40.1 — the signed-in viewer's own numbers here; nothing to ask signed out. */
+  const loadMyStats = (rid: string, gameName: string) => {
+    const viewerId = viewerClaims?.discordId;
+    if (!viewerId) return;
+    const key = `${rid}|${gameName}|${viewerId}`;
+    roomFetch(`/api/rooms/${rid}/stats/game/${encodeURIComponent(gameName)}/me`)
+      .then(r => r.ok ? r.json() : null)
+      .then((data: { stats?: ViewerGameStats | null } | null) => {
+        if (data && 'stats' in data) setMyStats({ key, stats: data.stats ?? null });
       })
       .catch(() => {});
   };
@@ -1155,7 +1139,6 @@ export default function GameDetail() {
     const trimmed = (overrideName ?? playerName).trim();
     if (!trimmed || !roomId || !name) return;
     setPlayerName(trimmed);
-    localStorage.setItem('arcaid-player-name', trimmed);
     setPlayerLoading(true);
     setPlayerError('');
     setPlayerStats(null);
@@ -1189,22 +1172,18 @@ export default function GameDetail() {
   }
 
   const imageUrl = leaderboard?.imageUrl;
-  const hasTournamentData = !!stats;
-  // Non-active/pinned games have no `stats` (StatsService.getGameStats
-  // requires a tournament join) but can still have an all-time leaderboard
-  // via the room-scores fallback above — surface the Leaderboard tab there too.
-  const showLeaderboardTab = hasTournamentData || !!leaderboard;
-  const tabs: { id: Tab; label: string }[] = showLeaderboardTab
-    ? [
-        { id: 'leaderboard', label: 'Leaderboard' },
-        { id: 'community', label: 'Community' },
-        { id: 'tips', label: 'Tips & Comments' },
-        { id: 'player-stats', label: 'Player Stats' },
-      ]
-    : [
-        { id: 'community', label: 'Community' },
-        { id: 'tips', label: 'Tips & Comments' },
-      ];
+  // B39: every game gets every tab. A game with no score here yet shows an
+  // empty Leaderboard that says so and offers Submit Score.
+  const tabs: { id: Tab; label: string }[] = [
+    { id: 'leaderboard', label: 'Leaderboard' },
+    { id: 'tips', label: 'Tips & Comments' },
+    { id: 'stats', label: 'Stats' },
+  ];
+  const hasBoardRows = !!leaderboard && (leaderboard.rankings.length > 0 || (leaderboard.notCounted?.length ?? 0) > 0);
+  // B40.1 — the viewer's own row, only when it was read for this room, game and viewer.
+  const viewerId = viewerClaims?.discordId ?? null;
+  const mine: ViewerGameStats | null | undefined =
+    myStats && viewerId && myStats.key === `${roomId}|${name}|${viewerId}` ? myStats.stats : undefined;
 
   return (
     <div>
@@ -1287,14 +1266,18 @@ export default function GameDetail() {
         {leaderboard?.globalGameId && (
           <TableOwnersLine globalGameId={leaderboard.globalGameId} playerToken={playerToken} />
         )}
-        {/* Stat Cards — only when tournament data exists */}
+        {/* Stat Cards — only when tournament data exists. B40.1: they count
+            this room only, and say so; Avg Score went (an average of every
+            play said little), its place is the Stats tab's score ladder. */}
         {stats && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
-            <StatCard label="Times Featured" value={stats.timesPlayed.toString()} color="text-neon-cyan" />
-            <StatCard label="Unique Players" value={stats.uniquePlayers.toString()} color="text-neon-green" />
-            <StatCard label="Avg Score" value={stats.avgScore.toLocaleString()} color="text-muted" />
-            <StatCard label="All-Time High" value={stats.allTimeHigh.toLocaleString()} color="text-neon-amber" />
-          </div>
+          <section aria-labelledby="room-stat-cards" className="mb-8">
+            <h2 id="room-stat-cards" className="font-display text-sm text-muted uppercase tracking-wider mb-3">In this room</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <StatCard label="Tournament runs" value={stats.timesPlayed.toString()} color="text-neon-cyan" />
+              <StatCard label="Unique Players" value={stats.uniquePlayers.toString()} color="text-neon-green" />
+              <StatCard label="All-Time High" value={stats.allTimeHigh.toLocaleString()} color="text-neon-amber" />
+            </div>
+          </section>
         )}
 
         {/* No answer yet and a try failed: say so rather than show no stat cards. */}
@@ -1322,6 +1305,18 @@ export default function GameDetail() {
         {/* Tab Content */}
         {activeTab === 'leaderboard' && (
           <>
+            {/* B39 (v2.310.0) — Submit Score lives here now (it was on the
+                Community tab); the sheet decides where the score lands. */}
+            <div className="flex justify-end mb-4">
+              <button
+                type="button"
+                onClick={() => setSubmissionOpen(true)}
+                className="flex items-center gap-1.5 min-h-11 px-4 bg-neon-green/15 border border-neon-green/40 text-neon-green rounded-lg text-sm font-medium hover:bg-neon-green/25 transition-colors cursor-pointer"
+              >
+                <Plus size={16} />
+                Submit Score
+              </button>
+            </div>
             {/* v2.179.0 (W39) — invite-only: tell a player off the roster, offer a request. */}
             {leaderboard && roomId && integrityTournamentId && (
               <EntryNotice roomId={roomId} tournamentId={integrityTournamentId} playerToken={playerToken} toast={toast} />
@@ -1432,8 +1427,21 @@ export default function GameDetail() {
                 )}
               </div>
             )}
+            {/* B39 — no score for this game in this room yet (once the board
+                read has answered, so a slow load never reads as empty). */}
+            {!hasBoardRows && boardAnsweredFor === `${roomId}|${name}` && (
+              <div className="bg-surface border border-border rounded-lg p-8 text-center mb-8" data-testid="board-empty">
+                <p className="text-primary font-medium">
+                  {/* A running board with no score yet may still have older runs' scores (Stats has them). */}
+                  {leaderboard ? 'No scores on this board yet.' : 'No scores for this game in this room yet.'}
+                </p>
+                <p className="text-muted text-sm mt-1">
+                  Scores from Arcaid Witness, AtGames, iScored, Discord and this page all land here. Press Submit Score to post the first one.
+                </p>
+              </div>
+            )}
             {/* Active Leaderboard */}
-            {leaderboard && (leaderboard.rankings.length > 0 || (leaderboard.notCounted?.length ?? 0) > 0) && (() => {
+            {leaderboard && hasBoardRows && (() => {
               // v2.58.0 (ADR 0016): pick the rendered ranking set from the
               // active ENGINE tab.
               //
@@ -1915,148 +1923,6 @@ export default function GameDetail() {
           </>
         )}
 
-        {activeTab === 'community' && (
-          <>
-            {/* Submit Score */}
-            <div className="mb-6">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="font-display text-sm text-muted uppercase tracking-wider">Community Scores</h2>
-                <button
-                  onClick={() => setSubmissionOpen(true)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-neon-green/15 border border-neon-green/40 text-neon-green rounded-lg text-xs font-medium hover:bg-neon-green/25 transition-colors"
-                >
-                  <Plus size={14} />
-                  Submit Score
-                </button>
-              </div>
-            </div>
-
-            {/* Community Leaderboard */}
-            {communityBoard.length > 0 ? (
-              <div className="mb-8">
-                <h2 className="font-display text-sm text-muted uppercase tracking-wider mb-3">Best Scores</h2>
-                <div className="bg-surface border border-border rounded-lg overflow-hidden">
-                  {/* ── Mobile: two stacked lines per row ────────────────────
-                      The score stopped clipping in the first pass, but four
-                      things on one 390px line left the player name as "Pi…".
-                      Same answer History took: the name gets a line to itself,
-                      the number gets the next one, and the columnar header is
-                      hidden because the stack has no columns to name. Rank
-                      stays the row's left anchor beside both lines. */}
-                  <div className="sm:hidden">
-                    {communityBoard.map((entry, i) => (
-                      <div
-                        key={entry.player_key ?? entry.iscored_username}
-                        className={`flex items-start gap-3 px-4 py-3 border-b border-border/20 last:border-0 ${
-                          i === 0 ? 'bg-neon-amber/8' : ''
-                        }`}
-                      >
-                        <span className={`font-display font-bold w-6 flex-shrink-0 text-center leading-5 ${communityRankColor(i)}`}>
-                          {i + 1}
-                        </span>
-                        <div className="flex flex-col gap-0.5 min-w-0 flex-1">
-                          <span className="min-w-0 truncate font-medium text-sm">
-                            {entry.display_name || entry.iscored_username}
-                          </span>
-                          <div className="flex items-baseline gap-2 min-w-0">
-                            <span className="min-w-0 truncate text-faint text-[11px]">
-                              {entry.times_played} {entry.times_played === 1 ? 'play' : 'plays'}
-                            </span>
-                            <span
-                              className={`ml-auto flex-shrink-0 whitespace-nowrap tabular-nums font-display font-bold ${
-                                i === 0 ? 'text-neon-amber' : 'text-primary'
-                              }`}
-                              title={scoreTitle(entry.best_score)}
-                            >
-                              {formatScore(entry.best_score)}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* ── Desktop: header + rows share ONE grid ────────────────
-                      Two sibling grids with the same template still drift,
-                      because each sizes its own `auto` tracks to its own
-                      content — the label "PLAYS" is wider than "14", so the
-                      header stopped sitting over the column it names (the
-                      reported misalignment). Rows are therefore
-                      `display:contents` wrappers whose CELLS are the grid
-                      items. Score and plays keep `auto` tracks so a 12-digit
-                      number widens its own column rather than clipping; the
-                      player name is the one track that yields. */}
-                  <div className="hidden sm:grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center [&>*:last-child>*]:border-b-0">
-                    <span className={`${CB_HEAD} pl-5 pr-3 justify-center`}>#</span>
-                    <span className={`${CB_HEAD} pr-3`}>Player</span>
-                    <span className={`${CB_HEAD} pr-6 justify-end`}>Plays</span>
-                    <span className={`${CB_HEAD} pr-5 justify-end`}>Best</span>
-                    {communityBoard.map((entry, i) => {
-                      const tint = i === 0 ? 'bg-neon-amber/8' : '';
-                      return (
-                        <div key={entry.player_key ?? entry.iscored_username} className="contents">
-                          <span className={`${CB_CELL} ${tint} pl-5 pr-3 justify-center font-display font-bold ${communityRankColor(i)}`}>
-                            {i + 1}
-                          </span>
-                          <span className={`${CB_CELL} ${tint} pr-3`}>
-                            <span className="min-w-0 truncate font-medium">
-                              {entry.display_name || entry.iscored_username}
-                            </span>
-                          </span>
-                          <span className={`${CB_CELL} ${tint} pr-6 justify-end text-muted text-sm tabular-nums`}>
-                            {entry.times_played}
-                          </span>
-                          <span
-                            className={`${CB_CELL} ${tint} pr-5 justify-end whitespace-nowrap tabular-nums font-display font-bold ${
-                              i === 0 ? 'text-neon-amber' : 'text-primary'
-                            }`}
-                            title={scoreTitle(entry.best_score)}
-                          >
-                            {formatScore(entry.best_score)}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <div className="bg-surface border border-border rounded-lg p-8 text-center mb-8">
-                <p className="text-muted">No community scores yet. Be the first to submit!</p>
-              </div>
-            )}
-
-            {/* Recent Submissions */}
-            {communityHistory.length > 0 && (
-              <div>
-                <h2 className="font-display text-sm text-muted uppercase tracking-wider mb-3">Recent Submissions</h2>
-                <div className="bg-surface border border-border rounded-lg overflow-hidden">
-                  {communityHistory.slice(0, 10).map((entry) => (
-                    <div
-                      key={entry.id}
-                      className="flex items-center justify-between gap-3 px-5 py-3 border-b border-border/20 last:border-0"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="font-medium truncate min-w-0">{entry.display_name || entry.iscored_username}</span>
-                        <span className="flex items-center gap-1 text-faint text-xs flex-shrink-0">
-                          <Clock size={12} />
-                          {parseServerDate(entry.created_at)?.toLocaleDateString() ?? ''}
-                        </span>
-                      </div>
-                      <span
-                        className="font-display font-bold text-primary flex-shrink-0 whitespace-nowrap tabular-nums"
-                        title={scoreTitle(entry.score)}
-                      >
-                        {formatScore(entry.score)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        )}
-
         {activeTab === 'tips' && (
           <>
             {/* Post a comment/tip — v2.86.0: requires login (mirrors
@@ -2215,8 +2081,101 @@ export default function GameDetail() {
           />
         )}
 
-        {activeTab === 'player-stats' && (
+        {activeTab === 'stats' && (
           <div className="space-y-6">
+            <h2 className="font-display text-sm text-muted uppercase tracking-wider">In this room</h2>
+
+            {/* B40.1 — You: the signed-in player's own numbers, found by their
+                account (never a typed name). */}
+            <section className="bg-surface border border-border rounded-lg p-5" aria-labelledby="you-panel" data-testid="you-panel">
+              <h3 id="you-panel" className="font-display font-bold text-sm text-primary mb-3">You</h3>
+              {!viewerId ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="text-muted text-sm">Log in to see your rank, best score and trend on this game.</p>
+                  <button
+                    type="button"
+                    onClick={handleLogin}
+                    className="min-h-11 px-4 bg-neon-cyan/15 border border-neon-cyan/40 text-neon-cyan rounded-lg text-sm font-medium hover:bg-neon-cyan/25 transition-colors cursor-pointer"
+                  >
+                    Log in
+                  </button>
+                </div>
+              ) : mine === undefined ? (
+                <div className="h-16 rounded bg-raised/50 animate-pulse" role="status" aria-label="Loading your stats" />
+              ) : mine === null ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="text-muted text-sm">You have no score on this game in this room yet. Post one and your rank shows here.</p>
+                  <button
+                    type="button"
+                    onClick={() => setSubmissionOpen(true)}
+                    className="flex items-center gap-1.5 min-h-11 px-4 bg-neon-green/15 border border-neon-green/40 text-neon-green rounded-lg text-sm font-medium hover:bg-neon-green/25 transition-colors cursor-pointer"
+                  >
+                    <Plus size={16} />
+                    Submit Score
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <MiniStat icon={<Medal size={14} />} label="Rank" value={`#${mine.rank} of ${mine.players}`} />
+                    <MiniStat icon={<TrendingUp size={14} />} label="Best" value={mine.best.toLocaleString()} />
+                    <MiniStat icon={<Target size={14} />} label="Plays" value={mine.plays.toString()} />
+                    <MiniStat icon={<Clock size={14} />} label="Last played" value={parseServerDate(mine.lastPlayed)?.toLocaleDateString() ?? '--'} />
+                  </div>
+                  {mine.trend.length >= 2 && (
+                    <div className="pt-3 mt-3 border-t border-border/30">
+                      <span className="text-faint text-xs uppercase tracking-wider block mb-2">
+                        Your last {mine.trend.length} scores, oldest first
+                      </span>
+                      <div className="bg-raised/50 rounded-lg p-3">
+                        <Sparkline data={mine.trend.map(t => t.score)} width={400} height={80} />
+                      </div>
+                      <div className="flex justify-between text-xs text-faint mt-1 px-1">
+                        <span>{parseServerDate(mine.trend[0].at)?.toLocaleDateString() ?? ''}</span>
+                        <span>{parseServerDate(mine.trend[mine.trend.length - 1].at)?.toLocaleDateString() ?? ''}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+
+            {/* B40.1 — the score ladder, per engine (scores only compare on
+                one engine): each rung is a real player's best. */}
+            {ladder.length > 0 && (
+              <section className="bg-surface border border-border rounded-lg overflow-hidden" aria-labelledby="score-ladder" data-testid="score-ladder">
+                <div className="px-4 py-3 border-b border-border/50">
+                  <h3 id="score-ladder" className="font-display font-bold text-sm text-primary">Score ladder</h3>
+                  <p className="text-muted text-xs mt-0.5">The score you need to reach each rung, from each player's best in this room.</p>
+                </div>
+                <div className="divide-y divide-border/20">
+                  {ladder.map(r => (
+                    <div key={r.engine} className="px-4 py-3">
+                      <div className="flex items-baseline justify-between gap-3 mb-2">
+                        <span className="text-sm font-medium text-primary">{getEngineDisplay(r.engine)}</span>
+                        <span className="text-xs text-faint whitespace-nowrap">{r.players} player{r.players === 1 ? '' : 's'}</span>
+                      </div>
+                      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2">
+                        {([
+                          ['Median', r.median, 'text-primary'],
+                          ['Top 25%', r.top25, 'text-neon-cyan'],
+                          ['Top 10%', r.top10, 'text-neon-cyan'],
+                          ['Record', r.record, 'text-neon-amber'],
+                        ] as const).map(([label, value, color]) => (
+                          <div key={label} className="min-w-0">
+                            <dt className="text-xs text-faint uppercase tracking-wider">{label}</dt>
+                            <dd className={`font-display font-bold tabular-nums whitespace-nowrap ${color}`} title={scoreTitle(value)}>
+                              {formatScore(value)}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
             {/* Top Players */}
             {gamePlayerRankings.length > 0 && (
               <div className="bg-surface border border-border rounded-lg overflow-hidden">
@@ -2239,9 +2198,12 @@ export default function GameDetail() {
                         }`}>
                           {p.rank}
                         </span>
-                        <span className={`text-sm truncate ${playerName === p.iscored_username && playerStats ? 'text-neon-cyan font-medium' : 'text-primary'}`}>
+                        <span className={`text-sm truncate ${(playerName === p.iscored_username && playerStats) || (viewerId && p.player_key === viewerId) ? 'text-neon-cyan font-medium' : 'text-primary'}`}>
                           {p.display_name || p.iscored_username}
                         </span>
+                        {viewerId && p.player_key === viewerId && (
+                          <span className="text-xs text-neon-cyan flex-shrink-0">You</span>
+                        )}
                       </div>
                       <span className={`font-display font-bold text-sm flex-shrink-0 ${
                         p.rank === 1 ? 'text-neon-amber' : 'text-primary'
@@ -2573,7 +2535,9 @@ export default function GameDetail() {
           onClose={() => setSubmissionOpen(false)}
           onSubmitted={() => {
             setSubmissionOpen(false);
-            if (roomId && name) loadCommunityData(roomId, name);
+            // B39: the new score shows on the board, the tiles and the Stats tab.
+            refreshScoresRef.current();
+            loadStats();
           }}
         />
       )}

@@ -467,6 +467,7 @@ export class StatsService {
         // the bare-column form can attach the wrong alias to the best score.
         const rows = await db.all(`
             SELECT
+                best.player_key,
                 best.iscored_username,
                 best.score as best_score,
                 agg.times_played,
@@ -500,11 +501,102 @@ export class StatsService {
 
         return rows.map((r: any, i: number) => ({
             rank: i + 1,
+            // B40.1 (v2.310.0) — the partition key (the player's account id, or
+            // `iscored:<name>` for an unlinked name), so the game page can find
+            // the signed-in viewer's own row without matching a typed name.
+            player_key: r.player_key as string,
             iscored_username: r.iscored_username,
             best_score: r.best_score,
             times_played: r.times_played,
             last_played: r.last_played,
         }));
+    }
+
+    /**
+     * B40.1 (v2.310.0) — the room's score ladder for one game, per engine: what
+     * a score has to reach to stand in the middle, the top quarter, the top
+     * tenth, and the record. Taken over each player's BEST on that engine (the
+     * same player partition as `getGamePlayerRankings`), so one player's many
+     * plays do not pull the ladder toward them. Engines are never pooled
+     * (ADR 0016: only scores on one engine compare); a score nobody recorded
+     * the engine of is its own `unknown` rung set, like the leaderboard's tab.
+     * Each rung is a real player's best (nearest rank), never an average.
+     * `excludeHistoryIds`: the same "not counted" ids the page's other reads
+     * leave out (`EventResultService.preventedHistoryIds`).
+     */
+    static async getGameScoreLadder(gameName: string, gameRoomId: string, excludeHistoryIds: number[] = []) {
+        const db = await getDatabase();
+        const excludeClause = excludeHistoryIds.length > 0
+            ? `AND id NOT IN (${excludeHistoryIds.map(() => '?').join(',')})`
+            : '';
+        const rows: Array<{ engine: string; best: number }> = await db.all(`
+            SELECT LOWER(COALESCE(NULLIF(TRIM(engine), ''), 'unknown')) AS engine,
+                   MAX(score) AS best
+            FROM score_history
+            WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?)
+              AND orphaned_at IS NULL
+              ${excludeClause}
+            GROUP BY 1, COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username))
+        `, gameRoomId, gameName, ...excludeHistoryIds);
+
+        const byEngine = new Map<string, number[]>();
+        for (const r of rows) {
+            const list = byEngine.get(r.engine) ?? [];
+            list.push(r.best);
+            byEngine.set(r.engine, list);
+        }
+        // Nearest rank: the smallest best that at least `p` of the players are at or under.
+        const rung = (sorted: number[], p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)];
+        return [...byEngine.entries()]
+            .map(([engine, bests]) => {
+                const sorted = [...bests].sort((a, b) => a - b);
+                return {
+                    engine,
+                    players: sorted.length,
+                    median: rung(sorted, 0.5),
+                    top25: rung(sorted, 0.75),
+                    top10: rung(sorted, 0.9),
+                    record: sorted[sorted.length - 1],
+                };
+            })
+            .sort((a, b) => b.players - a.players || a.engine.localeCompare(b.engine));
+    }
+
+    /**
+     * B40.1 (v2.310.0) — the signed-in player's own numbers on one game in one
+     * room: rank and best from the SAME list the Top Players panel shows
+     * (`getGamePlayerRankings`, found by the player's account id, never a typed
+     * name), plays, last played, and their scores oldest first for the trend
+     * line. Null when they have no counted score here.
+     */
+    static async getViewerGameStats(gameName: string, gameRoomId: string, userId: string, excludeHistoryIds: number[] = []) {
+        const rankings = await this.getGamePlayerRankings(gameName, gameRoomId, excludeHistoryIds);
+        const mine = rankings.find(r => r.player_key === userId);
+        if (!mine) return null;
+
+        const db = await getDatabase();
+        const excludeClause = excludeHistoryIds.length > 0
+            ? `AND id NOT IN (${excludeHistoryIds.map(() => '?').join(',')})`
+            : '';
+        // The newest 50, returned oldest first.
+        const recent: Array<{ score: number; created_at: string }> = await db.all(`
+            SELECT score, created_at FROM score_history
+            WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?)
+              AND submitted_by_user_id = ?
+              AND orphaned_at IS NULL
+              ${excludeClause}
+            ORDER BY created_at DESC, id DESC
+            LIMIT 50
+        `, gameRoomId, gameName, userId, ...excludeHistoryIds);
+
+        return {
+            rank: mine.rank,
+            players: rankings.length,
+            best: mine.best_score,
+            plays: mine.times_played,
+            lastPlayed: mine.last_played,
+            trend: recent.reverse().map(r => ({ score: r.score, at: r.created_at })),
+        };
     }
 
     /**
