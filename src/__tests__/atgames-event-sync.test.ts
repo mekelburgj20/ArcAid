@@ -330,6 +330,48 @@ describe('AtGamesEventSyncService — ingest', () => {
         expect(rows.every(r => r.source === 'atgames')).toBe(true);
     });
 
+    it('C23.4.5: a round is placed by its catalogue link before its name', async () => {
+        const db = await getDatabase();
+        // The round is linked to a row of ANOTHER name carrying a different AtGames id.
+        const linkedId = crypto.randomUUID();
+        await db.run(
+            `INSERT INTO global_games (id, name, normalized_name, type, atgames_id, status, platforms, features)
+             VALUES (?, 'Attack from Mars Remake', ?, 'pinball', 777, 'approved', '["atgames_native"]', '[]')`,
+            linkedId, normalizeGameName('Attack from Mars Remake'),
+        );
+        await db.run(`UPDATE games SET global_game_id = ? WHERE id = ?`, linkedId, roundOneId);
+        stubAtGames({
+            games: [
+                { game_id: 777, rankings: [{ ...ranking(11, 'Wyo', 1_200_000, base + 10 * MINUTE), game_id: 777 }] },
+                // The name's AtGames id now places round 2 only, so this round-1-time score is out of window.
+                { game_id: ATGAMES_GAME_ID, rankings: [ranking(12, 'DirtySocks', 900_000, base + 10 * MINUTE)] },
+            ],
+        });
+
+        const result = await AtGamesEventSyncService.syncTournament(tournamentId);
+        expect(result.ingested).toBe(1);
+        const rows = await db.all<Array<{ game_id: string; iscored_username: string }>>(
+            `SELECT game_id, iscored_username FROM score_history WHERE submitted_during_tournament_id = ?`, tournamentId,
+        );
+        expect(rows).toEqual([{ game_id: roundOneId, iscored_username: 'Wyo' }]);
+    });
+
+    it('C23.4.5: an unlinked round whose name two AtGames games share is not placed', async () => {
+        const db = await getDatabase();
+        await db.run(
+            `INSERT INTO global_games (id, name, normalized_name, type, manufacturer, atgames_id, status, platforms, features)
+             VALUES (?, 'Attack from Mars', ?, 'pinball', 'Zaccaria', 888, 'approved', '["atgames_native"]', '[]')`,
+            crypto.randomUUID(), normalizeGameName('Attack from Mars'),
+        );
+        stubAtGames({
+            games: [{ game_id: ATGAMES_GAME_ID, rankings: [ranking(11, 'Wyo', 1_200_000, base + 10 * MINUTE)] }],
+        });
+
+        const result = await AtGamesEventSyncService.syncTournament(tournamentId);
+        expect(result.ingested).toBe(0);
+        expect(result.unmatchedGameIds).toEqual([ATGAMES_GAME_ID]);
+    });
+
     it('stores ATGAMES\' timestamp as created_at, not the moment of the pull', async () => {
         // v2.145.0 (P8): exit-to-submit makes AtGames' timestamp the moment the
         // player LEFT the table. Stamping `CURRENT_TIMESTAMP` instead — which is
