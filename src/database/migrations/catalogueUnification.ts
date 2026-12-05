@@ -405,6 +405,7 @@ export async function relaxGlobalGamesUniqueIndex(db: Database): Promise<void> {
     }
 
     // 2. Drop the over-strict index and create the composite one.
+    //    (Migration 243, C23.8, adds the VPS id to it.)
     await db.exec(`DROP INDEX IF EXISTS idx_global_games_name_type`);
     await db.exec(
         `CREATE UNIQUE INDEX IF NOT EXISTS idx_global_games_identity

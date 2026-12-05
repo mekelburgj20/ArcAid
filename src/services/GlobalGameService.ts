@@ -896,7 +896,14 @@ export class GlobalGameService {
             // database (VPS does this occasionally). Accept the merge; the
             // COALESCE-based UPDATE replaces the stale external ID with the
             // new authoritative one.
+            //
+            // C23.8 (ADR 0053 decision 1): except a VPS id. Two VPS games are
+            // two games even when name, maker and year agree (VPS lists 8 such
+            // pairs: Evel Knievel, Bally 1977; Titan, Gottlieb 1982); this
+            // step used to fold the second onto the first, and every sync
+            // then swapped the row's `vps_id` between the two.
             const concrete = concreteBase.filter(g => {
+                if (input.vps_id && g.vps_id && g.vps_id !== input.vps_id) return false;
                 const cMfg = canonicalManufacturer(g.manufacturer);
                 const cYear = g.year ?? null;
                 if (!inputMfg || !cMfg || !inputYear || !cYear) return false;
@@ -1241,14 +1248,17 @@ export class GlobalGameService {
                 const newName = existing.name;
                 const newMfg = writeManufacturer ?? existing.manufacturer ?? '';
                 const newYear = writeYear ?? existing.year ?? 0;
+                // C23.8: the index carries the VPS id too (migration 243).
+                const newVps = input.vps_id ?? existing.vps_id ?? '';
                 const colliding = await db.get(
                     `SELECT id FROM global_games
                      WHERE LOWER(name) = LOWER(?)
                        AND type = ?
                        AND LOWER(COALESCE(manufacturer, '')) = LOWER(?)
                        AND COALESCE(year, 0) = ?
+                       AND COALESCE(vps_id, '') = ?
                        AND id != ?`,
-                    newName, inputType, newMfg, newYear, existing.id,
+                    newName, inputType, newMfg, newYear, newVps, existing.id,
                 ) as { id: string } | undefined;
 
                 if (!colliding) throw e;

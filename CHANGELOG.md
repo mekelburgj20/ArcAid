@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.305.0] - 2026-12-04 - Two VPS games with the same name, maker and year stay two games
+
+### Fixed
+- **The catalogue folded some VPS games into others** (C23.8, ADR 0053). VPS lists 8 pairs of separate games that share a name, maker and year, such as two Evel Knievel tables (Bally 1977), two Titans (Gottlieb 1982) and two Predators (Original 2026). Arcaid's import matched the second game to the first by name, maker and year and stored both on one row, which then took each game's VPS id in turn on every nightly sync, so only one of each pair could be found or picked. A different VPS id now always means a different game: the database allows the pair (`idx_global_games_identity` carries the VPS id, migration 243), and the import's name match never pairs two VPS ids (two different OPDB or IGDB ids still can, as when a source renumbers). Migration 243 lets go of every VPS record that was filed on another VPS game's row, and the next VPS sync (nightly, or Global Catalogue -> Sync VPS) gives each of those games its own row. Room games, scores and ratings already on a folded row stay where they are: nothing records which of the two each one meant, and the migration's log names the games.
+- The catalogue health report no longer lists such a pair under "Likely duplicates".
+This is the first step of choosing the table on the Picks page (A51).
+
 ## [2.304.3] - 2026-12-04 - The Global scoreboard link opens the whole Global board
 
 ### Fixed
