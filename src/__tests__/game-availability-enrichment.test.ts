@@ -238,7 +238,7 @@ describe('a tournament with no platform rules', () => {
  * a rename or a drop has to fail loudly here.
  */
 const EXPECTED_KEYS = [
-    'allTimeHigh', 'allTimeHighPlayer', 'available', 'avg_rating', 'daysUntilAvailable',
+    'allTimeHigh', 'allTimeHighPlayer', 'available', 'avg_rating', 'daysUntilAvailable', 'disambiguation',
     'features', 'global_game_id', 'image_url', 'lastEndDate', 'lastPlayedDate',
     'lastStatus', 'manufacturer', 'name', 'owner_count', 'platforms', 'rating_count', 'room_tags',
     'winnerName', 'winnerScore', 'year',

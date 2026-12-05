@@ -13,10 +13,10 @@ import { BanService } from '../../services/BanService.js';
 import { PickDispositionService, SelfNominationError } from '../../services/PickDispositionService.js';
 import { resolveSubmissionPlayerId } from '../../utils/submissionAttribution.js';
 import { trackBackground } from '../../utils/backgroundTasks.js';
-import { buildGameAutocompleteChoices, type AutocompleteTournament } from '../gameAutocomplete.js';
+import { buildGameAutocompleteChoices, parseGameChoice, type AutocompleteTournament } from '../gameAutocomplete.js';
 import { resolveGuildReadScope, buildGuildScopedRoomSqlFilter } from '../../utils/discordRoomFilter.js';
 import { v4 as uuidv4 } from 'uuid';
-import { PICK_QUEUE_MAX } from '../../services/PickQueueService.js';
+import { PICK_QUEUE_MAX, checkChosenCatalogueGame } from '../../services/PickQueueService.js';
 import { RotationAuditService } from '../../services/RotationAuditService.js';
 // TODO(§8): gate /mystery-award when that command is authored (Q6 — out of scope for Sprint 5).
 
@@ -149,7 +149,9 @@ export const pickgame: Command = {
         }
 
         const tournamentName = interaction.options.getString('tournament', true);
-        const gameName = interaction.options.getString('game', false);
+        // A51.2: a shared name's autocomplete choice is `catalogue:<id>`; the
+        // game's name is filled in below once the id is checked.
+        let gameName = interaction.options.getString('game', false);
         const forfeit = interaction.options.getBoolean('forfeit', false) === true;
         const passPickUser = interaction.options.getUser('pass-pick', false);
         const clear = interaction.options.getBoolean('clear', false) === true;
@@ -171,7 +173,7 @@ export const pickgame: Command = {
         try {
             const db = await getDatabase();
             const tournament = await db.get(
-                'SELECT id, name, type, mode, max_active_games, game_room_id, discord_channel_id, discord_announce_routes FROM tournaments WHERE name = ? COLLATE NOCASE',
+                'SELECT id, name, type, mode, max_active_games, game_room_id, discord_channel_id, discord_announce_routes, platform_rules FROM tournaments WHERE name = ? COLLATE NOCASE',
                 tournamentName,
             );
 
@@ -244,8 +246,23 @@ export const pickgame: Command = {
                 const term = getTerminology(tournament.mode);
                 const engine = TournamentEngine.getInstance();
 
+                // A51.2: a `catalogue:<id>` choice names the exact game. It
+                // must be an approved row this tournament allows; its name
+                // is the pick's name from here on.
+                let chosen: { globalGameId: string; vpsTableId: null } | undefined;
+                const parsedChoice = parseGameChoice(gameName!);
+                if (parsedChoice.globalGameId) {
+                    const check = await checkChosenCatalogueGame({ tournament, globalGameId: parsedChoice.globalGameId });
+                    if (!check || !check.ok) {
+                        await interaction.editReply(check?.message ?? 'That game is not in the catalogue. Choose it from the list again.');
+                        return;
+                    }
+                    gameName = check.name;
+                    chosen = { globalGameId: check.globalGameId, vpsTableId: null };
+                }
+
                 // Check eligibility
-                const isEligible = await engine.isGameEligible(tournament.id, gameName!);
+                const isEligible = await engine.isGameEligible(tournament.id, gameName!, undefined, { globalGameId: chosen?.globalGameId ?? null });
                 if (!isEligible) {
                     await interaction.editReply(`**${gameName}** has been played recently and is not eligible right now.`);
                     return;
@@ -307,7 +324,7 @@ export const pickgame: Command = {
                         gameName, styleId || null, heldPick.id,
                     );
                     const { rememberCatalogueEntry } = await import('../../services/CatalogueEntryResolver.js');
-                    await rememberCatalogueEntry(heldPick.id);
+                    await rememberCatalogueEntry(heldPick.id, chosen);
                     outcome = 'queuedFromPick';
                 } else if (hasOpenSlot) {
                     // Slot available — create on iScored and activate immediately. If a
@@ -352,7 +369,7 @@ export const pickgame: Command = {
                             actor: `player:${userId}`,
                             source: 'discord_pick',
                             queueOwner: userId,
-                        });
+                        }, { chosen });
                         await db.exec('COMMIT');
                     } catch (dbError) {
                         await db.exec('ROLLBACK');
@@ -362,7 +379,7 @@ export const pickgame: Command = {
                 } else {
                     // No pending pick + slots full — queue the game (no iScored
                     // creation yet, happens at maintenance).
-                    await engine.queueGame(tournament.id, gameName!, styleId, undefined, userId);
+                    await engine.queueGame(tournament.id, gameName!, styleId, undefined, userId, chosen);
                     outcome = 'queued';
                 }
 

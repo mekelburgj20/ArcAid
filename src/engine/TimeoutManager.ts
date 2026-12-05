@@ -579,9 +579,11 @@ export class TimeoutManager {
         await db.run(
             `UPDATE games
              SET name = ?, global_game_id = ?, style_id = ?, iscored_id = ?, status = 'ACTIVE', start_date = ?,
-                 picker_discord_id = NULL, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0
+                 picker_discord_id = NULL, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0,
+                 picked_vps_table_id = ?
              WHERE id = ?`,
-            queuedRow.name, queuedRow.global_game_id ?? null, queuedRow.style_id || null, iscoredId, new Date().toISOString(), slot.id,
+            queuedRow.name, queuedRow.global_game_id ?? null, queuedRow.style_id || null, iscoredId, new Date().toISOString(),
+            queuedRow.picked_vps_table_id ?? null, slot.id,
         );
         await rememberCatalogueEntry(slot.id);
         await db.run('DELETE FROM games WHERE id = ?', queuedRow.id);
@@ -866,15 +868,20 @@ export class TimeoutManager {
                 }
             }
 
+            // A51.2: a Tier 1 pick is the game its queue rows named, when they agree.
+            const chosen = ranked.tier === 1
+                ? await AutoPickSignalService.contributorsCatalogueGame(ranked.contributors)
+                : undefined;
             // Update the QUEUED slot with the selected game — activate immediately
             await db.run(
                 `UPDATE games
                  SET name = ?, style_id = ?, iscored_id = ?, status = 'ACTIVE', start_date = ?,
-                     picker_discord_id = NULL, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0
+                     picker_discord_id = NULL, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0,
+                     picked_vps_table_id = ?
                  WHERE id = ?`,
-                pick.name, pick.style_id || null, iscoredId, new Date().toISOString(), game.id
+                pick.name, pick.style_id || null, iscoredId, new Date().toISOString(), chosen?.vpsTableId ?? null, game.id
             );
-            await rememberCatalogueEntry(game.id);
+            await rememberCatalogueEntry(game.id, chosen);
             logInfo(`   -> Auto-selected and activated: ${pick.name}`);
 
             // Tier 1: the queues that chose it spend their rows on it. The row

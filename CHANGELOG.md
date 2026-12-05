@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.307.0] - 2026-12-05 - A pick names the exact game, not just its name
+
+### Fixed
+- **Picking one of several games that share a name left the room's game unlinked** (A51.2, ADR 0053). "Big Trouble in Little China" is three different VPS games (Original 2020 by Viktor Lopez, Original 2022 by Balutito and team, Original 2026 by Vpxpinballwizards and team), and "Space Shuttle" is Williams 1984 and Taito do Brasil 1985. Every pick sent only the name, so the room's game could not tell which one was meant and was not linked to any of them, and its scores stayed off the Global Scoreboard.
+- **The Picks page now lists each of those games on its own row**, with the maker, year and table author after the name ("Big Trouble in Little China (Original 2022, Balutito and team)"), and its Pick button sends that game's catalogue id. A name only one game holds looks as before.
+- **Discord `/pick-game` and `/nominate-picker queue` offer one choice per game for a shared name**, labelled the same way. A name only one game holds is still a plain choice, so typing a name still works.
+- **A pick from the queues names its game too:** when every queue that chose an auto-picked table named the same game, the new round is linked to it.
+- **Cooldown is per game when the game is known:** playing one Big Trouble in Little China no longer puts the other two in cooldown. A round with no recorded game, or one under a longer variant name, still counts for every game of its name, as before, and while one game of a name is live none of them can be picked. Each game also shows its own all-time high on the Picks page. Two games of one name are still never live at once in one tournament, because a score sent by name could not tell them apart.
+
+### Added
+- **A pick can name its VPS table** (`vpsTableId` on `POST /api/rooms/:roomId/pick-game` and the admin queue-on-behalf route, beside the new `globalGameId`). The table must be one of the picked game's tables, else the pick is refused with a plain message. It is stored on the room game (`games.picked_vps_table_id`, migration 245) as a suggestion, never a rule; none means "any of its tables". `/pick-status` returns it on each queued game.
+- **`/pick-status` gives each pick you hold its deadline** (`pick_deadline`): when the turn passes on, from the time you were given the pick and the tournament's winner or runner-up window, the same clock the reminders count down to.
+
 ## [2.306.0] - 2026-12-05 - Each VPS table keeps its picture, note and download link
 
 ### Added

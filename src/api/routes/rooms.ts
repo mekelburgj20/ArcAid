@@ -823,50 +823,34 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
             candidateParams.push(...taggedNames);
         }
 
-        // `MIN(...)` per column collapses catalogue variants of one name into
-        // a single DISPLAY row — image precedence, manufacturer/year, etc.
-        // That part is unchanged and fine: it is not deciding eligibility.
+        // A51.2 (v2.307.0, ADR 0053) — ONE ROW PER CATALOGUE GAME, not per
+        // name. "Big Trouble in Little China" is three VPS games and "Space
+        // Shuttle" two machines; the list used to collapse each name into one
+        // row whose `global_game_id` was MIN(id), so a pick could only send
+        // the name and the room game stayed unlinked. Each row is now judged
+        // on its OWN platforms + features (which also retires the v2.144.1
+        // MIN-chimera hazard outright) and carries its own id; rows sharing a
+        // name get a `disambiguation` label below.
         //
-        // `MIN(COALESCE(local_image_path, wheel_image_path, image_url))` applies
-        // the catalogue's image precedence per ROW first, so the winning value
-        // is one row's art rather than a mix — and, MIN skipping NULLs, a
-        // variant that HAS art still supplies it for the whole name group.
+        // Art: the row's own (catalogue precedence per row), else any art of
+        // its name in the candidate set, as the name-collapsed list showed.
         const catalogueRows = await db.all(`
-            SELECT MIN(gg.name) AS name,
-                   MIN(gg.id) AS global_game_id,
-                   MIN(gg.type) AS mode,
-                   MIN(gg.manufacturer) AS manufacturer,
-                   MIN(gg.year) AS year,
-                   MIN(gg.platforms) AS platforms,
-                   MIN(gg.features) AS features,
-                   MIN(COALESCE(gg.local_image_path, gg.wheel_image_path, gg.image_url)) AS image_url
+            SELECT gg.id AS global_game_id,
+                   gg.name,
+                   gg.type AS mode,
+                   gg.manufacturer,
+                   gg.year,
+                   gg.platforms,
+                   gg.features,
+                   COALESCE(gg.local_image_path, gg.wheel_image_path, gg.image_url) AS image_url
             FROM global_games gg
             WHERE gg.status = 'approved'${candidateFilter}
-            GROUP BY LOWER(gg.name)
-            ORDER BY name
+            ORDER BY gg.name, gg.year, gg.id
         `, ...candidateParams);
-
-        // v2.144.1 — `MIN()` must NEVER decide eligibility: it is per-column
-        // and lexicographic, so the "collapsed" row above can pair one
-        // variant's `platforms` with a DIFFERENT variant's `features` — a
-        // chimera neither actual catalogue row has (the Walking Dead miss).
-        // Re-fetch the SAME candidate set ungrouped, one row per catalogue
-        // variant, so the gate below can judge each variant on its own
-        // platforms + features together.
-        const variantRows = await db.all(`
-            SELECT LOWER(gg.name) AS key, gg.type AS mode, gg.platforms AS platforms, gg.features AS features
-            FROM global_games gg
-            WHERE gg.status = 'approved'${candidateFilter}
-        `, ...candidateParams);
-        const variantsByName = new Map<string, QualificationVariant[]>();
-        for (const v of variantRows) {
-            const list = variantsByName.get(v.key) ?? [];
-            list.push({
-                mode: v.mode,
-                platforms: parsePlatformsList(v.platforms || '[]'),
-                features: parsePlatformsList(v.features || '[]'),
-            });
-            variantsByName.set(v.key, list);
+        const artByName = new Map<string, string>();
+        for (const r of catalogueRows) {
+            const key = String(r.name).toLowerCase();
+            if (r.image_url && !artByName.has(key)) artByName.set(key, r.image_url);
         }
 
         // The authoritative gate — identical to pickgame.ts's autocomplete
@@ -874,24 +858,28 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
         // tags with `features` carrying the device axis (ADR 0016 §4), then
         // the v2.102.2 no-submittable-platform hide (a game every one of
         // whose platforms is excluded can be picked but never scored — the
-        // sane survivor of the retired SQL excluded-quirk above). A name
-        // qualifies iff ANY ONE of its catalogue variants qualifies on its own
-        // (v2.144.1); the row shipped to the client carries THAT qualifying
-        // variant's platforms/features, never the MIN-mixed pair.
+        // sane survivor of the retired SQL excluded-quirk above).
         const libraryGames = catalogueRows
             .map((r: any) => {
                 const key = String(r.name).toLowerCase();
                 const tags = tagMap.get(key) ?? [];
-                const variants = variantsByName.get(key) ?? [];
-                const qualifying = firstQualifyingVariant(variants, tournament.mode, rules, tags, { requireSubmittable: true });
-                if (!qualifying) return null;
-                return { ...r, platforms: JSON.stringify(qualifying.platforms), features: JSON.stringify(qualifying.features) };
+                const variant: QualificationVariant = {
+                    mode: r.mode,
+                    platforms: parsePlatformsList(r.platforms || '[]'),
+                    features: parsePlatformsList(r.features || '[]'),
+                };
+                if (!firstQualifyingVariant([variant], tournament.mode, rules, tags, { requireSubmittable: true })) return null;
+                return { ...r, image_url: r.image_url ?? artByName.get(key) ?? null };
             })
             .filter((r: any): r is NonNullable<typeof r> => r !== null);
+        const { disambiguationsFor } = await import('../../services/CatalogueDisambiguation.js');
+        const disambiguation = await disambiguationsFor(
+            libraryGames.map((lg: any) => ({ id: lg.global_game_id, name: lg.name })),
+        );
 
         // Get recently played games in this tournament within the lookback window
         const recentGames = await db.all(`
-            SELECT g.name, g.start_date, g.end_date, g.status,
+            SELECT g.name, g.start_date, g.end_date, g.status, g.global_game_id,
                    (SELECT s.iscored_username FROM submissions s WHERE s.game_id = g.id AND s.orphaned_at IS NULL ORDER BY s.score DESC LIMIT 1) as winner_name,
                    (SELECT s.score FROM submissions s WHERE s.game_id = g.id AND s.orphaned_at IS NULL ORDER BY s.score DESC LIMIT 1) as winner_score
             FROM games g
@@ -931,30 +919,34 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
         // winner (v2.133.2 — Medieval Madness showed its current top scorer as
         // "Last winner" while the round was live), so winner fields are taken
         // from the most recent FINISHED row, and stay null until one exists.
-        const recentMap = new Map<string, { playedDate: string; endDate: string | null; status: string; winnerName: string | null; winnerScore: number | null }>();
-        for (const g of recentGames) {
-            // Use base name (strip variant suffix for matching)
-            const baseName = g.name.split(' ').length > 1
-                ? g.name // keep full name for map
-                : g.name;
-            const key = baseName.toLowerCase();
-            const finished = g.status === 'COMPLETED' || g.status === 'ARCHIVED';
-            const existing = recentMap.get(key);
-            if (!existing) {
-                recentMap.set(key, {
-                    playedDate: g.start_date,
-                    endDate: g.end_date,
-                    status: g.status,
-                    winnerName: finished ? g.winner_name : null,
-                    winnerScore: finished ? g.winner_score : null,
-                });
-            } else if (existing.winnerName == null && finished) {
-                // Rows arrive newest-first: the first finished run after a live
-                // one supplies the winner the live row couldn't.
-                existing.winnerName = g.winner_name;
-                existing.winnerScore = g.winner_score;
-            }
-        }
+        //
+        // A51.2: per catalogue game. A run linked to ANOTHER game of the same
+        // name is not this row's cooldown or winner; an unlinked run counts
+        // for every row of its name (nothing says which game it was).
+        type RecentInfo = { playedDate: string; endDate: string | null; status: string; winnerName: string | null; winnerScore: number | null };
+        const recentFor = (key: string, globalGameId: string | null): RecentInfo | undefined => {
+            const runs = recentGames.filter((g: any) => {
+                if (globalGameId && g.global_game_id && g.global_game_id !== globalGameId) return false;
+                const k = String(g.name).toLowerCase();
+                return k === key || k.startsWith(key + ' ') || key.startsWith(k + ' ');
+            });
+            // Exact-name runs first, as the name map did (variant names were
+            // only its fallback); within each, newest first.
+            const exact = runs.filter((g: any) => String(g.name).toLowerCase() === key);
+            const pool = exact.length > 0 ? exact : runs.filter((g: any) => String(g.name).toLowerCase() === String(runs[0]?.name).toLowerCase());
+            const latest = pool[0];
+            if (!latest) return undefined;
+            // Rows arrive newest-first: the first finished run supplies the
+            // winner a live row can't have (v2.133.2).
+            const finished = pool.find((g: any) => (g.status === 'COMPLETED' || g.status === 'ARCHIVED') && g.winner_name != null);
+            return {
+                playedDate: latest.start_date,
+                endDate: latest.end_date,
+                status: latest.status,
+                winnerName: finished?.winner_name ?? null,
+                winnerScore: finished?.winner_score ?? null,
+            };
+        };
 
         // C2 - how many registered players own each table (a count, never
         // names). ONE batched read over the listed catalogue ids.
@@ -975,8 +967,7 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
         const availability = libraryGames.map((lg: any) => {
             const key = lg.name.toLowerCase();
             // Check exact match and variant match (name + ' ...')
-            const recent = recentMap.get(key) ||
-                [...recentMap.entries()].find(([k]) => k.startsWith(key + ' ') || key.startsWith(k + ' '))?.[1];
+            const recent = recentFor(key, lg.global_game_id ?? null);
 
             const highScore = highScoreMap.get(key) ||
                 [...highScoreMap.entries()].find(([k]) => k.startsWith(key + ' ') || key.startsWith(k + ' '))?.[1];
@@ -987,6 +978,9 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
             // additive — every pre-existing field keeps its name and meaning.
             const meta = {
                 global_game_id: lg.global_game_id,
+                // A51.2: "Original 2022, Balutito and team" when another row
+                // of this list shares the name; null otherwise.
+                disambiguation: disambiguation.get(lg.global_game_id) ?? null,
                 image_url: normalizeImageUrl(lg.image_url),
                 manufacturer: lg.manufacturer ?? null,
                 year: lg.year ?? null,
@@ -1067,10 +1061,11 @@ router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
         // rendered an "Awaiting your pick" banner with no badge and no way to
         // act on it — the modal can only target tournaments that still rotate.
         // Badge and page must agree by construction.
-        const pendingPicks = await db.all(`
+        const pendingPickRows = await db.all(`
             SELECT g.id as pick_slot_id, g.tournament_id, t.name as tournament_name,
                    g.picker_type, g.picker_designated_at,
-                   g.won_game_id, COALESCE(won.display_name, won.name) as won_game_name
+                   g.won_game_id, COALESCE(won.display_name, won.name) as won_game_name,
+                   t.winner_pick_window_min, t.runnerup_pick_window_min
             FROM games g
             JOIN tournaments t ON g.tournament_id = t.id
             LEFT JOIN games won ON won.id = g.won_game_id
@@ -1080,6 +1075,19 @@ router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
               AND (t.winner_picks IS NULL OR t.winner_picks != 0)
             ORDER BY g.picker_designated_at ASC, g.rowid ASC
         `, roomId, discordId);
+        // A51.2: `pick_deadline`, when the turn passes on: the designation time
+        // plus the window `TimeoutManager` enforces for this picker type (the
+        // same `computePickDeadline` the pick prompts count down to). Null when
+        // the slot has no designation time or no timed picker type.
+        const { computePickDeadline, windowMinForPicker } = await import('../../utils/pickWindow.js');
+        const pendingPicks = pendingPickRows.map(({ winner_pick_window_min, runnerup_pick_window_min, ...p }: any) => ({
+            ...p,
+            pick_deadline: p.picker_designated_at && (p.picker_type === 'WINNER' || p.picker_type === 'RUNNER_UP')
+                ? computePickDeadline(p.picker_designated_at, windowMinForPicker(p.picker_type, {
+                    winnerWindowMin: winner_pick_window_min, runnerUpWindowMin: runnerup_pick_window_min,
+                })).toISOString()
+                : null,
+        }));
 
         // Named queued games picked by this user.
         //
@@ -1089,7 +1097,7 @@ router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
         // top; days are resolved only for held rows (see getPlayerQueue).
         const queuedRows = await db.all(`
             SELECT g.id, g.name as game_name, g.tournament_id, t.name as tournament_name,
-                   g.queue_order, g.queue_held_at
+                   g.queue_order, g.queue_held_at, g.global_game_id, g.picked_vps_table_id
             FROM games g
             JOIN tournaments t ON g.tournament_id = t.id
             WHERE t.game_room_id = ? AND g.status = 'QUEUED'
@@ -1100,7 +1108,7 @@ router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
             ...row,
             held: !!row.queue_held_at,
             daysUntilAvailable: row.queue_held_at
-                ? await cooldownDaysRemaining(row.tournament_id, row.game_name, { minDays: 1 })
+                ? await cooldownDaysRemaining(row.tournament_id, row.game_name, { minDays: 1, globalGameId: row.global_game_id })
                 : null,
         })));
 
@@ -1176,7 +1184,7 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
         const db = await getDatabase();
         const roomId = req.params.roomId as string;
         const discordId = req.user!.discordId!;
-        const { tournamentId, gameName } = validationResult.data;
+        const { tournamentId, gameName, globalGameId, vpsTableId } = validationResult.data;
 
         // Steps 1-6 — tournament resolution + is_active, the pick-award gate,
         // catalogue lookup, mode match, platform rules, cooldown and the
@@ -1191,10 +1199,15 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
         const pollRefusal = await pollPickedRefusal(tournamentId);
         if (pollRefusal) return res.status(409).json({ error: pollRefusal, code: 'POLL_PICKED' });
 
-        const eligibility = await checkPickQueueEligibility({ roomId, tournamentId, gameName, forUserId: discordId });
+        // A51.2: `globalGameId` / `vpsTableId` name the exact catalogue game
+        // and table; checked in the same pipeline, stored on the room game.
+        const eligibility = await checkPickQueueEligibility({
+            roomId, tournamentId, gameName, forUserId: discordId, globalGameId, vpsTableId,
+        });
         if (!eligibility.ok) return res.status(eligibility.status).json({ error: eligibility.message });
 
         const { tournament, styleId, gameName: resolvedName } = eligibility;
+        const chosen = { globalGameId: eligibility.globalGameId, vpsTableId: eligibility.vpsTableId };
         const engine = TournamentEngine.getInstance();
 
         // 6a. Sprint 6.5: a successful pick action establishes room membership.
@@ -1256,7 +1269,7 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
                     actor: `player:${discordId}`,
                     source: 'web_pick',
                     queueOwner: discordId,
-                });
+                }, { chosen });
 
                 // Build, link, then reorder this room's lineup; never throws.
                 if (credsForPick) {
@@ -1285,7 +1298,7 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
                 }).catch(err => logWarn('Failed to announce web pick activation:', err));
 
                 logInfo(`Web pick (activated): ${req.user!.username} picked ${resolvedName} for ${tournament.name}`);
-                return res.json({ status: 'activated', gameName: resolvedName, tournamentName: tournament.name });
+                return res.json({ status: 'activated', gameName: resolvedName, tournamentName: tournament.name, ...chosen });
             } else {
                 // All slots full — repurpose the placeholder into the chosen
                 // game (queue_order stays NULL, so it activates first at the
@@ -1294,21 +1307,22 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
                 // stays inside TimeoutManager's sweep — reminders kept firing
                 // and expiry would overwrite the chosen game (2026-08-27).
                 await db.run(
-                    `UPDATE games SET name = ?, style_id = ?, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0 WHERE id = ?`,
-                    resolvedName, styleId || null, pendingPick.id
+                    `UPDATE games SET name = ?, style_id = ?, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0,
+                            picked_vps_table_id = ? WHERE id = ?`,
+                    resolvedName, styleId || null, chosen.vpsTableId, pendingPick.id
                 );
                 const { rememberCatalogueEntry } = await import('../../services/CatalogueEntryResolver.js');
-                await rememberCatalogueEntry(pendingPick.id);
+                await rememberCatalogueEntry(pendingPick.id, chosen);
 
                 logInfo(`Web pick (queued, slots full): ${req.user!.username} picked ${resolvedName} for ${tournament.name}`);
-                return res.json({ status: 'queued', gameName: resolvedName, tournamentName: tournament.name });
+                return res.json({ status: 'queued', gameName: resolvedName, tournamentName: tournament.name, ...chosen });
             }
         } else {
             // No pending pick — queue the game for next time
-            await engine.queueGame(tournamentId, resolvedName, styleId, undefined, discordId);
+            await engine.queueGame(tournamentId, resolvedName, styleId, undefined, discordId, chosen);
 
             logInfo(`Web pick (queued): ${req.user!.username} queued ${resolvedName} for ${tournament.name}`);
-            return res.json({ status: 'queued', gameName: resolvedName, tournamentName: tournament.name });
+            return res.json({ status: 'queued', gameName: resolvedName, tournamentName: tournament.name, ...chosen });
         }
     } catch (error) {
         logError('API Error (POST rooms/:roomId/pick-game):', error);
@@ -1882,9 +1896,9 @@ router.post('/:roomId/admin/tournaments/:tournamentId/queue', requireAuth, requi
 
         const roomId = req.params.roomId as string;
         const tournamentId = req.params.tournamentId as string;
-        const { forUserId, gameName } = validationResult.data;
+        const { forUserId, gameName, globalGameId, vpsTableId } = validationResult.data;
 
-        const result = await queueGameOnBehalf({ roomId, tournamentId, gameName, forUserId });
+        const result = await queueGameOnBehalf({ roomId, tournamentId, gameName, forUserId, globalGameId, vpsTableId });
         if (!result.ok) return res.status(result.status).json({ error: result.message, code: result.reason });
 
         await AuditService.log({

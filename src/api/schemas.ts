@@ -668,9 +668,20 @@ export const GlobalScoreSubmissionSchema = z.object({
     ...scoreProvenanceFields,
 });
 
+/**
+ * A51.2 (v2.307.0): optional catalogue id and VPS table. `globalGameId` is
+ * authoritative over `gameName` when both are sent; a name-only body (old
+ * clients) behaves exactly as before. `vpsTableId: null` = "any of its tables".
+ */
+const pickedCatalogueFields = {
+    globalGameId: z.string().min(1).max(100).optional(),
+    vpsTableId: z.string().min(1).max(100).nullable().optional(),
+};
+
 export const PickGameSchema = z.object({
     tournamentId: z.string().min(1),
     gameName: z.string().min(1).max(200),
+    ...pickedCatalogueFields,
 });
 
 /**
@@ -704,6 +715,7 @@ export const AdminSetPickDispositionSchema = SetPickDispositionSchema.extend({
 export const AdminQueueOnBehalfSchema = z.object({
     forUserId: z.string().min(1),
     gameName: z.string().min(1).max(200),
+    ...pickedCatalogueFields,
 });
 
 /**
