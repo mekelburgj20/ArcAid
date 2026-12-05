@@ -2510,6 +2510,41 @@ router.get('/:roomId/stats/game/:name/players', async (req, res) => {
     }
 });
 
+// B40.1 (v2.310.0) — the room's score ladder for a game, per engine (median,
+// top 25 %, top 10 %, record over each player's best). Same "not counted" rule
+// as the routes above.
+router.get('/:roomId/stats/game/:name/ladder', async (req, res) => {
+    try {
+        const { StatsService } = await import('../../services/StatsService.js');
+        const { EventResultService } = await import('../../services/EventResultService.js');
+        const gameName = decodeURIComponent(req.params.name as string);
+        const roomId = req.params.roomId as string;
+        const prevented = await EventResultService.preventedHistoryIds(roomId, gameName);
+        res.json(await StatsService.getGameScoreLadder(gameName, roomId, prevented));
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/stats/game/:name/ladder):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// B40.1 (v2.310.0) — the signed-in player's own numbers on this game in this
+// room, found by their account id (no typed name). `{ stats: null }` when they
+// have no counted score here.
+router.get('/:roomId/stats/game/:name/me', requireDiscordUser, async (req, res) => {
+    try {
+        const { StatsService } = await import('../../services/StatsService.js');
+        const { EventResultService } = await import('../../services/EventResultService.js');
+        const gameName = decodeURIComponent(req.params.name as string);
+        const roomId = req.params.roomId as string;
+        const prevented = await EventResultService.preventedHistoryIds(roomId, gameName);
+        const stats = await StatsService.getViewerGameStats(gameName, roomId, req.user!.discordId!, prevented);
+        res.json({ stats });
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/stats/game/:name/me):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 // Per-game player stats
 router.get('/:roomId/stats/game/:name/player/:identifier', async (req, res) => {
     try {
@@ -3137,15 +3172,19 @@ router.get('/:roomId/community-scores/:gameName', async (req, res) => {
     }
 });
 
-// Lightweight top-N leaders for a game (used by Freeplay contextual leaders)
+// Lightweight top-N leaders for a game (Freeplay contextual leaders). B39
+// (v2.310.0): read from `score_history`, the union of every score source, like
+// the game page's Top Players; `community_scores` holds web-typed scores only.
 router.get('/:roomId/community-scores/:gameName/leaders', async (req, res) => {
     try {
-        const { CommunityScoreService } = await import('../../services/CommunityScoreService.js');
+        const { StatsService } = await import('../../services/StatsService.js');
+        const { EventResultService } = await import('../../services/EventResultService.js');
         const gameName = decodeURIComponent(req.params.gameName as string);
         const roomId = req.params.roomId as string;
         const limit = Math.min(parseInt(req.query.limit as string) || 5, 20);
-        const leaderboard = await CommunityScoreService.getGameLeaderboard(roomId, gameName);
-        res.json(leaderboard.slice(0, limit));
+        const prevented = await EventResultService.preventedHistoryIds(roomId, gameName);
+        const leaders = await StatsService.getGamePlayerRankings(gameName, roomId, prevented);
+        res.json(leaders.slice(0, limit));
     } catch (error) {
         logError('API Error (GET rooms/:roomId/community-scores/:gameName/leaders):', error);
         res.status(500).json({ error: 'Internal Server Error' });

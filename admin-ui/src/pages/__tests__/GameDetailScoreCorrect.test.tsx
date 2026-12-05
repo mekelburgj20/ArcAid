@@ -165,7 +165,7 @@ describe('GameDetail — leaderboard-row score correction', () => {
     signInAs('disc-someone-else');
     stubFetch({ gameStatus: 'ACTIVE' });
     renderPage();
-    await screen.findByText('66,661,589,860');
+    await screen.findAllByText('66,661,589,860');
     expect(screen.queryByRole('button', { name: correctLabel })).not.toBeInTheDocument();
   });
 
@@ -173,7 +173,7 @@ describe('GameDetail — leaderboard-row score correction', () => {
     renderPage();
     // Anchor on the score, which renders as a plain span — the player name is
     // a <Link> and does not resolve by text here.
-    await screen.findByText('66,661,589,860');
+    await screen.findAllByText('66,661,589,860');
     expect(screen.queryByRole('button', { name: correctLabel })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Delete this score/ })).not.toBeInTheDocument();
   });
@@ -194,13 +194,15 @@ describe('GameDetail — leaderboard-row score correction', () => {
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: correctLabel }));
 
+    // G23c: the correction is the Arcaid dialog. Type into the real one, not the
+    // stand-in it replaces (B39: the page now opens on the board at once, so the
+    // pencil is pressed before the dialog's chunk has arrived).
+    await waitForRealDialog();
     const input = await screen.findByLabelText('Corrected score') as HTMLInputElement;
     fireEvent.change(input, { target: { value: '6666158980' } });
     expect(input.value).toBe('6,666,158,980');
     await screen.findByText('6.66 billion');
 
-    // G23c: the correction is the Arcaid dialog; click Save on the real one, not a stand-in it replaced.
-    await waitForRealDialog();
     fireEvent.click(screen.getByRole('button', { name: 'Save correction' }));
 
     await waitFor(() => {

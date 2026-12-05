@@ -84,7 +84,7 @@ describe('GameDetail when its stats read fails for now', () => {
     renderPage();
     await settle();
     expect(screen.getByTestId('game-load-failed')).toHaveTextContent("Couldn't load the leaderboard");
-    expect(screen.queryByText('Times Featured')).not.toBeInTheDocument();
+    expect(screen.queryByText('Tournament runs')).not.toBeInTheDocument();
   });
 
   it('asks again by itself and shows the stat cards and the Leaderboard tab', async () => {
@@ -99,7 +99,7 @@ describe('GameDetail when its stats read fails for now', () => {
     statsStatus = 200;
     await advance(2_000);
     expect(screen.queryByTestId('game-load-failed')).not.toBeInTheDocument();
-    expect(screen.getByText('Times Featured')).toBeInTheDocument();
+    expect(screen.getByText('Tournament runs')).toBeInTheDocument();
     expect(screen.getByText('9,999')).toBeInTheDocument();
     expect(screen.getAllByText('4,200').length).toBeGreaterThan(0);
   });
@@ -112,7 +112,7 @@ describe('GameDetail when its stats read fails for now', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try now' }));
     await settle();
     expect(screen.queryByTestId('game-load-failed')).not.toBeInTheDocument();
-    expect(screen.getByText('Times Featured')).toBeInTheDocument();
+    expect(screen.getByText('Tournament runs')).toBeInTheDocument();
   });
 
   // The board rows come from the room's board list, a separate read: it used
