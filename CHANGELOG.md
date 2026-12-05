@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.305.1] - 2026-12-04 - A burst of scores from one player posts once
+
+### Fixed
+- **A cabinet that sent several games at once posted one Discord top-score message per personal best** (E27). On 2026-12-04 actingsmith's five Spider-Man (Vault Edition) games reached Mox's Game Room together; each beat the one before it, so the room's score channel got five "(Rank: 5)" messages, 3,375,770 up to 56,506,040. Each score was ranked correctly as it landed (E25), and each was the player's best at that moment, so each posted.
+- **Now a player's top-score post waits 20 seconds from their first score.** A better score from the same player on the same table in that time replaces it, so a burst posts once, with the best score. If an earlier score in the burst took #1 from another player and the final score is still #1, the post keeps "took #1 from" that player. Different players in one burst still get one post each, spaced 20 seconds apart on the same table as before. Every top-score post now appears about 20 seconds after the score.
+
 ## [2.305.0] - 2026-12-04 - Two VPS games with the same name, maker and year stay two games
 
 ### Fixed

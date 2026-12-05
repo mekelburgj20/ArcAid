@@ -271,6 +271,103 @@ describe('DiscordScorePostService.onScoreRanked', () => {
     });
 });
 
+describe('E27: one post per player per burst', () => {
+    const contents = () => post.mock.calls.map(c => c[1].body.content as string);
+
+    async function withHold(fn: () => Promise<void>) {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+        try {
+            _resetScorePostStateForTests(20_000, 20_000);
+            await setSetting('DISCORD_SCORE_POSTS_ENABLED', 'true');
+            await fn();
+        } finally {
+            vi.useRealTimers();
+        }
+    }
+
+    it('five personal bests landing together post once, with the best', () => withHold(async () => {
+        // Mox 2026-12-04: a cabinet backlog, each game beating the one before.
+        for (const score of [3375770, 13875370, 14308790, 14516170, 56506040]) {
+            await DiscordScorePostService.onScoreRanked(base({ displayName: 'actingsmith', playerKey: 'u-acting', score, rank: 5 }));
+        }
+        expect(post).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(20_000);
+        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        expect(contents()[0]).toContain('**actingsmith** just scored **56,506,040** on **Pizza Time**! (Rank: 5)');
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(post).toHaveBeenCalledTimes(1);
+    }));
+
+    it('arriving out of order still posts the higher score', () => withHold(async () => {
+        await DiscordScorePostService.onScoreRanked(base({ playerKey: 'u-1', score: 9000, rank: 2 }));
+        await DiscordScorePostService.onScoreRanked(base({ playerKey: 'u-1', score: 5000, rank: 3 }));
+        await vi.advanceTimersByTimeAsync(20_000);
+        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        expect(contents()[0]).toContain('**9,000**');
+        expect(contents()[0]).toContain('(Rank: 2)');
+    }));
+
+    it('keeps the "took #1 from" of an earlier score in the burst', () => withHold(async () => {
+        await DiscordScorePostService.onScoreRanked(base({ playerKey: 'u-1', score: 5000, rank: 1, isNewRoomTop: true, previousTopName: 'Mox' }));
+        await DiscordScorePostService.onScoreRanked(base({ playerKey: 'u-1', score: 8000, rank: 1, isNewRoomTop: true }));
+        await vi.advanceTimersByTimeAsync(20_000);
+        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        expect(contents()[0]).toContain('**8,000** on **Pizza Time**! (Rank: 1) — took #1 from **Mox**');
+    }));
+
+    it('two players in one burst post once each', () => withHold(async () => {
+        await DiscordScorePostService.onScoreRanked(base({ displayName: 'Scorpio', playerKey: 'u-1', score: 1000 }));
+        await DiscordScorePostService.onScoreRanked(base({ displayName: 'Mox', playerKey: 'u-2', score: 2000 }));
+        await DiscordScorePostService.onScoreRanked(base({ displayName: 'Scorpio', playerKey: 'u-1', score: 3000 }));
+        await vi.advanceTimersByTimeAsync(20_000);
+        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        // The second post waits out the per-game spacing.
+        await vi.advanceTimersByTimeAsync(20_000);
+        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+        const all = contents().join('\n');
+        expect(all).toContain('**Scorpio** just scored **3,000**');
+        expect(all).toContain('**Mox** just scored **2,000**');
+        expect(all).not.toContain('**1,000**');
+    }));
+
+    it('a best after the hold has passed posts on its own', () => withHold(async () => {
+        await DiscordScorePostService.onScoreRanked(base({ playerKey: 'u-1', score: 1000 }));
+        await vi.advanceTimersByTimeAsync(20_000);
+        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        await DiscordScorePostService.onScoreRanked(base({ playerKey: 'u-1', score: 2000 }));
+        await vi.advanceTimersByTimeAsync(20_000);
+        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+        expect(contents()[1]).toContain('**2,000**');
+    }));
+
+    it('through the hook: a backlog from one cabinet posts once', () => withHold(async () => {
+        const db = await getDatabase();
+        for (const [name, score] of [['Mox', 900000000], ['Bosstull', 800000000]] as const) {
+            await db.run(
+                `INSERT INTO score_history (game_name, game_room_id, iscored_username, score, source) VALUES ('Pizza Time', ?, ?, ?, 'community')`,
+                roomId, name, score,
+            );
+        }
+        // Every row lands first (the cabinet sent them together), then the hook runs per row.
+        const ids: Array<[number, number]> = [];
+        for (const score of [3375770, 2000000, 13875370, 56506040]) {
+            const row = await db.run(
+                `INSERT INTO score_history (game_name, game_room_id, iscored_username, score, source) VALUES ('Pizza Time', ?, 'actingsmith', ?, 'vpx')`,
+                roomId, score,
+            );
+            ids.push([row.lastID as number, score]);
+        }
+        for (const [historyId, score] of ids) {
+            await LobbyFeedGenerator.onScoreSubmitted({ gameRoomId: roomId, gameName: 'Pizza Time', username: 'actingsmith', score, source: 'vpx', historyId });
+        }
+        await drainBackgroundTasks();
+        expect(post).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(20_000);
+        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        expect(contents()[0]).toContain('**actingsmith** just scored **56,506,040** on **Pizza Time**! (Rank: 3)');
+    }));
+});
+
 describe('via LobbyFeedGenerator.onScoreSubmitted (the one hook)', () => {
     async function community(name: string, score: number) {
         const db = await getDatabase();
