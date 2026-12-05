@@ -343,6 +343,20 @@ export class GameNameReconcileService {
                 affectedGameIds.push(g.id);
             }
 
+            // C23.4.4: the renamed scores are the target game's now. Record each
+            // score's old catalogue id under its own table name (the score rows
+            // below keep their plain old name), so Undo restores both.
+            await db.run(
+                `INSERT INTO game_name_reconcile_rows (reconcile_id, table_name, row_key, old_value)
+                 SELECT ?, 'score_history_catalogue', CAST(id AS TEXT), global_game_id FROM score_history
+                  WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) AND global_game_id IS NOT ?`,
+                id, roomId, from, to.id,
+            );
+            await db.run(
+                `UPDATE score_history SET global_game_id = ? WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?)`,
+                to.id, roomId, from,
+            );
+
             // Set-based for the big tables: record every old value, then rename.
             for (const table of ['score_history', 'community_scores', 'game_comments'] as const) {
                 await db.run(
@@ -445,6 +459,16 @@ export class GameNameReconcileService {
                     reconcileId, reconcileId,
                 );
             }
+            await db.run(
+                `UPDATE score_history SET global_game_id = (
+                    SELECT r.old_value FROM game_name_reconcile_rows r
+                     WHERE r.reconcile_id = ? AND r.table_name = 'score_history_catalogue' AND r.row_key = CAST(score_history.id AS TEXT)
+                       -- a catalogue game merged away or deleted since: NULL, never a dead id
+                       AND r.old_value IN (SELECT id FROM global_games))
+                  WHERE CAST(id AS TEXT) IN (
+                    SELECT row_key FROM game_name_reconcile_rows WHERE reconcile_id = ? AND table_name = 'score_history_catalogue')`,
+                reconcileId, reconcileId,
+            );
             for (const r of rows) {
                 if (r.table_name === 'games') {
                     const old = JSON.parse(r.old_value ?? '{}') as { name?: string; global_game_id?: string | null };
@@ -485,14 +509,16 @@ export class GameNameReconcileService {
         }
 
         await this.afterChange(affectedGameIds);
-        logInfo(`Game name reconcile ${reconcileId} undone (${rows.length} row(s))`);
+        // The catalogue-id rows ride along with their score rows; count each score once.
+        const restored = rows.filter(r => r.table_name !== 'score_history_catalogue').length;
+        logInfo(`Game name reconcile ${reconcileId} undone (${restored} row(s))`);
         void ActivityLogService.record({
             roomId: rec.game_room_id, category: 'admin', eventType: 'game_name_reconcile_undone', actorUserId,
             gameName: rec.from_name,
             summary: `Undid the merge of "${rec.from_name}" into "${rec.to_name}"`,
-            details: { reconcileId, rows: rows.length },
+            details: { reconcileId, rows: restored },
         });
-        return { restored: rows.length, affectedGameIds };
+        return { restored, affectedGameIds };
     }
 
     /** Recent merges, newest first, with their room. */

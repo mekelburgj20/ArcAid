@@ -4135,6 +4135,15 @@ async function doInitDatabase(): Promise<Database> {
                 await db.exec(`ALTER TABLE games ADD COLUMN picked_vps_table_id TEXT`);
             }
         } },
+        // C23.4.4 (v2.309.2): every score records its catalogue game, so stats
+        // across rooms match by id, never by name (owner 2026-12-04).
+        { name: '246_score_catalogue_id', handler: async (db) => {
+            const { addScoreCatalogueId } = await import('./migrations/scoreCatalogueId.js');
+            const r = await addScoreCatalogueId(db);
+            const via = Object.entries(r.byVia).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
+            console.log(`[migration] 246: score catalogue ids: ${r.byGame} from their game's link, ${r.byChain} by the chain (${via}); ` +
+                `${r.tiedRows} rows of a tied name and ${r.noRowRows} with no catalogue row left NULL.`);
+        } },
     ];
 
     for (const migration of migrations) {

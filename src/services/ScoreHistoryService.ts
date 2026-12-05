@@ -3,7 +3,7 @@ import { normalizeSubmitterUserId } from './SubmissionContextService.js';
 import { RoomMembershipService } from './RoomMembershipService.js';
 import { UNKNOWN } from '../utils/scoreProvenance.js';
 import { deleteScorePhotoFiles } from '../utils/scorePhotoCleanup.js';
-import { logInfo, logDebug } from '../utils/logger.js';
+import { logInfo, logDebug, logWarn } from '../utils/logger.js';
 import { AutoScoreSuppressionService, isAutoScoreSource } from './AutoScoreSuppressionService.js';
 import { isMachineReportedScore, isSelfCorrectionLocked, ScoreNotEditableError } from '../utils/scoreCorrectionPolicy.js';
 import { ActivityLogService, fmtScore } from './ActivityLogService.js';
@@ -203,6 +203,14 @@ export class ScoreHistoryService {
          * were ingested before this parameter existed.
          */
         createdAt?: string;
+        /**
+         * C23.4.4 (v2.309.2): the catalogue game this score was played on, when
+         * the caller already knows it. Left undefined, `log` resolves it through
+         * `catalogueLinkFor` (the room game's link, the tournament's rules, the
+         * room's game list, the one row of that name), the chain the Global
+         * fan-out uses. A tie or an unknown name stores NULL, never a guess.
+         */
+        globalGameId?: string | null;
     }): Promise<number | null> {
         const db = await getDatabase();
 
@@ -254,6 +262,21 @@ export class ScoreHistoryService {
         const submittedByAnonymousName =
             params.anonymousName ?? (submittedByUserId ? null : params.username);
 
+        let globalGameId = params.globalGameId ?? null;
+        if (params.globalGameId === undefined && params.gameName) {
+            try {
+                const { catalogueLinkFor } = await import('./CatalogueEntryResolver.js');
+                const link = await catalogueLinkFor({
+                    name: params.gameName, gameId: params.gameId ?? null,
+                    tournamentId: submittedTournamentId, roomId: params.gameRoomId,
+                });
+                globalGameId = link && link !== 'tie' ? link.id : null;
+            } catch (err) {
+                // Never lose a score over its catalogue id; the row stays NULL.
+                logWarn(`score_history: catalogue game for "${params.gameName}" not resolved: ${err}`);
+            }
+        }
+
         // `created_at` is named in the column list ONLY when the caller
         // supplied one — otherwise the column is left off entirely so the
         // table's `CURRENT_TIMESTAMP` default applies, exactly as before.
@@ -263,15 +286,15 @@ export class ScoreHistoryService {
                 game_name, game_room_id, game_id, iscored_username, discord_user_id, score, photo_url, source,
                 submitted_from_room_id, submitted_during_tournament_id, submitted_by_user_id,
                 submitted_by_anonymous_name, merged_from_anonymous_identity_id, platform,
-                engine, device${withCreatedAt ? ', created_at' : ''}
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?${withCreatedAt ? ', ?' : ''})`,
+                engine, device, global_game_id${withCreatedAt ? ', created_at' : ''}
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?${withCreatedAt ? ', ?' : ''})`,
             ...[
                 params.gameName, params.gameRoomId, params.gameId || null,
                 params.username, params.discordUserId || 'SYSTEM',
                 params.score, params.photoUrl || null, params.source,
                 params.gameRoomId, submittedTournamentId, submittedByUserId, submittedByAnonymousName,
                 params.platform ?? null,
-                params.engine || UNKNOWN, params.device || UNKNOWN,
+                params.engine || UNKNOWN, params.device || UNKNOWN, globalGameId,
                 ...(withCreatedAt ? [params.createdAt] : []),
             ],
         );

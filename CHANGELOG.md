@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.309.2] - 2026-12-05 - Every score records which catalogue game it was played on
+
+### Added
+- **Every score now records its catalogue game** (C23.4.4, ADR 0053, migration 246), so statistics that span rooms, such as the coming "My rooms" view on a game's Stats tab, can match a game by its catalogue id instead of its name (owner 2026-12-04). A score knew only its name and its room game, and a deleted room game left it with the name alone; two catalogue games sharing a name ("Space Shuttle", Williams 1984 and Taito do Brasil 1985) could not be told apart.
+  - New scores take the same catalogue game their room game links to (the chain the Global Scoreboard copy already uses: the game's link, the tournament's rules, the room's game list, the only catalogue game with that name). A name two catalogue games share, with nothing to tell them apart, records none rather than a guess.
+  - Existing scores were filled the same way at startup; the server log says how many were filled and how many were left blank.
+  - A catalogue merge moves the scores to the surviving game, a catalogue delete clears it, and a Game Names merge points the renamed scores at the target game (its Undo puts the old value back).
+
 ## [2.309.1] - 2026-12-05 - AtGames event rounds find their game by its catalogue link
 
 ### Fixed
