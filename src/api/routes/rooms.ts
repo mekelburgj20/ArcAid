@@ -1306,6 +1306,7 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
                     pickerId: discordId,
                     pickerLabel: req.user!.username,
                     wonGameId: pendingPick.won_game_id ?? null,
+                    gameId: activated.id,
                 }).catch(err => logWarn('Failed to announce web pick activation:', err));
 
                 logInfo(`Web pick (activated): ${req.user!.username} picked ${resolvedName} for ${tournament.name}`);
@@ -6372,7 +6373,7 @@ router.post('/:roomId/tournaments/:id/activate-game', requireAuth, requireRoomAc
             // resolveAnnouncementChannelId, which also honours DISCORD_ENABLED
             // and the per-tournament 'none' sentinel that the hand-rolled
             // lookup this replaced had bypassed.
-            engine.announceGameActivated({ tournamentId, gameName }).catch(err =>
+            engine.announceGameActivated({ tournamentId, gameName, gameId: game.id }).catch(err =>
                 logWarn('Failed to send activation announcement:', err)
             );
 

@@ -23,6 +23,7 @@ import { queueSourceForPlace } from './TournamentEngine.js';
 import { rankAutoPick } from '../utils/autoPickRanking.js';
 import { AutoPickSignalService } from '../services/AutoPickSignalService.js';
 import { DiscordScorePostService } from '../services/DiscordScorePostService.js';
+import { PlayTableService } from '../services/PlayTableService.js';
 
 export class TimeoutManager {
     private static instance: TimeoutManager;
@@ -632,9 +633,9 @@ export class TimeoutManager {
             const color = getTournamentColor(info.type);
             const embed = new EmbedBuilder()
                 .setTitle(`Now Active: ${queuedRow.name}`)
-                .setDescription(reason
+                .setDescription(await PlayTableService.withPlayLine(reason
                     ? `${reason} **${queuedRow.name}** is now active for **${tournament?.name ?? 'the tournament'}**.`
-                    : `**${queuedRow.name}** was already queued and is now active for **${tournament?.name ?? 'the tournament'}**.`)
+                    : `**${queuedRow.name}** was already queued and is now active for **${tournament?.name ?? 'the tournament'}**.`, slot.id))
                 .setColor(color)
                 .setFooter({ text: tournament?.name ?? '' })
                 .setTimestamp();
@@ -930,9 +931,9 @@ export class TimeoutManager {
                 const color = getTournamentColor(tournament.type);
                 const embed = new EmbedBuilder()
                     .setTitle(`Now Active: ${pick.name}`)
-                    .setDescription(queueCredit
+                    .setDescription(await PlayTableService.withPlayLine(queueCredit
                         ? `All pickers timed out! **${pick.name}** has been auto-selected for **${tournament.name}** from the queues of ${queueCredit}.`
-                        : `All pickers timed out! **${pick.name}** has been auto-selected and activated for **${tournament.name}**.`)
+                        : `All pickers timed out! **${pick.name}** has been auto-selected and activated for **${tournament.name}**.`, game.id))
                     .setColor(color)
                     .setFooter({ text: tournament.name })
                     .setTimestamp();

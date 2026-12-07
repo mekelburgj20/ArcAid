@@ -17,6 +17,7 @@ import TournamentChipLink from './TournamentChipLink';
 import CardEventLink from './CardEventLink';
 import { cardTimerText } from './cardTimer';
 import CardAttemptStart from './CardAttemptStart';
+import CardPlayTable from './CardPlayTable';
 import CardAtGamesJoin from './CardAtGamesJoin';
 import CardAttemptsLeft from './CardAttemptsLeft';
 
@@ -326,6 +327,8 @@ export default function MinimalCard({
       </div>
 
       {/* W56 — Start attempts, directly above the footer (the card's action strip). */}
+      {/* A51.5 — the table the pick chose, above the action strips. */}
+      <CardPlayTable lb={lb} className="px-5" />
       <CardAttemptStart lb={lb} className="px-5" />
       <CardAtGamesJoin lb={lb} className="px-5" />
 

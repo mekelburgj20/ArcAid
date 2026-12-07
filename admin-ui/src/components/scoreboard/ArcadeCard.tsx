@@ -19,6 +19,7 @@ import TournamentChipLink from './TournamentChipLink';
 import CardEventLink from './CardEventLink';
 import { cardTimerText } from './cardTimer';
 import CardAttemptStart from './CardAttemptStart';
+import CardPlayTable from './CardPlayTable';
 import CardAtGamesJoin from './CardAtGamesJoin';
 import CardAttemptsLeft from './CardAttemptsLeft';
 
@@ -534,6 +535,8 @@ export default function ArcadeCard({
                action strip); the pair shares the footer's `mt-auto` so the
                control stays glued to it instead of floating mid-card. */}
         <div className="relative z-[2] mt-auto">
+        {/* A51.5 — the table the pick chose, above the action strips. */}
+        <CardPlayTable lb={lb} style={{ borderTopColor: 'var(--sb-card-footer-border)' }} />
         <CardAttemptStart lb={lb} style={{ borderTopColor: 'var(--sb-card-footer-border)' }} />
         <CardAtGamesJoin lb={lb} style={{ borderTopColor: 'var(--sb-card-footer-border)' }} />
         <div

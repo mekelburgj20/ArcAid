@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.311.0] - 2026-12-07 - The scoreboard card and the "Now Active" post name the table the picker chose
+
+### Added
+- **A card says which table to play** (A51.5). When the pick chose one of a game's VPS tables (the Picks page chooser, 2.309.0), its card on the room scoreboard shows "Play: <authors> v<version>" with a link to the table's download page, in every card style, just above the Start attempts strip. It is a suggestion, never a rule (owner 2026-12-04): any table's score still counts. A pick that said "Any of these is fine", a finished card, and a table VPS no longer lists show nothing. The board's cards carry it as `playTable` (`{vpsTableId, label, downloadUrl, downloadHost}`), read for the whole board in one query.
+- **Every "Now Active" Discord post adds the same line**: `Play: **<authors> v<version>** · [Download (<host>)](<link>)`. That covers web, Discord and admin activations, the queue at a rotation, the extra-slot fill, both auto-picks and a pick-window timeout that promotes a queued pick, and a public `/pick-game` reply too, since it can stand in for the announcement. The words are built once (`PlayTableService`), so the card and the post agree; `announceGameActivated` takes an optional `gameId` (otherwise the tournament's ACTIVE row of that name).
+
 ## [2.310.0] - 2026-12-05 - A game's page opens on its leaderboard and has a Stats tab
 
 ### Changed

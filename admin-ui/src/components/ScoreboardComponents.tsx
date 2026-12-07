@@ -124,6 +124,12 @@ export interface GameLeaderboard {
   /** v2.236.0 (B23) — when a COMPLETED card's run ended (ISO); null while live. */
   endedAt?: string | null;
   /**
+   * A51.5 — the VPS table this run's pick chose (open cards only): `label` is
+   * "<authors> v<version>", built by the server so the card and the Discord
+   * post agree. Null/absent when the pick named no table.
+   */
+  playTable?: { vpsTableId: string; label: string; downloadUrl: string | null; downloadHost: string | null } | null;
+  /**
    * v2.190.0 (W22) — event rounds only. Under 'prevent' the round's flagged
    * scores are left out of `rankings` and listed here (shown, never ranked).
    */

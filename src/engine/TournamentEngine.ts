@@ -36,6 +36,7 @@ import { RotationAuditService, type RotationSource } from '../services/RotationA
 import { rankAutoPick } from '../utils/autoPickRanking.js';
 import { AutoPickSignalService } from '../services/AutoPickSignalService.js';
 import { DiscordScorePostService } from '../services/DiscordScorePostService.js';
+import { PlayTableService } from '../services/PlayTableService.js';
 
 /**
  * Who/what asked for an activation, threaded from every `activateGame` caller
@@ -368,6 +369,11 @@ export class TournamentEngine {
         wonGameId?: string | null;
         /** Don't post if the resolved announcement channel is this one. */
         skipChannelId?: string | null;
+        /**
+         * A51.5: the activated games row, for its chosen table's "Play:" line.
+         * Absent: the tournament's ACTIVE row of that name (one per name, `findActiveTwin`).
+         */
+        gameId?: string | null;
     }): Promise<void> {
         const db = await getDatabase();
         const tournament = await db.get(
@@ -397,6 +403,11 @@ export class TournamentEngine {
             if (wonGame?.name) desc += ` after winning **${wonGame.name}**`;
         }
         desc += '. Get your scores in!';
+        const gameId = opts.gameId ?? (await db.get<{ id: string }>(
+            `SELECT id FROM games WHERE tournament_id = ? AND name = ? AND status = 'ACTIVE' ORDER BY start_date DESC LIMIT 1`,
+            opts.tournamentId, opts.gameName,
+        ).catch(() => undefined))?.id;
+        desc = await PlayTableService.withPlayLine(desc, gameId);
 
         const embed = new EmbedBuilder()
             .setTitle(`Now Active: ${opts.gameName}`)
@@ -1436,7 +1447,7 @@ export class TournamentEngine {
                     const color = getTournamentColor(tournamentRow.type);
                     const embed = new EmbedBuilder()
                         .setTitle(`Now Active: ${queuedRow.name}`)
-                        .setDescription(`New ${term.game} slot opened for **${tournamentRow.name}**!`)
+                        .setDescription(await PlayTableService.withPlayLine(`New ${term.game} slot opened for **${tournamentRow.name}**!`, queuedRow.id))
                         .setColor(color)
                         .setFooter({ text: tournamentRow.name })
                         .setTimestamp();
@@ -2182,6 +2193,9 @@ export class TournamentEngine {
                 } else {
                     embed.setDescription(activatedClause);
                 }
+                // A51.5: the table the queued pick chose.
+                const playLine = await PlayTableService.discordLineForGame(queuedRow.id);
+                if (playLine) embed.setDescription(`${embed.data.description ?? ''}\n\n${playLine}`);
                 embed.setFooter({ text: tournamentRow.name });
                 const sent = await sendChannelEmbed(channelId, embed, { pingUserIds });
                 await DiscordScorePostService.rememberActivationThread(sent, tournamentRow.id, queuedRow.name);
@@ -2868,9 +2882,9 @@ export class TournamentEngine {
             const color = getTournamentColor(tournamentRow.type);
             const embed = new EmbedBuilder()
                 .setTitle(`Now Active: ${pick.name}`)
-                .setDescription(queueCredit
+                .setDescription(await PlayTableService.withPlayLine(queueCredit
                     ? `**${pick.name}** has been auto-selected for **${tournamentRow.name}** from the queues of ${queueCredit}.`
-                    : `**${pick.name}** has been auto-selected and activated for **${tournamentRow.name}**.`)
+                    : `**${pick.name}** has been auto-selected and activated for **${tournamentRow.name}**.`, gameId))
                 .setColor(color)
                 .setFooter({ text: tournamentRow.name })
                 .setTimestamp();
