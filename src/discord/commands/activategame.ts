@@ -164,13 +164,14 @@ export const activategame: Command = {
             }
 
             // Activate in DB without completing existing active games
+            let activatedGameId: string | undefined;
             await db.exec('BEGIN TRANSACTION');
             try {
                 // A47: a queued copy of this table goes live instead of staying behind.
-                await engine.activateGame(tournament.id, gameName, styleId, iscoredId, false, {
+                activatedGameId = (await engine.activateGame(tournament.id, gameName, styleId, iscoredId, false, {
                     actor: `admin:${interaction.user.id}`,
                     source: 'admin_manual',
-                }, { promoteQueued: true });
+                }, { promoteQueued: true })).id;
                 await db.exec('COMMIT');
             } catch (dbError) {
                 await db.exec('ROLLBACK');
@@ -195,6 +196,8 @@ export const activategame: Command = {
                 tournamentId: tournament.id,
                 gameName,
                 skipChannelId: interaction.ephemeral ? undefined : interaction.channelId,
+                // A51.5: a promoted queued pick keeps its chosen table.
+                gameId: activatedGameId,
             }).catch(err => logError('Failed to announce /activate-game activation:', err));
 
             const color = getTournamentColor(tournament.type);

@@ -74,6 +74,11 @@ describe('PlayTableService: the words', () => {
         expect(discordPlayLine(t)).toBe('Play: **TMNT (Data East 1991)**');
     });
 
+    it('escapes a masked link written into the label', () => {
+        const line = discordPlayLine({ vpsTableId: 'x', label: '[x](https://evil.example)', downloadUrl: null, downloadHost: null });
+        expect(line).toBe('Play: **\\[x\\](https://evil.example)**');
+    });
+
     it('escapes Discord markdown in the label and brackets in the link', () => {
         const line = discordPlayLine({ vpsTableId: 'x', label: 'Big_Al v1', downloadUrl: 'https://example.com/a_(b)', downloadHost: 'example.com' });
         expect(line).toBe('Play: **Big\\_Al v1** · [Download (example.com)](https://example.com/a_%28b%29)');
@@ -124,7 +129,7 @@ describe('A51.5: the card and the posts name the chosen table', () => {
         const engine = TournamentEngine.getInstance();
 
         await engine.announceGameActivated({ tournamentId, gameName: 'TMNT', gameId });
-        await engine.announceGameActivated({ tournamentId, gameName: 'TMNT' });
+        await engine.announceGameActivated({ tournamentId, gameName: 'tmnt' });
 
         expect(sent).toHaveLength(2);
         for (const s of sent) {

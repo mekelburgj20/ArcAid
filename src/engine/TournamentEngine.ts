@@ -404,7 +404,7 @@ export class TournamentEngine {
         }
         desc += '. Get your scores in!';
         const gameId = opts.gameId ?? (await db.get<{ id: string }>(
-            `SELECT id FROM games WHERE tournament_id = ? AND name = ? AND status = 'ACTIVE' ORDER BY start_date DESC LIMIT 1`,
+            `SELECT id FROM games WHERE tournament_id = ? AND LOWER(name) = LOWER(?) AND status = 'ACTIVE' ORDER BY start_date DESC LIMIT 1`,
             opts.tournamentId, opts.gameName,
         ).catch(() => undefined))?.id;
         desc = await PlayTableService.withPlayLine(desc, gameId);

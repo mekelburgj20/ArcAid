@@ -31,7 +31,7 @@ export default function CardPlayTable({
           target="_blank"
           rel="noopener noreferrer"
           onClick={e => e.stopPropagation()}
-          className="inline-flex items-center gap-1 text-neon-cyan hover:underline"
+          className="sb-art-text inline-flex items-center gap-1 text-neon-cyan hover:underline"
           aria-label={`Download ${t.label}${t.downloadHost ? ` from ${t.downloadHost}` : ''}`}
         >
           <Download size={12} aria-hidden="true" className="shrink-0" />

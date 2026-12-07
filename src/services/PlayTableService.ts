@@ -116,7 +116,7 @@ export class PlayTableService {
 
 /** Discord markdown for one table. A link's `(` `)` are escaped so Discord does not end it early. */
 export function discordPlayLine(t: PlayTable): string {
-    const label = t.label.replace(/([*_~`|\\])/g, '\\$1');
+    const label = t.label.replace(/([*_~`|\\[\]])/g, '\\$1');
     if (!t.downloadUrl) return `Play: **${label}**`;
     const href = t.downloadUrl.replace(/\(/g, '%28').replace(/\)/g, '%29');
     return `Play: **${label}** · [Download${t.downloadHost ? ` (${t.downloadHost})` : ''}](${href})`;
