@@ -19,6 +19,7 @@ import { eventEndGraceSec } from './EventSubmissionGate.js';
 import type { WitnessVerdict } from './WitnessVerifyService.js';
 import type { WitnessFlagMode } from '../utils/witnessFlagMode.js';
 import { onlyRowOfItsNameSql } from '../utils/catalogueNameSql.js';
+import { PlayTableService, type PlayTable } from './PlayTableService.js';
 
 /**
  * v2.0.3: translate stored catalogue paths (`data/catalogue-images/…`) to the
@@ -1036,6 +1037,8 @@ export class LeaderboardService {
                    -- scoreboard render. The join was already here.
                    t.cadence as tournament_cadence, t.game_room_id as tournament_game_room_id,
                    COALESCE(g.global_game_id, gg.id) as global_game_id,
+                   -- A51.5: the VPS table the pick chose (the card's "Play:" line).
+                   g.picked_vps_table_id,
                    -- 2026-10-25: Sanctioned / Limited-attempts tournaments close
                    -- self-correction, so the board tells the FE not to offer it.
                    ${selfCorrectionLockedSql('t')} as self_correction_locked,
@@ -1291,9 +1294,13 @@ export class LeaderboardService {
     /**
      * Get leaderboards for all active games, optionally filtered by game room.
      */
-    static async getActiveLeaderboards(gameRoomId?: string): Promise<Array<{ gameId: string; gameName: string; displayName: string | null; tournamentName: string; tournamentType: string; imageUrl: string | null; gameStatus: string; catalogueStyleId: string | null; logoStyleId: string | null; bgStyleId: string | null; styleHeaderDisabled: boolean; bgZoom: number | null; bgPosX: number | null; bgPosY: number | null; externalUrl: string | null; notes: string | null; rankings: RankedEntry[]; nextMaintenanceAt: string | null; globalGameId: string | null; selfCorrectionLocked: boolean; tournamentId: string | null; endedAt: string | null }>> {
+    static async getActiveLeaderboards(gameRoomId?: string): Promise<Array<{ gameId: string; gameName: string; displayName: string | null; tournamentName: string; tournamentType: string; imageUrl: string | null; gameStatus: string; catalogueStyleId: string | null; logoStyleId: string | null; bgStyleId: string | null; styleHeaderDisabled: boolean; bgZoom: number | null; bgPosX: number | null; bgPosY: number | null; externalUrl: string | null; notes: string | null; rankings: RankedEntry[]; nextMaintenanceAt: string | null; globalGameId: string | null; selfCorrectionLocked: boolean; tournamentId: string | null; endedAt: string | null; playTable: PlayTable | null }>> {
         const db = await getDatabase();
         const { activeGames, cards: deduped } = await this.loadBoardCards(gameRoomId);
+        // A51.5: the chosen tables of the open cards, in one read. A finished card says nothing.
+        const playTables = await PlayTableService.forTableIds(
+            deduped.filter(g => (g.status || 'ACTIVE') === 'ACTIVE').map(g => g.picked_vps_table_id),
+        );
 
         // Batch-load cached leaderboards (avoid N+1 per-game queries)
         const gameIds = deduped.map(g => g.id);
@@ -1435,6 +1442,10 @@ export class LeaderboardService {
                 // move a retained card, so the pile needs both of these.
                 tournamentId: game.tournament_id || null,
                 endedAt: game.status === 'COMPLETED' ? (game.end_date || null) : null,
+                // A51.5: "Play: <authors> v<version>" and its download link; a suggestion, never a rule.
+                playTable: (game.status || 'ACTIVE') === 'ACTIVE' && game.picked_vps_table_id
+                    ? playTables.get(game.picked_vps_table_id) ?? null
+                    : null,
                 // v2.190.0 (W22): event rounds only — absent on every other card.
                 ...eventOverlayExtras(eventOverlays.get(game.id)),
             });

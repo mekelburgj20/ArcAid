@@ -16,6 +16,7 @@ import TournamentChipLink from './TournamentChipLink';
 import CardEventLink from './CardEventLink';
 import { cardTimerText } from './cardTimer';
 import CardAttemptStart from './CardAttemptStart';
+import CardPlayTable from './CardPlayTable';
 import CardAtGamesJoin from './CardAtGamesJoin';
 import CardAttemptsLeft from './CardAttemptsLeft';
 
@@ -414,6 +415,15 @@ export default function ShowcaseCard({
           {/* Spacer pushes footer to card bottom */}
           <div style={{ flex: 1 }} />
 
+          {/* A51.5 — the table the pick chose, above the action strips. */}
+          <CardPlayTable
+            lb={lb}
+            className="px-6"
+            style={{
+              borderTopColor: cardBgFill ? 'rgba(255,255,255,0.15)' : theme.footerBorder,
+              ...(cardBgFill ? { background: 'rgba(0,0,0,0.3)' } : {}),
+            }}
+          />
           {/* W56 — Start attempts, directly above the footer (the card's action strip). */}
           <CardAttemptStart
             lb={lb}

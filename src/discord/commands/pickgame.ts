@@ -18,6 +18,7 @@ import { resolveGuildReadScope, buildGuildScopedRoomSqlFilter } from '../../util
 import { v4 as uuidv4 } from 'uuid';
 import { PICK_QUEUE_MAX, checkChosenCatalogueGame } from '../../services/PickQueueService.js';
 import { RotationAuditService } from '../../services/RotationAuditService.js';
+import { PlayTableService } from '../../services/PlayTableService.js';
 // TODO(§8): gate /mystery-award when that command is authored (Q6 — out of scope for Sprint 5).
 
 /**
@@ -310,6 +311,7 @@ export const pickgame: Command = {
                 const hasOpenSlot = activeGames.length + reservedByOthers < maxSlots;
 
                 let outcome: 'activated' | 'queued' | 'queuedFromPick';
+                let activatedGameId: string | undefined;
 
                 if (heldPick && !hasOpenSlot) {
                     // Pending pick + slots full — repurpose the placeholder. queue_order
@@ -365,11 +367,11 @@ export const pickgame: Command = {
                                 details: { reason: 'repurposed', picker: userId, pickedGame: gameName },
                             });
                         }
-                        await engine.activateGame(tournament.id, gameName!, styleId, iscoredId, false, {
+                        activatedGameId = (await engine.activateGame(tournament.id, gameName!, styleId, iscoredId, false, {
                             actor: `player:${userId}`,
                             source: 'discord_pick',
                             queueOwner: userId,
-                        }, { chosen });
+                        }, { chosen })).id;
                         await db.exec('COMMIT');
                     } catch (dbError) {
                         await db.exec('ROLLBACK');
@@ -403,13 +405,15 @@ export const pickgame: Command = {
                         pickerLabel: interaction.user.displayName,
                         wonGameId: heldPick?.won_game_id ?? null,
                         skipChannelId: interaction.ephemeral ? undefined : interaction.channelId,
+                        gameId: activatedGameId,
                     }).catch(err => logError('Failed to announce /pick-game activation:', err));
                 }
 
                 const color = getTournamentColor(tournament.type);
 
+                // A51.5: a public reply can stand in for the announcement, so it names the table too.
                 const statusText = outcome === 'activated'
-                    ? `**${gameName}** is now active for the **${tournamentName}** tournament — play immediately!`
+                    ? await PlayTableService.withPlayLine(`**${gameName}** is now active for the **${tournamentName}** tournament — play immediately!`, activatedGameId)
                     : outcome === 'queuedFromPick'
                         ? `**${gameName}** will activate next for **${tournamentName}** — your won pick slot will fill at the next rotation.`
                         : `**${gameName}** is now at the top of your queue for **${tournamentName}**.`;

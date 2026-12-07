@@ -17,6 +17,7 @@ import TournamentChipLink from './TournamentChipLink';
 import CardEventLink from './CardEventLink';
 import { cardTimerText } from './cardTimer';
 import CardAttemptStart from './CardAttemptStart';
+import CardPlayTable from './CardPlayTable';
 import CardAtGamesJoin from './CardAtGamesJoin';
 import CardAttemptsLeft from './CardAttemptsLeft';
 
@@ -399,6 +400,8 @@ export default function BannerCard({
       </div>
 
       {/* W56 — Start attempts, directly above the footer (the card's action strip). */}
+      {/* A51.5 — the table the pick chose, above the action strips. */}
+      <CardPlayTable lb={lb} />
       <CardAttemptStart lb={lb} />
       <CardAtGamesJoin lb={lb} />
 
