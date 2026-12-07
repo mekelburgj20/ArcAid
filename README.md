@@ -20,7 +20,7 @@
 - **Cross-tournament rankings** — Ranking groups with 4 scoring methods
 - **Game library imports** — Bulk import from Virtual Pinball Spreadsheet (VPS), VPXS Wizard Tables, OPDB, IGDB (via Twitch OAuth), Steam Pinball (Zen + Zaccaria DLC catalogues), Pinball FX VR (curated), and AtGames (curated Google Sheet sync)
 - **Admin invite system** — One-time invite links with optional Discord DM delivery for onboarding room admins
-- **Community scores** — Submit scores outside tournaments; per-game community leaderboards
+- **Room scores** — Submit scores outside tournaments; each game page has the room's leaderboard and a Stats tab (your rank, the score ladder, top players)
 - **Game tips & comments** — Player-submitted tips and comments on each game
 - **Score history tracking** — Expandable per-player submission history on leaderboards
 - **Per-row score moderation** — Players delete their own room-scoped scores from the per-player history expand on Game Detail; room admins delete any score from the same UI or via the "Manage Scores" modal on each scoreboard card. Sync-resistant: a tombstone table keeps the next iScored poll cycle from re-importing what was just removed
@@ -104,7 +104,7 @@ npm run dev            # Vite dev server with HMR
 | `/:slug/kiosk` | Kiosk scoreboard (auto-refresh, no nav) |
 | `/:slug/players` | Public player list |
 | `/:slug/players/:id` | Player detail (stats, history) |
-| `/:slug/games/:name` | Game detail — tabs: scores, community, tips/comments, player stats |
+| `/:slug/games/:name` | Game detail — tabs: Leaderboard (with Submit Score), Tips & Comments, Stats |
 | `/:slug/picks` | Game Picks (cooldowns, pick/queue games if Discord-logged-in). URL takes a `?t=<tournament_slug>` query (e.g. `?t=daily_grind`). `/:slug/games` 301-redirects here. |
 | `/:slug/mystery-award` | Mystery Award random-game picker (canvas DMD + pinball cabinet aesthetic). |
 | `/:slug/lobby` | Live activity feed + announcements + community shelf. Default post-login landing page. |
