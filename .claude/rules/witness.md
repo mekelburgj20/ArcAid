@@ -160,6 +160,7 @@ Moved to `.claude/rules/attempts.md` (ADR 0029, ADR 0043): counting, host correc
 - **Send logs from the tile (W105):** `GET /witness/logs/request` is `WitnessLogService.request` with `shareOnReceipt` (migration 216); the claiming upload runs `sendToSupport` (share + audit + alert), never a second share path. One cabinet request per device per `CABINET_LOG_REQUEST_WINDOW_MINUTES` (else 429 `LIMITED`); the web button is unlimited.
 - **Pair by phone (W103, v2.248.0):** the pairing HAPPENS at the cabinet's `/witness/pair/poll` after the player approves, so the token is never stored. Both flows share `assertPairingAllowed` and `writePairedDevice`, and answer `account` from `cabinetAccountFor`. Never log the code, secret or token.
 - **Kit:** ALWAYS the highest `stable` release + `witness-kit/`. **Health:** `listDevices` `watching` reads `HEARTBEAT_STALE_SEC`.
+- **Tile music (W144.1, v2.312.0):** super-admin MP3s (`WitnessMusicService`, `data/witness-music/<id>.mp3`). The manifest `GET /witness/music` is flat strings for the cabinet's naive `"key":"value"` reader, and a name only matches `^[a-z0-9]+(-[a-z0-9]+)*\.mp3$` (`normalizeTrackName`), so no quote or backslash reaches it. `:id` is checked as 32 hex before any path. Both device routes are read-only. Limits 8 tracks / 16 MiB match the cabinet's: change both. It keeps them in `music/arcaid/`, never touching the player's own `music/` files.
 
 ## Castcade match relay (v2.242.0, W8.4, ADR 0039)
 

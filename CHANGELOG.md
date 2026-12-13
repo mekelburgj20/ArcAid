@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.312.0] - 2026-12-13 - Default music for the cabinet tile: tracks the owner uploads reach every cabinet
+
+### Added
+- **Default tracks for the cabinet tile** (W144.1). Super Admin -> Witness releases has a new Tile music card: upload up to 8 MP3 files (16 MB each), give a track its own name or keep the file name, and remove one. Every paired cabinet reads the list and downloads the tracks while its tile is open.
+- **Two read-only cabinet routes**, `GET /api/witness/music` (the list, flat text the tile reads) and `GET /api/witness/music/<id>.mp3` (one track). They do not check the cabinet in or write an activity row. Uploads and removals are written to the audit log.
+- **The install guide says how the tile's music works**: it plays while the tile is open and never during a game, Arcaid's tracks download by themselves, and a player can add their own MP3 files to the `music` folder on the stick.
+
 ## [2.311.1] - 2026-12-12 - The cabinet's DMD picture is no longer cut at the top, and a long title shrinks and wraps again
 
 ### Fixed

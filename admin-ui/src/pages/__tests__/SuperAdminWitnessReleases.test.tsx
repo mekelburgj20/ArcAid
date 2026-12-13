@@ -19,11 +19,15 @@ const rel = (version: string, channel: string, build = 0) => ({
 });
 
 let sharedLogs: unknown[] = [];
+let musicTracks: unknown[] = [];
 
 beforeEach(() => {
   get.mockReset(); patch.mockReset(); put.mockReset(); del.mockReset(); uploadFn.mockReset();
   sharedLogs = [];
-  get.mockImplementation((path: string) => path === '/admin/witness/guide'
+  musicTracks = [];
+  get.mockImplementation((path: string) => path === '/admin/witness/music'
+    ? Promise.resolve({ tracks: musicTracks, maxTracks: 8, maxBytes: 16777216 })
+    : path === '/admin/witness/guide'
     ? Promise.resolve({ videoUrl: 'https://example.com/v' })
     : path === '/admin/witness/shared-logs'
     ? Promise.resolve({ logs: sharedLogs })
@@ -165,5 +169,74 @@ describe('SuperAdminWitnessReleases', () => {
     expect(fd.get('sig')).toBe('AW1 one\nAW2 two');
     expect(fd.get('version')).toBeNull();
     expect((fd.get('file') as File).name).toBe('arcaid-witness.elf');
+  });
+
+  describe('tile music', () => {
+    const track = (id: string, name: string, size = 3 * 1024 * 1024 + 200000) => ({ id, name, size, sha256: 'f'.repeat(64), uploadedAt: '2026-12-13T00:00:00Z' });
+
+    it('lists the tracks with the count, size in MB and a remove button', async () => {
+      musicTracks = [track('a'.repeat(32), 'dusky-cruise.mp3'), track('b'.repeat(32), 'second.mp3', 1024 * 1024)];
+      render(<SuperAdminWitnessReleases />);
+      expect(await screen.findByText('dusky-cruise.mp3')).toBeTruthy();
+      expect(screen.getByText('2 of 8 tracks')).toBeTruthy();
+      expect(screen.getByText(/3\.2 MB/)).toBeTruthy();
+      expect(screen.getByText(/1\.0 MB/)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Remove second.mp3' })).toBeTruthy();
+    });
+
+    it('shows the empty state', async () => {
+      render(<SuperAdminWitnessReleases />);
+      expect(await screen.findByText('No tracks uploaded yet.')).toBeTruthy();
+      expect(screen.getByText('0 of 8 tracks')).toBeTruthy();
+    });
+
+    it('uploads multipart with the file and the typed name, then reloads', async () => {
+      uploadFn.mockImplementation(async () => { musicTracks = [track('c'.repeat(32), 'chosen.mp3')]; return { track: {} }; });
+      const { container } = render(<SuperAdminWitnessReleases />);
+      await screen.findByText('No tracks uploaded yet.');
+      const input = container.querySelector('[data-testid="tile-music"] input[type="file"]') as HTMLInputElement;
+      expect(input.getAttribute('accept')).toContain('.mp3');
+      const file = new File(['ID3'], 'song.mp3', { type: 'audio/mpeg' });
+      fireEvent.change(input, { target: { files: [file] } });
+      fireEvent.change(screen.getByLabelText(/Name \(optional/), { target: { value: 'Chosen' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Upload track' }));
+      await screen.findByText('chosen.mp3');
+      expect(uploadFn).toHaveBeenCalledTimes(1);
+      const [path, fd] = uploadFn.mock.calls[0] as [string, FormData];
+      expect(path).toBe('/admin/witness/music');
+      expect((fd.get('file') as File).name).toBe('song.mp3');
+      expect(fd.get('name')).toBe('Chosen');
+    });
+
+    it('shows the server\'s text on a refusal', async () => {
+      uploadFn.mockRejectedValue(new Error('This track is already uploaded'));
+      const { container } = render(<SuperAdminWitnessReleases />);
+      await screen.findByText('No tracks uploaded yet.');
+      const input = container.querySelector('[data-testid="tile-music"] input[type="file"]') as HTMLInputElement;
+      fireEvent.change(input, { target: { files: [new File(['ID3'], 'song.mp3')] } });
+      fireEvent.click(screen.getByRole('button', { name: 'Upload track' }));
+      expect(await screen.findByText('This track is already uploaded')).toBeTruthy();
+    });
+
+    it('removes a track after confirming', async () => {
+      musicTracks = [track('a'.repeat(32), 'dusky-cruise.mp3')];
+      del.mockImplementation(async () => { musicTracks = []; return { success: true }; });
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+      render(<SuperAdminWitnessReleases />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove dusky-cruise.mp3' }));
+      await screen.findByText('No tracks uploaded yet.');
+      expect(confirm).toHaveBeenCalled();
+      expect(del).toHaveBeenCalledWith(`/admin/witness/music/${'a'.repeat(32)}`);
+      confirm.mockRestore();
+    });
+
+    it('does not remove when the confirm is declined', async () => {
+      musicTracks = [track('a'.repeat(32), 'dusky-cruise.mp3')];
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      render(<SuperAdminWitnessReleases />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Remove dusky-cruise.mp3' }));
+      expect(del).not.toHaveBeenCalled();
+      confirm.mockRestore();
+    });
   });
 });
