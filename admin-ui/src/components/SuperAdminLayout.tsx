@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Home, Settings as SettingsIcon, LogOut, HardDrive, Activity, Menu, X, DoorOpen, Palette, Globe, ClipboardList, Flag, ListChecks, Merge, Cpu, SwatchBook } from 'lucide-react';
+import { Home, Settings as SettingsIcon, LogOut, HardDrive, Activity, Menu, X, DoorOpen, Palette, Globe, ClipboardList, Flag, ListChecks, Merge, Cpu, SwatchBook, Scale } from 'lucide-react';
 import { api, isAuthenticated, getTokenRole, setToken } from '../lib/api';
 import LoadingState from './LoadingState';
 import UpdateNudgeBanner from './UpdateNudgeBanner';
@@ -17,6 +17,8 @@ export default function SuperAdminLayout() {
   const [pendingCount, setPendingCount] = useState<number>(0);
   // v2.43.0 (S22 Phase 1): Reports nav badge — same refresh idiom.
   const [reportsPendingCount, setReportsPendingCount] = useState<number>(0);
+  // B32.3: waiting appeals of scores that were not verified — same refresh idiom.
+  const [appealsPendingCount, setAppealsPendingCount] = useState<number>(0);
 
   useEffect(() => {
     if (!isAuthenticated()) {
@@ -56,7 +58,15 @@ export default function SuperAdminLayout() {
     fetchReportsPending();
     const reportsInterval = setInterval(fetchReportsPending, 60_000);
 
-    return () => { clearInterval(interval); clearInterval(reportsInterval); };
+    const fetchAppealsPending = () => {
+      api.get<{ count: number }>('/admin/standings/appeals/pending-count')
+        .then(r => setAppealsPendingCount(r.count || 0))
+        .catch(() => { /* nav badge is best-effort */ });
+    };
+    fetchAppealsPending();
+    const appealsInterval = setInterval(fetchAppealsPending, 60_000);
+
+    return () => { clearInterval(interval); clearInterval(reportsInterval); clearInterval(appealsInterval); };
   }, [navigate]);
 
   if (!isAuthenticated() || getTokenRole() !== 'super_admin') return null;
@@ -76,6 +86,7 @@ export default function SuperAdminLayout() {
     { path: '/admin/catalogue/approvals', label: 'Approvals', icon: <ClipboardList size={18} />, badge: pendingCount },
     { path: '/admin/game-names', label: 'Game Names', icon: <Merge size={18} /> },
     { path: '/admin/reports', label: 'Reports', icon: <Flag size={18} />, badge: reportsPendingCount },
+    { path: '/admin/appeals', label: 'Appeals', icon: <Scale size={18} />, badge: appealsPendingCount },
     { path: '/admin/backups', label: 'Backups', icon: <HardDrive size={18} /> },
     { path: '/admin/activity', label: 'Activity', icon: <ListChecks size={18} /> },
     { path: '/admin/witness-releases', label: 'Witness releases and logs', icon: <Cpu size={18} /> },

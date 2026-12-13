@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.316.0] - 2026-12-13 - Scores that are not verified: an alert, the reasons, and an appeal
+
+### Added
+- **You can be told when a score of yours is not verified** (B32.3, ADR 0044), so it earns no points in the Witness only standings, and why. One message per game, never for older scores. Off until you turn it on (Score Not Verified, in your notification settings).
+- The same reasons show on Where your plays went and on your own points page. Each line says whether it is about Arcaid Points or a tournament. Nobody else sees them.
+- **Appeal such a score** within 7 days of the game. An appeal needs a log bundle from the device that recorded it, and the page says plainly that sending the appeal sends those logs to Arcaid support. One appeal per game.
+- **Super Admin -> Appeals:** the score, the reasons, what the device measured, the logs and the player's note. Upholding makes the score count in Witness only; either way the score itself never changes, and the player reads your reason. The decision is final.
+- A second alert, Appeal Decided, also off until turned on.
+
 ## [2.315.0] - 2026-12-13 - Add a game: one search, and a video or arcade game is ready at once
 
 ### Added

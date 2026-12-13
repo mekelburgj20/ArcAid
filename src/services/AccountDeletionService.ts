@@ -157,6 +157,16 @@ export class AccountDeletionService {
         // STEP 2 — the transaction.
         await db.exec('BEGIN');
         try {
+            // --- Standings appeals (B32.3), BEFORE the scores below stop saying whose they are ---
+            // A waiting appeal has nobody to answer to. A decision stays with the
+            // score, as a fact about it, without what the player or the operator wrote.
+            const mine = 'global_score_id IN (SELECT id FROM global_scores WHERE player_id = ? OR submitted_by_user_id = ?)';
+            await del('standings_appeals', `DELETE FROM standings_appeals WHERE status = 'pending' AND ${mine}`, id, id);
+            await anon('standings_appeals',
+                `UPDATE standings_appeals SET note = NULL, decision_reason = NULL, log_request_id = NULL WHERE ${mine}`, id, id);
+            await anon('standings_appeals', 'UPDATE standings_appeals SET decided_by = NULL WHERE decided_by = ?', id);
+            await del('standings_flag_alerts', 'DELETE FROM standings_flag_alerts WHERE canonical_user_id = ?', id);
+
             // --- ANONYMIZE the four score tables (keep iscored_username + score) ---
             // Nulling submitted_by_user_id re-anchors the score to the anon handle;
             // the NOT-NULL discord_user_id / player_id take the sentinel. score_history

@@ -726,8 +726,8 @@ export function evaluateSanctioned(input: EvaluateInput): Verdict {
                     if (isModernBuild(label, b.version)) return;
                     if (b.sha256 && rules.blessed_build_hashes.includes(b.sha256)) return;
                     problems.push(parseBuildVersion(b.version)
-                        ? `${label} ${b.version} is older than ${floorText(label)} and the runner has not blessed it`
-                        : `${label} ${b.version ?? ''} is an unrecognised build the runner has not blessed`.replace(/\s+/g, ' '));
+                        ? `${label} ${b.version} is older than ${floorText(label)}${NOT_BLESSED.older}`
+                        : `${label} ${b.version ?? ''} is ${NOT_BLESSED.unknown}`.replace(/\s+/g, ' '));
             }
         };
         judge('VPX', build.vpx);
@@ -791,6 +791,22 @@ function describeBuilds(b: BuildEvidence): string {
         x.family === 'unknown' && isModernBuild(label, x.version) ? `${floorText(label)} or newer` : x.family;
     const part = (label: BuildKind, x: BinaryEvidence | null) => x ? `${label} ${x.version ?? ''} (${kindOf(label, x)})`.replace(/\s+/g, ' ') : null;
     return [part('VPX', b.vpx), part('VPinMAME', b.vpinmame)].filter(Boolean).join('; ');
+}
+
+/** The words of a failed build check that name the tournament's runner; `standardWords` takes them out again. */
+const NOT_BLESSED = {
+    older: ' and the runner has not blessed it',
+    unknown: 'an unrecognised build the runner has not blessed',
+};
+
+/**
+ * B32.3 - a check's words when it was the ARCAID STANDARD that judged (the Global Standings): no
+ * tournament is involved, so there is no runner to name. The evaluation itself is the one above.
+ */
+export function standardWords(text: string): string {
+    return text
+        .split(NOT_BLESSED.older).join('')
+        .split(NOT_BLESSED.unknown).join('a build Arcaid does not recognise');
 }
 
 function finish(checks: RuleCheck[]): Verdict {

@@ -1,7 +1,7 @@
 # Global Standings — Arcaid Points, friends, location and age boards (B32)
 
 Status: design, 2026-11-27; B32.1 (Friends and the year / month windows on the table boards) is built, 2026-12-13,
-and so is B32.2 (`/standings`, Arcaid Points, both views). Their rules are in `.claude/rules/standings.md`. Nothing else here is. Owner rulings 2026-11-26/27 (section 2). Origin: LeonSpeegle's
+and so are B32.2 (`/standings`, Arcaid Points, both views) and B32.3 (alerts, appeals, the owner's queue). Their rules are in `.claude/rules/standings.md`. Nothing else here is. Owner rulings 2026-11-26/27 (section 2). Origin: LeonSpeegle's
 "Additional Leaderboards" thread in the RTX Discord, 2026-11-24. Sister plan: `docs/run-recap-plan.md` (B31,
 the run recaps); the two were planned together with the B31 session and share helpers (section 11).
 
@@ -195,7 +195,9 @@ page says so ("No machine recording for Pinball FX yet: switch to All scores") i
   the five places the notifications invariant lists: `PREF_TYPE_KEYS`, the prefs interface,
   `getPrefsWithExplicit` defaults, Discord `PREF_LABELS`, `AccountSettings.tsx`'s `NOTIF_TYPES`. Since the
   verdict is computed at standings time, the alert fires from the recompute when a newly arrived score fails
-  (once per score: a sent-marker table, new).
+  (once per score: a sent-marker table, new). *As built (2026-12-13):* it fires from the ingest that landed the
+  score, not from the recompute, which runs only when somebody looks and would judge every old score again;
+  the marker is per play, so one game on two boards is one alert.
 - **The same reason** on "Where your plays went" (Account Settings → Arcaid Witness devices,
   `WitnessEvidenceService.recentPlaysForUser` / `components/WitnessRecentPlays.tsx`) and as ⚠ + reason on the
   player's points breakdown. Public marks stay ✓ and ⚠ only (ADR 0038).
@@ -222,6 +224,9 @@ counting in All scores (R8), and earns nothing in Witness only; the next clean g
 5. Every appeal and decision writes an activity row (room-less, super admin: the activity-log invariant) and an
    `audit_log` row for the decision. The player gets an alert for the decision (a second new notification type,
    `appealDecision`, same five places).
+6. *As built (2026-12-13):* one appeal per play, and a decision is final. The bundle must be the player's own and
+   newer than the play. On a shared device only an owner can pull logs (ADR 0045), so another player has to be
+   made an owner first.
 
 ## 6. Profile fields (R4, R5)
 
@@ -369,7 +374,7 @@ Each phase ships on its own; each is one PR (or a few), with mock-data screensho
 |---|---|---|---|
 | B32.1 | Friends slice + This year / This month on every Global table board; Follow buttons on rows and player pages | none | (G36, the Global Scoreboard restyle, shipped 2.278.0; check G35's open claim on the landing page first) |
 | B32.2 (built) | `/standings`: Arcaid Points, All scores / Witness only, three windows, category chips, the Arcaid standard, the explainer, the ADR | cache | B32.1 |
-| B32.3 | Flag alerts, Appeal with a log bundle, the owner's appeal queue | decisions, sent-marker | B32.2 |
+| B32.3 (built) | Flag alerts, Appeal with a log bundle, the owner's appeal queue | decisions, sent-marker | B32.2 |
 | B32.4 | "You've been passed" alerts, next target, weekly digest | none | B32.1 |
 | B32.5 | Country / state / birth-decade fields, their slices, Privacy page, account deletion | `player_attributes` | B32.2, B31.3 landed |
 | B32.6 | Room "Members" slice, then groups (invite, Discord role, room mirror) | groups | B32.2 |

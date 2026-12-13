@@ -2,14 +2,15 @@ import { getDatabase } from '../database/database.js';
 import { logInfo } from '../utils/logger.js';
 import { CARD_CATEGORY_ORDER } from '../utils/scoreProvenance.js';
 import { isMachineReportedScore } from '../utils/scoreCorrectionPolicy.js';
-import { evaluateSanctioned, integrityEvidenceOf, normalizeSanctionedRules } from '../utils/sanctionedRules.js';
+import { evaluateSanctioned, integrityEvidenceOf, normalizeSanctionedRules, standardWords, type Verdict } from '../utils/sanctionedRules.js';
 import { competitionRanks } from '../utils/globalBoardSlice.js';
 import { arcaidPoints, standingPlaces, POINTS_BEST_TABLES, type TablePoints } from '../utils/arcaidPoints.js';
 import { CARD_CATEGORY_EXPR, cardId, playerPartitionExpr } from './GlobalLeaderboardService.js';
 import { normalizeSubmitterUserId } from './SubmissionContextService.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
 import { presentableName, resolveProfiles, resolveUserLabels } from './PlayerProfileResolver.js';
-import { rowToEvidence } from './WitnessEvidenceService.js';
+import { rowToEvidence, type EvidenceRow } from './WitnessEvidenceService.js';
+import type { StandingsNote } from './StandingsAppealService.js';
 
 /**
  * Global Standings: Arcaid Points (B32.2, ADR 0044, `.claude/rules/standings.md`).
@@ -92,6 +93,21 @@ export interface NotVerifiedScore {
     category: string;
     score: number;
     reasons: string[];
+    /** B32.3 - the score's id and where its appeal stands. */
+    score_id: string;
+    appeal: StandingsNote['appeal'];
+    appeal_until: string | null;
+}
+
+/** One machine-reported score on the Global Scoreboard that fails the Arcaid standard, whatever was decided on it. */
+export interface FailedScore {
+    id: string;
+    global_game_id: string;
+    /** Canonical account id, or null when the score belongs to no account. */
+    player_id: string | null;
+    name: string;
+    score: number;
+    reasons: string[];
 }
 
 export interface StandingsBreakdown {
@@ -119,7 +135,11 @@ interface BestScore { row: ScoreRow; rank: number }
 interface Card { gameId: string; category: string; field: number; best: BestScore[] }
 
 /** Why a desktop score is left out of Witness only; null = it counts. */
-type Judge = (row: ScoreRow) => string[] | null;
+type Judge = (row: Pick<ScoreRow, 'id' | 'source' | 'device'>) => string[] | null;
+
+/** What the Global Scoreboard ranks: `s` = global_scores, `gg` = its global_games row. */
+export const ON_GLOBAL_SQL = `s.deleted_at IS NULL AND s.orphaned_at IS NULL AND s.exclude_from_global = 0
+                        AND gg.status = 'approved' AND gg.global_leaderboard = 1`;
 
 const NO_EVIDENCE_REASON = 'the settings check did not come with this score (Castcade 0.2.5 and newer send it)';
 
@@ -247,8 +267,57 @@ export class GlobalStandingsService {
             } : null,
             best_tables: POINTS_BEST_TABLES,
             tables,
-            ...(leftOut ? { not_verified: leftOut.map(s => ({ ...s, name: nameOf(s.global_game_id) })) } : {}),
+            ...(leftOut ? { not_verified: await GlobalStandingsService.withAppeals(leftOut.map(s => ({ ...s, name: nameOf(s.global_game_id) }))) } : {}),
         };
+    }
+
+    /** B32.3 - where each left-out score's appeal stands. The player's own breakdown only. */
+    private static async withAppeals(scores: Array<Omit<NotVerifiedScore, 'appeal' | 'appeal_until'>>): Promise<NotVerifiedScore[]> {
+        const { StandingsAppealService } = await import('./StandingsAppealService.js');
+        const states = await StandingsAppealService.appealStates(scores.map(s => s.score_id));
+        return scores.map(s => ({ ...s, ...states.get(s.score_id)! }));
+    }
+
+    /**
+     * Which of these scores fail the Arcaid standard NOW, and why, whatever an
+     * appeal decided. Only scores the Global Scoreboard ranks and a machine
+     * reported; every other id is absent. The alert, the player's lists and the
+     * appeal all ask here, so none of them can disagree with the standings.
+     */
+    static async failedScores(scoreIds: string[]): Promise<Map<string, FailedScore>> {
+        if (scoreIds.length === 0) return new Map();
+        const db = await getDatabase();
+        const rows = await db.all<Array<{
+            id: string; global_game_id: string; name: string; score: number; source: string | null; device: string | null;
+            submitted_by_user_id: string | null; player_id: string | null;
+        }>>(
+            `SELECT s.id, s.global_game_id, COALESCE(NULLIF(gg.display_name, ''), gg.name) AS name,
+                    s.score, s.source, s.device, s.submitted_by_user_id, s.player_id
+               FROM global_scores s JOIN global_games gg ON gg.id = s.global_game_id
+              WHERE s.id IN (SELECT value FROM json_each(?)) AND ${ON_GLOBAL_SQL}`,
+            JSON.stringify(scoreIds),
+        );
+        const judge = await GlobalStandingsService.standardJudge({ scores: rows.map(r => r.id) });
+        const out = new Map<string, FailedScore>();
+        for (const row of rows) {
+            const reasons = isMachineReportedScore(row.source) ? judge(row) : null;
+            if (!reasons) continue;
+            const owner = normalizeSubmitterUserId(row.submitted_by_user_id ?? row.player_id);
+            out.set(row.id, {
+                id: row.id, global_game_id: row.global_game_id, name: row.name, score: row.score, reasons,
+                player_id: owner ? await IdentityLinkService.resolveCanonical(owner) : null,
+            });
+        }
+        return out;
+    }
+
+    /** What was measured for one score and what each rule of the Arcaid standard said: the operator's appeal page. */
+    static async standardEvidence(scoreId: string): Promise<{ row: EvidenceRow; checks: Verdict['checks'] } | null> {
+        const db = await getDatabase();
+        const trail = (await db.all<any[]>('SELECT * FROM witness_evidence WHERE global_score_id = ? ORDER BY id', scoreId)).map(rowToEvidence);
+        const row = trail.find(t => integrityEvidenceOf(t.evidence)) ?? trail[0];
+        if (!row) return null;
+        return { row, checks: integrityEvidenceOf(row.evidence) ? judgeStandard(row).checks : [] };
     }
 
     /** The full ranked list, best first: from the cache, or computed and stored. */
@@ -340,8 +409,7 @@ export class GlobalStandingsService {
                             s.submitted_by_user_id, s.iscored_username, s.player_id AS discord_user_id
                        FROM global_scores s
                        JOIN global_games gg ON gg.id = s.global_game_id
-                      WHERE s.deleted_at IS NULL AND s.orphaned_at IS NULL AND s.exclude_from_global = 0
-                        AND gg.status = 'approved' AND gg.global_leaderboard = 1
+                      WHERE ${ON_GLOBAL_SQL}
                         ${window ? 'AND s.submitted_at >= ? AND s.submitted_at < ?' : ''}
                         ${games ? 'AND s.global_game_id IN (SELECT value FROM json_each(?))' : ''}
                     ) gs
@@ -356,15 +424,26 @@ export class GlobalStandingsService {
      * score passes the Arcaid standard. Judged here, at compute time, from the
      * stored evidence, never from a verdict a tournament stored. A cabinet and an
      * AtGames pull send no evidence and pass; a desktop without any does not (R9).
+     * B32.3: a score whose appeal was upheld counts whatever the standard says.
      */
     private static async witnessJudge(games: string[] | null): Promise<Judge> {
+        const db = await getDatabase();
+        const upheld = new Set((await db.all<Array<{ id: string }>>(
+            "SELECT global_score_id AS id FROM standings_appeals WHERE status = 'upheld'",
+        )).map(r => r.id));
+        const standard = await GlobalStandingsService.standardJudge(games ? { games } : null);
+        return row => upheld.has(row.id) ? null : standard(row);
+    }
+
+    /** The Arcaid standard alone, over every score, these games' or these scores'. */
+    private static async standardJudge(only: { games: string[] } | { scores: string[] } | null): Promise<Judge> {
         const db = await getDatabase();
         const trail = await db.all<any[]>(
             `SELECT e.* FROM witness_evidence e JOIN global_scores gs ON gs.id = e.global_score_id
               WHERE gs.source = 'vpx' AND gs.device IN ('pc', 'vr_headset')
-                ${games ? 'AND gs.global_game_id IN (SELECT value FROM json_each(?))' : ''}
+                ${only ? `AND ${'games' in only ? 'gs.global_game_id' : 'gs.id'} IN (SELECT value FROM json_each(?))` : ''}
               ORDER BY e.id`,
-            ...(games ? [JSON.stringify(games)] : []),
+            ...(only ? [JSON.stringify('games' in only ? only.games : only.scores)] : []),
         );
         // A play can leave several trail rows on one score (a board each, a repeat):
         // they describe the same game, and the first that carries evidence speaks.
@@ -373,14 +452,12 @@ export class GlobalStandingsService {
             const list = byScore.get(t.global_score_id);
             if (list) list.push(t); else byScore.set(t.global_score_id, [t]);
         }
-        const rules = normalizeSanctionedRules(null);
-        const requirements = { requiredVpsTableId: null, requiredRom: null, requiredFingerprint: null };
         return row => {
             if (!isDesktopRow(row)) return null;
             for (const t of byScore.get(row.id) ?? []) {
-                const { evidence, rom } = rowToEvidence(t);
-                if (!integrityEvidenceOf(evidence)) continue;
-                const verdict = evaluateSanctioned({ rules, requirements, evidence, rom });
+                const measured = rowToEvidence(t);
+                if (!integrityEvidenceOf(measured.evidence)) continue;
+                const verdict = judgeStandard(measured);
                 return verdict.verdict === 'pass' ? null : verdict.reasons;
             }
             return [NO_EVIDENCE_REASON];
@@ -405,6 +482,21 @@ export class GlobalStandingsService {
             avatar_url: profiles[i]!.avatar_url,
         }]));
     }
+}
+
+const STANDARD = {
+    rules: normalizeSanctionedRules(null),
+    requirements: { requiredVpsTableId: null, requiredRom: null, requiredFingerprint: null },
+};
+
+/** The Arcaid standard: the ONE evaluation with its default rules and nothing a tournament asks for. */
+function judgeStandard({ evidence, rom }: Pick<EvidenceRow, 'evidence' | 'rom'>): Verdict {
+    const verdict = evaluateSanctioned({ ...STANDARD, evidence, rom });
+    return {
+        ...verdict,
+        reasons: verdict.reasons.map(standardWords),
+        checks: verdict.checks.map(c => ({ ...c, detail: standardWords(c.detail) })),
+    };
 }
 
 /**
@@ -433,13 +525,13 @@ function rankTables(rows: ReadonlyArray<ScoreRow>, judge: Judge | null): Card[] 
 /** Per table, the player's best machine score that was left out, when it beats the one that counts. */
 function leftOutScores(
     rows: ReadonlyArray<ScoreRow>, judge: Judge, held: ReadonlyMap<string, number>,
-): Array<Omit<NotVerifiedScore, 'name'>> {
-    const out = new Map<string, Omit<NotVerifiedScore, 'name'>>();
+): Array<Omit<NotVerifiedScore, 'name' | 'appeal' | 'appeal_until'>> {
+    const out = new Map<string, Omit<NotVerifiedScore, 'name' | 'appeal' | 'appeal_until'>>();
     for (const row of rows) { // best first
         const id = cardId(row.global_game_id, row.category);
         if (out.has(id) || row.score <= (held.get(id) ?? -1) || !isMachineReportedScore(row.source)) continue;
         const reasons = judge(row);
-        if (reasons) out.set(id, { global_game_id: row.global_game_id, category: row.category, score: row.score, reasons });
+        if (reasons) out.set(id, { score_id: row.id, global_game_id: row.global_game_id, category: row.category, score: row.score, reasons });
     }
     return [...out.values()];
 }
