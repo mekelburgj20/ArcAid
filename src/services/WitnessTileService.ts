@@ -168,8 +168,9 @@ export class WitnessTileService {
      * refused by a tournament and kept on Global instead (a refusal row with a
      * `global_score_id`). Repeats (`duplicate` / `global_duplicate`) are not a
      * new score. One play can land in several tournaments (one row each); the
-     * newest play wins and, inside it, a board landing beats a Global row. All
-     * four fields or none. Also the cabinet's attract screen (W132.2).
+     * newest play wins and, inside it, a board landing beats a Global row. A
+     * Global row its player keeps private (W107) is named as that. All four
+     * fields or none. Also the cabinet's attract screen (W132.2).
      */
     static async lastScoreBlock(device: TileDevice): Promise<Record<string, string>> {
         try {
@@ -177,10 +178,13 @@ export class WitnessTileService {
             const rows = await db.all<Array<{
                 outcome: string; table_name: string; score: number; played_at: string; created_at: string;
                 tournament_name: string | null; room_name: string | null; game_id: string | null;
+                global_private: number | null;
             }>>(
                 `SELECT e.outcome, e.table_name, e.score, e.played_at, e.created_at,
-                        t.name AS tournament_name, gr.name AS room_name, e.game_id
+                        t.name AS tournament_name, gr.name AS room_name, e.game_id,
+                        gs.exclude_from_global AS global_private
                    FROM witness_evidence e
+                   LEFT JOIN global_scores gs ON gs.id = e.global_score_id
                    LEFT JOIN tournaments t ON t.id = e.tournament_id
                    LEFT JOIN game_rooms gr ON gr.id = e.game_room_id
                   WHERE e.device_id = ? AND e.canonical_user_id = ?
@@ -197,7 +201,7 @@ export class WitnessTileService {
             const row = play.find(r => r.outcome === 'ingested') ?? first;
             const board = row.outcome === 'ingested'
                 ? cabinetText(boardLabel(row.room_name, row.tournament_name), TILE_BOARD_MAX)
-                : 'Global Scoreboard';
+                : row.global_private === 1 ? 'Saved privately' : 'Global Scoreboard';
             const table = cabinetText(row.table_name, TILE_TABLE_MAX);
             const value = scoreWithCommas(row.score);
             const at = sqliteUtcToSec(row.created_at);

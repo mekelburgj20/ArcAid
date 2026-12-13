@@ -101,6 +101,7 @@ const AUDIT_ACTION_PHRASE: Record<string, string> = {
     'submission.unsuppress': 'cleared a deleted-score tombstone',
     'attempt.void': 'voided an attempt',
     'attempt.reinstate': 'reinstated an attempt',
+    'attempt.restore': 'restored a voided attempt',
     'identity.merge': 'merged player identities',
     'identity.reverse': 'reversed an identity merge',
     'identity.atgames_link': 'linked an AtGames account',

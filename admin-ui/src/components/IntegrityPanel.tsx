@@ -77,8 +77,10 @@ export type AttemptRow = {
     reinstatable?: boolean;
     /** W68 — why an over-the-limit row cannot be reinstated, for the disabled button's title. */
     reinstateBlockedReason?: string | null;
-    /** W68 — the player's non-void attempts on this table, this row included. */
+    /** W68 — the player's used attempts on this table. */
     used?: number;
+    /** W69 — a voided row the host can put back. Absent on an older server. */
+    restorable?: boolean;
 };
 
 /** Plain-English attempt status, as a runner reads it. */
@@ -86,7 +88,7 @@ const ATTEMPT_STATUS_LABEL: Record<AttemptRow['status'], string> = {
     counted: 'started, no score yet',
     scored: 'scored',
     over_limit: 'over the limit',
-    unreported: 'start not reported',
+    unreported: 'start not reported, used no attempt',
     void: 'voided',
     practice: 'practice game, used no attempt',
 };
@@ -147,6 +149,8 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
             setAlsoDelete(false);
             if (row.status === 'practice') {
                 toast(`Practice game ${row.attemptNo} given back to ${row.playerLabel}`, 'success');
+            } else if (row.status === 'over_limit' || row.status === 'unreported') {
+                toast(`Voided for ${row.playerLabel}. It had used no attempt`, 'success');
             } else if (deleteScore && res?.scoreDeleteError) {
                 toast(`Attempt ${row.attemptNo} given back to ${row.playerLabel}, but its score was not deleted: ${res.scoreDeleteError}`, 'error');
             } else {
@@ -176,6 +180,29 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
         }
     };
 
+    // W69 — take a void back. The server decides what the row was and whether there is room for it.
+    const restoreAttempt = async (row: AttemptRow) => {
+        setBusy(row.id);
+        try {
+            const res = await api.post<{ success: boolean; status: AttemptRow['status']; attemptNo: number; scoreMissing?: boolean }>(
+                `${base}/attempts/${row.id}/restore`, {},
+            );
+            setRows(prev => (prev ?? []).map(r => r.id === row.id
+                ? { ...r, status: res.status, attemptNo: res.attemptNo, restorable: false, voidable: true }
+                : r));
+            toast(res.status === 'practice'
+                ? `Practice game ${res.attemptNo} restored for ${row.playerLabel}`
+                : res.status === 'over_limit' || res.status === 'unreported'
+                ? `Restored for ${row.playerLabel}. It uses no attempt`
+                : `Attempt ${res.attemptNo} restored for ${row.playerLabel}${res.scoreMissing ? '. Its score was deleted, so it is not back on the board' : ''}`, 'success');
+            setReloadKey(k => k + 1);
+        } catch (err) {
+            toast((err as Error)?.message || 'Could not restore the attempt', 'error');
+        } finally {
+            setBusy(null);
+        }
+    };
+
     const byGame = new Map<string, AttemptRow[]>();
     for (const r of rows ?? []) {
         const list = byGame.get(r.gameId) ?? [];
@@ -191,7 +218,9 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
             <p className="text-xs text-faint mb-3">
                 Each player gets {maxAttempts} game start{maxAttempts === 1 ? '' : 's'} per table, counted by Arcaid Witness (Castcade when the game starts, a cabinet when it reports the game).
                 Void gives an attempt back (a crashed companion, an honest mistake); a scored attempt can be voided too, optionally deleting its score.
-                Reinstate counts an over-the-limit play once room exists. Otherwise a void, and an over-the-limit play, is final.
+                Restore takes a void back, if the player still has an attempt left for it; a score deleted with the void stays deleted.
+                Reinstate counts an over-the-limit play once room exists.
+                A score whose game start was never reported is listed here, uses no attempt and does not count.
                 {practiceGames != null && (
                     <>
                         {' '}Practice mode is on: a player may pause their attempts on a table
@@ -257,11 +286,11 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
                                                 <td className="py-1.5 pr-2 text-muted whitespace-nowrap">
                                                     {r.status === 'practice'
                                                         ? `practice ${r.attemptNo}${practiceGames ? ` of ${practiceGames}` : ''}`
-                                                        : `${r.attemptNo} of ${maxAttempts}`}
+                                                        : r.status === 'unreported' ? 'not counted' : `${r.attemptNo} of ${maxAttempts}`}
                                                 </td>
                                                 <td className={`py-1.5 pr-2 ${r.status === 'scored' ? 'text-neon-cyan' : r.status === 'void' ? 'text-faint' : r.status === 'counted' || r.status === 'practice' ? 'text-muted' : 'text-neon-magenta'}`}>
                                                     {ATTEMPT_STATUS_LABEL[r.status] ?? r.status}
-                                                    {r.late && r.status !== 'void' && <span className="block text-[10px] text-faint">reported late</span>}
+                                                    {r.late && r.status !== 'void' && r.status !== 'unreported' && <span className="block text-[10px] text-faint">reported late</span>}
                                                 </td>
                                                 <td className="py-1.5 pr-2 text-muted whitespace-nowrap">{formatWhen(new Date(r.startedTs * 1000).toISOString())}</td>
                                                 <td className="py-1.5 pr-2 text-right font-display text-primary whitespace-nowrap">{r.score != null ? formatScore(r.score) : '—'}</td>
@@ -288,8 +317,19 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
                                                                 }}
                                                                 aria-label={r.status === 'practice'
                                                                     ? `Void practice game ${r.attemptNo} for ${r.playerLabel}`
+                                                                    : r.status === 'unreported'
+                                                                    ? `Void the score with no reported start for ${r.playerLabel}`
                                                                     : `Void attempt ${r.attemptNo} for ${r.playerLabel}`}>
                                                                 Void
+                                                            </NeonButton>
+                                                        )}
+                                                        {r.status === 'void' && r.restorable && (
+                                                            <NeonButton variant="ghost" className="text-xs px-2 py-0.5"
+                                                                disabled={busy === r.id}
+                                                                title="Take this void back"
+                                                                onClick={() => void restoreAttempt(r)}
+                                                                aria-label={`Restore voided attempt ${r.attemptNo} for ${r.playerLabel}`}>
+                                                                Restore
                                                             </NeonButton>
                                                         )}
                                                     </div>

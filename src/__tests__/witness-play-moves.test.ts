@@ -212,6 +212,27 @@ describe('W131.4 moving plays between players on a shared device', () => {
         expect(live).toEqual([{ player_id: HUSBAND, score: 1_000_000 }, { player_id: HUSBAND, score: 2_000_000 }]);
     });
 
+    it('W107: moving a repeat leaves the Global row an earlier play wrote', async () => {
+        const db = await getDatabase();
+        await play(WIFE, 2_000_000, 'Medieval Madness', 3000);
+        await db.run(`UPDATE global_scores SET submitted_at = '2020-01-01T00:00:00.000Z'`);
+        const { W, V } = await svc();
+        const endedTs = Math.floor(Date.now() / 1000) - 60;
+        const again = await V.ingest({
+            canonicalUserId: WIFE, tableName: 'Medieval Madness', rom: null, slug: null, score: 2_000_000,
+            startedTs: endedTs - 300, endedTs, durationSec: 300, reason: 'game_over',
+            target: await W.getDeviceTarget(CAB, WIFE), deviceId: CAB, deviceType: 'atgames',
+        });
+        expect(again.status).toBe('global_duplicate');
+        const repeat = await db.get<{ id: number }>(`SELECT id FROM witness_evidence WHERE outcome = 'global_duplicate'`);
+        const asked = await request(app).post(`/api/me/witness/devices/${CAB}/moves`)
+            .set('Authorization', bearer(HUSBAND)).send({ plays: [repeat!.id] });
+        const ok = await request(app).post(`/api/me/witness/moves/${asked.body.move.id}/accept`).set('Authorization', bearer(WIFE));
+        expect(ok.body.move.status).toBe('accepted');
+        const live = await db.all<Array<{ player_id: string }>>('SELECT player_id FROM global_scores WHERE deleted_at IS NULL');
+        expect(live.map(r => r.player_id).sort()).toEqual([WIFE, HUSBAND].sort());
+    });
+
     it('refused in a Limited-attempts or Sanctioned tournament, and once the card has closed', async () => {
         const id = await play(WIFE, 3_000_000);
         const db = await getDatabase();

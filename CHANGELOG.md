@@ -6,6 +6,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.312.4] - 2026-12-13 - Limited attempts: late scores cost nothing, a void can be taken back, and sharing off means private
+
+### Added
+- **A host can take a void back** (W69). Restore on a voided attempt, in the Integrity panel, returns it to what it was, if the player still has room for it. A score deleted with the void stays deleted, and the message says so.
+
+### Changed
+- **A score with no game start on record uses no attempt** (W135.2, W135.4, owner 2026-12-13, ADR 0029). It still never counts on the limited table and still goes to Global, and the host sees it listed as not counted. It used to take one of the player's attempts, so some read "6 of 5".
+- **A Witness game that counts in no tournament is saved privately when its player has turned Global sharing off** (W107, owner 2026-12-13). It used to appear on the Global Scoreboard. "Where your plays went" and the cabinet tile say "Saved privately", and the player can post it later from Account Settings.
+
+### Fixed
+- **An over-the-limit game played on a PC can be reinstated** (W135.1). Its score was not kept on the attempt, so the host's Reinstate button refused it.
+- **A reinstated score belongs to its room on the Global Scoreboard** (W135.3). It showed there with no room, and deleting the room's score left the Global copy behind.
+- Moving a repeated play to another player no longer removes the Global score of the earlier play.
+
 ## [2.312.3] - 2026-12-13 - Tile music: the guide and Super Admin say what cabinet 1.5.0 now does
 
 ### Changed

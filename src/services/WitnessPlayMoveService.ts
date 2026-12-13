@@ -514,7 +514,8 @@ export class WitnessPlayMoveService {
                 const row = await ScoreHistoryService.getDeletableRow(r.score_history_id);
                 if (row) await ScoreHistoryService.deleteEvent(row, actorId);
             }
-            if (r.global_score_id) await GlobalScoreService.softDelete(r.global_score_id, actorId);
+            // A repeat names the row an earlier play wrote (W107): not this play's to remove.
+            if (r.global_score_id && r.outcome !== 'global_duplicate') await GlobalScoreService.softDelete(r.global_score_id, actorId);
         }
         await db.run(
             `UPDATE witness_evidence SET moved_to_move_id = ? WHERE id IN (${play.rows.map(() => '?').join(',')})`,

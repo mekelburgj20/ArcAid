@@ -16,6 +16,8 @@ export type PlayDestination = {
     roomSlug: string | null;
     gameName: string | null;
     globalGameId: string | null;
+    /** W107 - a Global destination only: the score is saved, but kept off the Global Scoreboard until its player posts it. */
+    keptPrivate?: boolean;
     reason: string | null;
 };
 
@@ -125,12 +127,16 @@ export function whenText(playedAt: string): string {
     return new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-/** The "why" lines under a play: one per destination that carries a reason. */
-export function reasonLines(play: RecentPlay): string[] {
+/** W107 - what a privately saved score means, for its own player. */
+const KEPT_PRIVATE_TEXT = 'Only you can see this score. To post it, go to Global Scoreboard in your Account Settings.';
+
+/** The "why" lines under a play: one per destination that carries a reason. `mine` = the viewer played it. */
+export function reasonLines(play: RecentPlay, mine = true): string[] {
     const out: string[] = [];
     // W131.4 - who it was moved to or from, and that both agreed.
     if (play.moved) out.push(movedText(play.moved));
     for (const d of play.destinations) {
+        if (d.keptPrivate && mine) out.push(KEPT_PRIVATE_TEXT);
         if (!d.reason || d.status === 'moved') continue;
         if (d.status === 'global' || d.status === 'already_global') out.push(`Didn't count in a tournament: ${d.reason}`);
         else out.push(d.reason.charAt(0).toUpperCase() + d.reason.slice(1));

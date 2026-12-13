@@ -1221,6 +1221,7 @@ export class WitnessService {
         // table in another tournament the player did not pause); only a start
         // that was practice everywhere is answered as practice.
         let firstPractice: { game: string; practice: import('./AttemptService.js').PracticeCount } | null = null;
+        let noAttempt: { game: string; reason: string } | null = null;
         for (const game of counting) {
             const started = await AttemptService.recordStart({
                 tournamentId: game.tournament_id!, gameId: game.id, gameRoomId: game.game_room_id,
@@ -1234,6 +1235,12 @@ export class WitnessService {
                 note: device.device_type !== 'desktop' ? (input.reason ?? null) : null,
             });
             if (!started) return { status: 'invalid', ...empty, reason: 'key missing' };
+            if (started.status === 'unreported') {
+                // W135.2 — its score is here already and was filed without a
+                // start: no attempt is used and the score stays off the board.
+                noAttempt ??= { game: game.name, reason: ATTEMPT_REFUSAL_TEXT.unreported };
+                continue;
+            }
             if (started.status === 'practice') {
                 logInfo(
                     `Witness attempt: ${device.canonical_user_id} PRACTICE ${started.practice.n}` +
@@ -1254,6 +1261,7 @@ export class WitnessService {
         }
         if (first) return first;
         // Not a new wire status (same reasoning as `not_started` above).
+        if (!firstPractice) return { status: 'no_match', ...empty, ...noAttempt! };
         return {
             status: 'no_match', ...empty, game: firstPractice!.game,
             reason: ATTEMPT_REFUSAL_TEXT.practice, practice: firstPractice!.practice,

@@ -62,6 +62,15 @@ describe('WitnessRecentPlays', () => {
         expect(fetchMock).toHaveBeenCalledWith('/api/me/witness/plays?limit=30', { headers: { Authorization: 'Bearer tok' } });
     });
 
+    it('W107: a privately kept score is never shown as on the Global Scoreboard, and links to where it can be posted', async () => {
+        stub([{ ...PLAYS[1], destinations: [{ ...PLAYS[1].destinations[0], keptPrivate: true }] }]);
+        render(<MemoryRouter><WitnessRecentPlays playerToken="tok" /></MemoryRouter>);
+        const saved = await screen.findByRole('link', { name: 'Saved privately' });
+        expect(saved.getAttribute('href')).toBe('/account/settings#global-sharing');
+        expect(screen.queryByRole('link', { name: /Global Scoreboard/ })).toBeNull();
+        expect(screen.getByText('Only you can see this score. To post it, go to Global Scoreboard in your Account Settings.')).toBeTruthy();
+    });
+
     it('W53: shows "Quit on ball N" / "Quit" on a quit play and nothing on the others', async () => {
         stub([
             { ...PLAYS[0], quit: true, quitBall: 2 },

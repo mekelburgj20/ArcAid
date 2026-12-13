@@ -3,11 +3,11 @@
  * Limited-attempts tournament (ADR 0029). ONE rule on every surface (the
  * admin Attempts section, the public game page, the runner's Witness page and
  * the cabinet's attempts line agree): left = max(0, limit − the player's
- * USED attempts on that table). Used = `counted`, `scored` and `unreported`
- * rows (the server's `USED_STATUS_SQL`); a void gives one back; an
- * over-the-limit row used no slot and counts nothing (W85 — counting it printed
- * "15 of 5" and forced 0 left even after a void had freed a slot). A player
- * who never started the table is absent — absent means every attempt is left.
+ * USED attempts on that table). Used = `counted` and `scored` rows (the
+ * server's `USED_STATUS_SQL`); a void gives one back; an over-the-limit row
+ * used no slot and counts nothing (W85 — counting it printed "15 of 5" and
+ * forced 0 left even after a void had freed a slot), and nor does a score with
+ * no start on record (W135.2). A player who never started the table is absent — absent means every attempt is left.
  */
 
 export function attemptsLeft(limit: number, used: number): number {
@@ -31,7 +31,7 @@ export function offBoardAttempts(
 }
 
 /** The row statuses that used a slot — the FE twin of the server's `USED_STATUS_SQL`. */
-const USED_STATUSES: ReadonlySet<string> = new Set(['counted', 'scored', 'unreported']);
+const USED_STATUSES: ReadonlySet<string> = new Set(['counted', 'scored']);
 
 /** One player's standing on one table, as a summary line reads it. */
 export type AttemptSummary = { userId: string; label: string; used: number; left: number };

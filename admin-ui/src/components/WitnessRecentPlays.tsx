@@ -51,6 +51,13 @@ export function Destination({ d, whose }: { d: PlayDestination; whose?: string }
         }
         case 'global':
         case 'already_global': {
+            // W107 - saved, but not on the Global Scoreboard: the link goes to where it can be posted.
+            if (d.keptPrivate) {
+                const saved = <><EyeOff size={12} aria-hidden="true" /> Saved privately</>;
+                return whose
+                    ? <span className={`${chip} bg-raised text-muted`}>{saved}</span>
+                    : <a href="/account/settings#global-sharing" className={`${chip} bg-raised text-muted hover:underline`}>{saved}</a>;
+            }
             const label = (
                 <>
                     <Globe size={12} aria-hidden="true" />

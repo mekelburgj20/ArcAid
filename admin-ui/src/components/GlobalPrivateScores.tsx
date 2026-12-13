@@ -4,8 +4,9 @@ import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import { formatScore } from '../lib/format';
 
 /**
- * Scores the player kept off the Global Scoreboard with the per-score box
- * ("Don't post this score to the global Arcaid scoreboard"), with a way back.
+ * Scores the player kept off the Global Scoreboard, with a way back: the
+ * per-score box ("Don't post this score to the global Arcaid scoreboard"), and
+ * plays Arcaid Witness sent here while sharing was off (W107).
  *
  * Player client only (see lib/playerApi.ts). A posted row STAYS in the list for
  * this page visit, showing "On the Global Scoreboard" + Undo, so a mis-press is
@@ -62,8 +63,8 @@ export default function GlobalPrivateScores() {
         <div className="mt-4" data-testid="private-global-scores">
             <h3 className="text-sm font-medium mb-1">Scores you kept off the Global Scoreboard</h3>
             <p className="text-xs text-muted mb-2">
-                These were submitted with "Don't post this score to the global Arcaid scoreboard" ticked.
-                They still count in the room they were posted in.
+                Scores you chose not to post, and games Arcaid Witness recorded while sharing was off.
+                A score posted in a room still counts there.
             </p>
             <ul className="space-y-2">
                 {scores.map(s => (
