@@ -49,6 +49,10 @@ COPY --from=frontend-build /app/admin-ui/dist ./admin-ui/dist
 # with the stable release ELF. Byte-exact (`-text` in .gitattributes).
 COPY witness-kit ./witness-kit
 
+# The arcade list a room admin searches in Add a game (C20.2.1), built from
+# MAME by tools/build-arcade-list.mjs: ArcadeListService reads it from here.
+COPY arcade-list ./arcade-list
+
 # Ensure data and backups directories exist
 RUN mkdir -p data backups
 

@@ -640,22 +640,26 @@ export default function Help() {
           <p className="text-primary text-sm mb-4">
             Your Game Library is a view of Arcaid's <strong>shared global catalogue</strong> &mdash; the same catalogue every
             room draws from. Navigate to <strong>Game Library</strong> in the sidebar to search it, activate games, pin games,
-            tag them for your room, and propose new titles.
+            tag them for your room, and add games it does not have yet.
           </p>
 
           <SubHeading>Adding Games to the Catalogue</SubHeading>
           <p className="text-muted text-sm mb-3">
-            Most games already exist in the catalogue &mdash; just search and use them. To add something new you propose it for
-            super-admin review; approved titles then become available to every room:
+            Most pinball tables already exist in the catalogue &mdash; just search and use them. For anything else, Add Game looks
+            in several lists at once. A game you add there is available to every room:
           </p>
           <div className="space-y-3 mb-4">
             <div className="bg-raised border border-border rounded-lg px-4 py-3">
               <p className="text-sm font-medium text-neon-cyan mb-1">Add Game</p>
               <p className="text-muted text-sm">
-                Enter a <strong>Game name</strong>, its <strong>Type</strong> (Pinball, Video Game or Arcade) and its <strong>Platforms</strong>, then click
-                <strong className="text-primary"> Check catalogue</strong>. Arcaid runs a duplicate check; if it's genuinely new you can
-                <strong className="text-primary"> Submit to the global catalogue for review</strong>. Your room's proposals show on this page
-                until they are approved.
+                Type the title and press <strong className="text-primary">Search</strong>. Arcaid looks in its own library, the arcade list
+                (MAME), RetroAchievements and IGDB. Press <strong className="text-primary">Add</strong> (or <strong className="text-primary">Use it</strong> for
+                a game Arcaid has) and the game is ready to activate or pin at once.
+              </p>
+              <p className="text-muted text-sm mt-2">
+                If no list has it, click <strong className="text-primary">Add it by hand</strong>. A video or arcade game can be used at once and an
+                Arcaid admin checks it later; a room can add up to 10 a day this way. A <strong>pinball table</strong> is sent for approval and
+                joins the library once approved. Both show under <strong>Games this room sent</strong> until an Arcaid admin has looked at them.
               </p>
             </div>
             <div className="bg-raised border border-border rounded-lg px-4 py-3">

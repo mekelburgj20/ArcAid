@@ -265,6 +265,12 @@ export interface GlobalGameInput {
      * `catalogue_records` beside the id columns above; it does not match yet.
      */
     source_record?: SourceRecordKey | null;
+    /**
+     * C20.2.1: `source_record` is the game's whole identity at its source (a
+     * MAME parent set), so a row already holding ANOTHER record of that source
+     * is another game, whatever its name, maker and year say.
+     */
+    record_is_identity?: boolean;
     studio?: string | null;
     /**
      * Alternate name to run the step-4 normalized-name walk against, when the
@@ -854,6 +860,15 @@ export class GlobalGameService {
                 );
                 nameMatches = aliasMatches;
             }
+        }
+        if (!existing && input.record_is_identity && input.source_record && nameMatches.length > 0) {
+            const others = await db.all<Array<{ global_game_id: string }>>(
+                `SELECT global_game_id FROM catalogue_records
+                  WHERE source = ? AND source_key <> ? AND global_game_id IN (${nameMatches.map(() => '?').join(', ')})`,
+                input.source_record.source, input.source_record.key, ...nameMatches.map(g => g.id),
+            );
+            const taken = new Set(others.map(r => r.global_game_id));
+            nameMatches = nameMatches.filter(g => !taken.has(g.id));
         }
         if (!existing) {
             const nonConflicting = nameMatches.filter(g => !this.hasExternalIdConflict(input, g));

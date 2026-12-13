@@ -21,14 +21,14 @@ const ITEMS = {
       id: 'loco-retro', name: 'Locomotion Retro Edition', manufacturer: null, year: null,
       imported_from: 'steam-pinball', provisional_since: new Date().toISOString(),
       records: [{ source: 'steam', key: '444930:locomotion retro edition', name: 'Locomotion Retro Edition' }],
-      candidates: [{ id: 'loco', name: 'Locomotion', manufacturer: 'Zaccaria', year: 1981, vps_id: 'loco', imported_from: 'vps' }],
-      globalScores: 3,
+      candidates: [{ id: 'loco', name: 'Locomotion', manufacturer: 'Zaccaria', year: 1981, vps_id: 'loco', imported_from: 'vps', type: 'pinball', platforms: ['vpx'] }],
+      globalScores: 3, type: 'pinball', platforms: ['steam'], added_by_room: null,
     },
     {
       id: 'red-show', name: 'Red Show Retro', manufacturer: 'Zaccaria', year: 2024,
       imported_from: 'atgames', provisional_since: new Date(Date.now() - 9 * 86_400_000).toISOString(),
       records: [{ source: 'atgames', key: '4411', name: 'Red Show Retro' }],
-      candidates: [], globalScores: 0,
+      candidates: [], globalScores: 0, type: 'pinball', platforms: [], added_by_room: null,
     },
   ],
 };
@@ -51,7 +51,7 @@ describe('ReviewQueueCard', () => {
     expect(within(loco).getByRole('button', { name: /Merge into Locomotion/ })).toBeInTheDocument();
     const red = screen.getByTestId('review-red-show');
     expect(within(red).getByText(/from AtGames, 9 days ago/)).toBeInTheDocument();
-    expect(within(red).getByText(/No game in the catalogue has this name/)).toBeInTheDocument();
+    expect(within(red).getByText(/No other pinball table in the catalogue has this name/)).toBeInTheDocument();
   });
 
   it('keeps a game and merges another, each through its route', async () => {
@@ -66,6 +66,26 @@ describe('ReviewQueueCard', () => {
     fireEvent.click(within(screen.getByTestId('review-loco-retro')).getByRole('button', { name: /Merge into Locomotion/ }));
     await waitFor(() => expect(mockedPost).toHaveBeenCalledWith('/admin/catalogue/review/merge', { pairs: [{ sourceId: 'loco-retro', targetId: 'loco' }] }));
     expect(await screen.findByText('Merged "Locomotion Retro Edition" into "Locomotion".')).toBeInTheDocument();
+  });
+
+  it('shows a game a room added by hand, and searches only its own kind', async () => {
+    mockedGet.mockImplementation((path: string) => Promise.resolve(path.startsWith('/admin/catalogue/review/targets')
+      ? { games: [{ id: 'gal2', name: 'Galaga 88', manufacturer: 'Namco', year: 1987, vps_id: null, imported_from: 'mame', type: 'arcade', platforms: ['arcade'] }] }
+      : { items: [{
+        id: 'gal', name: 'Galaga Special', manufacturer: 'Namco', year: 1981, type: 'arcade', platforms: ['arcade', 'nes'],
+        imported_from: 'manual', provisional_since: new Date().toISOString(), records: [], candidates: [], globalScores: 0,
+        image_url: null, local_image_path: 'data/catalogue-images/manual/a.png', wheel_image_path: null,
+        added_by_room: { name: 'Alpha Arcade', slug: 'alpha' },
+      }] }) as never);
+    render(<ReviewQueueCard />);
+    const row = await screen.findByTestId('review-gal');
+    expect(within(row).getByText('Arcade · Namco 1981 · NES')).toBeInTheDocument();
+    expect(within(row).getByText(/added by hand in Alpha Arcade, today/)).toBeInTheDocument();
+    expect(within(row).getByText(/No other video or arcade game/)).toBeInTheDocument();
+    expect(row.querySelector('img')).toHaveAttribute('src', '/api/catalogue-images/manual/a.png');
+    fireEvent.click(within(row).getByRole('button', { name: /Find another game/ }));
+    expect(await within(row).findByRole('button', { name: /Merge into Galaga 88/ })).not.toHaveTextContent('VPS');
+    expect(mockedGet).toHaveBeenCalledWith('/admin/catalogue/review/targets?q=Galaga%20Special&type=arcade');
   });
 
   it('says so when nothing is waiting', async () => {

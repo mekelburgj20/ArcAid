@@ -160,6 +160,20 @@ export const raSearchLimiter = rateLimit({
 });
 
 /**
+ * The Add a game search (C20.2.1): 80 requests per minute per IP. One search
+ * is four requests, one per list, and the IGDB one is a live call to a service
+ * that allows four a second for the whole server.
+ */
+export const addGameSearchLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 80,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req: any) => ipKeyGenerator(req.ip),
+    message: { error: 'Too many searches. Please slow down.' },
+});
+
+/**
  * Player-triggered RetroAchievements import: 5 per hour per Discord user.
  *
  * Keyed on `req.user.discordId` (same pattern and IPv6 rationale as

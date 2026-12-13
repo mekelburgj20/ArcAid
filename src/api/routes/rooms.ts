@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
@@ -57,11 +57,12 @@ import {
     SeasonPollReorderSchema,
     SeasonPollPositionSchema,
     SeasonCandidatesQuerySchema,
+    AddGameSchema, AddGameByHandSchema,
 } from '../schemas.js';
 import { SeasonPollService, SeasonPollError, type SeasonTournamentRow } from '../../services/SeasonPollService.js';
 import { SeasonConfigError, TournamentFormatLockedError } from '../../services/TournamentService.js';
 import { RotationAuditService } from '../../services/RotationAuditService.js';
-import { writeLimiter, pickLimiter, pickAlertsLimiter, guestContentLimiter, authLimiter } from '../rateLimit.js';
+import { writeLimiter, pickLimiter, pickAlertsLimiter, guestContentLimiter, authLimiter, addGameSearchLimiter } from '../rateLimit.js';
 import { isAllowedImage } from '../uploadValidation.js';
 import { withUploadErrors } from '../uploadMiddleware.js';
 import { TournamentEngine } from '../../engine/TournamentEngine.js';
@@ -108,6 +109,8 @@ import { EventSlugService } from '../../services/EventSlugService.js';
 import { PreferencesService } from '../../services/PreferencesService.js';
 import { onlyRowOfItsNameSql } from '../../utils/catalogueNameSql.js';
 import { modeForCatalogueType } from '../../utils/catalogueType.js';
+import { ADD_GAME_GROUPS, AddGameError, AddGameService, type AddGameGroup, type AddOutcome } from '../../services/AddGameService.js';
+import { NotAnImageError } from '../../services/CatalogueArtService.js';
 import { GameProposalService, matchRefusal, resolveProposalPlatforms } from '../../services/GameProposalService.js';
 import {
     isMachineReportedScore, MACHINE_SCORE_NOT_EDITABLE_MESSAGE, SELF_CORRECTION_LOCKED_MESSAGE,
@@ -4412,6 +4415,131 @@ router.get('/:roomId/game_library/proposals', requireAuth, requireRoomAccess('ro
     }
 });
 
+// --- Add a game (C20.2.1) ---------------------------------------------------
+//
+// One flow for a room admin: search four places at once, pick, done. A video
+// or arcade game is usable at once; pinball keeps the proposal routes above.
+// Rules: AddGameService. Every write here is on the `game_library` activity
+// pattern, and `recordGameAdded` writes the row in plain words plus the audit
+// entry (the shared catalogue changed, not only this room).
+
+function addGameActor(req: Request): string | null {
+    return req.user?.discordId || req.user?.username || null;
+}
+
+async function recordGameAdded(req: Request, how: string, result: AddOutcome): Promise<void> {
+    const roomId = req.params.roomId as string;
+    const what = result.outcome === 'added' ? 'Added' : result.outcome === 'released' ? 'Started using' : 'Picked';
+    void ActivityLogService.record({
+        roomId, category: 'admin', eventType: 'admin_action',
+        gameName: result.game.name,
+        summary: `${what} "${result.game.name}" (${how}) in Add a game`,
+        details: { globalGameId: result.game.id, how, outcome: result.outcome, inReview: result.game.in_review },
+    });
+    if (result.outcome === 'existing' && result.picture !== 'used') return;
+    await AuditService.log({
+        actor: addGameActor(req) || req.user?.localAdminId || 'admin',
+        action: 'catalogue.room_add_game',
+        target_type: 'global_game',
+        target_id: result.game.id,
+        details: JSON.stringify({ roomId, how, name: result.game.name, type: result.game.type, outcome: result.outcome, picture: result.picture }),
+        ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+        correlation_id: req.correlationId || '',
+    });
+}
+
+/** A refusal the page can show as is; false when the error is not one. */
+function answerAddGameError(error: unknown, res: Response): boolean {
+    if (error instanceof AddGameError) {
+        res.status(error.status).json({ error: error.message, code: error.code, ...error.extra });
+        return true;
+    }
+    if (error instanceof NotAnImageError) {
+        res.status(400).json({ error: error.message, code: 'NOT_AN_IMAGE' });
+        return true;
+    }
+    return false;
+}
+
+/**
+ * GET /:roomId/game_library/add/search?q=&source= - where a title exists.
+ * `groups` has one entry per place, each with its own state, so a list that is
+ * not set up or does not answer never empties the others. With `source` only
+ * that place is asked: the page sends one request per place, so a slow one does
+ * not hold back the rest on screen either.
+ */
+router.get('/:roomId/game_library/add/search', addGameSearchLimiter, requireAuth, requireRoomAccess('roomId'), async (req, res) => {
+    try {
+        const q = typeof req.query.q === 'string' ? req.query.q : '';
+        const source = typeof req.query.source === 'string' ? req.query.source : '';
+        if (source && !(ADD_GAME_GROUPS as readonly string[]).includes(source)) {
+            return res.status(400).json({ error: 'Unknown list' });
+        }
+        const groups = source
+            ? [await AddGameService.searchGroup(source as AddGameGroup, q)]
+            : await AddGameService.search(q);
+        res.json({ groups });
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/game_library/add/search):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/** POST /:roomId/game_library/add - the game picked in that search, usable at once. Multipart when a `picture` comes along. */
+router.post(
+    '/:roomId/game_library/add',
+    writeLimiter, requireAuth, requireRoomAccess('roomId'), requireNotBanned,
+    withUploadErrors(roomAssetUpload.single('picture')),
+    async (req, res) => {
+        try {
+            const body = validate(AddGameSchema, req.body ?? {});
+            if ('error' in body) return res.status(400).json({ error: body.error });
+            const { source, key, title, raPictureKey } = body.data;
+            const result = await AddGameService.addFromSource({
+                source, key, title: title ?? null, raPictureKey: raPictureKey || null,
+                roomId: req.params.roomId as string,
+                actor: addGameActor(req),
+                unlimited: req.user?.role === 'super_admin',
+                picture: req.file?.buffer ?? null,
+            });
+            const how = { catalogue: 'from the Arcaid library', arcade: 'from the arcade list', ra: 'from RetroAchievements', igdb: 'from IGDB' }[source];
+            await recordGameAdded(req, how, result);
+            res.status(result.outcome === 'added' ? 201 : 200).json(result);
+        } catch (error) {
+            if (answerAddGameError(error, res)) return;
+            logError('API Error (POST rooms/:roomId/game_library/add):', error);
+            res.status(500).json({ error: 'Internal Server Error' });
+        }
+    },
+);
+
+/** POST /:roomId/game_library/add/by-hand - a video or arcade game no list has: usable at once, listed for review. */
+router.post(
+    '/:roomId/game_library/add/by-hand',
+    writeLimiter, requireAuth, requireRoomAccess('roomId'), requireNotBanned,
+    withUploadErrors(roomAssetUpload.single('picture')),
+    async (req, res) => {
+        try {
+            const body = validate(AddGameByHandSchema, req.body ?? {});
+            if ('error' in body) return res.status(400).json({ error: body.error });
+            const result = await AddGameService.addByHand({
+                roomId: req.params.roomId as string,
+                actor: addGameActor(req),
+                unlimited: req.user?.role === 'super_admin',
+                ...body.data,
+                platforms: body.data.platforms ?? [],
+                picture: req.file?.buffer ?? null,
+            });
+            await recordGameAdded(req, 'typed in by hand', result);
+            res.status(201).json(result);
+        } catch (error) {
+            if (answerAddGameError(error, res)) return;
+            logError('API Error (POST rooms/:roomId/game_library/add/by-hand):', error);
+            res.status(500).json({ error: 'Internal Server Error' });
+        }
+    },
+);
+
 /**
  * POST /:roomId/game_library/submit_to_global — create a pending global_games
  * row. Once approved by a super-admin via /admin/catalogue/approvals, the
@@ -6206,6 +6334,8 @@ router.post('/:roomId/tournaments/:id/activate-game', requireAuth, requireRoomAc
         if (!gameName || typeof gameName !== 'string') {
             return res.status(400).json({ error: 'gameName is required' });
         }
+        // C20.2.1: which game of that name the page offered, when several share it.
+        const globalGameId = typeof req.body.globalGameId === 'string' ? req.body.globalGameId : null;
 
         const db = await getDatabase();
         const tournament = await db.get('SELECT id, name, type, mode, discord_channel_id, game_room_id, platform_rules FROM tournaments WHERE id = ?', tournamentId);
@@ -6213,9 +6343,9 @@ router.post('/:roomId/tournaments/:id/activate-game', requireAuth, requireRoomAc
 
         // Enforce platform rules. Game's effective platforms = catalogue ∪ room tags.
         const platformRules = parseTournamentRules(tournament);
+        const { resolveCatalogueEntry } = await import('../../services/CatalogueEntryResolver.js');
+        const entry = (await resolveCatalogueEntry({ gameName, tournamentId, globalGameId }))?.entry;
         if (hasAnyPlatformRules(platformRules)) {
-            const { resolveCatalogueEntry } = await import('../../services/CatalogueEntryResolver.js');
-            const entry = (await resolveCatalogueEntry({ gameName, tournamentId }))?.entry;
             const cataloguePlatforms = entry?.platforms ?? [];
             const roomTags = await RoomGameTagsService.getTagsForGameName(tournament.game_room_id, gameName);
             const gamePlatforms = Array.from(new Set([...cataloguePlatforms, ...roomTags]));
@@ -6255,7 +6385,7 @@ router.post('/:roomId/tournaments/:id/activate-game', requireAuth, requireRoomAc
                 game = await engine.activateGame(tournamentId, gameName, styleId, undefined, false, {
                     actor: adminActor(req),
                     source: 'admin_manual',
-                }, { promoteQueued: true });
+                }, { promoteQueued: true, ...(globalGameId && entry?.id === globalGameId ? { chosen: { globalGameId } } : {}) });
             } catch (err) {
                 // v2.103.0 — duplicate-activation guard: surface the friendly
                 // message instead of a 500 (the admin can Deactivate the twin
@@ -6311,7 +6441,7 @@ router.post('/:roomId/tournaments/:id/activate-game', requireAuth, requireRoomAc
 router.post('/:roomId/games/pin', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
-        const { gameName, createOnIScored, iScoredTags } = req.body ?? {};
+        const { gameName, createOnIScored, iScoredTags, globalGameId } = req.body ?? {};
         if (!gameName || typeof gameName !== 'string') {
             return res.status(400).json({ error: 'gameName is required' });
         }
@@ -6337,6 +6467,7 @@ router.post('/:roomId/games/pin', requireAuth, requireRoomAccess('roomId'), asyn
             const result = await pinGameToScoreboard({
                 roomId, gameName, createOnIScored: !!createOnIScored,
                 iScoredTags: iScoredTags ?? ['MG'],
+                globalGameId: typeof globalGameId === 'string' ? globalGameId : null,
             });
             res.json(result);
         } catch (err) {
