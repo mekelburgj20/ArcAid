@@ -17,9 +17,9 @@ export function isAdminPath(pathname: string): boolean {
   return parts[0] === 'admin' || parts[1] === 'admin';
 }
 
-const GLOBAL_PAGE_PREFIXES = ['/scoreboard', '/catalogue', '/games/'];
+const GLOBAL_PAGE_PREFIXES = ['/scoreboard', '/standings', '/catalogue', '/games/'];
 
-/** Cross-room pages: the landing page, global scoreboard, catalogue, game detail. */
+/** Cross-room pages: the landing page, global scoreboard, standings, catalogue, game detail. */
 export function isGlobalPath(pathname: string): boolean {
   return pathname === '/' || GLOBAL_PAGE_PREFIXES.some(prefix => pathname.startsWith(prefix));
 }
@@ -30,7 +30,7 @@ export function isGlobalPath(pathname: string): boolean {
 // writing that "room"'s public theme. See App.tsx's route table.
 const RESERVED_TOP_SEGMENTS = new Set([
   'admin', 'login', 'auth', 'invite', 'privacy', 'terms',
-  'friends', 'account', 'my-rooms', 'scoreboard', 'games',
+  'friends', 'account', 'my-rooms', 'scoreboard', 'standings', 'games',
   'cabinet-frame', // W132.3: the page the server screenshots; never a room's theme fetch
 ]);
 

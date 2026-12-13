@@ -1,7 +1,10 @@
 import { useCallback, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
-import { DEFAULT_VIEW, readBoardView, withBoardView, type BoardSlice, type BoardView, type BoardWindow } from '../lib/boardView';
+import {
+  DEFAULT_VIEW, readBoardView, readStandingsView, withBoardView, withStandingsView,
+  type BoardSlice, type BoardView, type BoardWindow, type StandingsScores, type StandingsView,
+} from '../lib/boardView';
 
 /**
  * The who / when choice of a Global board page (B32.1), read from and written to
@@ -32,4 +35,22 @@ export function useBoardView(): {
   const setWindow = useCallback((next: BoardWindow) => change({ window: next }), [change]);
   const showAll = useCallback(() => change(DEFAULT_VIEW), [change]);
   return { view, wantsSignIn, setSlice, setWindow, showAll };
+}
+
+/** The same, with the Standings' two choices beside it (B32.2): which scores count and which type of table. */
+export function useStandingsView(): Omit<ReturnType<typeof useBoardView>, 'view'> & {
+  view: StandingsView;
+  setScores: (scores: StandingsScores) => void;
+  setCategory: (category: string) => void;
+} {
+  const { view: board, ...rest } = useBoardView();
+  const [params, setParams] = useSearchParams();
+  const { scores, category } = readStandingsView(params);
+  const view = useMemo<StandingsView>(() => ({ ...board, scores, category }), [board, scores, category]);
+  const change = useCallback((patch: Partial<StandingsView>) => {
+    setParams(prev => withStandingsView(prev, { ...readStandingsView(prev), ...patch }), { replace: true });
+  }, [setParams]);
+  const setScores = useCallback((next: StandingsScores) => change({ scores: next }), [change]);
+  const setCategory = useCallback((next: string) => change({ category: next }), [change]);
+  return { ...rest, view, setScores, setCategory };
 }

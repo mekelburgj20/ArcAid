@@ -241,6 +241,7 @@ export default function GlobalPanel() {
                             Open the Global Scoreboard
                             <ArrowRight aria-hidden="true" size={16} />
                         </ButtonLink>
+                        <ButtonLink to="/standings" variant="secondary" className="min-h-11">Global Standings</ButtonLink>
                     </div>
                 </div>
                 <div className="lp-gs__hot">

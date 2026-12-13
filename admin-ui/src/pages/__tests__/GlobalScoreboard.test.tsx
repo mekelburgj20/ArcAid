@@ -420,7 +420,7 @@ describe('GlobalScoreboard header room switcher', () => {
     const menu = await screen.findByRole('menu', undefined, { timeout: 15000 });
     await waitFor(() => expect(within(menu).getByRole('menuitem', { name: 'Flipper Cove' })).toHaveAttribute('href', '/flipper_cove'));
     const rows = within(within(menu).getByRole('group')).getAllByRole('menuitem');
-    expect(rows.map(r => r.querySelector('.arc-menu__name')!.textContent)).toEqual(['Global Scoreboard', 'Flipper Cove', 'RTX Pinball']);
+    expect(rows.map(r => r.querySelector('.arc-menu__name')!.textContent)).toEqual(['Global Scoreboard', 'Flipper Cove', 'RTX Pinball', 'Global Standings']);
     expect(rows[0]).toHaveAttribute('aria-current', 'page');
     expect(rows[0]).toHaveTextContent('You are here');
   }, 30000);

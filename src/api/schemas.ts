@@ -472,6 +472,8 @@ export const RESERVED_ROOM_SLUGS = [
     'www', 'arcaid', 'help', 'about', 'cabinet-frame',
     // v2.243.0 (W96): /castcade/join/<invite> is a server-rendered page.
     'castcade',
+    // B32.2: /standings is the Global Standings page.
+    'standings',
 ];
 
 // Public self-serve room creation (v2.33.0). Deliberately narrower than

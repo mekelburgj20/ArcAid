@@ -5,6 +5,8 @@
  * was on screen, and an unknown value reads as the default there too.
  */
 
+import { CARD_CATEGORY_ORDER } from './scoreProvenance';
+
 export type BoardWindow = 'all' | 'year' | 'month';
 export type BoardSlice = 'everyone' | 'friends';
 export interface BoardView { window: BoardWindow; slice: BoardSlice }
@@ -29,6 +31,34 @@ export function withBoardView(params: URLSearchParams | string, view: BoardView)
   next.delete('window');
   if (view.slice !== 'everyone') next.set('slice', view.slice);
   if (view.window !== 'all') next.set('window', view.window);
+  return next;
+}
+
+/** The Standings' own two choices (B32.2), beside the board view: which scores count, and which type of table. */
+export type StandingsScores = 'all' | 'witness';
+export const SCORES_CHOICES: ReadonlyArray<[StandingsScores, string]> = [['all', 'All scores'], ['witness', 'Witness only']];
+
+export interface StandingsView extends BoardView {
+  scores: StandingsScores;
+  /** A `CARD_CATEGORY_ORDER` id, or `all`. */
+  category: string;
+}
+
+export function readStandingsView(params: URLSearchParams): StandingsView {
+  const category = params.get('category');
+  return {
+    ...readBoardView(params),
+    scores: params.get('view') === 'witness' ? 'witness' : 'all',
+    category: category && CARD_CATEGORY_ORDER.includes(category) ? category : 'all',
+  };
+}
+
+export function withStandingsView(params: URLSearchParams | string, view: StandingsView): URLSearchParams {
+  const next = withBoardView(params, view);
+  next.delete('view');
+  next.delete('category');
+  if (view.scores !== 'all') next.set('view', view.scores);
+  if (view.category !== 'all') next.set('category', view.category);
   return next;
 }
 

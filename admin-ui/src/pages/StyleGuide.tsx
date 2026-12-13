@@ -348,6 +348,7 @@ function SampleGroups({ idPrefix }: { idPrefix: string }) {
                         <ListRow tile="NA" name="Neon Alley Pinball" caption="Last played today" href="/admin/style-guide" trailing={<Button variant="secondary" size="xs">Leave</Button>} />
                         <ListRow tile="TC" name="The Saturday Night Silverball Society of Greater Springfield Pinball" caption="Member" href="/admin/style-guide" />
                         <ListRow tile="MM" name="Medieval Madness" caption="Williams 1997" href="/admin/style-guide" trailing={<Button variant="secondary" size="xs">Remove</Button>} below={<ChipsSample />} />
+                        <ListRow lead={12} tile="JM" name="Ranked: a place and a number" caption="20 of 34 tables" href="/admin/style-guide" value="1,480" trailing={<Button variant="secondary" size="xs">Follow</Button>} />
                     </ListRows>
                 </Panel>
             </PanelGroup>
@@ -406,7 +407,7 @@ export default function StyleGuide() {
                 <Panel title="Which look goes where">
                     <p className="text-sm text-primary mb-2">
                         The Arcaid look (fixed dark, arcade carpet) is for personal and global pages: the landing page,
-                        Account Settings, My Tables, My Stats, Friends, Create Room.
+                        Account Settings, My Tables, My Stats, Friends, Create Room, Global Standings.
                     </p>
                     <p className="text-sm text-primary mb-2">
                         Room pages and admin pages keep the room&apos;s theme (11 themes) and get the same parts in

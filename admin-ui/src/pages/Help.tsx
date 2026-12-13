@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { api } from '../lib/api';
 import NeonCard from '../components/NeonCard';
+import ArcaidPointsExplainer from '../components/ArcaidPointsExplainer';
+import { ARCAID_POINTS_TITLE } from '../lib/arcaidPointsText';
 
 const SECTIONS = [
   { id: 'getting-started', label: 'Getting Started' },
@@ -1057,6 +1059,7 @@ export default function Help() {
                 <tr><Td><strong>Kiosk Leaderboard</strong></Td><Td><Code>/your_slug/kiosk</Code></Td><Td>Full-screen auto-scrolling leaderboard for TV displays</Td></tr>
                 <tr><Td><strong>Score Submit</strong></Td><Td><Code>/your_slug/submit/:gameId</Code></Td><Td>Standalone score submission page (linked from QR codes on cards)</Td></tr>
                 <tr><Td><strong>Global Scoreboard</strong></Td><Td><Code>/scoreboard</Code></Td><Td>Cross-room aggregate leaderboard spanning all Arcaid rooms (not room-specific)</Td></tr>
+                <tr><Td><strong>Global Standings</strong></Td><Td><Code>/standings</Code></Td><Td>Every player ranked by Arcaid Points across the tables on the Global Scoreboard (not room-specific)</Td></tr>
                 <tr><Td><strong>Friends</strong></Td><Td><Code>/friends</Code></Td><Td>Your Arcaid friends / social page (Discord login required)</Td></tr>
               </tbody>
             </table>
@@ -1065,6 +1068,9 @@ export default function Help() {
             The <strong>Picks</strong> page (<Code>/your_slug/picks</Code>) is where the round winner chooses the next
             game &mdash; it shows which games are eligible (past the cooldown period) and the pending pick.
           </Tip>
+
+          <SubHeading>{ARCAID_POINTS_TITLE}</SubHeading>
+          <ArcaidPointsExplainer />
         </NeonCard>
 
         {/* ------------------------------------------------------------------ */}
