@@ -14,7 +14,11 @@
  * needs to know "does this catalogue game's type satisfy this tournament's
  * mode" must route through `catalogueTypeMatchesTournamentMode` — never a
  * raw compare — so the mapping can't drift out from under any one site.
+ *
+ * The other direction (which mode a type plays in) is `catalogueType.ts`, and
+ * the sets below are read from it.
  */
+import { CATALOGUE_TYPES, modeForCatalogueType } from './catalogueType.js';
 
 /**
  * Catalogue `global_games.type` values accepted by a given tournament mode.
@@ -23,8 +27,8 @@
  * behavior via the fallback below.
  */
 const TOURNAMENT_MODE_CATALOGUE_TYPES: Record<string, readonly string[]> = {
-    videogame: ['video_game', 'arcade'],
-    pinball: ['pinball'],
+    videogame: CATALOGUE_TYPES.filter(t => modeForCatalogueType(t) === 'videogame'),
+    pinball: CATALOGUE_TYPES.filter(t => modeForCatalogueType(t) === 'pinball'),
 };
 
 /**

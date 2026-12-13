@@ -650,16 +650,18 @@ export default function Help() {
             <div className="bg-raised border border-border rounded-lg px-4 py-3">
               <p className="text-sm font-medium text-neon-cyan mb-1">Add Game</p>
               <p className="text-muted text-sm">
-                Enter a <strong>Name</strong>, <strong>Mode</strong> (Pinball / Video Game), and <strong>Platforms</strong>, then click
+                Enter a <strong>Game name</strong>, its <strong>Type</strong> (Pinball, Video Game or Arcade) and its <strong>Platforms</strong>, then click
                 <strong className="text-primary"> Check catalogue</strong>. Arcaid runs a duplicate check; if it's genuinely new you can
-                <strong className="text-primary"> Submit to the global catalogue for review</strong>.
+                <strong className="text-primary"> Submit to the global catalogue for review</strong>. Your room's proposals show on this page
+                until they are approved.
               </p>
             </div>
             <div className="bg-raised border border-border rounded-lg px-4 py-3">
               <p className="text-sm font-medium text-neon-green mb-1">Import CSV</p>
               <p className="text-muted text-sm">
                 Upload a CSV with columns <Code>name</Code>, <Code>manufacturer</Code>, <Code>year</Code>, <Code>mode</Code>,
-                <Code>platforms</Code> (grab <strong className="text-primary">CSV Template</strong> for the format). It runs a dedup
+                <Code>platforms</Code> (grab <strong className="text-primary">CSV Template</strong> for the format). Mode is <Code>pinball</Code>,
+                <Code>videogame</Code> or <Code>arcade</Code>. It runs a dedup
                 preview, then submits the new rows to the catalogue as pending.
               </p>
             </div>

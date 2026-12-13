@@ -4,6 +4,7 @@ import { logError, logInfo, logWarn } from '../utils/logger.js';
 import { IScoredSessionRegistry } from './IScoredSessionRegistry.js';
 import { getIScoredCredsForRoom } from '../utils/iscoredCreds.js';
 import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
+import { isCatalogueType } from '../utils/catalogueType.js';
 
 /**
  * Result of a pin-to-scoreboard operation. iScored mirroring is best-effort —
@@ -80,9 +81,15 @@ export async function pinGameToScoreboard(opts: PinGameOptions): Promise<PinGame
     );
     const libEntry = catEntry && styleOverlay ? { ...catEntry, ...styleOverlay } : (catEntry || styleOverlay);
 
-    const type = catEntry?.type === 'video_game' ? 'video_game' : 'pinball';
     let globalGameId: string | null = catEntry?.id ?? null;
     if (!globalGameId) {
+        // No approved row holds the name, but a room's waiting proposal may: its
+        // own type lands the upsert on that row instead of minting a second,
+        // pinball one beside it (C20.1).
+        const held = await db.all<Array<{ type: string }>>(
+            'SELECT DISTINCT type FROM global_games WHERE LOWER(name) = LOWER(TRIM(?))', opts.gameName,
+        );
+        const type = held.length === 1 && isCatalogueType(held[0]!.type) ? held[0]!.type : 'pinball';
         const { id } = await GlobalGameService.upsert({
             name: opts.gameName,
             type,

@@ -50,8 +50,9 @@ export async function applyLibraryDefaults(
             `SELECT catalogue_style_id, logo_style_id, bg_style_id, style_header_disabled,
                     bg_zoom, bg_pos_x, bg_pos_y
              FROM game_room_game_library
-             WHERE game_room_id = ? AND game_name = ? AND (catalogue_style_id IS NOT NULL OR logo_style_id IS NOT NULL OR bg_style_id IS NOT NULL)`,
-            gameRoomId, gameName,
+             WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) AND (catalogue_style_id IS NOT NULL OR logo_style_id IS NOT NULL OR bg_style_id IS NOT NULL)
+             ORDER BY game_name = ? DESC LIMIT 1`,
+            gameRoomId, gameName, gameName,
         );
         if (libraryEntry) {
             await db.run(

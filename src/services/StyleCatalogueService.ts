@@ -2,6 +2,7 @@ import { getDatabase } from '../database/database.js';
 import { logInfo, logError } from '../utils/logger.js';
 import { nameRankSqlCase, nameRankSqlParams } from '../utils/searchRank.js';
 import { normalizeFraming, type BgFraming } from '../utils/bgFraming.js';
+import { ensureLibraryRow, findLibraryRow } from './GameLibraryService.js';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -281,7 +282,7 @@ export class StyleCatalogueService {
         await db.run(
             `UPDATE game_room_game_library SET bg_zoom = ?, bg_pos_x = ?, bg_pos_y = ?
              WHERE game_room_id = ? AND game_name = ?`,
-            f.bgZoom, f.bgPosX, f.bgPosY, gameRoomId, gameName
+            f.bgZoom, f.bgPosX, f.bgPosY, gameRoomId, await findLibraryRow(gameRoomId, gameName)
         );
     }
 
@@ -289,10 +290,9 @@ export class StyleCatalogueService {
      * v2.122.1 — the room default's framing with no style id in sight, for
      * `PUT /:roomId/game_library/:name/framing`.
      *
-     * UPSERT rather than the UPDATE above: `setRoomGameStyle` and
-     * `setLibraryBgFraming` both assume the overlay row already exists (it is
-     * created when a style is assigned), but framing is now saveable on a game
-     * whose background is plain catalogue art — which may never have had a row.
+     * UPSERT rather than the UPDATE above, which follows a style assignment
+     * (`ensureLibraryRow` made the row): framing is saveable on a game whose
+     * background is plain catalogue art, which may never have had one.
      * The PK is (game_room_id, game_name); the dead FK to the dropped
      * `game_library` table was removed by migration 104(B), so an INSERT here
      * is safe under FK enforcement.
@@ -307,7 +307,7 @@ export class StyleCatalogueService {
                 bg_zoom = excluded.bg_zoom,
                 bg_pos_x = excluded.bg_pos_x,
                 bg_pos_y = excluded.bg_pos_y`,
-            gameRoomId, gameName, f.bgZoom, f.bgPosX, f.bgPosY
+            gameRoomId, await findLibraryRow(gameRoomId, gameName) ?? gameName, f.bgZoom, f.bgPosX, f.bgPosY
         );
     }
 
@@ -387,15 +387,19 @@ export class StyleCatalogueService {
             return { ok: false, error: 'This style does not have a background image' };
         }
 
+        // C20.1: a game with no row yet used to answer ok and save nothing.
+        const row = await ensureLibraryRow(gameRoomId, gameName);
+        if (!row) return { ok: false, error: 'Game not found in room library' };
+
         if (imageType === 'logo' || imageType === 'both') {
-            await db.run('UPDATE game_room_game_library SET logo_style_id = ? WHERE game_room_id = ? AND game_name = ?', styleId, gameRoomId, gameName);
+            await db.run('UPDATE game_room_game_library SET logo_style_id = ? WHERE game_room_id = ? AND game_name = ?', styleId, gameRoomId, row);
         }
         if (imageType === 'background' || imageType === 'both') {
-            await db.run('UPDATE game_room_game_library SET bg_style_id = ? WHERE game_room_id = ? AND game_name = ?', styleId, gameRoomId, gameName);
+            await db.run('UPDATE game_room_game_library SET bg_style_id = ? WHERE game_room_id = ? AND game_name = ?', styleId, gameRoomId, row);
         }
         // Clear legacy catalogue_style_id when using independent image assignments
         if (imageType !== 'both') {
-            await db.run('UPDATE game_room_game_library SET catalogue_style_id = NULL WHERE game_room_id = ? AND game_name = ?', gameRoomId, gameName);
+            await db.run('UPDATE game_room_game_library SET catalogue_style_id = NULL WHERE game_room_id = ? AND game_name = ?', gameRoomId, row);
         }
         return { ok: true };
     }

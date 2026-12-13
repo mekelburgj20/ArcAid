@@ -3,6 +3,7 @@ import { X, ExternalLink } from 'lucide-react';
 import { api } from '../lib/api';
 import LoadingState from './LoadingState';
 import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
+import { catalogueTypeLabel } from '../lib/catalogueType';
 
 interface GlobalGame {
   id: string;
@@ -127,7 +128,7 @@ export default function GameInfoModal({ gameId, seedName, seedManufacturer, seed
                 )}
                 <div className="flex-1 min-w-0 space-y-3">
                   <Field label="Type">
-                    <span className="text-sm">{game.type}{game.subtype ? ` · ${game.subtype}` : ''}</span>
+                    <span className="text-sm">{catalogueTypeLabel(game.type)}{game.subtype && game.subtype !== game.type ? ` · ${game.subtype}` : ''}</span>
                   </Field>
 
                   {game.platforms.length > 0 && (

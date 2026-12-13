@@ -756,8 +756,8 @@ export const CATALOGUE_PLATFORM_FEATURE: Record<string, string> = {
 /**
  * Engine for legacy ids whose engine `LEGACY_PLATFORM_MAP` cannot supply.
  *
- * Exactly one entry, and it is a product call (contract §2, FLAGGED PRODUCT
- * CALL #1, orchestrator 2026-07-31). `LEGACY_PLATFORM_MAP['atgames']` is
+ * `atgames` is a product call (contract §2, FLAGGED PRODUCT CALL #1,
+ * orchestrator 2026-07-31). `LEGACY_PLATFORM_MAP['atgames']` is
  * `unknown`/`atgames` and must STAY that way: on the SCORE axis an `atgames`
  * value really is unknowable (the cabinet runs four engines), and pretending
  * otherwise would fabricate provenance.
@@ -772,9 +772,14 @@ export const CATALOGUE_PLATFORM_FEATURE: Record<string, string> = {
  * engine. The sheet's column-A fill colour knows the studio; the CSV export
  * path cannot read colours (ROADMAP "Studio attribution"). If the product owner
  * overrules, this is one line.
+ *
+ * `mame` (C20.1): a person who lists MAME as a game's platform means the arcade
+ * game, so the CATALOGUE files it as `arcade`. The score axis still does not
+ * know the token; whether MAME becomes an engine of its own is ADR 0051.
  */
 export const CATALOGUE_PLATFORM_ENGINE_OVERRIDE: Record<string, string> = {
     atgames: 'atgames_native',
+    mame: 'arcade',
 };
 
 /** Result of folding a legacy catalogue platform list (contract §2). */
