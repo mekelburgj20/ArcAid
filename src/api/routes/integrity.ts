@@ -362,6 +362,45 @@ router.post('/rooms/:roomId/admin/tournaments/:id/attempts/:attemptId/reinstate'
     }
 });
 
+// Runner: W69 — take a void back. `AttemptService.restoreAttempt` puts the row
+// back to what it was before the void, if the player still has room. 409
+// `NOT_RESTORABLE` / `NO_ROOM` with a sentence the panel shows. A score the void
+// deleted stays deleted (`scoreMissing: true`). Audited explicitly.
+router.post('/rooms/:roomId/admin/tournaments/:id/attempts/:attemptId/restore', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
+    try {
+        const roomId = req.params.roomId as string;
+        const tournamentId = req.params.id as string;
+        const attemptId = Number(req.params.attemptId as string);
+        if (!Number.isInteger(attemptId) || attemptId <= 0) return res.status(400).json({ error: 'Invalid attempt id' });
+        if (!await tournamentInRoom(roomId, tournamentId)) return res.status(404).json({ error: 'Tournament not found' });
+        const { AttemptService, AttemptRestoreError } = await import('../../services/AttemptService.js');
+        const actor = String(req.user!.discordId || req.user!.username || req.user!.localAdminId || 'admin');
+        let result: Awaited<ReturnType<typeof AttemptService.restoreAttempt>>;
+        try {
+            result = await AttemptService.restoreAttempt(attemptId, tournamentId, actor);
+        } catch (err) {
+            if (err instanceof AttemptRestoreError) {
+                return res.status(err.httpStatus).json({ error: err.message, code: err.code });
+            }
+            throw err;
+        }
+        const { AuditService } = await import('../../services/AuditService.js');
+        await AuditService.log({
+            actor,
+            action: 'attempt.restore',
+            target_type: 'tournament',
+            target_id: tournamentId,
+            details: JSON.stringify({ roomId, attemptId, ...result }),
+            ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+            correlation_id: req.correlationId || '',
+        }).catch(() => { /* the restore stands; an audit failure is logged by the service */ });
+        res.json({ success: true, ...result });
+    } catch (error) {
+        logError('API Error (POST rooms/:roomId/admin/tournaments/:id/attempts/:attemptId/restore):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 // Player: their own most recent evidence row — "bless the one I just played".
 // `?vps_game=` narrows to the game the runner is configuring.
 router.get('/me/witness/evidence/latest', requireDiscordUser, async (req, res) => {

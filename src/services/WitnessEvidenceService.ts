@@ -137,6 +137,12 @@ export type PlayDestination = {
     gameName: string | null;
     /** For a Global destination: the catalogue game, for the link to its Global page. */
     globalGameId: string | null;
+    /**
+     * W107 — only on a Global destination, and only when true: the player keeps
+     * this score off the Global Scoreboard. Read from the score row itself, so
+     * it goes once they post the score (Account Settings).
+     */
+    keptPrivate?: true;
     /** Why it did not count / was not recorded; on a Global row, why no tournament took it. */
     reason: string | null;
 };
@@ -218,7 +224,7 @@ type PlayFoldRow = {
     table_name: string; score: number; played_at: string;
     game_name: string | null; round_no: number | null; tournament_name: string | null;
     room_name: string | null; room_slug: string | null;
-    global_score_id: string | null; global_game_id: string | null;
+    global_score_id: string | null; global_game_id: string | null; global_private: number | null;
     quit: number | null; quit_ball: number | null; midnight_result: string | null;
     signature_ok: number | null; signed_by: string | null; signature_reason: string | null;
     id: number; moved_to_move_id: number | null; moved_from_move_id: number | null;
@@ -227,7 +233,7 @@ type PlayFoldRow = {
 const PLAY_FOLD_COLUMNS = `e.id, e.device_id, e.outcome, e.reasons, e.table_name, e.score, e.played_at,
                     g.name AS game_name, g.round_no, t.name AS tournament_name,
                     gr.name AS room_name, gr.slug AS room_slug,
-                    e.global_score_id, gs.global_game_id, e.quit, e.quit_ball, e.midnight_result,
+                    e.global_score_id, gs.global_game_id, gs.exclude_from_global AS global_private, e.quit, e.quit_ball, e.midnight_result,
                     e.signature_ok, e.signed_by, e.signature_reason,
                     e.moved_to_move_id, e.moved_from_move_id`;
 
@@ -291,7 +297,7 @@ async function foldPlays<R extends PlayFoldRow, P extends RecentPlay>(
         };
         const none = { tournamentName: null, roundNo: null, roomName: null, roomSlug: null, gameName: null, globalGameId: null };
         const global = (status: 'global' | 'already_global', reason: string | null): PlayDestination =>
-            ({ status, ...none, globalGameId: r.global_game_id, reason });
+            ({ status, ...none, globalGameId: r.global_game_id, reason, ...(r.global_private === 1 ? { keptPrivate: true as const } : {}) });
         switch (r.outcome) {
             case 'ingested':
                 play.destinations.push({ status: 'counted', ...board, reason: null });

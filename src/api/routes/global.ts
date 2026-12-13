@@ -1576,6 +1576,9 @@ router.get('/witness/score', witnessIngestLimiter, async (req, res) => {
             ...(refused && result.deviceType === 'desktop'
                 ? { reasons: result.reasons ?? [], fallback: result.fallback ?? null }
                 : {}),
+            // W107 — additive: `global` (or a `fallback` to it) was saved
+            // privately, for its player alone. The status words do not change.
+            ...(result.globalPrivate ? { globalPrivate: true } : {}),
             ...(result.attempt ? { attempt: result.attempt } : {}),
             // W27 (ADR 0033 §5) — a play that counted in no tournament says why,
             // whether it went to Global or nowhere. Additive: older devices ignore it.

@@ -310,6 +310,14 @@ export type VpxIngestResult = {
     fallback?: 'global' | 'global_duplicate' | 'no_match' | 'suppressed' | null;
     /** The Global Scoreboard row this play landed on (fallback or fan-out), when known. */
     globalScoreId?: string | null;
+    /**
+     * W107 — a `global` / `global_duplicate` whose row is private: the player
+     * shares nothing to Global, so only they see it (Account Settings) until
+     * they post it. The status words stay the same; devices parse them.
+     */
+    globalPrivate?: boolean;
+    /** On `global_duplicate`: the row that already held the score (not a landing of this play). */
+    duplicateOfId?: string;
     /** v2.167.0 — on an accepted score in a limited tournament: which attempt it was. */
     attempt?: { n: number; of: number; remaining: number };
     /**
@@ -793,9 +801,8 @@ export class VpxScoreIngestService {
     /**
      * W106 — what a refused play falls through to. Nothing when another board
      * took it (or already holds it): that board's fan-out is the play's one
-     * Global row, and it honours the player's and the room's sharing choices,
-     * which this path does not consult. Otherwise the Global Scoreboard, when
-     * the device allows it.
+     * Global row, and it honours the player's and the room's sharing choices.
+     * Otherwise the Global Scoreboard, when the device allows it.
      */
     private static async refusalFallback(
         input: VpxScoreInput, score: number, needles: Set<string>,
@@ -931,6 +938,7 @@ export class VpxScoreIngestService {
                             reasons: [refusal.text],
                             fallback: fallback ? (fallback.status as VpxIngestResult['fallback']) : null,
                             globalScoreId: fallback?.globalScoreId ?? null,
+                            ...(fallback?.globalPrivate ? { globalPrivate: true } : {}),
                         };
                     },
                 };
@@ -996,6 +1004,7 @@ export class VpxScoreIngestService {
                         verdict: stored?.verdict ?? null, reasons,
                         fallback: fallback ? (fallback.status as VpxIngestResult['fallback']) : null,
                         globalScoreId: fallback?.globalScoreId ?? null,
+                        ...(fallback?.globalPrivate ? { globalPrivate: true } : {}),
                     };
                 },
             };
@@ -1216,8 +1225,8 @@ export class VpxScoreIngestService {
      * would have had the attempt been within the limit: the suppression check
      * (a play somebody deleted stays deleted), the shared `writeBoardRow`, and
      * the trail row amended so "Where your plays went" reads it as counted.
-     * NO Global fan-out — the over-limit play already went to Global, and that
-     * row is kept as it is.
+     * NO Global fan-out — the over-limit play already went to Global; that row
+     * is given this room instead (W135.3, `GlobalScoreService.adoptIntoRoom`).
      *
      * `'suppressed'` and `'duplicate'` write nothing; the caller undoes its
      * flip on either.
@@ -1232,6 +1241,8 @@ export class VpxScoreIngestService {
         provenance: WitnessProvenance;
         /** The over-limit play's trail row, when found; a fresh one is written otherwise. */
         trailId: number | null;
+        /** The Global row the refusal wrote, when it wrote one. */
+        globalScoreId: string | null;
         deviceId: string;
     }): Promise<{ status: 'ingested'; scoreHistoryId: number } | { status: 'suppressed' | 'duplicate' }> {
         const score = Math.floor(input.score);
@@ -1239,7 +1250,7 @@ export class VpxScoreIngestService {
         if (await VpxScoreIngestService.isReinstateSuppressed(input.canonicalUserId, input.game.name, input.tableName, input.rom, score, playedAt)) {
             return { status: 'suppressed' };
         }
-        const { id } = await VpxScoreIngestService.writeBoardRow({
+        const { id, username } = await VpxScoreIngestService.writeBoardRow({
             canonicalUserId: input.canonicalUserId,
             target: {
                 id: input.game.id, name: input.game.name,
@@ -1248,6 +1259,13 @@ export class VpxScoreIngestService {
             score, playedAt, provenance: input.provenance,
         });
         if (id == null) return { status: 'duplicate' };
+        if (input.globalScoreId && input.game.gameRoomId) {
+            const { GlobalScoreService } = await import('./GlobalScoreService.js');
+            await GlobalScoreService.adoptIntoRoom({
+                scoreId: input.globalScoreId, gameRoomId: input.game.gameRoomId,
+                gameId: input.game.id, tournamentId: input.game.tournamentId, username,
+            });
+        }
 
         const reasons = ['reinstated by a host (it was over the attempt limit)'];
         try {
@@ -1672,7 +1690,7 @@ export class VpxScoreIngestService {
         input: VpxScoreInput, score: number, playedAt: string,
         extra: {
             outcome: string; gameId?: string | null; tournamentId?: string | null; gameRoomId?: string | null;
-            gameName?: string; verdict?: Verdict | null; reasons?: string[]; midnightOnly?: boolean;
+            gameName?: string; verdict?: Verdict | null; reasons?: string[]; midnightOnly?: boolean; globalPrivate?: boolean;
         },
     ): void {
         // Owner ruling 2026-11-07: a repeat writes no row (its landing row already exists).
@@ -1686,7 +1704,9 @@ export class VpxScoreIngestService {
             attempt_refused: `Score ${fmt} on ${where} refused by Limited attempts${why}`,
             not_sanctioned: `Score ${fmt} on ${where} refused by Sanctioned play${why}`,
             suppressed: `Score ${fmt} on ${where} ignored - the player deleted this play`,
-            global: `Score ${fmt} on ${input.tableName} went to the Global Scoreboard${why}`,
+            global: extra.globalPrivate
+                ? `Score ${fmt} on ${input.tableName} saved privately (its player shares no scores to the Global Scoreboard)${why}`
+                : `Score ${fmt} on ${input.tableName} went to the Global Scoreboard${why}`,
             no_match: `Score ${fmt} on ${input.tableName} matched no open game${why}`,
             invalid: `Score on ${input.tableName} was invalid${why}`,
         };
@@ -1740,6 +1760,8 @@ export class VpxScoreIngestService {
             reasons?: string[];
             /** W123.2 — a `not_sanctioned` row the midnight box alone refused (for the activity row's words). */
             midnightOnly?: boolean;
+            /** W107 — the Global row is private (for the activity row's words). */
+            globalPrivate?: boolean;
         },
     ): Promise<void> {
         // W140 - the trail is read by others (a shared device's players, a
@@ -1890,7 +1912,10 @@ export class VpxScoreIngestService {
                 outcome: result.status === 'global' || result.status === 'global_duplicate' || result.status === 'suppressed'
                     ? result.status : 'no_match',
                 gameName: result.gameName,
-                globalScoreId: result.globalScoreId ?? null,
+                // A repeat names the row that already held the score, so the
+                // player's list can say whether that row is private (W107).
+                globalScoreId: result.globalScoreId ?? result.duplicateOfId ?? null,
+                globalPrivate: result.globalPrivate,
                 // W29 — why it did not land ("not in the Arcaid catalogue", "matches 2 catalogue games: A, B", …);
                 // W27 — why it did not count in the tournament it matched, first.
                 ...((result.notCounted || result.reason)
@@ -2056,23 +2081,48 @@ export class VpxScoreIngestService {
         // and a re-pull re-reads the same jsonl lines. Global has no
         // ScoreHistoryService.isDuplicate of its own, so the same predicate is
         // spelled out here — (player, game, score) already present is a no-op.
-        const existing = await db.get<{ id: string; submitted_at: string | null }>(
-            `SELECT id, submitted_at FROM global_scores
+        const existing = await db.get<{ id: string; submitted_at: string | null; exclude_from_global: number }>(
+            `SELECT id, submitted_at, exclude_from_global FROM global_scores
               WHERE global_game_id = ? AND player_id = ? AND score = ? AND deleted_at IS NULL
               LIMIT 1`,
             game.id, input.canonicalUserId, score,
         );
+        const { GlobalScoreService } = await import('./GlobalScoreService.js');
         if (existing) {
+            const isPrivate = existing.exclude_from_global === 1;
+            // W107 — the player posts this game to Global by hand (W140) and the
+            // same score is already kept privately: that row is what they post.
+            if (input.post && isPrivate) {
+                const shared = await GlobalScoreService.setShareToGlobal({
+                    scoreId: existing.id, viewerId: input.canonicalUserId, share: true,
+                });
+                return shared.ok
+                    ? { status: 'global', gameName: game.name, globalScoreId: existing.id }
+                    : {
+                        status: 'no_match',
+                        reason: shared.code === 'ROOM_GLOBAL_OFF'
+                            ? 'this score is in a room that keeps its scores off the Global Scoreboard'
+                            : 'this score could not be posted to the Global Scoreboard',
+                    };
+            }
+            const privacy = isPrivate ? { globalPrivate: true } : {};
             // v2.167.1 — a repeat inside the window is told what the first
             // send was told: it landed. `submitted_at` is the INGEST time of
             // the row, so this is literally "answered within two minutes".
             if (VpxScoreIngestService.withinRepeatWindow(existing.submitted_at)) {
-                return { status: 'global', gameName: game.name, globalScoreId: existing.id };
+                return { status: 'global', gameName: game.name, globalScoreId: existing.id, ...privacy };
             }
-            return { status: 'global_duplicate', gameName: game.name };
+            return { status: 'global_duplicate', gameName: game.name, duplicateOfId: existing.id, ...privacy };
         }
 
-        const { GlobalScoreService } = await import('./GlobalScoreService.js');
+        // W107 (owner 2026-12-13) — nobody pressed submit, so the player's
+        // account setting speaks: with sharing off the row is written privately
+        // and they can post it later. Posting a Nowhere game to Global by hand
+        // (W140) is the player's own choice for this score and wins.
+        const { PreferencesService } = await import('./PreferencesService.js');
+        const excludeFromGlobal = await PreferencesService.resolveExcludeFromGlobal(
+            input.canonicalUserId, input.post ? false : undefined,
+        );
         let globalScoreId: string | null = null;
         try {
             const written = await GlobalScoreService.submit({
@@ -2081,6 +2131,7 @@ export class VpxScoreIngestService {
                 iscoredUsername: username,
                 score,
                 originType: 'global',
+                excludeFromGlobal,
                 ...VpxScoreIngestService.provenanceFor(input.deviceType, input.playDevice),
                 // v2.156.0 — these rows used to be written with a NULL source,
                 // which left them indistinguishable from a typed global entry
@@ -2100,11 +2151,11 @@ export class VpxScoreIngestService {
         }
 
         logInfo(
-            `VPX ingest -> Global Scoreboard: ${username} ${score} on "${game.name}" ` +
+            `VPX ingest -> Global Scoreboard${excludeFromGlobal ? ' (private)' : ''}: ${username} ${score} on "${game.name}" ` +
             `(undesignated cabinet, reason=${input.reason ?? 'unknown'}` +
             `${folder ? `, by Wizard folder ${input.slug}` : ''})`,
         );
-        return { status: 'global', gameName: game.name, globalScoreId };
+        return { status: 'global', gameName: game.name, globalScoreId, ...(excludeFromGlobal ? { globalPrivate: true } : {}) };
     }
 
     /**

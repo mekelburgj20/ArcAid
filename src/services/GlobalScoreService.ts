@@ -423,11 +423,7 @@ export class GlobalScoreService {
             const db = await getDatabase();
 
             // Check the room's global opt-in setting (default ON)
-            const enabledRow = await db.get(
-                `SELECT value FROM game_room_settings WHERE game_room_id = ? AND key = 'GLOBAL_SCOREBOARD_ENABLED'`,
-                opts.gameRoomId
-            );
-            if (enabledRow && enabledRow.value === 'false') return null;
+            if (await GlobalScoreService.roomKeepsOffGlobal(opts.gameRoomId)) return null;
 
             // Resolve global_game_id
             let globalGameId: string | null = null;
@@ -600,6 +596,48 @@ export class GlobalScoreService {
         }
     }
 
+    /** The room owner's switch: `GLOBAL_SCOREBOARD_ENABLED = 'false'` (unset = on). */
+    private static async roomKeepsOffGlobal(roomId: string | null): Promise<boolean> {
+        const db = await getDatabase();
+        const row = await db.get<{ value: string }>(
+            `SELECT value FROM game_room_settings WHERE game_room_id = ? AND key = 'GLOBAL_SCOREBOARD_ENABLED'`,
+            roomId,
+        );
+        return row?.value === 'false';
+    }
+
+    /**
+     * W135.3 — a play that fell through to Global (a room-less row) has now
+     * landed on a room's board: give that row the origin a fan-out from the
+     * room writes, so Global filtered to the room lists it and a delete of the
+     * board score takes it along. Never a second row, and never
+     * `exclude_from_global`, which is the player's. Leaves alone a deleted row,
+     * one that already has a room, and a room that keeps its scores off Global.
+     * Never throws: the score is already on the board.
+     */
+    static async adoptIntoRoom(opts: {
+        scoreId: string; gameRoomId: string; gameId: string; tournamentId: string | null; username: string;
+    }): Promise<boolean> {
+        try {
+            if (await GlobalScoreService.roomKeepsOffGlobal(opts.gameRoomId)) return false;
+            const db = await getDatabase();
+            const res = await db.run(
+                `UPDATE global_scores
+                    SET origin_type = 'game_room', origin_game_room_id = ?, origin_game_id = ?,
+                        submitted_from_room_id = ?, submitted_during_tournament_id = ?, iscored_username = ?
+                  WHERE id = ? AND origin_type = 'global' AND origin_game_room_id IS NULL AND deleted_at IS NULL`,
+                opts.gameRoomId, opts.gameId, opts.gameRoomId, opts.tournamentId, opts.username, opts.scoreId,
+            );
+            if (res.changes !== 1) return false;
+            const row = await db.get<{ global_game_id: string }>('SELECT global_game_id FROM global_scores WHERE id = ?', opts.scoreId);
+            await GlobalLeaderboardService.invalidate(row!.global_game_id);
+            return true;
+        } catch (err) {
+            logError(`Global score ${opts.scoreId} was not given its room (non-fatal):`, err);
+            return false;
+        }
+    }
+
     /**
      * The viewer's own scores they kept off the Global Scoreboard
      * (`exclude_from_global = 1`), newest first. No player names: it is the
@@ -650,12 +688,8 @@ export class GlobalScoreService {
         if (share) {
             const ban = await BanService.isIdentityBanned(viewerId);
             if (ban.banned) return { ok: false, code: 'BANNED' };
-            if (row.origin_game_room_id) {
-                const enabledRow = await db.get(
-                    `SELECT value FROM game_room_settings WHERE game_room_id = ? AND key = 'GLOBAL_SCOREBOARD_ENABLED'`,
-                    row.origin_game_room_id
-                );
-                if (enabledRow && enabledRow.value === 'false') return { ok: false, code: 'ROOM_GLOBAL_OFF' };
+            if (row.origin_game_room_id && await GlobalScoreService.roomKeepsOffGlobal(row.origin_game_room_id)) {
+                return { ok: false, code: 'ROOM_GLOBAL_OFF' };
             }
         }
 

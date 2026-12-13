@@ -508,7 +508,9 @@ describe('IntegrityPanel — attempts left per player (W81)', () => {
       // Bob: only a void → all five left.
       row('333333333333333333', 'Bob', 'void'),
       // Abe: one used, so 4 left — sorts ahead of Bob (5 left), behind Mox (2 left).
-      row('444444444444444444', 'Abe', 'unreported'),
+      row('444444444444444444', 'Abe', 'counted'),
+      // A score with no start on record used nothing (W135.2).
+      row('444444444444444444', 'Abe', 'unreported', { late: true, score: 9 }),
     ];
     mockedGet.mockImplementation((path: string) => {
       if (path.endsWith('/integrity')) return Promise.resolve({ ...INTEGRITY, maxAttempts: 5 });
@@ -530,6 +532,67 @@ describe('IntegrityPanel — attempts left per player (W81)', () => {
       'Bob 0 of 5 used · 5 left',
     ]);
     expect(summary.textContent).not.toMatch(/\d{17,}/);
+  });
+
+  it('a score with no reported start is listed as not counted, never as an attempt number', async () => {
+    render(<IntegrityPanel roomId={ROOM} tournament={TOURNAMENT} onClose={() => {}} toast={vi.fn()} />);
+    const line = (await screen.findByText('start not reported, used no attempt')).closest('[data-testid^="attempt-row-"]')!;
+    expect(line).toHaveTextContent('not counted');
+    expect(line).not.toHaveTextContent('1 of 5');
+    expect(line).not.toHaveTextContent('late');
+  });
+});
+
+/** W69 — Restore takes a void back; the server says what the row is again. */
+describe('IntegrityPanel — restore a void (W69)', () => {
+  const BASE = `/rooms/${ROOM}/admin/tournaments/t-1`;
+  const mockedPost = vi.mocked(api.post);
+  const toast = vi.fn();
+  const attempt = {
+    id: 51, gameId: 'g-mb', gameName: 'Monster Bash', userId: '111111111111111111', playerLabel: 'Mox', attemptNo: 2,
+    status: 'void', late: false, startedTs: 1_761_800_000, receivedAt: '2026-10-29 20:00:00', endedTs: null,
+    score: 500, scoreHistoryId: 9, tableName: 'Monster Bash', voidedAt: '2026-10-30 10:00:00', voidable: false,
+    reinstatable: false, reinstateBlockedReason: null, restorable: true,
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockedGet.mockImplementation((path: string) => {
+      if (path.endsWith('/integrity')) return Promise.resolve({ ...INTEGRITY, maxAttempts: 5 });
+      if (path.includes('/evidence')) return Promise.resolve({ evidence: [] });
+      if (path === `${BASE}/attempts`) return Promise.resolve({ maxAttempts: 5, attempts: [attempt, { ...attempt, id: 52, status: 'scored', voidedAt: null, voidable: true, restorable: false }] });
+      if (path === '/global/games/gg-mb/tables') return Promise.resolve(TABLES);
+      return Promise.reject(new Error(`unexpected GET ${path}`));
+    });
+  });
+
+  const restore = async () => {
+    render(<IntegrityPanel roomId={ROOM} tournament={TOURNAMENT} onClose={() => {}} toast={toast} />);
+    const voided = await screen.findByTestId('attempt-row-51');
+    expect(within(screen.getByTestId('attempt-row-52')).queryByText('Restore')).toBeNull();
+    fireEvent.click(within(voided).getByLabelText('Restore voided attempt 2 for Mox'));
+    await waitFor(() => expect(mockedPost).toHaveBeenCalledWith(`${BASE}/attempts/51/restore`, {}));
+  };
+
+  it('posts to /restore, says so and re-reads the list', async () => {
+    mockedPost.mockResolvedValue({ success: true, status: 'scored', attemptNo: 2, of: 5, scoreMissing: false });
+    await restore();
+    await waitFor(() => expect(toast).toHaveBeenCalledWith('Attempt 2 restored for Mox', 'success'));
+    await waitFor(() => expect(mockedGet.mock.calls.filter(c => c[0] === `${BASE}/attempts`).length).toBeGreaterThanOrEqual(2));
+  });
+
+  it('says when its score was deleted and is not back', async () => {
+    mockedPost.mockResolvedValue({ success: true, status: 'scored', attemptNo: 2, of: 5, scoreMissing: true });
+    await restore();
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(
+      'Attempt 2 restored for Mox. Its score was deleted, so it is not back on the board', 'success'));
+  });
+
+  it('shows the server\'s reason when there is no room', async () => {
+    mockedPost.mockRejectedValue(new Error('No room: 5 of 5 attempts are already used on this table by this player. Void one first.'));
+    await restore();
+    await waitFor(() => expect(toast).toHaveBeenCalledWith(
+      'No room: 5 of 5 attempts are already used on this table by this player. Void one first.', 'error'));
   });
 });
 

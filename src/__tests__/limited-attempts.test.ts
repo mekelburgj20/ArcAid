@@ -231,21 +231,22 @@ describe('AttemptService.bindScore — the ADR table', () => {
         expect(await bind('k1', 2000)).toMatchObject({ ok: false, reason: 'reused' });
     });
 
-    it('no row → an unreported row is created (counts, late = 1) and the score is refused', async () => {
+    it('no row → an unreported row is created (late = 1, uses no attempt: W135.2) and the score is refused', async () => {
         const res = await bind('never-reported');
         expect(res).toMatchObject({ ok: false, reason: 'unreported', text: ATTEMPT_REFUSAL_TEXT.unreported });
         expect(ATTEMPT_REFUSAL_TEXT.unreported).toBe(
-            'no game start was reported for this score — import this table in Castcade so live mode can count attempts',
+            'no game start was reported for this score, so it used no attempt and does not count — import this table in Castcade so live mode can count attempts',
         );
         const db = await getDatabase();
         const row = await db.get<{ status: string; late: number; attempt_no: number }>(
             `SELECT status, late, attempt_no FROM attempts WHERE attempt_key = 'never-reported'`,
         );
         expect(row).toMatchObject({ status: 'unreported', late: 1, attempt_no: 1 });
-        // A key-less score also leaves a row, and its resend does not count twice.
+        // A key-less score also leaves a row, and its resend adds no second one.
         await bind(null, 555);
         await bind(null, 555);
-        expect((await AttemptService.usedByGame(ids.tournamentId))[ids.gameId]![USER]).toBe(2);
+        expect((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM attempts'))!.n).toBe(2);
+        expect((await AttemptService.usedByGame(ids.tournamentId))[ids.gameId]).toBeUndefined();
     });
 });
 

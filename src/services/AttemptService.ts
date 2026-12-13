@@ -58,7 +58,13 @@ export type AttemptStartResult =
         resent: boolean;
     }
     /** W126 — the start fell inside the player's pause: recorded, no slot used. */
-    | { status: 'practice'; practice: PracticeCount; late: boolean; resent: boolean };
+    | { status: 'practice'; practice: PracticeCount; late: boolean; resent: boolean }
+    /**
+     * W135.2 — this game's score came before its start call, so it is filed as
+     * `unreported`. A start call that arrives afterwards changes nothing: no
+     * slot used, and the score stays off the board.
+     */
+    | { status: 'unreported'; late: boolean; resent: boolean };
 
 /**
  * W126 — one player's practice state on one table (the card, the game page,
@@ -94,7 +100,7 @@ export type RoomAttemptStart = {
     startedTs: number | null;
     /** The tournament's `max_attempts`. */
     limit: number;
-    /** This player's USED attempts on the table (`usedByPlayer`: counted/scored/unreported; W85 — an over_limit row used nothing). */
+    /** This player's USED attempts on the table (`usedByPlayer`: counted/scored; an over_limit row (W85) or an unreported one (W135.2) used nothing). */
     used: number;
     /** `max(0, limit − used)`. */
     left: number;
@@ -112,7 +118,8 @@ export const ATTEMPT_REFUSAL_TEXT: Record<AttemptRefusalReason, string> = {
     over_limit: 'no attempts left on this table — this score does not count',
     void: 'this attempt was voided by an admin — this score does not count',
     reused: 'this attempt already has a different score — this score does not count',
-    unreported: 'no game start was reported for this score — import this table in Castcade so live mode can count attempts',
+    // W135.2 — keep the opening words: a companion may recognise a reason by them.
+    unreported: 'no game start was reported for this score, so it used no attempt and does not count — import this table in Castcade so live mode can count attempts',
     device: 'this tournament limits attempts per table; scores come from Arcaid Witness only',
     exit_sample: 'this table reports one score per sitting on the cabinet, so attempts cannot be counted on it',
     not_started: 'you have not pressed Start attempts for this table on Arcaid yet — this play used no attempt',
@@ -180,8 +187,10 @@ export type AttemptAdminRow = {
     reinstatable: boolean;
     /** W68 — why an `over_limit` row cannot be reinstated (for the button's title); null otherwise. */
     reinstateBlockedReason: string | null;
-    /** W68 — the player's USED attempts on this table (counted/scored/unreported), what the room check counts; W85 — an over_limit row such as this one is not among them. */
+    /** W68 — the player's USED attempts on this table (counted/scored), what the room check counts; W85 — an over_limit row such as this one is not among them. */
     used: number;
+    /** W69 — a voided row the host can put back (`restoreAttempt` decides whether there is room). */
+    restorable: boolean;
 };
 
 type AttemptRow = {
@@ -191,6 +200,8 @@ type AttemptRow = {
     ended_ts: number | null; score: number | null; score_history_id: number | null;
     players: number | null; table_name: string | null; rom: string | null;
     voided_by: string | null; voided_at: string | null; note: string | null;
+    /** W69 — what a void row was before (migration 248); null on a void from before it. */
+    voided_from_status: AttemptRowStatus | null;
 };
 
 /**
@@ -202,14 +213,20 @@ type AttemptRow = {
 const VOIDABLE: ReadonlySet<AttemptRowStatus> = new Set(['counted', 'over_limit', 'unreported', 'scored', 'practice']);
 
 /**
- * W85 (v2.217.1) — the rows that USED a slot: `counted`, `scored`,
- * `unreported`. An `over_limit` row is a refused start kept for audit and
- * Reinstate (W68); it used nothing, so it is never "used": it does not fill
- * the room for the next start, does not eat the slot a void gives back, and
- * does not block a reinstate. Counting it did all three (TG, Congo, "15 of 5",
- * 2026-11-01). Every used count in this file reads through this predicate.
+ * W85 (v2.217.1) — the rows that USED a slot: `counted` and `scored`. An
+ * `over_limit` row is a refused start kept for audit and Reinstate (W68); it
+ * used nothing, so it is never "used": it does not fill the room for the next
+ * start, does not eat the slot a void gives back, and does not block a
+ * reinstate. Counting it did all three (TG, Congo, "15 of 5", 2026-11-01).
+ * W135.2 (owner 2026-12-13) — nor is an `unreported` one: a score with no
+ * start on record uses no attempt. Counting it let an old score use a player's
+ * attempt 1 and a player read "6 of 5" (Congo, 2026-11-30). Every used count
+ * in this file reads through this predicate; `alias` names the table in a
+ * query that has more than one.
  */
-const USED_STATUS_SQL = `status IN ('counted', 'scored', 'unreported')`;
+const usedStatusSql = (alias?: string): string => `${alias ? `${alias}.` : ''}status IN ('counted', 'scored')`;
+const USED_STATUS_SQL = usedStatusSql();
+const USED_STATUSES: ReadonlySet<AttemptRowStatus> = new Set(['counted', 'scored']);
 
 export class AttemptVoidError extends Error {
     constructor(public code: 'NOT_FOUND' | 'NOT_VOIDABLE', public httpStatus: 404 | 409, message: string) {
@@ -226,6 +243,24 @@ export class AttemptReinstateError extends Error {
         this.name = 'AttemptReinstateError';
     }
 }
+
+export type AttemptRestoreCode = 'NOT_FOUND' | 'NOT_RESTORABLE' | 'NO_ROOM';
+
+export class AttemptRestoreError extends Error {
+    constructor(public code: AttemptRestoreCode, public httpStatus: 404 | 409, message: string) {
+        super(message);
+        this.name = 'AttemptRestoreError';
+    }
+}
+
+/** W69 — what a restore put back. */
+export type AttemptRestoreResult = {
+    status: AttemptRowStatus;
+    attemptNo: number;
+    of: number | null;
+    /** The row is `scored` again but its score was deleted meanwhile: a restore never brings a score back. */
+    scoreMissing: boolean;
+};
 
 /** What `void` did: the row's status before, and the score it was bound to (a scored row). */
 export type AttemptVoidResult = { previousStatus: AttemptRowStatus; scoreHistoryId: number | null };
@@ -336,7 +371,9 @@ export class AttemptService {
      * over_limit ones — so after a void the next start is counted again. A row
      * within the limit is numbered used + 1; one past it `MAX(limit, used) +
      * k` (ADR 0029 "attempt = of + k"), so the host list reads 6 of 5, 7 of 5.
-     * A forced status (`unreported`) is a used row and numbers as one.
+     * A forced status (`unreported`) is not a used row (W135.2): it is
+     * numbered in its own sequence, so it takes no attempt number from a game
+     * that counts.
      *
      * W126 (ADR 0043): the same statement decides PRACTICE first. The start is
      * practice when it falls inside one of the player's pauses on the table
@@ -344,7 +381,7 @@ export class AttemptService {
      * practice AND the allowance is not used up (0 = unlimited). A practice
      * row uses no slot, is numbered in its own sequence (practice 1, 2, 3)
      * and beats a forced status — an unreported start inside a pause is
-     * practice, not a used attempt. Deciding it here, with the count, is what
+     * practice. Deciding it here, with the count, is what
      * makes the allowance exact: two simultaneous starts cannot both be the
      * last practice game, and the start after the last one is an attempt.
      */
@@ -376,17 +413,19 @@ export class AttemptService {
              )
              SELECT ?, ?, ?, ?, ?, ?,
                     CASE WHEN c.is_practice = 1 THEN c.practice + 1
-                         WHEN ? IS NOT NULL OR c.used + 1 <= ? THEN c.used + 1
+                         WHEN ? IS NOT NULL THEN c.unreported + 1
+                         WHEN c.used + 1 <= ? THEN c.used + 1
                          ELSE MAX(?, c.used) + c.over + 1 END,
                     CASE WHEN c.is_practice = 1 THEN 'practice'
                          ELSE COALESCE(?, CASE WHEN c.used + 1 <= ? THEN ? ELSE 'over_limit' END) END,
                     ?, ?, ?, ?, ?, ?, ?, ?
-               FROM (SELECT a.used, a.over, a.practice,
+               FROM (SELECT a.used, a.over, a.practice, a.unreported,
                             CASE WHEN p.cap IS NOT NULL AND p.paused = 1 AND (p.cap = 0 OR a.practice < p.cap)
                                  THEN 1 ELSE 0 END AS is_practice
                        FROM (SELECT COALESCE(SUM(CASE WHEN ${USED_STATUS_SQL} THEN 1 ELSE 0 END), 0) AS used,
                                     COALESCE(SUM(CASE WHEN status = 'over_limit' THEN 1 ELSE 0 END), 0) AS over,
-                                    COALESCE(SUM(CASE WHEN status = 'practice' THEN 1 ELSE 0 END), 0) AS practice
+                                    COALESCE(SUM(CASE WHEN status = 'practice' THEN 1 ELSE 0 END), 0) AS practice,
+                                    COALESCE(SUM(CASE WHEN status = 'unreported' THEN 1 ELSE 0 END), 0) AS unreported
                                FROM attempts
                               WHERE game_id = ? AND canonical_user_id = ?) a,
                             (SELECT (SELECT practice_games FROM tournaments WHERE id = ?) AS cap,
@@ -447,6 +486,21 @@ export class AttemptService {
         });
     }
 
+    /**
+     * A play refused for where its START stands (over the limit, or practice)
+     * keeps its score and end on its row, written once: a desktop files the row
+     * when the game starts, before there is a score. Without them a host could
+     * not reinstate an over-the-limit game later (W135.1).
+     */
+    private static async keepRefusedScore(attemptId: number, score: number, endedTs: number): Promise<void> {
+        const db = await getDatabase();
+        await db.run(
+            `UPDATE attempts SET score = ?, ended_ts = ?
+              WHERE id = ? AND status IN ('over_limit', 'practice') AND score IS NULL`,
+            Math.floor(score), Math.floor(endedTs), attemptId,
+        );
+    }
+
     /** One game START: (device, key) per GAME (v2.175.0, W37 — a play may count in several tournaments). */
     private static async byKey(deviceId: string, key: string, gameId: string): Promise<AttemptRow | undefined> {
         const db = await getDatabase();
@@ -499,6 +553,7 @@ export class AttemptService {
                 resent: !!existing,
             };
         }
+        if (row.status === 'unreported') return { status: 'unreported', late: row.late === 1, resent: !!existing };
         const of = input.limit;
         const counted = row.status === 'counted' || row.status === 'scored';
         return {
@@ -514,10 +569,11 @@ export class AttemptService {
     /**
      * May this score land on the limited board? ADR 0029's table:
      *   counted, on time → yes (the caller marks it scored once it is written)
-     *   counted, late → no (`late`) · over_limit → no · void → no
+     *   counted, late → no (`late`) · void → no
+     *   over_limit → no, but the row keeps the score for a reinstate (W135.1)
      *   scored, same score → yes (the ordinary duplicate path dedups it)
      *   scored, different score → no (`reused`)
-     *   no row → an `unreported` row is created now (it counts, late = 1) → no
+     *   no row → an `unreported` row is created now (it uses no attempt, W135.2) → no
      * A key that belongs to a different game is `reused`.
      */
     static async bindScore(input: {
@@ -553,10 +609,10 @@ export class AttemptService {
             row = await AttemptService.byKey(input.deviceId, key, input.gameId);
         }
         if (!row) {
-            // No start was ever reported for this score. Record one now — it
-            // counts against the player (the game was played) — and refuse.
-            // A key-less score gets a key derived from the play so a resend
-            // of the same score cannot count twice.
+            // No start was ever reported for this score. Record it for the
+            // host and refuse: it uses no attempt (owner 2026-12-13, W135.2)
+            // and its score goes to Global. A key-less score gets a key
+            // derived from the play, so a resend adds no second row.
             if (!key) key = `unreported:${Math.floor(input.startedTs)}:${Math.floor(input.endedTs)}:${Math.floor(input.score)}`;
             await AttemptService.insertAtomic({
                 tournamentId: input.tournamentId, gameId: input.gameId, gameRoomId: input.gameRoomId,
@@ -577,11 +633,7 @@ export class AttemptService {
                 // W126 — decided at the START and never revisited: resuming
                 // while the game runs does not turn it into an attempt. The
                 // score is kept on the row (W126.2 would need it), written once.
-                const db = await getDatabase();
-                await db.run(
-                    `UPDATE attempts SET score = ?, ended_ts = ? WHERE id = ? AND status = 'practice' AND score IS NULL`,
-                    Math.floor(input.score), Math.floor(input.endedTs), row.id,
-                );
+                await AttemptService.keepRefusedScore(row.id, input.score, input.endedTs);
                 return refuse('practice');
             }
             case 'counted':
@@ -596,7 +648,9 @@ export class AttemptService {
                     ok: true, attemptId: row.id,
                     attempt: { n: row.attempt_no, of: input.limit, remaining: Math.max(0, input.limit - row.attempt_no) },
                 };
-            case 'over_limit': return refuse('over_limit');
+            case 'over_limit':
+                await AttemptService.keepRefusedScore(row.id, input.score, input.endedTs);
+                return refuse('over_limit');
             case 'void': return refuse('void');
             case 'unreported': return refuse('unreported');
             default: return refuse('reused');
@@ -676,19 +730,16 @@ export class AttemptService {
                     ok: true, attemptId: row.id,
                     attempt: { n: row.attempt_no, of: input.limit, remaining: Math.max(0, input.limit - row.attempt_no) },
                 };
-            case 'over_limit': return refuse('over_limit');
+            case 'over_limit':
+                await AttemptService.keepRefusedScore(row.id, input.score, input.endedTs);
+                return refuse('over_limit');
             case 'void': return refuse('void');
             // W126 — the game started inside the player's pause. The row keeps
             // its score (a start the cabinet reported first, over
             // `/witness/attempt`, has none yet), written once.
-            case 'practice': {
-                const db = await getDatabase();
-                await db.run(
-                    `UPDATE attempts SET score = ?, ended_ts = ? WHERE id = ? AND status = 'practice' AND score IS NULL`,
-                    Math.floor(input.score), Math.floor(input.endedTs), row.id,
-                );
+            case 'practice':
+                await AttemptService.keepRefusedScore(row.id, input.score, input.endedTs);
                 return refuse('practice');
-            }
             default: return refuse('reused');
         }
     }
@@ -706,7 +757,7 @@ export class AttemptService {
         );
     }
 
-    /** Public read: `{ [gameId]: { [canonicalUserId]: used } }` — USED rows only (W85: void and over_limit excluded). */
+    /** Public read: `{ [gameId]: { [canonicalUserId]: used } }` — USED rows only (`USED_STATUS_SQL`: no void, over_limit, practice or unreported row). */
     static async usedByGame(tournamentId: string): Promise<Record<string, Record<string, number>>> {
         const db = await getDatabase();
         const rows = await db.all<Array<{ game_id: string; canonical_user_id: string; used: number }>>(
@@ -747,7 +798,7 @@ export class AttemptService {
 
     /**
      * One player's used count per game (`{ [gameId]: used }`) — USED rows
-     * only (W85: void and over_limit excluded) — the same count `usedByGame`
+     * only (`USED_STATUS_SQL`) — the same count `usedByGame`
      * gives the game page's "You have N attempts left" banner.
      */
     static async usedByPlayer(canonicalUserId: string, gameIds: string[]): Promise<Record<string, number>> {
@@ -1239,14 +1290,16 @@ export class AttemptService {
                 reinstatable: r.status === 'over_limit' && block == null,
                 reinstateBlockedReason: block,
                 used: usedHere,
+                restorable: r.status === 'void',
             };
         });
     }
 
     /**
      * An admin gives the attempt back: any non-void row (counted, over_limit,
-     * unreported, and since W68 a `scored` one). A void is final — `bindScore`
-     * and the cabinet report path refuse a replay of a void key.
+     * unreported, and since W68 a `scored` one). `bindScore` and the cabinet
+     * report path refuse a replay of a void key. The status it had is kept on
+     * the row, for `restoreAttempt` (W69).
      *
      * Voiding never removes a score by itself: a scored row's score stays on
      * the board (it was a real play) unless the caller deletes it too — the
@@ -1264,7 +1317,8 @@ export class AttemptService {
             throw new AttemptVoidError('NOT_VOIDABLE', 409, 'This attempt is already void.');
         }
         const res = await db.run(
-            `UPDATE attempts SET status = 'void', voided_by = ?, voided_at = datetime('now') WHERE id = ? AND status <> 'void'`,
+            `UPDATE attempts SET status = 'void', voided_from_status = status, voided_by = ?, voided_at = datetime('now')
+              WHERE id = ? AND status <> 'void'`,
             adminUserId, attemptId,
         );
         if (res.changes !== 1) throw new AttemptVoidError('NOT_VOIDABLE', 409, 'This attempt is already void.');
@@ -1276,9 +1330,11 @@ export class AttemptService {
             source: 'vpx', score: row.score,
             summary: row.status === 'practice'
                 ? `Practice game ${row.attempt_no} on ${row.table_name || 'a table'} voided (the practice game is given back)`
+                : row.status === 'unreported'
+                ? `Score with no game start on ${row.table_name || 'a table'} voided (it used no attempt)`
                 : `Attempt ${row.attempt_no} on ${row.table_name || 'a table'} voided (was ${row.status})`,
+            // No dedupe key: since W69 one attempt can be voided, restored and voided again.
             details: { attemptId: row.id, previousStatus: row.status },
-            dedupeKey: `att-void:${row.id}`,
         });
         return { previousStatus: row.status, scoreHistoryId: row.score_history_id };
     }
@@ -1291,16 +1347,17 @@ export class AttemptService {
      * score and end time); its trail row and Global copy already exist.
      *
      *   1. Only an `over_limit` row, in a tournament that still limits
-     *      attempts, that carries its score and end time (a DESKTOP start that
-     *      went over the limit never stored its score, so there is no play to
-     *      land — refused, never invented).
-     *   2. Room: the player's OTHER non-void rows on this table must be fewer
+     *      attempts, that carries its score and end time (a DESKTOP start gets
+     *      them when its score arrives, W135.1; one whose score never came has
+     *      no play to land — refused, never invented).
+     *   2. Room: the player's OTHER used rows on this table must be fewer
      *      than the limit; the row becomes attempt (that count + 1) — the same
      *      numbering the insert uses. Count and flip are ONE `UPDATE`, atomic
      *      like `insertAtomic`, so two reinstates cannot both take the last slot.
      *   3. The play lands through `VpxScoreIngestService.landReinstated` (the
      *      ingest's own board write; suppression honoured; no second Global
-     *      row), and the attempt is bound to the new row like `markScored`.
+     *      row, the one it has is given the room, W135.3), and the attempt is
+     *      bound to the new row like `markScored`.
      *      A suppressed or duplicate play writes nothing and the flip is undone.
      */
     static async reinstateAttempt(attemptId: number, tournamentId: string, adminUserId: string): Promise<AttemptReinstateResult> {
@@ -1338,14 +1395,15 @@ export class AttemptService {
         const endedTs = row.ended_ts!;
         const playedAt = VpxScoreIngestService.playedAtOf(endedTs);
 
-        // The over-limit play's trail row (written by the ingest's refusal) and
+        // The over-limit play's trail row (written by the ingest's refusal; a
+        // replay's row may name no Global copy, so one that does comes first) and
         // the Global copy it points at: the device kind for provenance, the
         // headset fact a desktop sent (`global_scores.device`).
         const trail = await db.get<{ id: number; global_score_id: string | null }>(
             `SELECT id, global_score_id FROM witness_evidence
               WHERE device_id = ? AND canonical_user_id = ? AND game_id = ? AND tournament_id = ?
                 AND outcome = 'attempt_refused' AND score = ? AND played_at = ?
-              ORDER BY id DESC LIMIT 1`,
+              ORDER BY (global_score_id IS NOT NULL) DESC, id DESC LIMIT 1`,
             row.device_id, row.canonical_user_id, row.game_id, tournamentId, score, playedAt,
         );
         const device = await db.get<{ device_type: string | null }>(
@@ -1377,11 +1435,11 @@ export class AttemptService {
                 SET status = 'scored',
                     attempt_no = (SELECT COUNT(*) FROM attempts o
                                    WHERE o.game_id = attempts.game_id AND o.canonical_user_id = attempts.canonical_user_id
-                                     AND o.status IN ('counted', 'scored', 'unreported') AND o.id <> attempts.id) + 1
+                                     AND ${usedStatusSql('o')} AND o.id <> attempts.id) + 1
               WHERE id = ? AND status = 'over_limit'
                 AND (SELECT COUNT(*) FROM attempts o
                       WHERE o.game_id = attempts.game_id AND o.canonical_user_id = attempts.canonical_user_id
-                        AND o.status IN ('counted', 'scored', 'unreported') AND o.id <> attempts.id) < ?`,
+                        AND ${usedStatusSql('o')} AND o.id <> attempts.id) < ?`,
             row.id, limit,
         );
         if (flipped.changes !== 1) {
@@ -1398,7 +1456,8 @@ export class AttemptService {
                 canonicalUserId: row.canonical_user_id,
                 game: { id: game.id, name: game.name, gameRoomId: game.game_room_id, tournamentId },
                 score, endedTs, tableName: row.table_name, rom: row.rom,
-                provenance, trailId: trail?.id ?? null, deviceId: row.device_id,
+                provenance, trailId: trail?.id ?? null, globalScoreId: trail?.global_score_id ?? null,
+                deviceId: row.device_id,
             });
         } catch (err) {
             await undo();
@@ -1436,5 +1495,104 @@ export class AttemptService {
             attemptNo: after.attempt_no, of: limit!, scoreHistoryId: landed.scoreHistoryId,
             gameId: game.id, gameRoomId: game.game_room_id,
         };
+    }
+
+    /**
+     * W69 — a host takes a void back: the row is again what it was before the
+     * void, and its `voided_*` facts are cleared.
+     *
+     * - A status that uses an attempt needs room, counted and written in ONE
+     *   `UPDATE` like a reinstate; a practice game needs room in the practice
+     *   allowance; `over_limit` and `unreported` used nothing and always fit.
+     * - The row keeps its number while that is still free and inside the limit,
+     *   else it takes the next one.
+     * - A restore never recreates a score: voiding with "Also delete its
+     *   score" deleted it for good. The attempt is used again and
+     *   `scoreMissing` says so.
+     */
+    static async restoreAttempt(attemptId: number, tournamentId: string, adminUserId: string): Promise<AttemptRestoreResult> {
+        const db = await getDatabase();
+        const row = await db.get<AttemptRow>(
+            'SELECT * FROM attempts WHERE id = ? AND tournament_id = ?', attemptId, tournamentId,
+        );
+        if (!row) throw new AttemptRestoreError('NOT_FOUND', 404, 'Attempt not found.');
+        if (row.status !== 'void') throw new AttemptRestoreError('NOT_RESTORABLE', 409, 'Only a voided attempt can be restored.');
+
+        const scoreLive = row.score_history_id != null
+            && !!await db.get('SELECT 1 FROM score_history WHERE id = ?', row.score_history_id);
+        const status = row.voided_from_status ?? await AttemptService.statusBeforeVoid(row, scoreLive);
+        const limit = await AttemptService.limitFor(tournamentId);
+        // Which of the player's other rows on the table it shares room with, and how many fit (null = no cap).
+        const uses = USED_STATUSES.has(status);
+        const practiceCap = status === 'practice' ? await AttemptService.practiceGamesFor(tournamentId) : null;
+        const cap = uses ? limit : (practiceCap || null);
+        const numbered = uses || status === 'practice';
+        const same = status === 'practice' ? `o.status = 'practice'` : usedStatusSql('o');
+        const others = `FROM attempts o WHERE o.game_id = attempts.game_id
+                           AND o.canonical_user_id = attempts.canonical_user_id AND o.id <> attempts.id AND ${same}`;
+        const restored = await db.run(
+            `UPDATE attempts
+                SET status = ?, voided_by = NULL, voided_at = NULL, voided_from_status = NULL,
+                    attempt_no = CASE WHEN ? = 0 THEN attempt_no
+                                      WHEN attempt_no <= COALESCE(?, attempt_no)
+                                           AND NOT EXISTS (SELECT 1 ${others} AND o.attempt_no = attempts.attempt_no) THEN attempt_no
+                                      ELSE (SELECT COUNT(*) ${others}) + 1 END
+              WHERE id = ? AND status = 'void' AND (? IS NULL OR (SELECT COUNT(*) ${others}) < ?)`,
+            status, numbered ? 1 : 0, cap, row.id, cap, cap,
+        );
+        if (restored.changes !== 1) {
+            const now = await db.get<{ status: string; others: number }>(
+                `SELECT status, (SELECT COUNT(*) ${others}) AS others FROM attempts WHERE id = ?`, row.id,
+            );
+            if (now?.status !== 'void' || cap == null) {
+                throw new AttemptRestoreError('NOT_RESTORABLE', 409, 'The attempt changed while it was being restored. Reload and try again.');
+            }
+            throw new AttemptRestoreError('NO_ROOM', 409,
+                `No room: ${now.others} of ${cap} ${uses ? 'attempts' : 'practice games'} are already used on this table by this player. Void one first.`);
+        }
+        if (status === 'practice') {
+            // The allowance can be full again, which ends an open pause as a start would.
+            await AttemptService.closePauseAtCap({
+                tournamentId, gameId: row.game_id, gameRoomId: row.game_room_id, canonicalUserId: row.canonical_user_id,
+                tableName: row.table_name, atTs: Math.floor(Date.now() / 1000),
+            });
+        }
+        const after = (await db.get<{ attempt_no: number }>('SELECT attempt_no FROM attempts WHERE id = ?', row.id))!;
+        const scoreMissing = status === 'scored' && row.score_history_id != null && !scoreLive;
+        const where = row.table_name || 'a table';
+        void ActivityLogService.record({
+            category: 'score', eventType: 'attempt_restored',
+            userId: row.canonical_user_id, actorUserId: adminUserId, deviceId: row.device_id,
+            tournamentId, gameId: row.game_id, tableName: row.table_name,
+            source: 'vpx', score: row.score,
+            summary: status === 'practice'
+                ? `Void taken back: practice game ${after.attempt_no} on ${where} counts against the practice games again`
+                : uses
+                ? `Void taken back: attempt ${after.attempt_no} on ${where} is used again${scoreMissing ? ' (its score stays deleted)' : ''}`
+                : `Void taken back on ${where}; it still uses no attempt`,
+            details: { attemptId: row.id, status, scoreMissing },
+        });
+        logInfo(`Attempt #${row.id} restored by ${adminUserId}: ${status}, number ${after.attempt_no}`);
+        return { status, attemptNo: after.attempt_no, of: cap, scoreMissing };
+    }
+
+    /**
+     * W69 — what a row voided before migration 248 was: the void's own audit
+     * row says (v2.203.0 on); before that, the row itself does. Only a game
+     * with no start on record was ever stored late WITH a score and no board row.
+     */
+    private static async statusBeforeVoid(row: AttemptRow, scoreLive: boolean): Promise<AttemptRowStatus> {
+        const db = await getDatabase();
+        const audit = await db.get<{ previous: string | null }>(
+            `SELECT json_extract(details, '$.previousStatus') AS previous FROM audit_log
+              WHERE action = 'attempt.void' AND target_type = 'tournament' AND target_id = ?
+                AND CASE WHEN json_valid(details) THEN json_extract(details, '$.attemptId') END = ?
+              ORDER BY id DESC LIMIT 1`,
+            row.tournament_id, row.id,
+        );
+        if (audit?.previous && VOIDABLE.has(audit.previous as AttemptRowStatus)) return audit.previous as AttemptRowStatus;
+        if (scoreLive) return 'scored';
+        if (row.score != null) return row.late === 1 ? 'unreported' : 'over_limit';
+        return 'counted';
     }
 }

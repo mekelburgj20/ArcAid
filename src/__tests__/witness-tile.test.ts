@@ -449,6 +449,16 @@ describe('lastScore*', () => {
         expect((await tile()).body).toMatchObject({ lastScoreTable: 'Fish Tales', lastScoreValue: '22', lastScoreBoard: 'Global Scoreboard' });
     });
 
+    it('W107: a Global row its player keeps private reads Saved privately', async () => {
+        const db = await getDatabase();
+        await db.run(`INSERT INTO global_games (id, name, type, status) VALUES ('gg-priv', 'Bad Cats', 'pinball', 'approved')`);
+        await db.run(
+            `INSERT INTO global_scores (id, global_game_id, player_id, iscored_username, score, origin_type, exclude_from_global, submitted_at, source, engine, device)
+             VALUES ('gs-priv', 'gg-priv', ?, 'Owner', 1000, 'global', 1, '2026-11-14T10:00:00.000Z', 'vpx', 'vpx', 'atgames')`, USER);
+        await evidence({ outcome: 'global', table: 'Bad Cats', score: 1000, createdAt: '2026-11-14 10:00:00', globalScoreId: 'gs-priv' });
+        expect((await tile()).body).toMatchObject({ lastScoreValue: '1,000', lastScoreBoard: 'Saved privately' });
+    });
+
     it('one play that landed in a tournament and fell to Global elsewhere names the board', async () => {
         const roomId = await createTestRoom('multi-room', 'Multi Room');
         const { tournamentId } = await rotation(roomId, 'Weekly', 'Funhouse');

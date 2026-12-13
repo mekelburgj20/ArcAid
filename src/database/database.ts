@@ -4156,6 +4156,15 @@ async function doInitDatabase(): Promise<Database> {
                 uploaded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )`);
         } },
+        // W69: what a voided attempt was before the void, so a host can take
+        // the void back (`AttemptService.restoreAttempt`). NULL on a row that is
+        // not void, and on a void from before this column.
+        { name: '248_attempt_voided_from', handler: async (db) => {
+            const cols = (await db.all(`PRAGMA table_info(attempts)`)) as Array<{ name: string }>;
+            if (!cols.some(c => c.name === 'voided_from_status')) {
+                await db.exec(`ALTER TABLE attempts ADD COLUMN voided_from_status TEXT`);
+            }
+        } },
     ];
 
     for (const migration of migrations) {

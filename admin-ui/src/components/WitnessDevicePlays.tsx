@@ -254,7 +254,7 @@ export default function WitnessDevicePlays({ deviceId, deviceType, playerToken, 
                                                                 : `Asked to move to ${play.pending.toLabel || 'another player'}: waiting for ${play.pending.waitingForLabel || 'the other player'} to agree.`}
                                                         </p>
                                                     )}
-                                                    {reasonLines(play).map(line => (
+                                                    {reasonLines(play, play.isYou).map(line => (
                                                         <p key={line} className="mt-1 text-xs text-muted">{line}</p>
                                                     ))}
                                                 </div>

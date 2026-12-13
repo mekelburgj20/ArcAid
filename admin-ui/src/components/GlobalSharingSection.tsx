@@ -87,6 +87,8 @@ export default function GlobalSharingSection() {
                 Turn it off and your scores stay where they were posted — including scores from
                 Discord and from a cabinet, neither of which has a per-score option. You can still
                 share one particular score by ticking the box when you submit it by hand.
+                A game Arcaid Witness records that counts in no tournament is saved here, where only
+                you can see it, and you can post it later.
             </p>
             <GlobalPrivateScores />
             {error && <p className="text-xs text-neon-coral mt-2">{error}</p>}

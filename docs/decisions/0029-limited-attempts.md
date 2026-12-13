@@ -1,6 +1,6 @@
 # ADR 0029 — Limited attempts: N game starts per player per table, witnessed by Castcade
 
-**Status:** accepted (owner ruling 2026-10-22) · **Ships:** v2.167.0 · **Castcade half:** castcade `WORK.md` (contract below) · **Amended by:** ADR 0043 (Practice mode: a start inside a player's pause uses no attempt)
+**Status:** accepted (owner ruling 2026-10-22) · **Ships:** v2.167.0 · **Castcade half:** castcade `WORK.md` (contract below) · **Amended by:** ADR 0043 (Practice mode: a start inside a player's pause uses no attempt) · 2026-11-01 and 2026-12-13 below (which rows use an attempt)
 
 ## Context
 
@@ -136,6 +136,21 @@ player's other over-limit plays filled the room in the Reinstate check (NO_ROOM)
 the next-start decision, `usedByGame` / `usedByPlayer`, the reinstate room check and the admin
 summary. Numbering: a row within the limit is `used + 1`; one past it is `MAX(limit, used) + k`
 (`attempt = of + k` above still holds, so the runner's list reads 6 of 5, 7 of 5).
+
+**Amended 2026-12-13 (owner ruling, W135.2): a score with no start on record uses no attempt.** The
+table above says an `unreported` row counts. In use it punished the player for something the host
+could not see: scores already on a table when Castcade first looked at it used attempt 1, and a player
+read "6 of 5" (Congo). The score still never counts on the limited board, so nothing is gained by hiding
+a start: the play is refused (reason `unreported`), falls through to Global, and its row stays in the
+host's list as not counted. `USED_STATUS_SQL` is now `counted` and `scored` only, so such a row fills no
+room for a start, a Reinstate or a Restore, and it is numbered in its own sequence, like a practice
+game. Rows already stored keep the number they were given. The player is told "no game start was
+reported for this score, so it used no attempt and does not count — import this table in Castcade so
+live mode can count attempts".
+
+**Also 2026-12-13.** An over-the-limit desktop game keeps its score on its row, so it can be reinstated
+(W135.1), and a void can be taken back (W69, `restoreAttempt`, migration 248 `voided_from_status`):
+the row returns to what it was, if the player still has room for it.
 
 ### Reads and admin
 
