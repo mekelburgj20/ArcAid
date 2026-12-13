@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.319.0] - 2026-12-13 - The Stats tab can count all your rooms, or the Global Scoreboard
+
+### Added
+- **A game's Stats tab has three choices: This room, My rooms and Global** (B40.2, B40.3). My rooms puts every room you have joined together, approval rooms included, and names the room each best was set in. Global counts shared scores only; scores synced from iScored are never on it. Each shows your rank, best, plays and trend, the score ladder and Top Players, one board per kind of table.
+- The choice is in the page's address, so a link opens what you were looking at. This room is still the default and is unchanged.
+- A game with no link to Arcaid's catalogue says so, because its scores cannot be matched with other rooms'.
+
 ## [2.318.1] - 2026-12-13 - Closing a table keeps other tournaments' photos, and /view-queue explains a poll
 
 ### Fixed

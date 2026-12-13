@@ -15,6 +15,11 @@ export interface RoomForUser {
     lastActivityAt: string | null;
 }
 
+/** Which rooms are a user's: the ONE rule behind "Your rooms" and "My rooms". Binds the user id. */
+const ROOMS_OF_USER_SQL = `FROM room_members rm
+             JOIN game_rooms gr ON gr.id = rm.room_id
+             WHERE rm.user_id = ? AND gr.suspended_at IS NULL`;
+
 const SENTINEL_USER_IDS = new Set(['SYSTEM', 'COMMUNITY', 'ANON', '']);
 
 export function isRealUserId(userId: string | null | undefined): userId is string {
@@ -150,12 +155,24 @@ export class RoomMembershipService {
                          WHERE cs.game_room_id = rm.room_id AND cs.discord_user_id = rm.user_id
                     )
                 ) AS lastActivityAt
-             FROM room_members rm
-             JOIN game_rooms gr ON gr.id = rm.room_id
-             WHERE rm.user_id = ? AND gr.suspended_at IS NULL
+             ${ROOMS_OF_USER_SQL}
              ORDER BY COALESCE(lastActivityAt, joinedAt) DESC`,
             userId
         );
         return rows as RoomForUser[];
+    }
+
+    /**
+     * The same rooms as `listRoomsForUser`, without the activity that list is
+     * ordered by (its two score lookups per room are most of its cost): for a
+     * read that only needs WHICH rooms are the user's (B40.3).
+     */
+    static async roomsOfUser(userId: string): Promise<Array<{ id: string; slug: string; name: string }>> {
+        if (!isRealUserId(userId)) return [];
+        const db = await getDatabase();
+        return db.all(
+            `SELECT gr.id, gr.slug, gr.name ${ROOMS_OF_USER_SQL} ORDER BY gr.name COLLATE NOCASE`,
+            userId,
+        );
     }
 }
