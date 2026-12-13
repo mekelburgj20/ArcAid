@@ -8,7 +8,7 @@ import {
     prospectiveCategoryFromCatalogue,
 } from '../utils/engineCategorySql.js';
 import { CARD_CATEGORY_ORDER } from '../utils/scoreProvenance.js';
-import { resolveProfiles } from './PlayerProfileResolver.js';
+import { resolveProfiles, looksLikeUserId, presentableName } from './PlayerProfileResolver.js';
 import type { IdentityCandidates } from './IdentityCandidateService.js';
 import { nameRankSqlCase, nameRankSqlParams } from '../utils/searchRank.js';
 
@@ -1716,7 +1716,8 @@ export class GlobalLeaderboardService {
             if (result[key].length < topN) {
                 result[key].push({
                     iscored_username: row.iscored_username || 'Unknown',
-                    display_name: row.display_name || null,
+                    // B33: an alias that is itself an id never renders as a name.
+                    display_name: row.display_name || (looksLikeUserId(row.iscored_username) ? presentableName() : null),
                     score: row.score,
                     avatar_hash: row.avatar_hash || null,
                     avatar_url: row.avatar_url || null,

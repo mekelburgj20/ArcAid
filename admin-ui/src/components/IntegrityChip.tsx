@@ -1,3 +1,4 @@
+import ChipDetail from './ChipDetail';
 import { FileCheck, LogOut, Moon, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { IntegrityChipSpec, QuitLabelSpec, SignedLabelSpec } from '../lib/integrityBadge';
 import type { MidnightLabelSpec } from '../lib/midnight';
@@ -13,7 +14,7 @@ import type { MidnightLabelSpec } from '../lib/midnight';
  * never gate) and the tooltip carries the reasons.
  */
 const BASE =
-    'inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded font-display tracking-wide whitespace-nowrap';
+    'inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded font-display tracking-wide';
 const TONE: Record<IntegrityChipSpec['tone'], string> = {
     pass: 'bg-emerald-500/10 text-emerald-400',
     flagged: 'bg-amber-500/10 text-amber-400',
@@ -23,14 +24,16 @@ export default function IntegrityChip({ chip, className = '' }: { chip: Integrit
     if (!chip) return null;
     const Icon = chip.tone === 'pass' ? ShieldCheck : ShieldAlert;
     return (
-        <span
+        <ChipDetail
             className={`${BASE} ${TONE[chip.tone]} ${className}`}
-            data-testid={`integrity-chip-${chip.tone}`}
-            title={chip.title}
+            testId={`integrity-chip-${chip.tone}`}
+            heading={chip.label}
+            detail={chip.reasons ?? chip.title}
+            label="Integrity"
         >
-            <Icon size={10} aria-hidden="true" />
+            <Icon size={10} aria-hidden="true" className="shrink-0" />
             {chip.label}
-        </span>
+        </ChipDetail>
     );
 }
 
@@ -42,14 +45,16 @@ export default function IntegrityChip({ chip, className = '' }: { chip: Integrit
 export function QuitChip({ quit, className = '' }: { quit: QuitLabelSpec | null; className?: string }) {
     if (!quit) return null;
     return (
-        <span
+        <ChipDetail
             className={`${BASE} bg-raised text-muted ${className}`}
-            data-testid="quit-chip"
-            title={quit.title}
+            testId="quit-chip"
+            heading={quit.label}
+            detail={quit.title}
+            label="How it ended"
         >
-            <LogOut size={10} aria-hidden="true" />
+            <LogOut size={10} aria-hidden="true" className="shrink-0" />
             {quit.label}
-        </span>
+        </ChipDetail>
     );
 }
 
@@ -64,14 +69,16 @@ export function MidnightChip({ midnight, className = '', testId = 'midnight-chip
 }) {
     if (!midnight) return null;
     return (
-        <span
+        <ChipDetail
             className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded font-display tracking-wide bg-neon-purple/10 text-neon-purple ${className}`}
-            data-testid={testId}
-            title={midnight.title}
+            testId={testId}
+            heading={midnight.label}
+            detail={midnight.title}
+            label="Midnight Madness"
         >
             <Moon size={12} aria-hidden="true" className="shrink-0" />
             {midnight.label}
-        </span>
+        </ChipDetail>
     );
 }
 
@@ -84,13 +91,15 @@ export function MidnightChip({ midnight, className = '', testId = 'midnight-chip
 export function SignedChip({ signed, className = '' }: { signed: SignedLabelSpec | null; className?: string }) {
     if (!signed) return null;
     return (
-        <span
+        <ChipDetail
             className={`${BASE} bg-neon-cyan/10 text-neon-cyan ${className}`}
-            data-testid="signed-chip"
-            title={signed.title}
+            testId="signed-chip"
+            heading={signed.label}
+            detail={signed.title}
+            label="Launcher record"
         >
-            <FileCheck size={10} aria-hidden="true" />
+            <FileCheck size={10} aria-hidden="true" className="shrink-0" />
             {signed.label}
-        </span>
+        </ChipDetail>
     );
 }

@@ -73,13 +73,30 @@ export interface ResolvedProfile {
     avatar_url: string | null;
 }
 
+/** A raw user id or synthetic identity that must never be drawn as a name. */
+export function looksLikeUserId(value: string | null | undefined): boolean {
+    const v = (value ?? '').trim();
+    return /^\d{15,22}$/.test(v) || /^(iscored|atgames|anon|google|system|discord):/i.test(v);
+}
+
+/** What a player with no usable name renders as (owner ruling 2026-10-18: never a raw id). */
+export const NEUTRAL_PLAYER_LABEL = 'A player';
+
 /**
- * Resolve display identity for a batch of score rows. The returned array is
- * INDEX-ALIGNED with `rows`.
- *
- * Costs at most two queries regardless of batch size, and zero when the batch
- * needs neither lookup.
+ * The name a score row renders when `display_name` is empty and the stored
+ * `iscored_username` may itself be an id (a Witness play by a linked account
+ * with no profile name stored the id as the alias, B33). Returns the first
+ * usable candidate, else `A player`. Read-time only; the row keeps its alias
+ * because it is a key.
  */
+export function presentableName(...candidates: Array<string | null | undefined>): string {
+    for (const c of candidates) {
+        const name = (c ?? '').trim();
+        if (name && !looksLikeUserId(name)) return name;
+    }
+    return NEUTRAL_PLAYER_LABEL;
+}
+
 /** `iscored:<name>` — the sync poller's synthetic "nobody owns this row" id. */
 function isSynthetic(id: string | null | undefined): boolean {
     return !!id && id.toLowerCase().startsWith('iscored:');
@@ -102,6 +119,13 @@ function isSyntheticRow(row: ProfileIdentityKey): boolean {
     return isSynthetic(row.discord_user_id) || isSynthetic(row.submitted_by_user_id);
 }
 
+/**
+ * Resolve display identity for a batch of score rows. The returned array is
+ * INDEX-ALIGNED with `rows`.
+ *
+ * Costs at most two queries regardless of batch size, and zero when the batch
+ * needs neither lookup.
+ */
 export async function resolveProfiles(
     rows: ReadonlyArray<ProfileIdentityKey>,
 ): Promise<ResolvedProfile[]> {
@@ -169,11 +193,16 @@ export async function resolveProfiles(
         }
     }
 
-    return perRow.map(({ displayedId, profileKey }) => {
+    return perRow.map(({ displayedId, profileKey }, idx) => {
         const profile = profileKey ? profileById.get(profileKey) : undefined;
+        const rowName = rows[idx]?.iscored_username;
+        // B33: a row whose alias is itself an id and whose profile has no
+        // display name gets the account's login name, else a neutral label.
+        const displayName = profile?.display_name
+            || (looksLikeUserId(rowName) ? presentableName(profile?.username) : null);
         return {
             discord_user_id: displayedId,
-            display_name: profile?.display_name || null,
+            display_name: displayName || null,
             username: profile?.username || null,
             avatar_hash: profile?.avatar_hash || null,
             avatar_url: profile?.avatar_url || null,

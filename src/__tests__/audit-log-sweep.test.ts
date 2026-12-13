@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import {
@@ -6,6 +6,7 @@ import {
 } from './helpers.js';
 import { getDatabase } from '../database/database.js';
 import { signToken } from '../api/auth.js';
+import { Scheduler } from '../engine/Scheduler.js';
 
 /**
  * 2026-08 audit-log sweep (ROADMAP.md "Audit").
@@ -93,11 +94,15 @@ describe('DELETE /api/admin/rooms/:roomId — explicit audit write (destructive)
     it('writes an audit_log row (action room.delete) naming the deleted room', async () => {
         const app = await createAdminApp();
         const roomId = await createTestRoom('audit-sweep-room-delete', 'Sweep Delete Room');
+        // X29: the deleted room's tournament crons leave the live Scheduler.
+        const reloadSpy = vi.spyOn(Scheduler.getInstance(), 'reload').mockResolvedValue();
 
         const res = await request(app)
             .delete(`/api/admin/rooms/${roomId}`)
             .set('Authorization', `Bearer ${superToken()}`);
         expect(res.status).toBe(200);
+        expect(reloadSpy).toHaveBeenCalled();
+        reloadSpy.mockRestore();
 
         const row = await latestAuditRow('room.delete');
         expect(row).toBeTruthy();
