@@ -1,7 +1,7 @@
 # Global Standings — Arcaid Points, friends, location and age boards (B32)
 
 Status: design, 2026-11-27; B32.1 (Friends and the year / month windows on the table boards) is built, 2026-12-13,
-and so are B32.2 (`/standings`, Arcaid Points, both views) and B32.3 (alerts, appeals, the owner's queue). Their rules are in `.claude/rules/standings.md`. Nothing else here is. Owner rulings 2026-11-26/27 (section 2). Origin: LeonSpeegle's
+and so are B32.2 (`/standings`, Arcaid Points, both views) and B32.3 (alerts, appeals, the owner's queue) and B32.5 (country, state and birth-decade boards). Their rules are in `.claude/rules/standings.md`. Nothing else here is. Owner rulings 2026-11-26/27 (section 2). Origin: LeonSpeegle's
 "Additional Leaderboards" thread in the RTX Discord, 2026-11-24. Sister plan: `docs/run-recap-plan.md` (B31,
 the run recaps); the two were planned together with the B31 session and share helpers (section 11).
 
@@ -257,6 +257,24 @@ counting in All scores (R8), and earns nothing in Witness only; the next clean g
   value set on only one account is kept; when both set one, the canonical account's wins. Without this a
   Google-only player's choice is lost when they link Discord (the bug B31 found).
 
+### 6.2 As built (B32.5, 2026-12-13)
+
+- **The youngest group** starts at the newest decade whose first five birth years are all 18 or over, not at the
+  first decade that could hold a minor. Today both give "Born 2000 or later". In 2028 they part: the literal
+  rule would then split off "Born 2010 or later" with nobody over 18 on it, a minors' board. As built the split
+  comes on 1 January 2033. Asking for a young decade by URL gives the group.
+- **The limit.** Every saved value starts 30 days, the first included. Country and state share a clock; the first
+  state for a country can be added at any time. Clearing and the switches are always allowed. A clear keeps the
+  date of the last change (not the value), so clearing and setting again still waits.
+- **Linking.** A Google-only player's values survive linking Discord, but their switches start off: no Discord
+  row is read as "off there". Strict on purpose; they switch on again once.
+- **Anyone can pick any board** with somebody on it, signed in or not, like every Global board. The viewer's own
+  come first. A player with the switch off is not on the board, not even for themself, and is told so.
+- **One group at a time.** "Alabama, born in the 70s" (section 1) is not offered: two filters at once make boards
+  of one or two people, which say more about a person than either fact alone.
+- **Lists.** 249 countries (ISO 3166-1, names from Unicode CLDR 47). States, provinces or regions for 23
+  countries, 455 in all, compared with the ISO 3166-2 tables on Wikipedia. Every other country has no state field.
+
 ## 7. Friends
 
 - Reuses `friendships` (one-way follow: `user_id` follows `friend_user_id`). A Friends board = me + the
@@ -376,7 +394,7 @@ Each phase ships on its own; each is one PR (or a few), with mock-data screensho
 | B32.2 (built) | `/standings`: Arcaid Points, All scores / Witness only, three windows, category chips, the Arcaid standard, the explainer, the ADR | cache | B32.1 |
 | B32.3 (built) | Flag alerts, Appeal with a log bundle, the owner's appeal queue | decisions, sent-marker | B32.2 |
 | B32.4 | "You've been passed" alerts, next target, weekly digest | none | B32.1 |
-| B32.5 | Country / state / birth-decade fields, their slices, Privacy page, account deletion | `player_attributes` | B32.2, B31.3 landed |
+| B32.5 (built) | Country / state / birth-decade fields, their slices, Privacy page, account deletion | `player_attributes` | B32.2, B31.3 landed |
 | B32.6 | Room "Members" slice, then groups (invite, Discord role, room mirror) | groups | B32.2 |
 | B32.7 | Year champions, Hall of Fame, titles, `/standings`, monthly Discord post | `standings_champions` | B32.2 |
 

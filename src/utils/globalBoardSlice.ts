@@ -1,6 +1,7 @@
 /**
  * Who and when on a Global Scoreboard board (B32.1, `docs/global-standings-plan.md`
- * sections 1 and 3.3): `window` = all | year | month, `slice` = everyone | friends.
+ * sections 1 and 3.3): `window` = all | year | month, `slice` = everyone | friends |
+ * one country, state or birth decade (B32.5, `boardGroups.ts`).
  *
  * The one rule: a filter narrows the list, it never re-scores it. A window does
  * change which score is a player's best (their best submitted inside it); a slice
@@ -10,18 +11,18 @@
  * With neither on, `boardSliceSql` adds nothing, so the default read keeps the
  * exact SQL it had.
  */
+import { boardGroupSlice, readBoardGroup, type BoardGroupSlice } from './boardGroups.js';
 
 export const BOARD_WINDOWS = ['all', 'year', 'month'] as const;
 export type BoardWindow = typeof BOARD_WINDOWS[number];
 
-export const BOARD_SLICES = ['everyone', 'friends'] as const;
-export type BoardSliceName = typeof BOARD_SLICES[number];
+export type BoardSliceName = 'everyone' | 'friends' | BoardGroupSlice;
 
 /** A narrowed board. Absent (undefined) means the default read: everyone, all time. */
 export interface BoardNarrowing {
     /** Submitted at or after `from` and before `to`: UTC dates, `YYYY-MM-DD`. Null = all time. */
     window: { from: string; to: string } | null;
-    /** Every id the sliced players' rows may carry (see `FriendsService.getFriendCircle`). Null = everyone. */
+    /** Every id the sliced players' rows may carry (`FriendsService.getFriendCircle`, `PlayerAttributesService.playersIn`). Null = everyone. */
     playerIds: string[] | null;
 }
 
@@ -30,8 +31,11 @@ export function parseBoardWindow(raw: unknown): BoardWindow {
     return raw === 'year' || raw === 'month' ? raw : 'all';
 }
 
+/** A group comes back as the one it is shown as, so a young decade is already the youngest group. */
 export function parseBoardSlice(raw: unknown): BoardSliceName {
-    return raw === 'friends' ? 'friends' : 'everyone';
+    if (raw === 'friends') return 'friends';
+    const group = readBoardGroup(raw);
+    return group ? boardGroupSlice(group) : 'everyone';
 }
 
 /**

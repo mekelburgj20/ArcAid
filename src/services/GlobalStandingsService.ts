@@ -157,8 +157,8 @@ export class GlobalStandingsService {
 
     /**
      * One page of the standings. `playerIds` is the slice: every id the sliced
-     * players may be known by (`FriendsService.getFriendCircle`), or null for
-     * everyone. `me` is the viewer's own row wherever it falls, off the page too.
+     * players may be known by (`FriendsService.getFriendCircle`,
+     * `PlayerAttributesService.playersIn`), or null for everyone. `me` is the viewer's own row wherever it falls, off the page too.
      */
     static async getStandings(query: StandingsQuery, opts: {
         playerIds?: string[] | null;
