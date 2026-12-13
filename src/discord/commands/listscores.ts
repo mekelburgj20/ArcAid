@@ -1,4 +1,4 @@
-import { ChatInputCommandInteraction, SlashCommandBuilder, EmbedBuilder } from 'discord.js';
+import { ChatInputCommandInteraction, SlashCommandBuilder, EmbedBuilder, embedLength } from 'discord.js';
 import { Command } from './index.js';
 import { getDatabase } from '../../database/database.js';
 import { getTerminology } from '../../utils/terminology.js';
@@ -44,6 +44,28 @@ async function resolveTournamentFilter(
 }
 
 const PAGE_SIZE = 10;
+
+/** Discord's limits on one message: 10 embeds, and 6,000 characters of text across them. */
+const MAX_EMBEDS_PER_MESSAGE = 10;
+const MAX_EMBED_CHARS_PER_MESSAGE = 6000;
+
+/** The embeds in order, split into as few messages as Discord accepts (E2). */
+export function splitEmbeds(embeds: EmbedBuilder[]): EmbedBuilder[][] {
+    const messages: EmbedBuilder[][] = [];
+    let chars = 0;
+    for (const embed of embeds) {
+        const size = embedLength(embed.toJSON());
+        const current = messages[messages.length - 1];
+        if (current && current.length < MAX_EMBEDS_PER_MESSAGE && chars + size <= MAX_EMBED_CHARS_PER_MESSAGE) {
+            current.push(embed);
+            chars += size;
+        } else {
+            messages.push([embed]);
+            chars = size;
+        }
+    }
+    return messages;
+}
 
 export const listscores: Command = {
     data: new SlashCommandBuilder()
@@ -157,7 +179,7 @@ export const listscores: Command = {
                 return;
             }
 
-            const embeds = [];
+            const embeds: EmbedBuilder[] = [];
             for (const game of activeGames) {
                 let rankings = await LeaderboardService.getForGame(game.id);
 
@@ -209,7 +231,12 @@ export const listscores: Command = {
                 embeds.push(embed);
             }
 
-            await interaction.editReply({ embeds });
+            const [first, ...rest] = splitEmbeds(embeds);
+            await interaction.editReply({ embeds: first! });
+            // A follow-up is public unless told otherwise: match the first reply.
+            for (const more of rest) {
+                await interaction.followUp({ embeds: more, ephemeral: interaction.ephemeral === true });
+            }
         } catch (error) {
             logError('Error in list-scores command:', error);
             await interaction.editReply('An error occurred while fetching the scores.');

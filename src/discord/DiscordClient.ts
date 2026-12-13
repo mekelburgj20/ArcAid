@@ -22,7 +22,7 @@ import { reorderlineup } from './commands/reorderlineup.js';
 import { notifications } from './commands/notifications.js';
 import { join } from './commands/join.js';
 import { handleCalloutMessage } from './callouts.js';
-import { registerGatewayChannelTypeLookup } from '../utils/discord.js';
+import { registerGatewayChannelTypeLookup, logAutocompleteError } from '../utils/discord.js';
 import { registerGatewayChannelNameLookup } from '../utils/channelNames.js';
 
 /**
@@ -342,7 +342,8 @@ export class DiscordClient {
                             interaction.channelId, memberRoleIdsOf(interaction.member),
                         );
                         if (refused) {
-                            await interaction.respond(policyRefusedAutocompleteChoices());
+                            await interaction.respond(policyRefusedAutocompleteChoices())
+                                .catch(err => logAutocompleteError(interaction.commandName, err));
                             return;
                         }
                     } catch (policyErr) {
@@ -353,7 +354,7 @@ export class DiscordClient {
                 try {
                     await command.autocomplete(interaction);
                 } catch (error) {
-                    logError(`Error in autocomplete for ${interaction.commandName}:`, error);
+                    logAutocompleteError(interaction.commandName, error);
                 }
                 return;
             }

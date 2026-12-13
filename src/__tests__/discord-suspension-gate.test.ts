@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { setupTestDb, createTestRoom, createTestTournament, createTestGame } from './helpers.js';
+import { resolveGuildReadScope } from '../utils/discordRoomFilter.js';
 import { getDatabase } from '../database/database.js';
 import { GameRoomService } from '../services/GameRoomService.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { guildInteractionBlockReason } from '../utils/discord.js';
-import { resolveActiveSubmitGame } from '../discord/commands/submitscore.js';
+import { findSubmitCandidates } from '../discord/commands/submitscore.js';
 
 /**
  * S22 Phase 2 (v2.44.0) — M1 fix (adversarial review): Discord slash commands
@@ -12,7 +13,7 @@ import { resolveActiveSubmitGame } from '../discord/commands/submitscore.js';
  * checked DISCORD_ENABLED, and per-command room resolution by
  * tournament/game NAME is independent of the invoking guild). Covers the two
  * explicitly-required cases: the guild-level interaction gate, and
- * `/submit-score`'s room-resolution guard. (activategame/pickgame/
+ * `/submit-score`'s room resolution. (activategame/pickgame/
  * forcemaintenance/runcleanup got the identical `RoomAccessService.isSuspended`
  * guard inline — same tested primitive, no full discord.js interaction
  * harness exists to drive those commands' `execute()` directly.)
@@ -70,65 +71,37 @@ describe('guildInteractionBlockReason', () => {
     });
 });
 
-/** helpers.ts's createTestGame doesn't set iscored_id, so tests that want an
- * "active + iScored-linked" game set it directly.
- *
- * S23.1 note: `resolveActiveSubmitGame` no longer REQUIRES iscored_id (a
- * standalone room's games never have one — see s23-score-integrity.test.ts).
- * These tests keep setting it so they exercise the iScored-linked shape
- * specifically, proving the suspension guard is unchanged for those rooms. */
-async function linkGameToIscored(gameId: string, iscoredId: string): Promise<void> {
-    const db = await getDatabase();
-    await db.run('UPDATE games SET iscored_id = ? WHERE id = ?', iscoredId, gameId);
-}
+describe('/submit-score room resolution (E1: scoped to the invoking server)', () => {
+    /** An active game in a room linked to `guild`, with the scope that server has. */
+    async function seed(slug: string, guild: string, gameName: string) {
+        const roomId = await createTestRoom(slug);
+        await GameRoomSettingsService.set(roomId, 'DISCORD_GUILD_ID', guild);
+        const tId = await createTestTournament(roomId);
+        await createTestGame(tId, { name: gameName });
+        return roomId;
+    }
+    const find = async (guild: string, gameName: string) =>
+        findSubmitCandidates((await resolveGuildReadScope(guild, 'user-1'))!, gameName);
 
-describe('resolveActiveSubmitGame (submitscore.ts room-resolution guard)', () => {
-    it('not_found for a nonexistent/inactive game name', async () => {
+    it('nothing for a nonexistent/inactive game name', async () => {
         await setupTestDb();
-        const result = await resolveActiveSubmitGame('No Such Game');
-        expect(result.ok).toBe(false);
-        if (!result.ok) expect(result.reason).toBe('not_found');
+        await seed('submit-gate-none-1', 'guild-sg-none', 'Some Game');
+        expect(await find('guild-sg-none', 'No Such Game')).toEqual([]);
     });
 
-    it('ok:true for an active game in a non-suspended room', async () => {
+    it('an active game in a non-suspended room is found', async () => {
         await setupTestDb();
-        const roomId = await createTestRoom('submit-gate-ok-1');
-        const tId = await createTestTournament(roomId);
-        const gameId = await createTestGame(tId, { name: 'Submit Gate OK Game' });
-        await linkGameToIscored(gameId, 'iscored-ok-1');
-
-        const result = await resolveActiveSubmitGame('Submit Gate OK Game');
-        expect(result.ok).toBe(true);
-        if (result.ok) expect(result.game.game_room_id).toBe(roomId);
+        const roomId = await seed('submit-gate-ok-1', 'guild-sg-ok', 'Submit Gate OK Game');
+        expect((await find('guild-sg-ok', 'submit gate ok game')).map(c => c.game_room_id)).toEqual([roomId]);
     });
 
-    it('reason:suspended when the resolved game\'s room is suspended — closes the cross-room gap the guild-level gate cannot catch', async () => {
+    it('a suspended room offers nothing, and does again after unsuspend', async () => {
         await setupTestDb();
-        const roomId = await createTestRoom('submit-gate-suspended-1');
-        const tId = await createTestTournament(roomId);
-        const gameId = await createTestGame(tId, { name: 'Submit Gate Suspended Game' });
-        await linkGameToIscored(gameId, 'iscored-suspended-1');
+        const roomId = await seed('submit-gate-susp-1', 'guild-sg-susp', 'Submit Gate Suspended Game');
         await GameRoomService.suspend(roomId, 'super-1', 'testing');
-
-        const result = await resolveActiveSubmitGame('Submit Gate Suspended Game');
-        expect(result.ok).toBe(false);
-        if (!result.ok) expect(result.reason).toBe('suspended');
-    });
-
-    it('allowed again after unsuspend', async () => {
-        await setupTestDb();
-        const roomId = await createTestRoom('submit-gate-revert-1');
-        const tId = await createTestTournament(roomId);
-        const gameId = await createTestGame(tId, { name: 'Submit Gate Revert Game' });
-        await linkGameToIscored(gameId, 'iscored-revert-1');
-        await GameRoomService.suspend(roomId, 'super-1', null);
-
-        const during = await resolveActiveSubmitGame('Submit Gate Revert Game');
-        expect(during.ok).toBe(false);
-
+        expect(await find('guild-sg-susp', 'Submit Gate Suspended Game')).toEqual([]);
         await GameRoomService.unsuspend(roomId);
-        const after = await resolveActiveSubmitGame('Submit Gate Revert Game');
-        expect(after.ok).toBe(true);
+        expect(await find('guild-sg-susp', 'Submit Gate Suspended Game')).toHaveLength(1);
     });
 });
 

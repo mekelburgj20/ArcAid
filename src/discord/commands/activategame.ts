@@ -8,7 +8,7 @@ import { TournamentEngine } from '../../engine/TournamentEngine.js';
 import { getTournamentColor } from '../../utils/discord.js';
 import { passesplatformRules, parsePlatformsList, parseTournamentRules, hasAnyPlatformRules } from '../../utils/platformRules.js';
 import { catalogueTypeMatchesTournamentMode } from '../../utils/tournamentMode.js';
-import { rankName } from '../../utils/searchRank.js';
+import { catalogueSnapshot, matchTyped } from '../autocompleteSnapshot.js';
 import { resolveGuildReadScope, buildGuildScopedRoomSqlFilter } from '../../utils/discordRoomFilter.js';
 
 export const activategame: Command = {
@@ -72,22 +72,11 @@ export const activategame: Command = {
                 }
             }
 
-            const rows = await db.all(
-                `SELECT name, MIN(type) AS mode FROM global_games WHERE status = 'approved' GROUP BY LOWER(name) ORDER BY name`
-            );
-            let choices = rows;
-            if (tournamentMode) {
-                choices = choices.filter(r => catalogueTypeMatchesTournamentMode(r.mode, tournamentMode as string));
-            }
-            const filtered = choices
-                .map(r => r.name)
-                .filter((name: string) => name.toLowerCase().includes(focusedOption.value.toLowerCase()))
-                .sort((a: string, b: string) => {
-                    const diff = rankName(a, focusedOption.value) - rankName(b, focusedOption.value);
-                    return diff !== 0 ? diff : a.localeCompare(b);
-                })
+            // A shared name fits when any of its games does.
+            const filtered = matchTyped(await catalogueSnapshot(), focusedOption.value)
+                .filter(n => n.variants.some(v => catalogueTypeMatchesTournamentMode(v.mode, tournamentMode)))
                 .slice(0, 25);
-            await interaction.respond(filtered.map((name: string) => ({ name, value: name })));
+            await interaction.respond(filtered.map(({ name }) => ({ name, value: name })));
         }
     },
 
