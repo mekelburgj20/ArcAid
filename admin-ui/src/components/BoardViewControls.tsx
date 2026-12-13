@@ -1,4 +1,5 @@
 import { CalendarDays, Users, type LucideIcon } from 'lucide-react';
+import BoardChips from './BoardChips';
 import LoginButtons from './LoginButtons';
 import { SLICE_CHOICES, WINDOW_CHOICES, type BoardSlice, type BoardView, type BoardWindow } from '../lib/boardView';
 
@@ -6,7 +7,7 @@ import { SLICE_CHOICES, WINDOW_CHOICES, type BoardSlice, type BoardView, type Bo
  * Who (Everyone / Friends) and when (All time / This year / This month) for a
  * Global board (B32.1), on the Global Scoreboard and on a game's Global page.
  * Two groups of the page's own chips: `look="kit"` is the Global Scoreboard's
- * category chip (`gs-chip`), `look="page"` the game page's board pill.
+ * category chip (`BoardChips`), `look="page"` the game page's board pill.
  *
  * `signIn` is given when a signed-out viewer picked Friends: the board under it
  * stays everyone's (so Everyone stays lit) and the way in is offered right here.
@@ -19,22 +20,13 @@ function Chips<T extends string>({ label, icon: Icon, choices, value, onChoose, 
   onChoose: (value: T) => void;
   look: 'kit' | 'page';
 }) {
+  if (look === 'kit') return <BoardChips label={label} icon={Icon} choices={choices} value={value} onChoose={onChoose} />;
   return (
-    <div role="group" aria-label={label} className={`flex flex-wrap items-center ${look === 'kit' ? 'gap-2' : 'gap-1.5'}`}>
+    <div role="group" aria-label={label} className="flex flex-wrap items-center gap-1.5">
       <Icon className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
       {choices.map(([id, text]) => {
         const on = id === value;
-        return look === 'kit' ? (
-          <button
-            key={id}
-            type="button"
-            onClick={() => onChoose(id)}
-            aria-pressed={on}
-            className="gs-chip part-focus inline-flex items-center"
-          >
-            {text}
-          </button>
-        ) : (
+        return (
           <button
             key={id}
             type="button"

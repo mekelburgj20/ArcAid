@@ -1,10 +1,19 @@
 ---
 paths:
   - "src/utils/globalBoardSlice.ts"
+  - "src/utils/arcaidPoints.ts"
+  - "src/services/GlobalStandingsService.ts"
+  - "src/database/standingsStamp.ts"
   - "src/services/GlobalLeaderboardService.ts"
   - "src/services/FriendsService.ts"
   - "src/api/routes/global.ts"
   - "admin-ui/src/lib/boardView.ts"
+  - "admin-ui/src/lib/standings.ts"
+  - "admin-ui/src/lib/arcaidPointsText.ts"
+  - "admin-ui/src/pages/Standings.tsx"
+  - "admin-ui/src/components/StandingsBreakdown.tsx"
+  - "admin-ui/src/components/ArcaidPointsExplainer.tsx"
+  - "admin-ui/src/components/BoardChips.tsx"
   - "admin-ui/src/lib/followingStore.ts"
   - "admin-ui/src/lib/scoreboardDensity.ts"
   - "admin-ui/src/hooks/useBoardView.ts"
@@ -15,7 +24,7 @@ paths:
   - "admin-ui/src/pages/GlobalScoreboard.tsx"
   - "admin-ui/src/pages/GlobalGameDetail.tsx"
 ---
-# Global boards by who and when (B32) — rules
+# Global boards by who and when, and the Global Standings (B32) — rules
 
 The design is `docs/global-standings-plan.md` (ADR 0044). Names and the fan-out to Global are in `scores-identity.md`.
 
@@ -39,3 +48,30 @@ The design is `docs/global-standings-plan.md` (ADR 0044). Names and the fan-out 
 - **"You're not following anyone yet" is said only when the follow list has been READ and is empty** (`useFollowing().ready`), never when it failed.
 - **`FollowButton` is the only Follow control**, over the one shared list (`lib/followingStore.ts`). It draws nothing for yourself, for an id with no account (`isFollowable`), signed out, or before the list is known.
 - "Months and years run on UTC" stays beside the windows. Never the word "season" here (ADR 0025 owns it).
+
+## Arcaid Points (B32.2, ADR 0044)
+- **The formula, the floor (10) and the cap (20) are `src/utils/arcaidPoints.ts`, nowhere else.** The page is sent the worked numbers (`level_or_behind`, `divisor`, `points`) and prints them; it never computes. The words are `lib/arcaidPointsText.ts` (the page and Help both print it through `ArcaidPointsExplainer`): a change to the rule changes them in the same PR.
+- **A table is a card:** `(global game, category)`, with the board's own collapse key (`playerPartitionExpr`) and category (`CARD_CATEGORY_EXPR`), both exported by `GlobalLeaderboardService`. Import them; a copy would rank a different board.
+- **Everyone on the table is in the field, accounts or not.** A name with no account counts in N and keeps its place, so "3rd of 40" is the 40 the table's board shows; it earns nothing and is in no list (plan 4.1). An erased account (`AccountDeletionService`) becomes such a name.
+- **The place is a competition rank.** The default board (everyone, all time) numbers equal scores by position, so a tied player can read 3rd there and 2nd here. Every other board agrees.
+- **One person, one line:** logins joined by `user_identity_links` are one player. If both still hold a line on one table, the better one earns the points and the field stays as the board has it.
+- **A slice filters the finished list and numbers it again** (`getStandings`'s `playerIds`). Never a second compute, never the cache.
+
+## All scores and Witness only
+- All scores = what the Global Scoreboard ranks, flagged Witness scores included. Witness only = `isMachineReportedScore`, and for a DESKTOP row a pass of the Arcaid standard: `evaluateSanctioned` with `normalizeSanctionedRules(null)` and no table requirements.
+- **Judged at compute time, from `witness_evidence`.** Never a stored verdict, never a tournament's. The boot drops the cache, so a release that changes a rule judges old scores again.
+- **Desktop is `device` `pc` or `vr_headset` on a `vpx` row** (`VpxScoreIngestService.provenanceFor` is the one writer). A cabinet or AtGames row passes with no evidence; a desktop row without any does not count (R9), and evidence is `integrityEvidenceOf`, so a row holding only the midnight clock is none. Desktop scores posted before v2.163.0 were stored as cabinet scores and pass: nothing on the row tells them apart.
+- **Judge before taking the best.** A higher score that does not count must not hide a lower one that does (`rankTables`).
+- `not_verified` (which of your scores are left out, and why) goes to the player themself only. Words: "not verified", never "cheating".
+
+## The standings cache
+- `global_standings_cache`: one row per window DATES x view x category, as `[id, points, tables]`. No name, no avatar, no slice.
+- **No service invalidates it. The database does:** triggers (`src/database/standingsStamp.ts`) on `global_scores`, `witness_evidence`, `user_identity_links` and a game's listing drop the rows and change the stamp inside the writer's own transaction, so a new writer, a merge that builds its SQL from a table name, or a fix typed by hand all count. **A new column the points read goes in that file's `UPDATE OF` list.** The triggers are put back on every boot (a table rebuild drops them).
+- The stamp is random, not a counter (a rolled-back transaction would hand out the same number twice). It is read before the scores, and a result is stored only while it still holds.
+- Cold compute on 50,000 made-up scores over 1,500 tables with 5,800 evidence rows: 0.23 s All scores, 0.34 s Witness only, all time, every category at once; a cached read is about 1 ms, a breakdown about 50 ms.
+
+## The Standings page
+- The view lives in the URL through `useStandingsView`, which is `useBoardView` plus `?view=` and `?category=`.
+- An empty Witness only list for a type no machine records says that (`noMachineFor`), not "no scores yet". A type that gets a machine path leaves that map.
+- A breakdown is always placed among everyone, whatever slice it was opened from.
+- `/standings` is a reserved room slug (`schemas.ts`) and a global path (`lib/routeClass.ts`).

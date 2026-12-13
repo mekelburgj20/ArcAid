@@ -3,6 +3,7 @@ import { open, Database } from 'sqlite';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
+import { installStandingsStamp } from './standingsStamp.js';
 
 let db: Database | null = null;
 
@@ -4165,6 +4166,12 @@ async function doInitDatabase(): Promise<Database> {
                 await db.exec(`ALTER TABLE attempts ADD COLUMN voided_from_status TEXT`);
             }
         } },
+        // B32.2 (ADR 0044): the Global Standings cache and its stamp. The
+        // triggers that keep it true are installed on every boot, below.
+        { name: '250_global_standings_cache', handler: async (db) => {
+            const { createStandingsCache } = await import('./standingsStamp.js');
+            await createStandingsCache(db);
+        } },
     ];
 
     for (const migration of migrations) {
@@ -4183,6 +4190,9 @@ async function doInitDatabase(): Promise<Database> {
         }
         await db.run('INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)', migration.name);
     }
+
+    // B32.2 - after the loop, so a table rebuild above cannot leave the standings without them.
+    await installStandingsStamp(db);
 
     // --- Backfill queue_order for existing QUEUED games (idempotent) ---
     // Scoped PER PLAYER to match the queue model (migration 150): each player's

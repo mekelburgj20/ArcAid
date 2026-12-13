@@ -31,6 +31,7 @@ import {
     type BoardNarrowing,
 } from '../../utils/globalBoardSlice.js';
 import { FriendsService } from '../../services/FriendsService.js';
+import { GlobalStandingsService, parseStandingsCategory, parseStandingsView } from '../../services/GlobalStandingsService.js';
 import { GlobalPinService } from '../../services/GlobalPinService.js';
 import { GlobalRatingService } from '../../services/GlobalRatingService.js';
 import { normalizeRatingPlatform } from '../../utils/ratingTarget.js';
@@ -4412,6 +4413,65 @@ router.get('/global/scoreboard/:globalGameId/players/:playerKey/scores', optiona
         res.json(result);
     } catch (error) {
         logError('API Error (GET /api/global/scoreboard/:globalGameId/players/:playerKey/scores):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/**
+ * GET /api/global/standings — Arcaid Points across every table on the Global
+ * Scoreboard (B32.2, ADR 0044).
+ *
+ * Query params: `?view=all|witness&window=all|year|month&category=<id>
+ * &slice=everyone|friends&limit=50&offset=0`. An unknown value reads as its
+ * default, and so does `slice=friends` without a signed-in viewer. `me` is the
+ * viewer's own row wherever it falls, null when they have no points here.
+ *
+ * Public, under the general `/api` limiter like the boards. The points come
+ * from `global_standings_cache` (ids and numbers); the slice, the names and `me`
+ * are worked out per request, so no viewer's answer is ever another's.
+ */
+router.get('/global/standings', optionalDiscordUser, async (req, res) => {
+    try {
+        const viewerId = req.user?.discordId ?? null;
+        const slice = viewerId ? parseBoardSlice(req.query.slice) : 'everyone';
+        const window = parseBoardWindow(req.query.window);
+        const view = parseStandingsView(req.query.view);
+        const category = parseStandingsCategory(req.query.category);
+        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 50));
+        const offset = Math.max(0, parseInt(req.query.offset as string) || 0);
+
+        const page = await GlobalStandingsService.getStandings(
+            { window: boardWindowBounds(window), view, category },
+            { playerIds: slice === 'friends' ? await FriendsService.getFriendCircle(viewerId!) : null, viewerId, limit, offset },
+        );
+        res.json({ view, window, slice, category, limit, offset, ...page });
+    } catch (error) {
+        logError('API Error (GET /api/global/standings):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/**
+ * GET /api/global/standings/players/:userId — where one player's points come
+ * from, table by table, with the arithmetic. Same `view`, `window` and
+ * `category` as the list. In Witness only, a player reading their OWN breakdown
+ * also gets `not_verified`: their scores that were left out, and why.
+ */
+router.get('/global/standings/players/:userId', optionalDiscordUser, async (req, res) => {
+    try {
+        const breakdown = await GlobalStandingsService.getBreakdown(
+            {
+                window: boardWindowBounds(parseBoardWindow(req.query.window)),
+                view: parseStandingsView(req.query.view),
+                category: parseStandingsCategory(req.query.category),
+            },
+            req.params.userId as string,
+            req.user?.discordId ?? null,
+        );
+        if (!breakdown) return res.status(404).json({ error: 'Player not found' });
+        res.json(breakdown);
+    } catch (error) {
+        logError('API Error (GET /api/global/standings/players/:userId):', error);
         res.status(500).json({ error: 'Internal Server Error' });
     }
 });

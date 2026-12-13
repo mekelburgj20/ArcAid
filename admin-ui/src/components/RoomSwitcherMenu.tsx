@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
-import { LayoutGrid, Trophy } from 'lucide-react';
+import { LayoutGrid, Medal, Trophy } from 'lucide-react';
 import {
     Menu, MenuFooter, MenuGroup, MenuHeading, MenuItem, MenuNote, MenuPopup, MenuSeparator,
     MenuSkeletonRow, MenuStaticRow, MenuTile, MenuTrigger, type MenuActions,
@@ -188,6 +188,9 @@ export default function RoomSwitcherMenu({
                             Global Scoreboard
                         </MenuItem>
                     )}
+                    <MenuItem to="/standings" media={<MenuTile icon={<Medal />} />}>
+                        Global Standings
+                    </MenuItem>
                 </MenuGroup>
                 {home ? (
                     // On the room list itself: only the note when there is no room to list.
