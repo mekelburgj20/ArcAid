@@ -10,7 +10,7 @@ import { modeForCatalogueType, type CatalogueType } from '../lib/catalogueType';
  * itself. The game's own kind comes first, the other kind stays reachable (an
  * arcade game on an AtGames cabinet).
  */
-export default function PlatformPicker({ id, label = 'Platforms', type, value, onChange, hint }: {
+export default function PlatformPicker({ id, label = 'Platforms', type, value, onChange, hint, error, required = false }: {
   id: string;
   label?: string;
   type: CatalogueType;
@@ -18,6 +18,9 @@ export default function PlatformPicker({ id, label = 'Platforms', type, value, o
   value: string[];
   onChange: (next: string[]) => void;
   hint?: string;
+  error?: string;
+  /** At least one platform is needed (the caller checks); drops "(optional)". */
+  required?: boolean;
 }) {
   const left = Object.values(CANONICAL_ENGINES).filter(e => !value.includes(e.id));
   const video = { label: 'Video games', items: left.filter(e => e.category === 'video') };
@@ -28,8 +31,9 @@ export default function PlatformPicker({ id, label = 'Platforms', type, value, o
       <Select
         id={id}
         label={label}
-        optional
+        optional={!required}
         hint={hint}
+        error={error}
         value=""
         onChange={e => { if (e.target.value) onChange([...value, e.target.value]); }}
       >

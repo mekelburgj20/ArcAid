@@ -1,5 +1,6 @@
 import { getDatabase } from '../database/database.js';
 import { normalizeGameName } from '../utils/catalogueUtils.js';
+import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 import { frontFormOf } from '../utils/sortFormName.js';
 import { isReadmeEraWizardRow, isUnstampedWizardRow } from '../utils/wizardLegacy.js';
 import { OpsAlertService } from './OpsAlertService.js';
@@ -190,7 +191,10 @@ export class CatalogueHealthService {
 
         // 5. No id from any source: nothing vouches for the row. Split by
         //    whether anything uses it (C23.6 decides what happens to those).
-        const noId = rows.filter(r => !hasSourceId(r) && !recorded.has(r.id));
+        //    C20.2.1: a video or arcade game a room added by hand has no source
+        //    by nature (that is why it was typed in); the review queue covers it.
+        const noId = rows.filter(r => !hasSourceId(r) && !recorded.has(r.id)
+            && !(r.imported_from === MANUAL_SOURCE && r.type !== 'pinball'));
         checks.push(check('no_id_unused', true, single(noId.filter(r => !used(r)))));
         checks.push(check('no_id_used', true, single(noId.filter(r => used(r)))));
 

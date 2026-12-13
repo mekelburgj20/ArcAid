@@ -22,6 +22,13 @@ export interface PinGameOptions {
     roomId: string;
     gameName: string;
     /**
+     * C20.2.1: WHICH game of that name, when the page knows it. Pinball
+     * "Galaga" and arcade "Galaga" share a name; without this the pin links
+     * whichever row comes first. Ignored unless it is an approved row of that
+     * very name.
+     */
+    globalGameId?: string | null;
+    /**
      * When true and the room has usable iScored creds, also create the game on
      * iScored and store the returned `iscored_id`. False leaves the pin local-
      * only. Default false (caller should be explicit).
@@ -69,8 +76,9 @@ export async function pinGameToScoreboard(opts: PinGameOptions): Promise<PinGame
         `SELECT id, type, display_name AS lib_display_name, external_url AS lib_external_url
          FROM global_games
          WHERE LOWER(name) = LOWER(?) AND status = 'approved'
+         ORDER BY id = ? DESC
          LIMIT 1`,
-        opts.gameName,
+        opts.gameName, opts.globalGameId ?? '',
     );
     const styleOverlay = await db.get(
         `SELECT catalogue_style_id, logo_style_id, bg_style_id, style_header_disabled,

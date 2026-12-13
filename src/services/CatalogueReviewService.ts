@@ -1,5 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { logInfo, logWarn } from '../utils/logger.js';
+import { modeForCatalogueType } from '../utils/catalogueType.js';
+import { NO_TITLE_MATCH, rankTitle, titleContainsSql, titleLikes, titleTokens } from '../utils/titleMatch.js';
 import { CatalogueRecordService, recordKeysOf, type SourceRecordKey } from './CatalogueRecordService.js';
 import { GlobalGameService, type GlobalGame } from './GlobalGameService.js';
 
@@ -16,7 +18,16 @@ import { GlobalGameService, type GlobalGame } from './GlobalGameService.js';
  * next import of that table lands on the survivor by its record.
  *
  * Owner 2026-12-03: a real machine only OPDB lists is accepted as before and
- * never queued; so are VPS rows, people's own rows (`manual`) and video games.
+ * never queued; so are VPS rows, people's own pinball rows (`manual`) and video
+ * games from a source (RetroAchievements, IGDB, the arcade list).
+ *
+ * C20.2.1: the queue also holds the video and arcade games a room admin TYPED
+ * IN (`AddGameService.addByHand` sets `provisional_since` itself; they never
+ * pass `startsProvisional`). They are usable meanwhile, and reviewed the same
+ * way: kept, or merged into the game they are. An arcade and a video game row
+ * may merge (a room cannot always know which a title is filed as); neither
+ * merges with pinball.
+ *
  * A provisional row an import later anchors on a VPS id (the VPS sync lands on
  * it) is settled by that import (`settleIfAnchored`).
  */
@@ -52,6 +63,8 @@ export interface ReviewCandidate {
     year: number | null;
     vps_id: string | null;
     imported_from: string | null;
+    type: string;
+    platforms: string[];
 }
 
 export interface ReviewItem {
@@ -65,14 +78,35 @@ export interface ReviewItem {
     /** Games the name walk finds for it (VPS rows first); empty = looks new. */
     candidates: ReviewCandidate[];
     globalScores: number;
+    type: string;
+    platforms: string[];
+    image_url: string | null;
+    local_image_path: string | null;
+    wheel_image_path: string | null;
+    /** The room that typed it in; null for an import's game. */
+    added_by_room: { name: string; slug: string } | null;
 }
 
 const MAX_PER_BATCH = 100;
+
+function platformList(json: string | null | undefined): string[] {
+    try {
+        const v: unknown = JSON.parse(json || '[]');
+        return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+        return [];
+    }
+}
+
+/** Pinball reviews against pinball; arcade and video games against each other. */
+const comparableTypes = (type: string): string[] =>
+    modeForCatalogueType(type) === 'pinball' ? [type] : ['arcade', 'video_game'];
 
 function candidateOf(g: GlobalGame): ReviewCandidate {
     return {
         id: g.id, name: g.name, manufacturer: g.manufacturer ?? null, year: g.year ?? null,
         vps_id: g.vps_id ?? null, imported_from: g.imported_from ?? null,
+        type: g.type, platforms: platformList(g.platforms),
     };
 }
 
@@ -82,12 +116,16 @@ export class CatalogueReviewService {
         const db = await getDatabase();
         const rows = await db.all<Array<{
             id: string; name: string; manufacturer: string | null; year: number | null; type: string;
-            imported_from: string | null; provisional_since: string;
+            imported_from: string | null; provisional_since: string; platforms: string | null;
+            image_url: string | null; local_image_path: string | null; wheel_image_path: string | null;
+            room_name: string | null; room_slug: string | null;
         }>>(
-            `SELECT id, name, manufacturer, year, type, imported_from, provisional_since
-               FROM global_games
-              WHERE provisional_since IS NOT NULL AND status = 'approved'
-              ORDER BY provisional_since, name`,
+            `SELECT g.id, g.name, g.manufacturer, g.year, g.type, g.imported_from, g.provisional_since, g.platforms,
+                    g.image_url, g.local_image_path, g.wheel_image_path, r.name AS room_name, r.slug AS room_slug
+               FROM global_games g
+               LEFT JOIN game_rooms r ON r.id = g.submitted_by_room_id
+              WHERE g.provisional_since IS NOT NULL AND g.status = 'approved'
+              ORDER BY g.provisional_since, g.name`,
         );
         const items: ReviewItem[] = [];
         for (const r of rows) {
@@ -95,12 +133,16 @@ export class CatalogueReviewService {
                 .map(x => ({ source: x.source, key: x.source_key, name: x.name }));
             // No ids or source key in the query, so the walk is by name alone
             // (the row's own records would otherwise find the row itself).
-            const { exact, possible } = await GlobalGameService.findCandidates({
-                name: r.name, type: r.type, manufacturer: r.manufacturer, year: r.year,
-            });
+            const found: Array<GlobalGame | null> = [];
+            for (const type of [r.type, ...comparableTypes(r.type).filter(t => t !== r.type)]) {
+                const { exact, possible } = await GlobalGameService.findCandidates({
+                    name: r.name, type, manufacturer: r.manufacturer, year: r.year,
+                });
+                found.push(exact, ...possible);
+            }
             const seen = new Set<string>([r.id]);
             const candidates: ReviewCandidate[] = [];
-            for (const g of [exact, ...possible]) {
+            for (const g of found) {
                 if (!g || seen.has(g.id) || g.status !== 'approved' || g.provisional_since) continue;
                 seen.add(g.id);
                 candidates.push(candidateOf(g));
@@ -111,12 +153,40 @@ export class CatalogueReviewService {
                 id: r.id, name: r.name, manufacturer: r.manufacturer, year: r.year,
                 imported_from: r.imported_from, provisional_since: r.provisional_since,
                 records, candidates: candidates.slice(0, 5), globalScores: scores?.n ?? 0,
+                type: r.type, platforms: platformList(r.platforms),
+                image_url: r.image_url, local_image_path: r.local_image_path, wheel_image_path: r.wheel_image_path,
+                added_by_room: r.room_name && r.room_slug ? { name: r.room_name, slug: r.room_slug } : null,
             });
         }
         return { items };
     }
 
-    /** The owner confirms each game is new (VPS really lacks it): no longer provisional. */
+    /**
+     * Approved games a reviewed game may merge into, by name: "Find another
+     * game" on its card. Only its own kind (`comparableTypes`), never another
+     * game that is itself waiting for review.
+     */
+    static async searchTargets(q: string, forType: string, limit = 15): Promise<ReviewCandidate[]> {
+        const tokens = titleTokens(q ?? '');
+        if (tokens.join('').length < 2) return [];
+        const types = comparableTypes(forType);
+        const db = await getDatabase();
+        const rows = await db.all<GlobalGame[]>(
+            `SELECT * FROM global_games
+              WHERE status = 'approved' AND provisional_since IS NULL AND type IN (${types.map(() => '?').join(', ')})
+                AND ${titleContainsSql('name')}
+              ORDER BY LENGTH(name) LIMIT 500`,
+            ...types, ...titleLikes(q),
+        );
+        return rows
+            .map(g => ({ g, rank: rankTitle(titleTokens(g.name), tokens) }))
+            .filter(r => r.rank < NO_TITLE_MATCH)
+            .sort((a, b) => a.rank - b.rank || Number(!a.g.vps_id) - Number(!b.g.vps_id) || a.g.name.localeCompare(b.g.name))
+            .slice(0, limit)
+            .map(r => candidateOf(r.g));
+    }
+
+    /** The owner confirms each game is new (no other row is this game): no longer provisional. */
     static async keep(ids: unknown): Promise<{ kept: number }> {
         if (!Array.isArray(ids) || ids.length === 0) throw new CatalogueReviewError('Pick at least one game to keep');
         if (ids.length > MAX_PER_BATCH) throw new CatalogueReviewError(`At most ${MAX_PER_BATCH} games at once`);
@@ -170,7 +240,7 @@ export class CatalogueReviewService {
                 const target = await db.get<GlobalGame>(`SELECT * FROM global_games WHERE id = ?`, targetId);
                 if (!target) throw new Error('The game to keep was not found');
                 if (target.status !== 'approved') throw new Error('The game to keep is not approved');
-                if (target.type !== source.type) throw new Error(`The game to keep is a ${target.type} game, this one a ${source.type} one`);
+                if (!comparableTypes(source.type).includes(target.type)) throw new Error(`The game to keep is a ${target.type} game, this one a ${source.type} one`);
                 const { scoresMoved } = await GlobalGameService.merge(targetId, sourceId);
                 result.merged.push({ sourceId, targetId, scoresMoved });
             } catch (err) {

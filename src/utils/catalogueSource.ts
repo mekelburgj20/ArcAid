@@ -18,6 +18,8 @@ import { wizardFolderSlugs } from './wizardLegacy.js';
 /** The labels the importers stamp (each importer's `imported_from`). */
 export const CATALOGUE_IMPORT_SOURCES = [
     'vps', 'opdb', 'igdb', 'wizard', 'atgames', 'steam-pinball', 'fx-vr', 'fx-classic-vr', 'ra',
+    // C20.2.1: a game a room admin added from the arcade list (`ArcadeListService`).
+    'mame',
 ] as const;
 
 /** A row a person made, not an import. */
