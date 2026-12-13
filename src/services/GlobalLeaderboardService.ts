@@ -23,7 +23,7 @@ import {
  * Generated from the TypeScript taxonomy — see `utils/engineCategorySql.ts` for
  * why this is derived rather than hand-written SQL.
  */
-const CARD_CATEGORY_EXPR = buildEngineCategoryExpr('gs.engine', 'gs.id');
+export const CARD_CATEGORY_EXPR = buildEngineCategoryExpr('gs.engine', 'gs.id');
 
 /** Same expression for queries that select from `global_scores` unaliased. */
 const CARD_CATEGORY_EXPR_BARE = buildEngineCategoryExpr('engine', 'id');
@@ -39,7 +39,7 @@ const CARD_CATEGORY_EXPR_BARE = buildEngineCategoryExpr('engine', 'id');
  * as `player_key`; the drill-in accepts exactly that value back. Applied to a
  * subquery that exposes `global_scores.player_id` AS `discord_user_id`.
  */
-function playerPartitionExpr(alias: string): string {
+export function playerPartitionExpr(alias: string): string {
     return `COALESCE(${alias}.submitted_by_user_id, 'iscored:' || LOWER(COALESCE(${alias}.iscored_username, ${alias}.discord_user_id)))`;
 }
 

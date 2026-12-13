@@ -81,6 +81,7 @@ import ScoreSubmit from './pages/ScoreSubmit';
 
 // Pages — Global (non-room-scoped)
 import GlobalScoreboard from './pages/GlobalScoreboard';
+import Standings from './pages/Standings';
 import GlobalGameDetail from './pages/GlobalGameDetail';
 
 // Pages — Social
@@ -245,6 +246,8 @@ function App() {
 
         {/* Global scoreboard (cross-room aggregate, public) */}
         <Route path="/scoreboard" element={<ViewerAuthProvider><GlobalScoreboard /></ViewerAuthProvider>} />
+        {/* B32.2: Arcaid Points across every table (public) */}
+        <Route path="/standings" element={<ViewerAuthProvider><Standings /></ViewerAuthProvider>} />
         <Route path="/games/:globalGameId" element={<ViewerAuthProvider><GlobalGameDetail /></ViewerAuthProvider>} />
 
         {/* W132.3 (ADR 0046): the page the server's headless browser screenshots for the cabinet's pictures. Lazy, no layout. */}

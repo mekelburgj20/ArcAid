@@ -27,7 +27,7 @@ Guidance for Claude Code working in this Arcaid repository. This file is the alw
 | `events.md` | Live Event format, `EventScheduler`, check-in lobby, Throwdowns, Seasons, Pick by poll |
 | `rooms-tournaments.md` | join policy/membership, rotation engine, pick queue, rankings cache, room timezone, admin health/ops, OG meta |
 | `iscored.md` | iScored API/Playwright clients, session registry, poller, snapshots, delete kill-switch, Deactivate vs Delete, cleanup |
-| `standings.md` | Global Scoreboard boards by who and when (B32): the Friends slice, This year / This month, Follow buttons, whose id a follow holds |
+| `standings.md` | Global Scoreboard boards by who and when (B32): the Friends slice, This year / This month, Follow buttons, whose id a follow holds; the Global Standings (`/standings`): Arcaid Points, Witness only, the cache and its triggers |
 | `catalogue.md` | `global_games`, importers (VPS/Wizard/OPDB/IGDB/Steam/FX VR/AtGames), ratings, My Tables, platform taxonomy |
 | `discord.md` | slash commands and guild scoping, command policy, announcements/mentions, chat responses, notifications, lobby feed |
 | `admin-ui.md` | anything under `admin-ui/`: layouts, scoreboard rendering, service worker, score entry, live refresh, toasts |
@@ -51,7 +51,7 @@ Two sub-applications in one process, served by Express on port 3001.
 - `src/services/` — business logic; routes delegate here. `ls src/services/` for the current set. Room-scoped services accept an optional `gameRoomId` parameter.
 - `src/utils/` — `discord.ts`, `terminology.ts`, `cooldown.ts`, `logger.ts` (rotating-file-stream; `formatLogArg` writes `Error.stack` since `JSON.stringify(err)` returns `{}`), `secrets.ts`, `platformMapping.ts`, `platformRules.ts`, `cronUtils.ts`, `catalogueUtils.ts` (`normalizeGameName`).
 
-**Admin UI (`admin-ui/src/`)** is React 19 + Vite. All HTTP goes through `lib/api.ts` (relative `/api/` paths — never hardcode localhost); a public page's room read goes through `lib/roomFetch.ts` (an `approval` room refuses it without the player token, v2.241.1). Three layouts: `SuperAdminLayout` (`/admin/*`), `RoomAdminLayout` (`/:slug/admin/*`), `PublicLayout` (`/:slug/*`), plus standalone global pages (`/scoreboard`, `/games/:id`, `/friends`). **There is NO public `/catalogue` route**; `GlobalCatalogue` is a super-admin tool. Room pages get `roomId/roomSlug/roomName` from `RoomContext`; public pages get viewer auth from `ViewerAuthContext`. Player tokens live in `arcaid_player_token` localStorage, separate from admin tokens. Detail: `admin-ui.md`.
+**Admin UI (`admin-ui/src/`)** is React 19 + Vite. All HTTP goes through `lib/api.ts` (relative `/api/` paths — never hardcode localhost); a public page's room read goes through `lib/roomFetch.ts` (an `approval` room refuses it without the player token, v2.241.1). Three layouts: `SuperAdminLayout` (`/admin/*`), `RoomAdminLayout` (`/:slug/admin/*`), `PublicLayout` (`/:slug/*`), plus standalone global pages (`/scoreboard`, `/standings`, `/games/:id`, `/friends`). **There is NO public `/catalogue` route**; `GlobalCatalogue` is a super-admin tool. Room pages get `roomId/roomSlug/roomName` from `RoomContext`; public pages get viewer auth from `ViewerAuthContext`. Player tokens live in `arcaid_player_token` localStorage, separate from admin tokens. Detail: `admin-ui.md`.
 
 ## Data model in one screen
 

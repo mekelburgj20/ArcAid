@@ -1,7 +1,7 @@
 # Global Standings — Arcaid Points, friends, location and age boards (B32)
 
 Status: design, 2026-11-27; B32.1 (Friends and the year / month windows on the table boards) is built, 2026-12-13,
-and its rules are in `.claude/rules/standings.md`. Nothing else here is. Owner rulings 2026-11-26/27 (section 2). Origin: LeonSpeegle's
+and so is B32.2 (`/standings`, Arcaid Points, both views). Their rules are in `.claude/rules/standings.md`. Nothing else here is. Owner rulings 2026-11-26/27 (section 2). Origin: LeonSpeegle's
 "Additional Leaderboards" thread in the RTX Discord, 2026-11-24. Sister plan: `docs/run-recap-plan.md` (B31,
 the run recaps); the two were planned together with the B31 session and share helpers (section 11).
 
@@ -368,7 +368,7 @@ Each phase ships on its own; each is one PR (or a few), with mock-data screensho
 | ID | Ships | New data | Needs |
 |---|---|---|---|
 | B32.1 | Friends slice + This year / This month on every Global table board; Follow buttons on rows and player pages | none | (G36, the Global Scoreboard restyle, shipped 2.278.0; check G35's open claim on the landing page first) |
-| B32.2 | `/standings`: Arcaid Points, All scores / Witness only, three windows, category chips, the Arcaid standard, the explainer, the ADR | cache | B32.1 |
+| B32.2 (built) | `/standings`: Arcaid Points, All scores / Witness only, three windows, category chips, the Arcaid standard, the explainer, the ADR | cache | B32.1 |
 | B32.3 | Flag alerts, Appeal with a log bundle, the owner's appeal queue | decisions, sent-marker | B32.2 |
 | B32.4 | "You've been passed" alerts, next target, weekly digest | none | B32.1 |
 | B32.5 | Country / state / birth-decade fields, their slices, Privacy page, account deletion | `player_attributes` | B32.2, B31.3 landed |
@@ -379,11 +379,19 @@ Each phase ships on its own; each is one PR (or a few), with mock-data screensho
 
 - How many linked players have machine-reported Global scores (a prod read; ask the owner first). If it is a
   few dozen, Witness only starts thin and All scores carries the page.
-- How a desktop score is told apart from a cabinet score on a Global row (R9).
+- ~~How a desktop score is told apart from a cabinet score on a Global row (R9)~~ *Answered, B32.2:* by the row
+  itself. `source = 'vpx'` with `device` `pc` or `vr_headset` is a desktop, `atgames` a cabinet
+  (`provenanceFor`). Desktop scores from before v2.163.0 were stored as cabinet scores and count as such.
+- *Answered, B32.2:* N counts every line on the table's board, names with no account included (4.1), so "3rd of
+  40" matches that board.
+- *Answered, B32.2:* the cache is dropped by database triggers, not by the services (`global_scores` has about a
+  dozen writers); reasons in `src/database/standingsStamp.ts`.
 - ~~What `friendships.friend_user_id` holds for a Google-only player~~ (answered, section 7).
 - The cost of the points computation on the prod row count (expected small: SQLite window functions over
   `global_scores`). For scale, B32.1 timed the card list on 50,000 made-up scores over 1,500 tables: all time
   1.1 s, this year 0.4 s, this month 0.1 s, friends (40 followed) 0.3 s; one table's board is under 15 ms each way.
+  *Answered, B32.2:* the points for the same size, all time, every category in one go: 0.23 s All scores, 0.34 s
+  Witness only (5,800 evidence rows judged); about 1 ms once cached.
 - UTC windows (3.3): built, the owner's word still wanted.
 
 ## 14. Risks
