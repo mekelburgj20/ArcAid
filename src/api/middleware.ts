@@ -161,7 +161,28 @@ export function requireDiscordUser(req: Request, res: Response, next: NextFuncti
 export async function roomVisibilityGate(req: Request, res: Response, next: NextFunction): Promise<void> {
     const roomId = req.params.roomId as string;
     if (!roomId) return next();
+    return gateRoomView(roomId, req, res, next);
+}
 
+/**
+ * The same gate for a Global Scoreboard read narrowed to one room
+ * (`?scope=<roomId>`). Those routes are not under `/rooms/:roomId`, so the
+ * mounted gate never sees them, and a room scope shows scores the Global board
+ * leaves out. Mount it BEFORE the handler, so it also runs ahead of the
+ * scoreboard cache. Every new read that takes a room scope needs it.
+ */
+export async function boardScopeGate(req: Request, res: Response, next: NextFunction): Promise<void> {
+    const scope = req.query.scope;
+    if (scope === undefined || scope === '' || scope === 'global') return next();
+    // A repeated `scope` is an array, which the routes would pass on unchecked.
+    if (typeof scope !== 'string') {
+        res.status(400).json({ error: 'scope must be one value' });
+        return;
+    }
+    return gateRoomView(scope, req, res, next);
+}
+
+async function gateRoomView(roomId: string, req: Request, res: Response, next: NextFunction): Promise<void> {
     const authHeader = req.headers['authorization'];
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
     const payload = token ? verifyToken(token) : null;
