@@ -136,6 +136,8 @@ interface PickStatusData {
     nextRotationAt?: string | null;
     /** Pick by poll: the weekly poll is the only queue writer. */
     poll_picks?: boolean;
+    /** Pick by poll: how it is picked and what is next, in the server's words (same as /view-queue). */
+    poll_status_line?: string | null;
   }>;
 }
 
@@ -616,6 +618,7 @@ export default function Picks() {
     ...(pickStatus?.tournaments ?? []).filter(t => t.poll_picks).map(t => t.id),
   ]), [tournaments, pickStatus]);
   const isPoll = !!selectedTournamentId && pollIds.has(selectedTournamentId);
+  const pollStatusLine = statusTournaments.find(t => t.id === selectedTournamentId)?.poll_status_line ?? null;
   const signedIn = !!discordUser;
   const myTurns = signedIn ? (pickStatus?.pendingPicks ?? []).filter(p => p.tournament_id === selectedTournamentId) : [];
   const isTurn = myTurns.length > 0 && !isPoll;
@@ -914,6 +917,7 @@ export default function Picks() {
                 ) : isPoll ? (
                   <div className="mt-2 flex flex-col gap-2" data-testid="poll-picked-notice">
                     <p className="text-sm text-primary font-semibold">This tournament picks its games by poll</p>
+                    {pollStatusLine && <p className="pk-line" data-testid="poll-status-line">{pollStatusLine}</p>}
                     <p className="pk-line">
                       There is no queue here: the poll in the Lobby chooses what plays next. The list shows what the poll can choose from.
                     </p>
