@@ -29,8 +29,11 @@ import {
     parseBoardSlice,
     parseBoardWindow,
     type BoardNarrowing,
+    type BoardSliceName,
 } from '../../utils/globalBoardSlice.js';
+import { readBoardGroup } from '../../utils/boardGroups.js';
 import { FriendsService } from '../../services/FriendsService.js';
+import { PlayerAttributesService } from '../../services/PlayerAttributesService.js';
 import { GlobalStandingsService, parseStandingsCategory, parseStandingsView } from '../../services/GlobalStandingsService.js';
 import { GlobalPinService } from '../../services/GlobalPinService.js';
 import { GlobalRatingService } from '../../services/GlobalRatingService.js';
@@ -3994,12 +3997,15 @@ async function reconcileScoreboardCacheDb(): Promise<void> {
 /**
  * The cache key, or null when this request must not be cached.
  * Built from the FULL query tuple — a param that changes the response and is
- * missing here would serve the wrong page.
+ * missing here would serve the wrong page. A country, state or birth-decade
+ * board (B32.5) never is: a player who turns the switch off is gone from the
+ * next read, not from the one after the entry runs out.
  */
 function scoreboardCacheKey(req: { query: Record<string, any> }, viewerId: string | null): string | null {
     if (viewerId) return null;
     const search = (req.query.search as string) || '';
     if (search.trim()) return null;
+    if (readBoardGroup(req.query.slice)) return null;
     const window = boardWindowBounds(parseBoardWindow(req.query.window));
     return [
         req.query.sort ?? '',
@@ -4049,6 +4055,24 @@ export function __clearGlobalScoreboardCache(): void {
     scoreboardCacheDb = null;
 }
 
+/** B32.5 - nor may a browser or a proxy keep one of those boards. */
+router.use(['/global/scoreboard', '/global/standings'], (req, res, next) => {
+    if (readBoardGroup(req.query.slice)) res.setHeader('Cache-Control', 'no-store');
+    next();
+});
+
+/**
+ * `?slice=` as it is answered, and who is in it (null = everyone). Friends without
+ * a signed-in viewer reads as everyone. A country, state or decade board (B32.5) is
+ * the same for anyone who asks.
+ */
+async function readBoardSlice(raw: unknown, viewerId: string | null): Promise<{ slice: BoardSliceName; playerIds: string[] | null }> {
+    const slice = parseBoardSlice(raw);
+    if (slice === 'friends' && viewerId) return { slice, playerIds: await FriendsService.getFriendCircle(viewerId) };
+    const group = readBoardGroup(slice);
+    return group ? { slice, playerIds: await PlayerAttributesService.playersIn(group) } : { slice: 'everyone', playerIds: null };
+}
+
 /**
  * `?window=` and `?slice=` as the board reads take them (B32.1), or undefined
  * for the default read (everyone, all time). Unknown values read as the default,
@@ -4059,9 +4083,7 @@ async function readBoardNarrowing(
     query: Record<string, any>, viewerId: string | null,
 ): Promise<BoardNarrowing | undefined> {
     const window = boardWindowBounds(parseBoardWindow(query.window));
-    const playerIds = viewerId && parseBoardSlice(query.slice) === 'friends'
-        ? await FriendsService.getFriendCircle(viewerId)
-        : null;
+    const { playerIds } = await readBoardSlice(query.slice, viewerId);
     return window || playerIds ? { window, playerIds } : undefined;
 }
 
@@ -4090,8 +4112,9 @@ async function readBoardNarrowing(
  *     unchanged, including zero-score games.)
  *   &window=all|year|month (B32.1: scores submitted in the running calendar
  *     year or month, UTC)
- *   &slice=everyone|friends (B32.1: the viewer and the players they follow;
- *     needs a token, else everyone)
+ *   &slice=everyone|friends|country-US|state-US-AL|born-1970 (B32.1: friends
+ *     are the viewer and the players they follow, which needs a token, else
+ *     everyone. B32.5: the players who show that fact on these boards)
  *
  * With a window or slice on, every figure in the row is that window's and
  * slice's, only cards with a score in it are listed, and places are competition
@@ -4314,7 +4337,7 @@ router.delete('/global/games/:globalGameId/pin', writeLimiter, requireDiscordUse
  * scoped to ONE fidelity category (v2.63.0).
  *
  * Query params: `?scope=global|<roomId>&offset=0&limit=50&category=<id>`, plus
- * `&window=all|year|month&slice=everyone|friends` as on the list route (B32.1):
+ * `&window=` and `&slice=` as on the list route (B32.1, B32.5):
  * the boards listed, the rows and the total are then that window's and slice's,
  * with competition ranks.
  *
@@ -4422,8 +4445,9 @@ router.get('/global/scoreboard/:globalGameId/players/:playerKey/scores', boardSc
  * Scoreboard (B32.2, ADR 0044).
  *
  * Query params: `?view=all|witness&window=all|year|month&category=<id>
- * &slice=everyone|friends&limit=50&offset=0`. An unknown value reads as its
- * default, and so does `slice=friends` without a signed-in viewer. `me` is the
+ * &slice=everyone|friends|country-US|state-US-AL|born-1970&limit=50&offset=0`. An
+ * unknown value reads as its default, and so does `slice=friends` without a
+ * signed-in viewer; `slice` comes back as it was answered. `me` is the
  * viewer's own row wherever it falls, null when they have no points here.
  *
  * Public, under the general `/api` limiter like the boards. The points come
@@ -4433,7 +4457,7 @@ router.get('/global/scoreboard/:globalGameId/players/:playerKey/scores', boardSc
 router.get('/global/standings', optionalDiscordUser, async (req, res) => {
     try {
         const viewerId = req.user?.discordId ?? null;
-        const slice = viewerId ? parseBoardSlice(req.query.slice) : 'everyone';
+        const { slice, playerIds } = await readBoardSlice(req.query.slice, viewerId);
         const window = parseBoardWindow(req.query.window);
         const view = parseStandingsView(req.query.view);
         const category = parseStandingsCategory(req.query.category);
@@ -4442,7 +4466,7 @@ router.get('/global/standings', optionalDiscordUser, async (req, res) => {
 
         const page = await GlobalStandingsService.getStandings(
             { window: boardWindowBounds(window), view, category },
-            { playerIds: slice === 'friends' ? await FriendsService.getFriendCircle(viewerId!) : null, viewerId, limit, offset },
+            { playerIds, viewerId, limit, offset },
         );
         res.json({ view, window, slice, category, limit, offset, ...page });
     } catch (error) {
