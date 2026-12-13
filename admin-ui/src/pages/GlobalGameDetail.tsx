@@ -352,10 +352,11 @@ export default function GlobalGameDetail() {
   // before. A bogus `?category=` therefore stays in the URL while the server's
   // fallback board renders; the tab strip reflects what is SHOWN.
   //
-  // B32.1: the viewer's token goes along only for Friends, the one board that
-  // depends on who is asking. `quiet` keeps the rows on screen until the new
+  // The viewer's token goes along for the boards that depend on who is asking:
+  // Friends (B32.1), and one room's, which an approval room shows to its
+  // members only. `quiet` keeps the rows on screen until the new
   // answer lands; a slow answer to an older choice is dropped.
-  const friendsToken = view.slice === 'friends' ? playerToken : null;
+  const boardToken = view.slice === 'friends' || scope !== 'global' ? playerToken : null;
   const readRef = useRef(0);
   const loadBoard = useCallback((atPage: number, quiet = false) => {
     if (!globalGameId) return;
@@ -367,7 +368,7 @@ export default function GlobalGameDetail() {
       view,
     );
     const url = `/api/global/scoreboard/${globalGameId}?${params}`;
-    (friendsToken ? fetch(url, { headers: { Authorization: `Bearer ${friendsToken}` } }) : fetch(url))
+    (boardToken ? fetch(url, { headers: { Authorization: `Bearer ${boardToken}` } }) : fetch(url))
       .then(r => r.ok ? r.json() : quiet ? null : { data: [], total: 0 })
       .then(payload => {
         if (!payload || read !== readRef.current) return;
@@ -385,7 +386,7 @@ export default function GlobalGameDetail() {
         setRankings([]); setTotal(0); setCategories([]); setActiveCategory(null);
       })
       .finally(() => { if (read === readRef.current) setRankingsLoading(false); });
-  }, [globalGameId, scope, categoryParam, view, friendsToken]);
+  }, [globalGameId, scope, categoryParam, view, boardToken]);
   useEffect(() => { loadBoard(page); }, [loadBoard, page]);
 
   // B32.1 — a Follow press changes who is on a Friends board.

@@ -4,6 +4,7 @@ import { Search, Medal, Loader2 } from 'lucide-react';
 import { catalogueImageFor } from '../lib/catalogueImage';
 import { playerName } from './ScoreboardComponents';
 import { formatScore } from '../lib/format';
+import { roomFetch } from '../lib/roomFetch';
 
 /**
  * v2.51.0 (A3) — the ⌘K / Ctrl+K command palette on /scoreboard.
@@ -167,7 +168,8 @@ export default function GlobalSearchPalette({
         if (!active) return;
         const controller = new AbortController();
         setLoading(true);
-        fetch(requestUrl(query), { signal: controller.signal })
+        // One room's games may be for its members only, so that read says who asks.
+        (scope === 'global' ? fetch : roomFetch)(requestUrl(query), { signal: controller.signal })
             .then(r => (r.ok ? r.json() : { data: [], total: 0 }))
             .then(payload => {
                 setResults(payload.data || []);
@@ -177,7 +179,7 @@ export default function GlobalSearchPalette({
             .catch(() => { /* aborted or offline — keep the previous rows */ })
             .finally(() => setLoading(false));
         return () => controller.abort();
-    }, [active, query, requestUrl]);
+    }, [active, query, requestUrl, scope]);
 
     // ── Selection tracking (scrollTop, never scrollIntoView) ────────────────
     useEffect(() => {

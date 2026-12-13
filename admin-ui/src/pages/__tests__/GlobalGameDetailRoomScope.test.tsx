@@ -138,6 +138,9 @@ describe('GlobalGameDetail — room filter (B38)', () => {
     await waitFor(() => expect(select().value).toBe('r-mox'));
     await waitFor(() => expect(boardScopes).toContain('r-mox'));
     await waitFor(() => expect(screen.queryByText('Wyo')).not.toBeInTheDocument());
+    // An approval room answers members only, so the read must say who is asking.
+    const reads = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes('scope=r-mox'));
+    expect(new Headers(reads[reads.length - 1][1]?.headers).get('Authorization')).toMatch(/^Bearer ./);
   });
 
   it('still reads the old ?room=global link as All rooms', async () => {

@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.313.1] - 2026-12-13 - A private room's scores stay with its members
+
+### Fixed
+- **The Global Scoreboard could show an approval room's scores to people who are not in it** when it was narrowed to that room. The three reads that take a room now ask the same question the room's own pages ask: members and admins see it, nobody else. Your own private room still works in the room filter.
+
 ## [2.313.0] - 2026-12-13 - Friends boards, This year and This month on the Global Scoreboard
 
 ### Added

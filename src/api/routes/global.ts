@@ -4,7 +4,7 @@ import zlib from 'zlib';
 import multer from 'multer';
 import { logError, logInfo } from '../../utils/logger.js';
 import { looksLikeUserId, presentableName } from '../../services/PlayerProfileResolver.js';
-import { requireAuth, requireDiscordUser, requireSuperAdmin, requireNotBanned, requireNotBannedGlobal, optionalDiscordUser } from '../middleware.js';
+import { requireAuth, requireDiscordUser, requireSuperAdmin, requireNotBanned, requireNotBannedGlobal, optionalDiscordUser, boardScopeGate } from '../middleware.js';
 import { writeLimiter, globalSubmitLimiter, authLimiter, roomCreateLimiter, raSearchLimiter, raImportLimiter, witnessIngestLimiter, cabinetPairFramesLimiter } from '../rateLimit.js';
 import { parseWitnessEvidence } from '../../utils/sanctionedRules.js';
 import { parsePlayDevice } from '../../services/VpxScoreIngestService.js';
@@ -4113,7 +4113,7 @@ async function readBoardNarrowing(
  * v2.57.0 (A5a) — the response gains ONE additive top-level key, `hero`, on
  * `offset === 0` only (see below). Per-game row shapes are untouched.
  */
-router.get('/global/scoreboard', optionalDiscordUser, async (req, res) => {
+router.get('/global/scoreboard', boardScopeGate, optionalDiscordUser, async (req, res) => {
     try {
         const viewerId = req.user?.discordId ?? null;
         // v2.74.0 (S24.7) — anonymous-only TTL cache, checked before any work.
@@ -4341,7 +4341,7 @@ router.delete('/global/games/:globalGameId/pin', writeLimiter, requireDiscordUse
  * `data` / `total` / `hasMore`: with one board, "that board" and "everything"
  * are the same rows. `GlobalGameDetail` is the only consumer.
  */
-router.get('/global/scoreboard/:globalGameId', optionalDiscordUser, async (req, res) => {
+router.get('/global/scoreboard/:globalGameId', boardScopeGate, optionalDiscordUser, async (req, res) => {
     try {
         const globalGameId = req.params.globalGameId as string;
         const scope = (req.query.scope as string) || 'global';
@@ -4397,7 +4397,7 @@ router.get('/global/scoreboard/:globalGameId', optionalDiscordUser, async (req, 
  * `is_own: true` (the self-delete affordance); guests get the same rows, all
  * read-only. Same rate-limit class as the board: the general `/api` limiter.
  */
-router.get('/global/scoreboard/:globalGameId/players/:playerKey/scores', optionalDiscordUser, async (req, res) => {
+router.get('/global/scoreboard/:globalGameId/players/:playerKey/scores', boardScopeGate, optionalDiscordUser, async (req, res) => {
     try {
         const globalGameId = req.params.globalGameId as string;
         const playerKey = req.params.playerKey as string;
