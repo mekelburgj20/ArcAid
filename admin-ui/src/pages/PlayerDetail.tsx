@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
-import { Flame, Trophy, Target, Medal, UserPlus, UserCheck, GitCompare, Flag } from 'lucide-react';
+import { Flame, Trophy, Target, Medal, UserPlus, GitCompare, Flag } from 'lucide-react';
 import ShareButton from '../components/ShareButton';
+import FollowButton from '../components/FollowButton';
 import StarRating from '../components/StarRating';
 import { RatingEngineChip } from '../components/RatedByList';
 import ReportContentModal from '../components/ReportContentModal';
@@ -80,8 +81,6 @@ export default function PlayerDetail() {
   const [stats, setStats] = useState<PlayerStats | null>(null);
   const [loading, setLoading] = useState(true);
   const { discordUser, playerToken } = useViewerAuth();
-  const [friendIds, setFriendIds] = useState<Set<string>>(new Set());
-  const [followPending, setFollowPending] = useState(false);
   const { roomId } = useRoom();
   // S22 Phase 1 (v2.43.0) — discreet, signed-in-only "report this name" affordance.
   const [showReportName, setShowReportName] = useState(false);
@@ -126,54 +125,6 @@ export default function PlayerDetail() {
   const roomRatings = roomRatingsFor && roomRatingsFor.key === roomRatingsKey ? roomRatingsFor.rows : [];
   const globalRatings = globalRatingsFor && globalRatingsFor.key === ratedUserId ? globalRatingsFor.rows : [];
 
-  // Follow list — fetched once per viewer session (dep on the token string,
-  // never a headers object; see v2.18.1 lesson).
-  useEffect(() => {
-    if (!discordUser?.discordId || !playerToken) { setFriendIds(new Set()); return; }
-    let cancelled = false;
-    fetch('/api/me/friends', { headers: { Authorization: `Bearer ${playerToken}` } })
-      .then(r => r.ok ? r.json() : [])
-      .then((list: Array<{ friend_user_id: string }>) => {
-        if (!cancelled) setFriendIds(new Set(list.map(f => f.friend_user_id)));
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [discordUser?.discordId, playerToken]);
-
-  const toggleFollow = async () => {
-    if (!playerToken || !stats?.discordUserId || followPending) return;
-    const targetId = stats.discordUserId;
-    const wasFollowing = friendIds.has(targetId);
-    setFollowPending(true);
-    setFriendIds(prev => {
-      const next = new Set(prev);
-      if (wasFollowing) next.delete(targetId); else next.add(targetId);
-      return next;
-    });
-    try {
-      const res = wasFollowing
-        ? await fetch(`/api/me/friends/${targetId}`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${playerToken}` },
-          })
-        : await fetch('/api/me/friends', {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${playerToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ friendUserId: targetId }),
-          });
-      if (!res.ok) throw new Error('follow-toggle-failed');
-    } catch {
-      // Revert the optimistic toggle.
-      setFriendIds(prev => {
-        const next = new Set(prev);
-        if (wasFollowing) next.add(targetId); else next.delete(targetId);
-        return next;
-      });
-    } finally {
-      setFollowPending(false);
-    }
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center py-24">
@@ -197,12 +148,10 @@ export default function PlayerDetail() {
   const headerName = stats.displayName || displayName;
   const art = (name: string | null | undefined) => gameArtFor(stats.gameArt, name);
   const isPlayerUnlinked = !stats.discordUserId;
-  const canFollow = !!discordUser?.discordId && !!stats.discordUserId && discordUser.discordId !== stats.discordUserId;
   // (a) Unlinked-player affordance — a viewer who's logged in but viewing an
   // unmapped iScored alias previously saw no Follow button at all (silent
   // no-op). Show a disabled one instead, with a tooltip explaining why.
   const showDisabledFollow = !!discordUser?.discordId && isPlayerUnlinked;
-  const isFollowing = !!stats.discordUserId && friendIds.has(stats.discordUserId);
   // (c) Admin hint — same admin-detection pattern as GameDetail's
   // canDeleteScoreHistory (decoded playerToken claims): super_admin, or
   // room_admin scoped to this room.
@@ -260,21 +209,8 @@ export default function PlayerDetail() {
 
         {/* WP2 — S14 social loops: Follow + Compare */}
         <div className="flex items-center gap-2 mt-3">
-          {canFollow && (
-            <button
-              onClick={toggleFollow}
-              disabled={followPending}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded border text-xs font-medium transition-colors cursor-pointer disabled:opacity-50 ${
-                isFollowing
-                  ? 'border-neon-green/40 bg-neon-green/10 text-neon-green hover:bg-neon-green/20'
-                  : 'border-neon-cyan/40 bg-neon-cyan/10 text-neon-cyan hover:bg-neon-cyan/20'
-              }`}
-            >
-              {isFollowing ? <UserCheck size={14} /> : <UserPlus size={14} />}
-              {isFollowing ? 'Following' : 'Follow'}
-            </button>
-          )}
-          {!canFollow && showDisabledFollow && (
+          <FollowButton userId={stats.discordUserId} name={headerName} size="sm" />
+          {showDisabledFollow && (
             <button
               type="button"
               disabled

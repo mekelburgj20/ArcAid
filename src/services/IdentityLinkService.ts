@@ -50,6 +50,29 @@ export class IdentityLinkService {
         return row?.canonical_user_id ?? userId;
     }
 
+    /**
+     * `expandCandidates` for a whole list in one query: the ids themselves, what
+     * they resolve to, and every login linked to either side. For matching rows
+     * that may carry any of a person's ids.
+     */
+    static async expandCandidatesMany(userIds: string[]): Promise<string[]> {
+        if (userIds.length === 0) return [];
+        const db = await getDatabase();
+        const rows = await db.all(
+            `WITH known(id) AS (
+                SELECT value FROM json_each(?)
+                UNION
+                SELECT l.canonical_user_id
+                  FROM json_each(?) s JOIN user_identity_links l ON l.provider_user_id = s.value
+             )
+             SELECT id FROM known
+             UNION
+             SELECT l.provider_user_id FROM user_identity_links l JOIN known k ON l.canonical_user_id = k.id`,
+            JSON.stringify(userIds), JSON.stringify(userIds),
+        );
+        return rows.map((r: any) => r.id as string);
+    }
+
     /** All provider identities currently linked to `canonicalUserId` (settings UI list). */
     static async getLinkForCanonical(canonicalUserId: string): Promise<IdentityLink[]> {
         const db = await getDatabase();

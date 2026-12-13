@@ -24,6 +24,13 @@ import { GameRoomService } from '../../services/GameRoomService.js';
 import { GlobalGameService } from '../../services/GlobalGameService.js';
 import { GlobalScoreService } from '../../services/GlobalScoreService.js';
 import { GlobalLeaderboardService } from '../../services/GlobalLeaderboardService.js';
+import {
+    boardWindowBounds,
+    parseBoardSlice,
+    parseBoardWindow,
+    type BoardNarrowing,
+} from '../../utils/globalBoardSlice.js';
+import { FriendsService } from '../../services/FriendsService.js';
 import { GlobalPinService } from '../../services/GlobalPinService.js';
 import { GlobalRatingService } from '../../services/GlobalRatingService.js';
 import { normalizeRatingPlatform } from '../../utils/ratingTarget.js';
@@ -3934,6 +3941,10 @@ router.get('/global/recent-scores', async (req, res) => {
  *   a per-user variant keyed on the query string alone would serve one user's
  *   ranks to another. `sort=pinned` is covered by the same rule — it only
  *   reaches `getTopGames` as a pin sort when there IS a viewer.
+ * - **The Friends slice** (B32.1), by the same rule: it needs a viewer, so it is
+ *   never anonymous. An anonymous `slice=friends` IS the everyone board and
+ *   shares its entry. A window is shared by everyone, so it is cached, under its
+ *   own key.
  * - **Searches.** The key space is unbounded (every keystroke of the ⌘K
  *   palette is a distinct query) so the hit rate is near zero while the memory
  *   cost is not.
@@ -3988,6 +3999,7 @@ function scoreboardCacheKey(req: { query: Record<string, any> }, viewerId: strin
     if (viewerId) return null;
     const search = (req.query.search as string) || '';
     if (search.trim()) return null;
+    const window = boardWindowBounds(parseBoardWindow(req.query.window));
     return [
         req.query.sort ?? '',
         req.query.scope ?? '',
@@ -3998,6 +4010,9 @@ function scoreboardCacheKey(req: { query: Record<string, any> }, viewerId: strin
         req.query.hasScores ?? '',
         req.query.category ?? '',
         req.query.groupBy ?? '',
+        // The window's dates, not its name: an entry written in the last seconds
+        // of a month must not answer for the next one.
+        window ? `${window.from}..${window.to}` : '',
     ].join('|');
 }
 
@@ -4034,6 +4049,22 @@ export function __clearGlobalScoreboardCache(): void {
 }
 
 /**
+ * `?window=` and `?slice=` as the board reads take them (B32.1), or undefined
+ * for the default read (everyone, all time). Unknown values read as the default,
+ * and so does `slice=friends` without a signed-in viewer, as `sort=pinned` does:
+ * a shared link opened signed out renders a board, not an error.
+ */
+async function readBoardNarrowing(
+    query: Record<string, any>, viewerId: string | null,
+): Promise<BoardNarrowing | undefined> {
+    const window = boardWindowBounds(parseBoardWindow(query.window));
+    const playerIds = viewerId && parseBoardSlice(query.slice) === 'friends'
+        ? await FriendsService.getFriendCircle(viewerId)
+        : null;
+    return window || playerIds ? { window, playerIds } : undefined;
+}
+
+/**
  * GET /api/global/scoreboard — paginated CARD list + per-card score aggregates.
  *
  * v2.59.0 (ADR 0016 P4): a row is a `(game, fidelity category)` card, not a
@@ -4056,6 +4087,16 @@ export function __clearGlobalScoreboardCache(): void {
  *     WITH at least one live score — room Scoreboard's "Global" tab lens.
  *     Omitted/false leaves the standalone /scoreboard catalogue browse
  *     unchanged, including zero-score games.)
+ *   &window=all|year|month (B32.1: scores submitted in the running calendar
+ *     year or month, UTC)
+ *   &slice=everyone|friends (B32.1: the viewer and the players they follow;
+ *     needs a token, else everyone)
+ *
+ * With a window or slice on, every figure in the row is that window's and
+ * slice's, only cards with a score in it are listed, and places are competition
+ * ranks: `top_scores` and `neighbors` entries carry `rank`, a neighbour carries
+ * its `position` (its line on the board) and a row carries `my_position`. The
+ * default response has none of these keys.
  *
  * v2.52.0 (A4) — `optionalDiscordUser`, NOT `requireAuth`/`requireDiscordUser`.
  * This route is the public /scoreboard page's only data source and must keep
@@ -4107,10 +4148,12 @@ router.get('/global/scoreboard', optionalDiscordUser, async (req, res) => {
         const rawCategory = (req.query.category as string) || '';
         const category = CARD_CATEGORY_ORDER.includes(rawCategory) ? rawCategory : undefined;
         const groupBy = req.query.groupBy === 'game' ? 'game' as const : 'card' as const;
+        const narrowing = await readBoardNarrowing(req.query, viewerId);
 
         const result = await GlobalLeaderboardService.getTopGames({
             sort, scope, limit, offset, search, type, platforms, hasScores, category, groupBy,
             ...(viewerId ? { pinnedUserId: viewerId } : {}),
+            ...(narrowing ? { narrowing } : {}),
         });
 
         // v2.57.0 (A5a) — the hero card. Page-1 content only: it is one card at
@@ -4121,7 +4164,9 @@ router.get('/global/scoreboard', optionalDiscordUser, async (req, res) => {
         // Same filters as the grid by construction — `getHeroGame` builds its
         // WHERE/JOIN through the shared `buildCatalogueFilters`.
         const hero = offset === 0
-            ? await GlobalLeaderboardService.getHeroGame({ scope, search, type, platforms, category })
+            ? await GlobalLeaderboardService.getHeroGame({
+                scope, search, type, platforms, category, ...(narrowing ? { narrowing } : {}),
+            })
             : null;
         const heroId = hero?.global_game_id ?? null;
 
@@ -4134,7 +4179,7 @@ router.get('/global/scoreboard', optionalDiscordUser, async (req, res) => {
         // every category in one pass), hence the de-duplicated id list.
         const gameIds = [...new Set(result.data.map((g: any) => g.global_game_id as string))];
         const contextIds = (heroId && !gameIds.includes(heroId)) ? [...gameIds, heroId] : gameIds;
-        const topScores = await GlobalLeaderboardService.getTopScoresForCards(contextIds, 10, scope);
+        const topScores = await GlobalLeaderboardService.getTopScoresForCards(contextIds, 10, scope, narrowing);
         const enriched = result.data.map((g: any) => ({
             ...g,
             top_scores: topScores[g.card_id] || [],
@@ -4153,7 +4198,7 @@ router.get('/global/scoreboard', optionalDiscordUser, async (req, res) => {
         // --- Per-viewer context (authenticated only) ---
         // P4 — keyed by `card_id`: a viewer can be 3rd on one category card of
         // a game and 9th on another, and each card must show its own number.
-        const myRanks = await GlobalLeaderboardService.getViewerCardRanks(contextIds, viewerId, scope);
+        const myRanks = await GlobalLeaderboardService.getViewerCardRanks(contextIds, viewerId, scope, narrowing);
 
         // `neighbors` = ranks my_rank-1 … my_rank+1, each carrying an explicit
         // `rank`. It exists so A5's density toggle flips client-side with no
@@ -4174,9 +4219,13 @@ router.get('/global/scoreboard', optionalDiscordUser, async (req, res) => {
         await Promise.all([...pageCards.entries()]
             .filter(([key]) => myRanks[key])
             .map(async ([key, card]) => {
-                const rank = myRanks[key]!.rank;
-                const full = await GlobalLeaderboardService.getForCard(card.gameId, card.category, scope);
-                neighborsByCard[key] = full.filter(e => e.rank >= rank - 1 && e.rank <= rank + 1);
+                const { rank, position } = myRanks[key]!;
+                const full = await GlobalLeaderboardService.getForCard(card.gameId, card.category, scope, narrowing);
+                // A narrowed board's ranks skip after a tie, so its neighbours
+                // are the lines either side, not the ranks either side.
+                neighborsByCard[key] = position
+                    ? full.map((e, i) => ({ ...e, position: i + 1 })).slice(Math.max(0, position - 2), position + 1)
+                    : full.filter(e => e.rank >= rank - 1 && e.rank <= rank + 1);
             }));
 
         const pinned = await GlobalPinService.pinnedIdsAmong(viewerId, contextIds);
@@ -4193,6 +4242,7 @@ router.get('/global/scoreboard', optionalDiscordUser, async (req, res) => {
                 is_pinned: pinned.has(g.global_game_id),
                 my_rank: mine?.rank ?? null,
                 my_score: mine?.score ?? null,
+                ...(narrowing ? { my_position: mine?.position ?? null } : {}),
                 neighbors: neighborsByCard[g.card_id] ?? [],
             };
         };
@@ -4262,7 +4312,10 @@ router.delete('/global/games/:globalGameId/pin', writeLimiter, requireDiscordUse
  * GET /api/global/scoreboard/:globalGameId — leaderboard for a single game,
  * scoped to ONE fidelity category (v2.63.0).
  *
- * Query params: `?scope=global|<roomId>&offset=0&limit=50&category=<id>`
+ * Query params: `?scope=global|<roomId>&offset=0&limit=50&category=<id>`, plus
+ * `&window=all|year|month&slice=everyone|friends` as on the list route (B32.1):
+ * the boards listed, the rows and the total are then that window's and slice's,
+ * with competition ranks.
  *
  * Pre-v2.63 this returned one COMBINED list per game. That was the ADR 0016
  * comparability defect surviving on the page a player actually reads: the
@@ -4288,7 +4341,7 @@ router.delete('/global/games/:globalGameId/pin', writeLimiter, requireDiscordUse
  * `data` / `total` / `hasMore`: with one board, "that board" and "everything"
  * are the same rows. `GlobalGameDetail` is the only consumer.
  */
-router.get('/global/scoreboard/:globalGameId', async (req, res) => {
+router.get('/global/scoreboard/:globalGameId', optionalDiscordUser, async (req, res) => {
     try {
         const globalGameId = req.params.globalGameId as string;
         const scope = (req.query.scope as string) || 'global';
@@ -4299,7 +4352,8 @@ router.get('/global/scoreboard/:globalGameId', async (req, res) => {
         const game = await GlobalGameService.getById(globalGameId);
         if (!game) return res.status(404).json({ error: 'Game not found' });
 
-        const categories = await GlobalLeaderboardService.getCardCategories(globalGameId, scope);
+        const narrowing = await readBoardNarrowing(req.query, req.user?.discordId ?? null);
+        const categories = await GlobalLeaderboardService.getCardCategories(globalGameId, scope, narrowing);
         // Membership in THIS game's boards, not merely in the taxonomy: a valid
         // category id the game has no scores in would otherwise render an empty
         // table under a tab that isn't on screen.
@@ -4307,7 +4361,7 @@ router.get('/global/scoreboard/:globalGameId', async (req, res) => {
             ? requestedCategory
             : (categories[0]?.category ?? null);
 
-        const rankings = await GlobalLeaderboardService.getForCard(globalGameId, category, scope);
+        const rankings = await GlobalLeaderboardService.getForCard(globalGameId, category, scope, narrowing);
         const paged = rankings.slice(offset, offset + limit);
 
         res.json({
@@ -4338,8 +4392,8 @@ router.get('/global/scoreboard/:globalGameId', async (req, res) => {
  * The board above shows each player's BEST only; this is the drill-in behind a
  * row. `playerKey` is that row's `player_key` (URL-encoded — it may contain a
  * colon), matched through the board's own collapse rule. `?scope=` takes the
- * same values as the board so the history agrees with the board it was opened
- * from. `optionalDiscordUser` so a logged-in viewer's own rows come back with
+ * same values as the board, and so do `?window=` and `?slice=`, so the history
+ * agrees with the board it was opened from. `optionalDiscordUser` so a logged-in viewer's own rows come back with
  * `is_own: true` (the self-delete affordance); guests get the same rows, all
  * read-only. Same rate-limit class as the board: the general `/api` limiter.
  */
@@ -4352,6 +4406,7 @@ router.get('/global/scoreboard/:globalGameId/players/:playerKey/scores', optiona
 
         const result = await GlobalLeaderboardService.getPlayerScoresForGame(
             globalGameId, playerKey, req.user?.discordId ?? null, scope,
+            await readBoardNarrowing(req.query, req.user?.discordId ?? null),
         );
         if (!result) return res.status(404).json({ error: 'Game not found' });
         res.json(result);

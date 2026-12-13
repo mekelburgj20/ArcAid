@@ -4,6 +4,7 @@ import { PlayerAvatar, playerName } from './ScoreboardComponents';
 import { formatScore } from '../lib/format';
 import { catalogueImageFor } from '../lib/catalogueImage';
 import { cardDetailHref, type GlobalGameCardGame } from './GlobalGameCard';
+import type { BoardView } from '../lib/boardView';
 
 /**
  * The Global Scoreboard hero card — v2.70.0, "champion marquee".
@@ -79,13 +80,15 @@ function AttractSweep() {
   );
 }
 
-export default function GlobalHeroCard({ game, onSubmit, onTogglePin, className = '' }: {
+export default function GlobalHeroCard({ game, onSubmit, onTogglePin, className = '', view }: {
   game: HeroGame;
   onSubmit: () => void;
   /** Undefined for anonymous viewers — the Pin action is not rendered at all. */
   onTogglePin?: () => void;
   /** Grid placement, supplied by the page so this component stays layout-free. */
   className?: string;
+  /** B32.1 — who and when the figures are for; carried by the card's links. */
+  view?: BoardView;
 }) {
   const img = catalogueImageFor(game);
   const displayName = game.display_name || game.name;
@@ -108,7 +111,7 @@ export default function GlobalHeroCard({ game, onSubmit, onTogglePin, className 
 
   const championName = champion ? playerName(champion) : null;
   const championScore = champion ? formatScore(champion.score) : null;
-  const detailHref = cardDetailHref(game.global_game_id, game.category);
+  const detailHref = cardDetailHref(game.global_game_id, game.category, view);
 
   return (
     <section

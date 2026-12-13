@@ -1,5 +1,6 @@
 import { getDatabase } from '../database/database.js';
 import { v4 as uuidv4 } from 'uuid';
+import { IdentityLinkService } from './IdentityLinkService.js';
 
 export interface Friend {
     id: string;
@@ -15,6 +16,18 @@ export interface Friend {
     created_at: string;
 }
 
+/**
+ * ## Which id a follow holds (B32.1)
+ *
+ * `friendships` stores the two accounts' ids AS THEY WERE when Follow was
+ * pressed: a Discord snowflake, or `google:<sub>` for a player who has only ever
+ * signed in with Google. Linking Google and Discord later re-keys scores and
+ * profiles to the snowflake (`IdentityLinkService.createLink`) but not this
+ * table, so either side of an old row can be a Google id whose player is now
+ * known by their snowflake. Every read and write here therefore resolves both
+ * sides: the ids handed out are canonical, and a row is found under any of the
+ * person's ids.
+ */
 export class FriendsService {
     /**
      * Add a friend by Discord username. Resolves to their discord_user_id
@@ -64,6 +77,8 @@ export class FriendsService {
             friendUserId = resolved;
         }
 
+        userId = await IdentityLinkService.resolveCanonical(userId);
+        friendUserId = await IdentityLinkService.resolveCanonical(friendUserId);
         if (friendUserId === userId) {
             throw new Error('Cannot add yourself as a friend');
         }
@@ -80,12 +95,15 @@ export class FriendsService {
     }
 
     /**
-     * Add a friend by Discord snowflake id directly (no username lookup).
+     * Add a friend by account id (Discord snowflake or `google:<sub>`) directly (no username lookup).
      * The target must already be a known user in the system — either they
      * have a `user_profiles` row (created on first Discord login) or at
-     * least one `user_mappings` alias (created on first score sync/submit).
+     * least one `user_mappings` alias (created on first score sync/submit), or
+     * a score on the Global Scoreboard (where the Follow button is, B32.1).
      */
     static async addFriendById(userId: string, friendUserId: string): Promise<{ friendUserId: string }> {
+        userId = await IdentityLinkService.resolveCanonical(userId);
+        friendUserId = await IdentityLinkService.resolveCanonical(friendUserId);
         if (friendUserId === userId) {
             throw new Error('Cannot add yourself as a friend');
         }
@@ -96,11 +114,13 @@ export class FriendsService {
             `SELECT 1 AS found FROM user_profiles WHERE discord_user_id = ?
              UNION
              SELECT 1 AS found FROM user_mappings WHERE discord_user_id = ?
+             UNION
+             SELECT 1 AS found FROM global_scores WHERE submitted_by_user_id = ?
              LIMIT 1`,
-            friendUserId, friendUserId
+            friendUserId, friendUserId, friendUserId
         );
         if (!known) {
-            throw new Error(`Could not find user "${friendUserId}"`);
+            throw new Error('Could not find that player');
         }
 
         // Resolve a display name for the friend_discord_username cache column:
@@ -128,49 +148,76 @@ export class FriendsService {
         return { friendUserId };
     }
 
+    /** Unfollow. Removes the row under any id either player has been known by. */
     static async removeFriend(userId: string, friendUserId: string): Promise<void> {
         const db = await getDatabase();
         await db.run(
-            'DELETE FROM friendships WHERE user_id = ? AND friend_user_id = ?',
-            userId, friendUserId
+            `DELETE FROM friendships
+              WHERE user_id IN (SELECT value FROM json_each(?))
+                AND friend_user_id IN (SELECT value FROM json_each(?))`,
+            JSON.stringify(await IdentityLinkService.expandCandidatesMany([userId])),
+            JSON.stringify(await IdentityLinkService.expandCandidatesMany([friendUserId])),
         );
     }
 
+    /** The players this viewer follows, one row each, `friend_user_id` canonical. */
     static async getFriends(userId: string): Promise<Friend[]> {
         const db = await getDatabase();
         // m.iscored_username may be one of several aliases; use MIN as a stable
         // representative (one row per friend Discord ID). avatar_hash + display_name
         // come from user_profiles (single-row per Discord ID, no ambiguity).
-        return db.all(`
+        const rows: Friend[] = await db.all(`
             SELECT f.id, f.friend_user_id, f.friend_discord_username, f.status, f.created_at,
                    MIN(m.iscored_username) AS iscored_username,
                    up.avatar_hash, up.avatar_url, up.display_name
-            FROM friendships f
+            FROM (
+                SELECT fr.id, COALESCE(l.canonical_user_id, fr.friend_user_id) AS friend_user_id,
+                       fr.friend_discord_username, fr.status, fr.created_at
+                FROM friendships fr
+                LEFT JOIN user_identity_links l ON l.provider_user_id = fr.friend_user_id
+                WHERE fr.user_id IN (SELECT value FROM json_each(?)) AND fr.status = 'active'
+            ) f
             LEFT JOIN user_mappings m ON m.discord_user_id = f.friend_user_id
             LEFT JOIN user_profiles up ON up.discord_user_id = f.friend_user_id
-            WHERE f.user_id = ? AND f.status = 'active'
             GROUP BY f.id, f.friend_user_id, f.friend_discord_username, f.status, f.created_at, up.avatar_hash, up.avatar_url, up.display_name
             ORDER BY f.created_at DESC
-        `, userId);
+        `, JSON.stringify(await IdentityLinkService.expandCandidatesMany([userId])));
+        // Followed once under each id, or their own two logins following each
+        // other: one person is one row, and nobody is their own friend.
+        const seen = new Set<string>([await IdentityLinkService.resolveCanonical(userId)]);
+        return rows.filter(r => !seen.has(r.friend_user_id) && Boolean(seen.add(r.friend_user_id)));
     }
 
-    /** Fast lookup: all friend user IDs for a user */
+    /** Fast lookup: the canonical ids of everyone this viewer follows. */
     static async getFriendIds(userId: string): Promise<string[]> {
-        const db = await getDatabase();
-        const rows = await db.all(
-            "SELECT friend_user_id FROM friendships WHERE user_id = ? AND status = 'active'",
-            userId
-        );
-        return rows.map((r: any) => r.friend_user_id);
+        return FriendsService.otherSide('user_id', 'friend_user_id', userId);
     }
 
-    /** Reverse lookup: who has this user as a friend? */
+    /**
+     * The Friends slice of a board (B32.1): the viewer and everyone they follow,
+     * as every id any of them may have on a score row.
+     */
+    static async getFriendCircle(userId: string): Promise<string[]> {
+        return IdentityLinkService.expandCandidatesMany([userId, ...await FriendsService.getFriendIds(userId)]);
+    }
+
+    /** Reverse lookup: who has this user as a friend? Canonical ids. */
     static async getPlayersWhoFriended(userId: string): Promise<string[]> {
+        return FriendsService.otherSide('friend_user_id', 'user_id', userId);
+    }
+
+    private static async otherSide(
+        mine: 'user_id' | 'friend_user_id', theirs: 'user_id' | 'friend_user_id', userId: string,
+    ): Promise<string[]> {
         const db = await getDatabase();
+        const ids = await IdentityLinkService.expandCandidatesMany([userId]);
         const rows = await db.all(
-            "SELECT user_id FROM friendships WHERE friend_user_id = ? AND status = 'active'",
-            userId
+            `SELECT DISTINCT COALESCE(l.canonical_user_id, f.${theirs}) AS id
+               FROM friendships f
+               LEFT JOIN user_identity_links l ON l.provider_user_id = f.${theirs}
+              WHERE f.${mine} IN (SELECT value FROM json_each(?)) AND f.status = 'active'`,
+            JSON.stringify(ids),
         );
-        return rows.map((r: any) => r.user_id);
+        return rows.map((r: any) => r.id as string).filter(id => !ids.includes(id));
     }
 }
