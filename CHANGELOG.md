@@ -6,6 +6,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.315.0] - 2026-12-13 - Add a game: one search, and a video or arcade game is ready at once
+
+### Added
+- **One Add a game flow for room admins** (C20.2.1). Type a title once and see where it exists: in Arcaid, on the arcade list, on RetroAchievements and on IGDB. Each list answers on its own, so one that is slow, failing or not set up never empties the others.
+- **A video or arcade game you pick is usable in the room at once**, and the next step (activate it in a tournament, or pin it) is offered right there. The same game picked by two rooms is one game.
+- **A video or arcade game no list has can be added by hand**, with a picture if you have one. It is usable at once and goes on the super admin's review list, to keep or to merge into the game it is. A room can add 10 by hand in 24 hours.
+- The arcade list: 4,602 arcade games from MAME 0.283 with their other names, shipped with the app (`arcade-list/`). Facts only: no ROM data and no pictures.
+
+### Changed
+- The Add New Game card and the separate RetroAchievements search on the Game Library page are gone; this replaces both. A pinball table Arcaid is missing is still sent for approval first.
+- Activating or pinning a game right after adding it uses that very game, so an arcade game and a pinball table with one name are never mixed up.
+
 ## [2.314.0] - 2026-12-13 - Global Standings: Arcaid Points across every table
 
 ### Added

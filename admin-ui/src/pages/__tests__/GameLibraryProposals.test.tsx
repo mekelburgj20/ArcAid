@@ -3,8 +3,9 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 
 /**
- * C20.1: the room's Game Library with arcade games, the Add Game form (type,
- * platform picker) and the room's own proposals.
+ * C20.1: the room's Game Library with arcade games and the games the room sent.
+ * The Add a game panel has its own tests (`AddGamePanel.test.tsx`); here, that
+ * what it adds reaches the list, Activate and Pin.
  */
 
 const { apiMock, toast } = vi.hoisted(() => ({
@@ -13,7 +14,6 @@ const { apiMock, toast } = vi.hoisted(() => ({
 }));
 vi.mock('../../lib/api', () => ({ api: apiMock }));
 vi.mock('../../components/Toast', () => ({ useToast: () => ({ toast }) }));
-vi.mock('../../components/RAGameSearch', () => ({ default: () => <div data-testid="ra-search" /> }));
 
 const { RoomContext } = await import('../../contexts/RoomContext');
 const { default: GameLibrary } = await import('../GameLibrary');
@@ -28,16 +28,21 @@ const LIBRARY = [
 ];
 
 let proposals: object[];
-let suggestions: object[];
 
 beforeEach(() => {
   proposals = [];
-  suggestions = [];
   toast.mockReset();
   apiMock.get.mockReset().mockImplementation((path: string) => {
     if (path.endsWith('/game_library')) return Promise.resolve(LIBRARY);
     if (path.endsWith('/game_library/proposals')) return Promise.resolve({ proposals });
-    if (path.includes('/game_library/search')) return Promise.resolve(suggestions);
+    if (path.includes('/game_library/add/search')) {
+      const source = new URL(path, 'http://x').searchParams.get('source');
+      return Promise.resolve({ groups: [{
+        source, state: 'ok', message: null, games: [],
+        results: source === 'arcade' ? [{ key: 'galaga', title: 'Galaga', type: 'arcade', maker: 'Namco', year: 1981, platforms: ['arcade'], image_url: null, match: null }] : [],
+      }] });
+    }
+    if (path.endsWith('/tournaments')) return Promise.resolve([{ id: 't1', name: 'Weekly', is_active: 1 }]);
     if (path.endsWith('/ratings')) return Promise.resolve({ ratings: {}, userRatings: {} });
     return Promise.resolve([]);
   });
@@ -53,11 +58,6 @@ async function open() {
     </MemoryRouter>,
   );
   await screen.findByText('Pac-Man');
-}
-
-async function openForm() {
-  await open();
-  fireEvent.click(screen.getByRole('button', { name: 'Add Game' }));
 }
 
 describe('Game Library list', () => {
@@ -76,73 +76,38 @@ describe('Game Library list', () => {
 });
 
 describe('Add Game', () => {
-  it('proposes an arcade game with platforms picked from the known list', async () => {
-    await openForm();
-    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: ' Galaga ' } });
-    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'arcade' } });
-    expect(screen.getByTestId('ra-search')).toBeTruthy();
-    // Arcade is chosen for an arcade game; more can be added, and any removed.
-    const picker = screen.getByLabelText(/Platforms/);
-    fireEvent.change(picker, { target: { value: 'nes' } });
-    fireEvent.change(picker, { target: { value: 'snes' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Remove SNES' }));
-    expect(within(picker).queryByRole('option', { name: 'Arcade' })).toBeNull();
+  it('adds a game, finds it in the list, and activates and pins that very game', async () => {
+    const added = { id: 'gal', name: 'Galaga', manufacturer: 'Namco', year: 1981, type: 'arcade', platforms: ['arcade'], status: 'approved', in_review: false, image_url: 'https://x/i.png', local_image_path: null, wheel_image_path: null };
+    apiMock.post.mockResolvedValue({ outcome: 'added', game: added, picture: null });
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Game' }));
+    fireEvent.change(screen.getByLabelText('Game title'), { target: { value: 'galaga' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Add Galaga/ }));
+    expect(await screen.findByText('Galaga is ready to use')).toBeTruthy();
+    expect(apiMock.get.mock.calls.filter(c => c[0] === '/rooms/r1/game_library')).toHaveLength(2);
+    expect(screen.getByDisplayValue('Galaga')).toBeTruthy(); // the list's own search
 
-    fireEvent.click(screen.getByRole('button', { name: 'Check catalogue' }));
-    const body = { name: 'Galaga', type: 'arcade', platforms: ['arcade', 'nes'] };
-    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/rooms/r1/game_library/proposals', body));
-
-    proposals = [{ id: 'g', name: 'Galaga', type: 'arcade', platforms: ['arcade'], status: 'pending', submitted_at: '2026-12-01T10:00:00.000Z', manufacturer: null, year: null }];
-    fireEvent.click(await screen.findByRole('button', { name: 'Submit to global catalogue' }));
-    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/rooms/r1/game_library/submit_to_global', body));
-    // The room's list reads again and shows it.
-    const list = await screen.findByRole('list', { name: 'Games this room proposed' });
-    expect(within(list).getByText('Galaga')).toBeTruthy();
-    expect(within(list).getByText('Waiting for approval')).toBeTruthy();
-  });
-
-  it('takes the chosen Arcade platform back when the type changes again', async () => {
-    await openForm();
-    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'arcade' } });
-    expect(screen.getByRole('button', { name: 'Remove Arcade' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'pinball' } });
-    expect(screen.queryByRole('button', { name: 'Remove Arcade' })).toBeNull();
-  });
-
-  it('says a match is waiting for approval, not in the catalogue', async () => {
-    apiMock.post.mockResolvedValue({ exact: { id: 'g', name: 'Galaga', type: 'arcade', status: 'pending', from_this_room: true }, possible: [] });
-    await openForm();
-    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Galaga' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Check catalogue' }));
-    expect(await screen.findByText(/is waiting for approval. This room proposed it/)).toBeTruthy();
-    expect(screen.queryByText(/already in the catalogue/i)).toBeNull();
-    expect(screen.queryByText(/pin or activate it/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Submit to global catalogue' })).toBeNull();
-  });
-
-  // The note used to appear only when a press elsewhere closed the list, which
-  // pushed the button being pressed out from under the pointer.
-  it('keeps the "Similar game found" note in place while the list of matches opens and closes', async () => {
-    suggestions = [{ name: 'Galaga Pinball', mode: 'pinball', platforms: '["vpx"]' }];
-    await openForm();
-    fireEvent.change(screen.getByLabelText('Game name'), { target: { value: 'Galaga' } });
-    const match = await screen.findByRole('button', { name: /Galaga Pinball/ });
-    expect(screen.getByText(/Similar game found: Galaga Pinball/)).toBeTruthy();
-    fireEvent.mouseDown(screen.getByRole('button', { name: 'Check catalogue' }));
-    expect(match.isConnected).toBe(false);
-    expect(screen.getByText(/Similar game found: Galaga Pinball/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Activate in a tournament' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Weekly' }));
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/rooms/r1/tournaments/t1/activate-game', { gameName: 'Galaga', globalGameId: 'gal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pin to the scoreboard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pin' }));
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/rooms/r1/games/pin', { gameName: 'Galaga', globalGameId: 'gal', createOnIScored: true }));
   });
 });
 
-describe('Games this room proposed', () => {
-  it('shows waiting and turned-down games with their state, and nothing for a room with none', async () => {
+describe('Games this room sent', () => {
+  it('shows unchecked, waiting and turned-down games with their state', async () => {
     proposals = [
+      { id: 'c', name: 'Office Classic', type: 'arcade', platforms: ['arcade'], status: 'review', submitted_at: null, manufacturer: null, year: null },
       { id: 'a', name: 'Robotron: 2084', type: 'arcade', platforms: ['arcade'], status: 'pending', submitted_at: null, manufacturer: 'Williams', year: 1982 },
       { id: 'b', name: 'Test Game', type: 'pinball', platforms: [], status: 'rejected', submitted_at: null, manufacturer: null, year: null },
     ];
     await open();
-    const rows = within(await screen.findByRole('list', { name: 'Games this room proposed' })).getAllByRole('listitem');
+    const rows = within(await screen.findByRole('list', { name: 'Games this room sent' })).getAllByRole('listitem');
     expect(rows.map(r => r.textContent)).toEqual([
+      expect.stringMatching(/Office Classic.*Arcade.*Ready to use, not checked yet/),
       expect.stringMatching(/Robotron: 2084.*Arcade · Williams 1982Waiting for approval/),
       expect.stringMatching(/Test Game.*Pinball.*Turned down/),
     ]);
@@ -150,7 +115,7 @@ describe('Games this room proposed', () => {
 
   it('draws nothing for a room with no proposals', async () => {
     await open();
-    expect(screen.queryByText('Games this room proposed')).toBeNull();
+    expect(screen.queryByText('Games this room sent')).toBeNull();
   });
 });
 

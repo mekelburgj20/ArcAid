@@ -5,11 +5,12 @@ import { getToken, getAnonUserId } from '../lib/api';
 /**
  * RetroAchievements on-demand catalogue search (contract §4).
  *
- * ONE component, three surfaces — the Global Scoreboard's search empty state
- * (players), the room-admin add-game flow (`GameLibrary`), and the super-admin
- * catalogue panel (`GlobalCatalogue`). They differ only in which endpoint base
- * they hit and who is allowed to press the button; forking three near-copies is
- * exactly how three surfaces drift into three slightly different behaviours
+ * ONE component, two surfaces — the Global Scoreboard's search empty state
+ * (players) and the super-admin catalogue panel (`GlobalCatalogue`). A room
+ * admin's Add a game flow has its own search since C20.2.1
+ * (`components/addGame/`). They differ only in which endpoint base
+ * they hit and who is allowed to press the button; forking near-copies is
+ * exactly how surfaces drift into slightly different behaviours
  * (the backend made the same call — see `src/api/raCatalogueHandlers.ts`).
  *
  * Auth: the room/admin surfaces ride the admin Bearer that `lib/api` holds; the

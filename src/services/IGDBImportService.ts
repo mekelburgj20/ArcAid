@@ -1,4 +1,5 @@
 import { GlobalGameService, GlobalGameInput } from './GlobalGameService.js';
+import { CatalogueArtService } from './CatalogueArtService.js';
 import { SyncLogService, SyncCheckpoint } from './SyncLogService.js';
 import { IGDB_PLATFORM_MAP, IGDB_PLATFORM_NAMES, IGDB_TARGET_PLATFORMS } from '../utils/platformMapping.js';
 import { logInfo, logWarn, logError } from '../utils/logger.js';
@@ -47,6 +48,32 @@ interface PendingCover {
     name: string;
 }
 
+/** One IGDB game as the Add a game search shows it (C20.2.1). */
+export interface IGDBSearchResult {
+    igdbId: number;
+    name: string;
+    year: number | null;
+    maker: string | null;
+    type: 'arcade' | 'video_game';
+    /** Canonical engine ids (`IGDB_PLATFORM_MAP`). */
+    platforms: string[];
+    coverUrl: string | null;
+}
+
+/**
+ * A game with its genres, themes and modes spelled out, so a single title
+ * needs one request and not the bulk crawl's three lookup tables.
+ */
+interface IGDBExpandedGame extends Omit<IGDBGame, 'genres' | 'themes' | 'game_modes' | 'involved_companies'> {
+    genres?: IGDBMeta[];
+    themes?: IGDBMeta[];
+    game_modes?: IGDBMeta[];
+    involved_companies?: Array<{ company: { name: string }; developer: boolean; publisher?: boolean }>;
+}
+
+/** IGDB has no such game, or it is on no platform Arcaid knows. */
+export class IGDBGameNotFoundError extends Error {}
+
 const IGDB_API = 'https://api.igdb.com/v4';
 const TWITCH_TOKEN_URL = 'https://id.twitch.tv/oauth2/token';
 const BATCH_SIZE = 500;
@@ -61,6 +88,18 @@ const RATE_LIMIT_DELAY_MS = 260; // ~4 req/sec
 const MAX_REQUEST_ATTEMPTS = 5;
 const RETRY_BASE_MS = 1_000;
 const RETRY_MAX_MS = 30_000;
+
+/**
+ * Someone is waiting for the answer (the Add a game search): give up soon
+ * instead of riding out a rate limit the way the overnight crawl does.
+ */
+const INTERACTIVE = { maxAttempts: 2, timeoutMs: 6_000, maxWaitMs: 1_000 } as const;
+
+/**
+ * `game_type` values a person may add by name: main game, standalone
+ * expansion, remake, remaster, expanded game, port. Not DLC, bundles, mods.
+ */
+const SINGLE_GAME_TYPES = [0, 4, 8, 9, 10, 11];
 
 /**
  * A run that fetches less than this fraction of the count endpoint's answer
@@ -225,12 +264,14 @@ export class IGDBImportService {
     private static async igdbFetch<T>(
         endpoint: string,
         query: string,
-        opts?: { authAttempt?: number },
+        opts?: { authAttempt?: number; maxAttempts?: number; timeoutMs?: number; maxWaitMs?: number },
     ): Promise<T> {
         const authAttempt = opts?.authAttempt ?? 0;
+        const maxAttempts = opts?.maxAttempts ?? MAX_REQUEST_ATTEMPTS;
+        const maxWait = opts?.maxWaitMs ?? Infinity;
         let lastError: Error | undefined;
 
-        for (let attempt = 1; attempt <= MAX_REQUEST_ATTEMPTS; attempt++) {
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             const accessToken = await this.getAccessToken();
             const clientId = process.env.TWITCH_CLIENT_ID!;
 
@@ -244,14 +285,15 @@ export class IGDBImportService {
                         'Content-Type': 'text/plain',
                     },
                     body: query,
+                    ...(opts?.timeoutMs ? { signal: AbortSignal.timeout(opts.timeoutMs) } : {}),
                 });
             } catch (err) {
                 lastError = err instanceof Error ? err : new Error(String(err));
-                if (attempt >= MAX_REQUEST_ATTEMPTS) break;
-                const wait = backoffDelay(attempt);
+                if (attempt >= maxAttempts) break;
+                const wait = Math.min(maxWait, backoffDelay(attempt));
                 logWarn(
                     `IGDB ${endpoint}: network failure (${lastError.message}); ` +
-                    `retrying in ${wait}ms (attempt ${attempt}/${MAX_REQUEST_ATTEMPTS}).`,
+                    `retrying in ${wait}ms (attempt ${attempt}/${maxAttempts}).`,
                 );
                 await delay(wait);
                 continue;
@@ -270,18 +312,18 @@ export class IGDBImportService {
                     );
                 }
                 logWarn(`IGDB ${endpoint}: 401 — cached token cleared, retrying once with a fresh token.`);
-                return this.igdbFetch<T>(endpoint, query, { authAttempt: authAttempt + 1 });
+                return this.igdbFetch<T>(endpoint, query, { ...opts, authAttempt: authAttempt + 1 });
             }
 
             if (resp.status === 429 || resp.status >= 500) {
                 const retryAfter = parseRetryAfter(resp.headers.get('retry-after'));
                 const body = await resp.text().catch(() => '');
                 lastError = new Error(`IGDB API ${endpoint} returned ${resp.status}: ${body}`);
-                if (attempt >= MAX_REQUEST_ATTEMPTS) break;
-                const wait = retryAfter ?? backoffDelay(attempt);
+                if (attempt >= maxAttempts) break;
+                const wait = Math.min(maxWait, retryAfter ?? backoffDelay(attempt));
                 logWarn(
                     `IGDB ${endpoint}: ${resp.status} ${resp.status === 429 ? '(rate limited)' : '(server error)'}; ` +
-                    `retrying in ${wait}ms (attempt ${attempt}/${MAX_REQUEST_ATTEMPTS})` +
+                    `retrying in ${wait}ms (attempt ${attempt}/${maxAttempts})` +
                     `${retryAfter !== undefined ? ' per Retry-After' : ''}.`,
                 );
                 await delay(wait);
@@ -296,7 +338,7 @@ export class IGDBImportService {
         }
 
         throw new Error(
-            `IGDB API ${endpoint} failed after ${MAX_REQUEST_ATTEMPTS} attempts: ${lastError?.message ?? 'unknown error'}`,
+            `IGDB API ${endpoint} failed after ${maxAttempts} attempts: ${lastError?.message ?? 'unknown error'}`,
         );
     }
 
@@ -547,6 +589,95 @@ export class IGDBImportService {
             imported_from: 'igdb',
             status: opts.status,
         };
+    }
+
+    /** Whether this server has the Twitch keys IGDB needs. */
+    static isConfigured(): boolean {
+        return !!process.env.TWITCH_CLIENT_ID?.trim() && !!process.env.TWITCH_CLIENT_SECRET?.trim();
+    }
+
+    private static readonly SINGLE_FIELDS =
+        'fields name, slug, url, summary, first_release_date, platforms, cover.image_id, '
+        + 'genres.name, themes.name, game_modes.name, '
+        + 'involved_companies.company.name, involved_companies.developer, involved_companies.publisher, '
+        + 'rating, total_rating, videos.video_id, videos.name';
+
+    /** The bulk import's own mapping, fed from a game that carries its genres by name. */
+    private static expandedToInput(game: IGDBExpandedGame): GlobalGameInput | null {
+        const byId = (list?: IGDBMeta[]) => new Map((list ?? []).map(x => [x.id, x.name]));
+        const ids = (list?: IGDBMeta[]) => (list ?? []).map(x => x.id);
+        return this.toGlobalGameInput(
+            { ...game, genres: ids(game.genres), themes: ids(game.themes), game_modes: ids(game.game_modes) } as IGDBGame,
+            { genres: byId(game.genres), themes: byId(game.themes), gameModes: byId(game.game_modes) },
+            { status: 'approved' },
+        );
+    }
+
+    /** The publisher, or the developer when IGDB names none. */
+    private static makerOf(game: IGDBExpandedGame): string | null {
+        const companies = game.involved_companies ?? [];
+        const pick = companies.find(c => c.publisher) ?? companies.find(c => c.developer);
+        return pick?.company?.name?.trim() || null;
+    }
+
+    /**
+     * Games by title, live, for the Add a game search (C20.2.1): only those on
+     * a platform Arcaid knows. One request; fails soon rather than retrying.
+     */
+    static async searchByTitle(title: string, limit = 10): Promise<IGDBSearchResult[]> {
+        // Inside an Apicalypse string: no quote or backslash may end it early.
+        const term = title.replace(/["\\;\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
+        if (!term) return [];
+        const games = await this.igdbFetch<IGDBExpandedGame[]>(
+            'games',
+            `search "${term}"; ${this.SINGLE_FIELDS}; `
+            + `where platforms = (${Object.keys(IGDB_PLATFORM_MAP).join(',')}) & game_type = (${SINGLE_GAME_TYPES.join(',')}); `
+            + `limit ${Math.min(Math.max(limit, 1), 25)};`,
+            INTERACTIVE,
+        );
+        const results: IGDBSearchResult[] = [];
+        for (const game of games) {
+            const input = this.expandedToInput(game);
+            if (!input) continue;
+            results.push({
+                igdbId: game.id,
+                name: input.name,
+                year: input.year ?? null,
+                maker: this.makerOf(game),
+                type: input.type === 'arcade' ? 'arcade' : 'video_game',
+                platforms: [...new Set(input.platforms ?? [])],
+                coverUrl: game.cover?.image_id
+                    ? `https://images.igdb.com/igdb/image/upload/t_cover_small/${encodeURIComponent(game.cover.image_id)}.jpg`
+                    : null,
+            });
+        }
+        return results;
+    }
+
+    /**
+     * Adds ONE game, picked by a person, with its cover. Picking it is the
+     * review, so a new row is `approved` (the bulk crawl files `pending`).
+     * The maker is filled in after the upsert: IGDB lists several publishers
+     * per game, and one that disagrees with the row already here would add a
+     * second row beside it.
+     */
+    static async importById(igdbId: number): Promise<{ id: string; action: 'inserted' | 'updated' | 'skipped' }> {
+        const [game] = await this.igdbFetch<IGDBExpandedGame[]>(
+            'games', `${this.SINGLE_FIELDS}; where id = ${Math.trunc(igdbId)}; limit 1;`, INTERACTIVE,
+        );
+        const input = game ? this.expandedToInput(game) : null;
+        if (!game || !input) {
+            throw new IGDBGameNotFoundError(game
+                ? `"${game.name}" is on no platform Arcaid knows.`
+                : 'IGDB no longer lists that game.');
+        }
+        const result = await GlobalGameService.upsert(input);
+        const cover = game.cover?.image_id ? await downloadCover(game.cover.image_id, game.id) : undefined;
+        if (cover) await CatalogueArtService.fillMissing(result.id, cover, 'igdb');
+        const maker = this.makerOf(game);
+        if (maker) await GlobalGameService.fillMissingManufacturer(result.id, maker, 'igdb');
+        logInfo(`IGDB: "${game.name}" (${game.id}) ${result.action} by hand.`);
+        return result;
     }
 
     /**

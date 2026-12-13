@@ -231,7 +231,7 @@ export const api = {
         }
         if (!res.ok) {
           const error = await res.json().catch(() => ({ error: 'Upload failed' }));
-          throw new Error(error.error || `HTTP ${res.status}`);
+          throw new ApiError(error.error || `HTTP ${res.status}`, res.status, error);
         }
         return res.json() as Promise<T>;
       });
