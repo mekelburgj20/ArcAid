@@ -107,6 +107,11 @@ router.delete('/rooms/:roomId', async (req, res) => {
         const deleted = await GameRoomService.delete(roomId);
         if (!deleted) return res.status(404).json({ error: 'Room not found' });
 
+        // Its tournaments' maintenance crons are gone from the DB; drop them
+        // from the live Scheduler too, as the owner's delete does (X29).
+        const { Scheduler } = await import('../../engine/Scheduler.js');
+        await Scheduler.getInstance().reload();
+
         // Explicit audit write — the app-level auditLog middleware is mounted
         // BEFORE this router's requireAuth sets req.user, so it never fires
         // here (see ROADMAP.md "Audit"). Destructive op, so it gets one.

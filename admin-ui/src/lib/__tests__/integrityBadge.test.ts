@@ -37,6 +37,8 @@ describe('integrityChipFor', () => {
       tone: 'flagged',
       label: 'Flagged',
       title: 'tilt sensitivity 200 is below the minimum 300; the nudge filter is off',
+      // W122: the pop-up lists them one by one.
+      reasons: ['tilt sensitivity 200 is below the minimum 300', 'the nudge filter is off'],
     });
     expect(integrityChipFor(VERDICTS, 103, 'sanctioned')!.title).toMatch(/^Flagged/);
   });

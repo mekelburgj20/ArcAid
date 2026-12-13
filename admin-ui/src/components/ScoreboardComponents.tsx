@@ -10,6 +10,7 @@ import { fetchScoreCounts } from './scoreboard/scoreCountsBatcher';
 import { tournamentChipLabel } from './scoreboard/tournamentChip';
 import CardAttemptStart from './scoreboard/CardAttemptStart';
 import CardAtGamesJoin from './scoreboard/CardAtGamesJoin';
+import { looksLikeUserId } from '../lib/looksLikeUserId';
 import CardEventLink from './scoreboard/CardEventLink';
 import { resolveRowClick, opensQuickView, QUICK_VIEW_HINT } from '../lib/scoreGesture';
 import { AnonymousAvatarIcon } from '../assets/icons/ThemedIcons';
@@ -87,7 +88,8 @@ export interface RankedEntry {
  * only display strings should call this.
  */
 export function playerName(e: { iscored_username: string; display_name?: string | null }): string {
-  return e.display_name || e.iscored_username;
+  if (e.display_name) return e.display_name;
+  return looksLikeUserId(e.iscored_username) ? 'A player' : e.iscored_username;
 }
 
 export interface GameLeaderboard {

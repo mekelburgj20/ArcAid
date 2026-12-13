@@ -1,4 +1,5 @@
 import { AlertTriangle } from 'lucide-react';
+import ChipDetail from './ChipDetail';
 
 /**
  * The Arcaid Witness verdict for one witness-sourced score (v2.145.0, P8).
@@ -74,34 +75,42 @@ export function WitnessBadge({ witness }: { witness?: WitnessVerdict | null }) {
     if (witness.status === 'verified') {
         if (witness.method === 'checkin') {
             return (
-                <span
+                <ChipDetail
                     className="ml-1 text-neon-green"
-                    title="The cabinet checked in after this round opened and before this score — so the table was played inside the round window"
-                >✓ <span className="text-xs">checked in</span></span>
+                    heading="Checked in"
+                    detail="The cabinet checked in after this round opened and before this score — so the table was played inside the round window"
+                    label="Arcaid Witness"
+                >✓ <span className="text-xs">checked in</span></ChipDetail>
             );
         }
         if (witness.sample === 'exit') {
             return (
-                <span
+                <ChipDetail
                     className="ml-1 text-neon-green"
-                    title="Witnessed: this table has no ROM, so the cabinet read the score once when the player left — and the table was opened inside the round window"
-                >✓</span>
+                    heading="Witnessed"
+                    detail="Witnessed: this table has no ROM, so the cabinet read the score once when the player left — and the table was opened inside the round window"
+                    label="Arcaid Witness"
+                >✓</ChipDetail>
             );
         }
         const played = witness.durationSec != null ? ` · ${playDuration(witness.durationSec)} of play` : '';
         return (
-            <span
+            <ChipDetail
                 className="ml-1 text-neon-green"
-                title={`Witnessed: launched inside the round window${played}${witnessNotes(witness)}`}
-            >✓</span>
+                heading="Witnessed"
+                detail={`Witnessed: launched inside the round window${played}${witnessNotes(witness)}`}
+                label="Arcaid Witness"
+            >✓</ChipDetail>
         );
     }
     if (witness.status === 'flagged') {
         return (
-            <span
+            <ChipDetail
                 className="ml-1 text-neon-amber"
-                title={FLAGGED_TITLE}
-            >⚠</span>
+                heading="Flagged by the Witness"
+                detail={FLAGGED_TITLE}
+                label="Arcaid Witness"
+            >⚠</ChipDetail>
         );
     }
     return null;

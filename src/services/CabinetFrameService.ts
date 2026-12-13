@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { looksLikeUserId } from './PlayerProfileResolver.js';
 import { getDatabase } from '../database/database.js';
 import { logError } from '../utils/logger.js';
 import { resolveTimezone, roomTimezonesFor, roomTimezone, serverTimezone } from '../utils/roomTimezone.js';
@@ -90,10 +91,7 @@ export function shout(value: string | null | undefined): string {
     return (value ?? '').replace(/\s+/g, ' ').trim().toUpperCase();
 }
 
-/** A raw user id or synthetic identity that must never be drawn as a name. */
-function looksLikeId(value: string): boolean {
-    return /^\d{15,22}$/.test(value) || /^(iscored|atgames|anon|google|system|discord):/i.test(value);
-}
+const looksLikeId = looksLikeUserId;
 
 /** A board row's name: the resolved label, else "A PLAYER"; never an id. */
 export function boardName(displayName: string | null | undefined, username: string | null | undefined): string {

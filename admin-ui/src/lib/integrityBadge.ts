@@ -97,6 +97,8 @@ export interface IntegrityChipSpec {
   label: string;
   /** Tooltip — the reasons for a flag, a one-line explanation for a pass. */
   title: string;
+  /** W122 - a flag's reasons one by one, for the pop-up's list. */
+  reasons?: string[];
 }
 
 const PASS_TITLE: Record<'open' | 'sanctioned', string> = {
@@ -129,6 +131,7 @@ export function integrityChipFor(
     return {
       tone: 'flagged',
       label: 'Flagged',
+      reasons: reasons.length > 0 ? reasons : undefined,
       title: reasons.length > 0 ? reasons.join('; ') : 'Flagged — one of this tournament\'s conditions was not met',
     };
   }

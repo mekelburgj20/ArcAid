@@ -261,12 +261,21 @@ describe('W52 - an event round ranks as its standings everywhere', () => {
             } as any;
             await listscores.execute(interaction);
 
-            const text = JSON.stringify(replies);
-            expect(text).toContain(GAME);
-            expect(text).toContain('**1.** **Bee**');
-            expect(text).toContain('**2.** **TomatoGrass**');
-            expect(text).not.toContain('900');
-            expect(text).not.toContain('**Sea**');
+            // X19: read the embeds' own text, never the whole payload. The JSON
+            // also carries ISO timestamps, and one that fell on `.900` ms failed
+            // the "900 is not on the board" check by chance.
+            const embedText = (replies as Array<{ embeds?: Array<{ toJSON?: () => unknown; data?: unknown }> }>)
+                .flatMap(r => r.embeds ?? [])
+                .map(e => {
+                    const d = (e.toJSON ? e.toJSON() : e.data) as { title?: string; description?: string; fields?: Array<{ name: string; value: string }> };
+                    return [d.title, d.description, ...(d.fields ?? []).flatMap(f => [f.name, f.value])].filter(Boolean).join('\n');
+                })
+                .join('\n');
+            expect(embedText).toContain(GAME);
+            expect(embedText).toContain('**1.** **Bee**');
+            expect(embedText).toContain('**2.** **TomatoGrass**');
+            expect(embedText).not.toContain('900');
+            expect(embedText).not.toContain('**Sea**');
         });
 
         it('the chat leaders action names the clean leader of the round', async () => {

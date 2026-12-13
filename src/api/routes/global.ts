@@ -3,6 +3,7 @@ import { pipeline } from 'stream';
 import zlib from 'zlib';
 import multer from 'multer';
 import { logError, logInfo } from '../../utils/logger.js';
+import { looksLikeUserId, presentableName } from '../../services/PlayerProfileResolver.js';
 import { requireAuth, requireDiscordUser, requireSuperAdmin, requireNotBanned, requireNotBannedGlobal, optionalDiscordUser } from '../middleware.js';
 import { writeLimiter, globalSubmitLimiter, authLimiter, roomCreateLimiter, raSearchLimiter, raImportLimiter, witnessIngestLimiter, cabinetPairFramesLimiter } from '../rateLimit.js';
 import { parseWitnessEvidence } from '../../utils/sanctionedRules.js';
@@ -3903,7 +3904,11 @@ router.get('/global/recent-scores', async (req, res) => {
             ORDER BY gs.submitted_at DESC
             LIMIT ?
         `, limit);
-        res.json(rows);
+        // B33: a feed row whose alias is an id and whose profile has no name renders
+        // as a neutral label, never the id (the alias itself stays a key).
+        res.json(rows.map((r: any) => (!r.player_display_name && looksLikeUserId(r.iscored_username))
+            ? { ...r, player_display_name: presentableName() }
+            : r));
     } catch (error) {
         logError('API Error (GET /api/global/recent-scores):', error);
         res.status(500).json({ error: 'Internal Server Error' });

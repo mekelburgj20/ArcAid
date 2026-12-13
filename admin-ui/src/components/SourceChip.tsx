@@ -1,4 +1,5 @@
 import { ShieldCheck } from 'lucide-react';
+import ChipDetail from './ChipDetail';
 import { isWitnessedScore } from '../lib/provenanceDisplay';
 
 /**
@@ -23,12 +24,14 @@ import { isWitnessedScore } from '../lib/provenanceDisplay';
 export function SourceChip({ source }: { source: string | null | undefined }) {
     if (isWitnessedScore({ source })) {
         return (
-            <span
+            <ChipDetail
                 className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400"
-                title="Witnessed — reported by this player's paired Arcaid Witness device (cabinet or PC), not entered by hand"
+                heading="Witnessed"
+                detail="Reported by this player's paired Arcaid Witness device (cabinet or PC), not entered by hand"
+                label="Arcaid Witness"
             >
                 <ShieldCheck size={10} aria-hidden="true" /> AW
-            </span>
+            </ChipDetail>
         );
     }
     if (!source) return null;

@@ -6,6 +6,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.312.2] - 2026-12-13 - A score's chips open on a phone, and no player is shown as a raw id
+
+### Fixed
+- **The chips beside a score say why when you tap them** (W122, owner 2026-11-24). Flagged, Sanctioned, Conditions verified, Quit on ball N, Launcher-signed, Midnight, the AW chip and the Witness ✓ and ⚠ kept their detail in a hover tooltip, which a phone never shows. Each is now a button that opens its text in a pop-up, by tap or keyboard; a flag lists its reasons. Pressing a chip does not open the row behind it.
+- **A long score no longer runs over the chips on a phone** (G40). The chips could not wrap; now they do.
+- **The Global Scoreboard no longer names a player by a raw id** such as `google:` and digits (B33). It happened when a linked player with no chosen name posted a Witness score. The boards, the game page and the recent scores show the account's login name, else "A player".
+- **Connected accounts names the link, not its id** (B34): "Google account, linked" and the date, and the same for AtGames.
+- **Deleting a room as a super admin stops its tournament schedules at once** (X29). They kept firing against the deleted tournaments until the next restart.
+
+### Changed
+- Two tests that failed now and then no longer do it by design: the event-rank test reads the reply's text instead of its timestamps (X19), and the score-correction test finds its input again on each try (X31; the failure could not be reproduced, and the real box was checked to keep its commas).
+
 ## [2.312.1] - 2026-12-13 - Arcade games are no longer filed as pinball, and a room sees its own game proposals
 
 ### Fixed

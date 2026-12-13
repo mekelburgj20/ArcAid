@@ -5,6 +5,7 @@ import {
     isDeviceInformative,
 } from '../lib/scoreProvenance';
 import { ShieldCheck } from 'lucide-react';
+import ChipDetail from './ChipDetail';
 import {
     describeProvenance,
     isWitnessedScore,
@@ -34,16 +35,16 @@ import {
  */
 
 const ENGINE_CHIP =
-    'text-[10px] px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan font-display tracking-wide whitespace-nowrap';
+    'text-[10px] px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan font-display tracking-wide';
 const DEVICE_CHIP =
-    'text-[10px] px-1.5 py-0.5 rounded bg-raised text-muted font-display tracking-wide whitespace-nowrap';
+    'text-[10px] px-1.5 py-0.5 rounded bg-raised text-muted font-display tracking-wide';
 /**
  * The unspecified engine is deliberately styled DOWN, not out: muted rather
  * than accent, so a page of AtGames-era scores doesn't read as a wall of
  * highlighted chips claiming provenance nobody recorded.
  */
 const UNSPECIFIED_CHIP =
-    'text-[10px] px-1.5 py-0.5 rounded bg-raised text-faint font-display tracking-wide whitespace-nowrap';
+    'text-[10px] px-1.5 py-0.5 rounded bg-raised text-faint font-display tracking-wide';
 
 /**
  * The WITNESSED badge (v2.155.0).
@@ -60,7 +61,7 @@ const UNSPECIFIED_CHIP =
  */
 const WITNESS_CHIP =
     'inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded '
-    + 'bg-emerald-500/10 text-emerald-400 font-display tracking-wide whitespace-nowrap';
+    + 'bg-emerald-500/10 text-emerald-400 font-display tracking-wide';
 
 export default function ProvenanceTags({ entry, omitEngine = false, className = '' }: {
     entry: ScoreProvenance;
@@ -112,13 +113,15 @@ export default function ProvenanceTags({ entry, omitEngine = false, className = 
 
 function WitnessedChip() {
     return (
-        <span
+        <ChipDetail
             className={WITNESS_CHIP}
-            data-testid="witnessed-badge"
-            title="Witnessed — reported by this player's paired Arcaid Witness device (cabinet or PC), not entered by hand"
+            testId="witnessed-badge"
+            heading="Witnessed"
+            detail="Reported by this player's paired Arcaid Witness device (cabinet or PC), not entered by hand"
+            label="Arcaid Witness"
         >
             <ShieldCheck size={10} aria-hidden="true" />
             AW
-        </span>
+        </ChipDetail>
     );
 }

@@ -198,9 +198,17 @@ describe('GameDetail — leaderboard-row score correction', () => {
     // stand-in it replaces (B39: the page now opens on the board at once, so the
     // pencil is pressed before the dialog's chunk has arrived).
     await waitForRealDialog();
-    const input = await screen.findByLabelText('Corrected score') as HTMLInputElement;
-    fireEvent.change(input, { target: { value: '6666158980' } });
-    expect(input.value).toBe('6,666,158,980');
+    // X31: type into the box as it is NOW. The test used to hold one element and
+    // read its value back; a run in which the dialog's input was swapped under
+    // it (a detached element keeps the raw digits and never hears React) read
+    // "6666158980". Retrying on a fresh query settles on the live input; the
+    // box itself groups on every change (CorrectScoreModal.test.tsx).
+    let input = null as unknown as HTMLInputElement;
+    await waitFor(() => {
+      input = screen.getByLabelText('Corrected score') as HTMLInputElement;
+      fireEvent.change(input, { target: { value: '6666158980' } });
+      expect(input.value).toBe('6,666,158,980');
+    });
     await screen.findByText('6.66 billion');
 
     fireEvent.click(screen.getByRole('button', { name: 'Save correction' }));

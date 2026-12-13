@@ -9,6 +9,7 @@ import { MyFloorToggle } from '../components/FloorToggle';
 import { useTheme } from '../components/ThemeProvider';
 import { resolveAvatarUrl } from '../lib/avatar';
 import { isGoogleUserId } from '../lib/identityProvider';
+import { linkLabel } from '../lib/linkLabel';
 import { buildPushErrorMessage } from '../lib/pushError';
 import ThrowdownsSection from '../components/ThrowdownsSection';
 import GlobalSharingSection from '../components/GlobalSharingSection';
@@ -1325,7 +1326,7 @@ export default function AccountSettings() {
                           key={l.provider_user_id}
                           className="flex items-center justify-between gap-3 text-sm bg-surface border border-border rounded px-3 py-2"
                         >
-                          <span className="font-mono text-xs text-muted truncate">{l.provider_user_id}</span>
+                          <span className="text-sm text-muted truncate">{linkLabel('Google account', l.created_at)}</span>
                           {unlinkTarget === l.provider_user_id ? (
                             <span className="flex items-center gap-2 shrink-0">
                               <span className="text-[11px] text-muted hidden sm:inline">
@@ -1374,7 +1375,7 @@ export default function AccountSettings() {
                         <ul className="space-y-2 mb-2">
                           {atgamesLinks.map(l => (
                             <li key={l.provider_user_id} className="flex items-center justify-between gap-3 text-sm bg-surface border border-border rounded px-3 py-2">
-                              <span className="font-mono text-xs text-muted truncate">AtGames account {l.provider_user_id.slice('atgames:'.length)}</span>
+                              <span className="text-sm text-muted truncate">{linkLabel('AtGames account', l.created_at)}</span>
                               <Button
                                 variant="secondary"
                                 size="xs"
