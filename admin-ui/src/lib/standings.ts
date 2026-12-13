@@ -44,7 +44,42 @@ export interface StandingsBreakdown {
   standing: { place: number; players: number; points: number; tables_counted: number; tables_played: number } | null;
   best_tables: number;
   tables: StandingsTable[];
-  not_verified?: Array<{ global_game_id: string; name: string; category: string; score: number; reasons: string[] }>;
+  not_verified?: Array<StandingsNote & { global_game_id: string; name: string; category: string; score: number }>;
+}
+
+/** B32.3 - one of the viewer's own scores that fails the Arcaid standard, and where its appeal stands. */
+export interface StandingsNote {
+  score_id: string;
+  reasons: string[];
+  appeal: { status: 'pending' | 'upheld' | 'denied'; sent_at: string; decided_at: string | null; reason: string | null } | null;
+  /** Null when it cannot be appealed (any more). */
+  appeal_until: string | null;
+}
+
+interface AppealLogs {
+  id: string;
+  status: 'pending' | 'ready' | 'failed' | 'expired';
+  requestedAt: string;
+  readyAt: string | null;
+  failReason: string | null;
+  sharedAt: string | null;
+}
+
+/** `GET /api/me/standings/appeals/:scoreId`. */
+export interface AppealForm extends StandingsNote {
+  name: string;
+  score: number;
+  device: { id: string; name: string | null; kind: 'cabinet' | 'pc'; state: 'ok' | 'unpaired' | 'not_owner' | 'unsupported'; owners: string[] } | null;
+  request: AppealLogs | null;
+  bundle: AppealLogs | null;
+}
+
+/** The server's limit (`src/utils/appealLimits.ts`), for the note and for the decision's reason. */
+export const APPEAL_NOTE_MAX = 500;
+
+/** An appeal's dates carry the time: its last day ends at the hour the game did. */
+export function appealDateText(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 /** "12 tables" while all of them count, "20 of 34 tables" once only the best do. */

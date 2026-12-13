@@ -6,6 +6,7 @@ import { SIGNED_OTHER_GAME_TEXT, signedTitleFor } from '../lib/integrityBadge';
 import { midnightLabel } from '../lib/midnight';
 import { MidnightChip } from './IntegrityChip';
 import WitnessPrivatePlay from './WitnessPrivatePlay';
+import StandingsAppealStatus from './StandingsAppealStatus';
 import { reasonLines, whenText, type PlayDestination, type RecentPlay } from '../lib/witnessPlays';
 
 /**
@@ -200,6 +201,26 @@ export default function WitnessRecentPlays({ playerToken }: { playerToken: strin
                                 {why.map(line => (
                                     <p key={line} className="mt-1 text-xs text-muted">{line}</p>
                                 ))}
+                                {play.standings && (
+                                    <div className="mt-2" data-testid="play-standings">
+                                        <p className="text-xs text-primary">
+                                            Arcaid Points: {play.standings.appeal?.status === 'upheld'
+                                                ? 'counts in All scores and in Witness only'
+                                                : 'counts in All scores. Not verified, so no points in Witness only:'}
+                                        </p>
+                                        {play.standings.appeal?.status !== 'upheld' && (
+                                            <ul className="mt-1 list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted">
+                                                {play.standings.reasons.map(r => <li key={r}>{r}</li>)}
+                                            </ul>
+                                        )}
+                                        <StandingsAppealStatus
+                                            note={play.standings}
+                                            game={play.tableName}
+                                            playerToken={playerToken}
+                                            onChanged={standings => setPlays(list => list && list.map(p => (p.key === play.key ? { ...p, standings } : p)))}
+                                        />
+                                    </div>
+                                )}
                                 {play.privatePlay && (
                                     <WitnessPrivatePlay
                                         play={{ ...play, privatePlay: play.privatePlay }}

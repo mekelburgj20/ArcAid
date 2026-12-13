@@ -4,6 +4,9 @@ paths:
   - "src/utils/arcaidPoints.ts"
   - "src/services/GlobalStandingsService.ts"
   - "src/database/standingsStamp.ts"
+  - "src/services/StandingsAppealService.ts"
+  - "src/utils/appealLimits.ts"
+  - "src/api/routes/appeals.ts"
   - "src/services/GlobalLeaderboardService.ts"
   - "src/services/FriendsService.ts"
   - "src/api/routes/global.ts"
@@ -12,6 +15,8 @@ paths:
   - "admin-ui/src/lib/arcaidPointsText.ts"
   - "admin-ui/src/pages/Standings.tsx"
   - "admin-ui/src/components/StandingsBreakdown.tsx"
+  - "admin-ui/src/components/StandingsAppeal*.tsx"
+  - "admin-ui/src/pages/SuperAdminAppeals.tsx"
   - "admin-ui/src/components/ArcaidPointsExplainer.tsx"
   - "admin-ui/src/components/BoardChips.tsx"
   - "admin-ui/src/lib/followingStore.ts"
@@ -63,6 +68,16 @@ The design is `docs/global-standings-plan.md` (ADR 0044). Names and the fan-out 
 - **Desktop is `device` `pc` or `vr_headset` on a `vpx` row** (`VpxScoreIngestService.provenanceFor` is the one writer). A cabinet or AtGames row passes with no evidence; a desktop row without any does not count (R9), and evidence is `integrityEvidenceOf`, so a row holding only the midnight clock is none. Desktop scores posted before v2.163.0 were stored as cabinet scores and pass: nothing on the row tells them apart.
 - **Judge before taking the best.** A higher score that does not count must not hide a lower one that does (`rankTables`).
 - `not_verified` (which of your scores are left out, and why) goes to the player themself only. Words: "not verified", never "cheating".
+
+## Alerts and appeals (B32.3, ADR 0044 decision 5)
+- **One question, one answer: `GlobalStandingsService.failedScores(ids)`** says which scores fail the standard now, and why. The alert, "Where your plays went", the breakdown and the appeal all ask it. Never a second check, never a tournament's stored verdict: a `not_counted` line names its tournament, the standard's lines say Arcaid Points.
+- The standard has no runner: `standardWords` takes the runner out of a check's words. A new reason in `evaluateSanctioned` that names the tournament needs the same.
+- **`standingsFlag` fires from the ingest, never from a recompute** (the standings are computed when somebody looks, which would judge every old score again after a restart or a rule change). `VpxScoreIngestService.trail` calls `onScoreArrived` after it wrote the evidence of a score it just landed; a repeat is no arrival, nor is a score more than 10 minutes on the board. `standings_flag_alerts` is one row per player and PLAY, written before sending, for good: two rooms' Global rows of one game are one alert. A private play posted later and a host's reinstate send none.
+- **Who may appeal:** the score's own player, for a score that fails, up to 7 days after the play (its end, or when the server first heard of it if the device's clock runs ahead), once per play. Everyone else gets the same 404 as for no such score. A decision is final.
+- **The logs:** a bundle of the player's OWN, from the device that recorded the score, that arrived after the play did. It is asked for through `WitnessLogService.request` and sent through `sendToSupport` (`alert: false`: the appeal tells the operator itself, once). Sent first, appeal written second. A player on a shared device who is not an owner cannot pull logs (ADR 0045): the dialog names the owners. The dialog says what is sent, above the button that sends it; keep it there.
+- **`standings_appeals` is the decision, beside the score** (`global_score_id`, one per score, cascade): no player id in it, because the score says whose it is. `witnessJudge` lets an upheld score through; `standardJudge` is the standard alone. Triggers on it clear the cache only when an upheld row is involved.
+- An appeal waits only while its score is on the Global Scoreboard; a restored score brings it back. Deleting the account ends a waiting appeal and takes the note and the reason out of a decided one, before the scores are anonymised.
+- The reasons, the note and the bundle reach the player and the super admin only. `recentPlaysForUser` attaches `standings`; `playsOnDevice`, which other players read, never may.
 
 ## The standings cache
 - `global_standings_cache`: one row per window DATES x view x category, as `[id, points, tables]`. No name, no avatar, no slice.

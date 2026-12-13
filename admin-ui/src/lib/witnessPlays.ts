@@ -4,6 +4,8 @@
  * components only (fast refresh).
  */
 
+import type { StandingsNote } from './standings';
+
 export type PlayDestination = {
     status: 'counted' | 'already_counted' | 'global' | 'already_global' | 'not_counted' | 'deleted' | 'not_recorded'
         /** W131.4 - moved to another player, both agreeing; `reason` is who has it now. */
@@ -43,6 +45,8 @@ export type RecentPlay = {
     moved?: { direction: 'in' | 'out'; label: string | null; at: string | null } | null;
     /** W140 - only on a private play: its id, and when it goes by itself. */
     privatePlay?: { id: number; keptUntil: string };
+    /** B32.3 - only on the viewer's own play: its score fails the Arcaid standard, so Witness only leaves it out. */
+    standings?: StandingsNote;
 };
 
 /** W140 - where a private play can be posted now, as the server lists it. */
@@ -139,6 +143,8 @@ export function reasonLines(play: RecentPlay, mine = true): string[] {
         if (d.keptPrivate && mine) out.push(KEPT_PRIVATE_TEXT);
         if (!d.reason || d.status === 'moved') continue;
         if (d.status === 'global' || d.status === 'already_global') out.push(`Didn't count in a tournament: ${d.reason}`);
+        // A tournament's own rules, which are not the Arcaid standard's (B32.3): say whose they are.
+        else if (d.status === 'not_counted' && d.tournamentName) out.push(`Didn't count in ${d.tournamentName}: ${d.reason}`);
         else out.push(d.reason.charAt(0).toUpperCase() + d.reason.slice(1));
     }
     return [...new Set(out)];

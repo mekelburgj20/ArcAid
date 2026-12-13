@@ -144,6 +144,7 @@ const AUDIT_ACTION_PHRASE: Record<string, string> = {
     'superadmin.remove': 'removed a super-admin',
     'signing_key.add': 'added a signing key',
     'signing_key.retire': 'retired a signing key',
+    'standings_appeal.decide': 'decided an appeal',
     'account.delete': 'deleted an account',
 };
 

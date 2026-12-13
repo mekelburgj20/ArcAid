@@ -74,7 +74,7 @@ You do **not** need an ADR for routine bug fixes, code style preferences, or any
 | 0041 | [Map fixes go upstream; Arcaid does not hand players a cabinet workaround](0041-no-map-workarounds-on-player-cabinets.md) | accepted | 2026-11-19 |
 | 0042 | [Shared UI parts wear Arcaid's own look; libraries carry behaviour only](0042-arcaid-look-over-library-defaults.md) | accepted (built v2.260.0) | 2026-11-22 |
 | 0043 | [Practice mode: a player pauses their own attempts, and a pause only looks forward](0043-practice-mode.md) | accepted (built v2.266.0; amended 2026-11-29: the cabinet tile presses too) | 2026-11-24 |
-| 0044 | [Global Standings: Arcaid Points, two views, and what a player's profile may hold](0044-global-standings-arcaid-points.md) | accepted (points, views and standard built, B32.2; appeals and profile fields not) | 2026-11-27 |
+| 0044 | [Global Standings: Arcaid Points, two views, and what a player's profile may hold](0044-global-standings-arcaid-points.md) | accepted (points, views and standard built, B32.2; appeals, B32.3; profile fields not) | 2026-11-27 |
 | 0045 | [Shared Witness devices: a play belongs to who was playing when it started, and moves only by agreement](0045-shared-witness-devices.md) | accepted (not built; W131) | 2026-11-27 |
 | 0046 | [The cabinet's backglass and DMD show pictures drawn by arcaid.app](0046-cabinet-frames-drawn-by-arcaid.md) | accepted (built v2.289.0-v2.290.0, cabinet 1.2.0) | 2026-11-28 |
 | 0047 | [Cabinet Witness versions: unreleased work rides one next version, builds tell iterations apart](0047-cabinet-versions-one-minor-per-release.md) | accepted (cabinet 1.2.0) | 2026-11-28 |
