@@ -1,4 +1,4 @@
-import { Router, type RequestHandler } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { pipeline } from 'stream';
@@ -15,7 +15,7 @@ import {
     BackupRestoreParamsSchema, CreateGameRoomSchema, UpdateGameRoomSchema,
     ResolveContentReportSchema, BanActionSchema, CreateBanSchema,
     SuspendRoomSchema, AdminSetDisplayNameSchema,
-    CalloutsReplaceSchema, CalloutPatchSchema, CreateSigningKeySchema,
+    CalloutsReplaceSchema, CalloutPatchSchema, CreateSigningKeySchema, EditCatalogueGameSchema,
 } from '../schemas.js';
 import { SettingsService } from '../../services/SettingsService.js';
 import { CalloutService, CalloutValidationError } from '../../services/CalloutService.js';
@@ -37,6 +37,12 @@ import { GlobalGameService, isVirtualOnlyManufacturer } from '../../services/Glo
 import { OPDBImportService } from '../../services/OPDBImportService.js';
 import { IGDBImportService } from '../../services/IGDBImportService.js';
 import { SyncLogService } from '../../services/SyncLogService.js';
+import { NotAnImageError } from '../../services/CatalogueArtService.js';
+import { CatalogueApprovalError, CatalogueApprovalService } from '../../services/CatalogueApprovalService.js';
+import { CatalogueEditError, CatalogueEditService } from '../../services/CatalogueEditService.js';
+import { CatalogueSameNameService } from '../../services/CatalogueSameNameService.js';
+import { editedFields } from '../../utils/catalogueEdits.js';
+import { isCatalogueType } from '../../utils/catalogueType.js';
 import { RAApiClient } from '../../services/RAApiClient.js';
 import { RAMasterListService, RA_SYNC_SOURCE } from '../../services/RAMasterListService.js';
 import { raSearchHandler, raImportHandler } from '../raCatalogueHandlers.js';
@@ -48,6 +54,19 @@ import { normalizeSubmitterUserId } from '../../services/SubmissionContextServic
 import { mapLegacyPlatform } from '../../utils/scoreProvenance.js';
 
 const router = Router();
+
+/** One `audit_log` entry for a catalogue decision, by whoever is signed in. */
+async function auditCatalogue(req: Request, action: string, targetId: string, details: unknown): Promise<void> {
+    await AuditService.log({
+        actor: req.user!.discordId || req.user!.username || req.user!.localAdminId || 'admin',
+        action,
+        target_type: 'global_game',
+        target_id: targetId,
+        details: JSON.stringify(details),
+        ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+        correlation_id: req.correlationId || '',
+    });
+}
 
 // All admin routes require auth + super admin
 router.use(requireAuth, requireSuperAdmin);
@@ -1348,35 +1367,61 @@ router.get('/catalogue/games/:id', async (req, res) => {
     try {
         const game = await GlobalGameService.getById(req.params.id as string);
         if (!game) return res.status(404).json({ error: 'Game not found' });
-        res.json(game);
+        res.json({
+            ...game,
+            // C20.2.2: what a super admin set here (no import writes over it),
+            // and the other games of this name.
+            edited_fields: [...editedFields(game.field_sources)],
+            same_name: await CatalogueSameNameService.forGame(game),
+        });
     } catch (error) {
         logError('API Error (GET /api/admin/catalogue/games/:id):', error);
         res.status(500).json({ error: 'Internal Server Error' });
     }
 });
 
-router.put('/catalogue/games/:id', async (req, res) => {
+/**
+ * The other games of a name being typed on the edit page (C20.2.2): a note
+ * there, never a refusal. `except` is the game being edited.
+ */
+router.get('/catalogue/same-name', async (req, res) => {
     try {
-        const fields = { ...(req.body ?? {}) };
-        // A rename is trimmed and never blank: the name is the row's identity
-        // and its dedup key.
-        if ('name' in fields) {
-            if (typeof fields.name !== 'string' || !fields.name.trim()) {
-                return res.status(400).json({ error: 'A game needs a name' });
-            }
-            fields.name = fields.name.trim();
-        }
-        const updated = await GlobalGameService.update(req.params.id as string, fields);
-        if (!updated) return res.status(404).json({ error: 'Game not found' });
-        res.json({ success: true });
+        const name = typeof req.query.name === 'string' ? req.query.name.slice(0, 200) : '';
+        const asked = typeof req.query.type === 'string' ? req.query.type : null;
+        const type = isCatalogueType(asked) ? asked : 'pinball';
+        const except = typeof req.query.except === 'string' ? req.query.except : null;
+        res.json({ games: name.trim() ? await CatalogueSameNameService.forGame({ id: except, name, type }) : [] });
     } catch (error) {
-        // The identity index (name, type, manufacturer, year): the edit would
-        // make this row a second copy of one that exists. That is a merge.
-        if ((error as { code?: string })?.code === 'SQLITE_CONSTRAINT') {
-            return res.status(409).json({
-                error: 'Another catalogue game already has that name, type, manufacturer and year. Use Merge instead.',
+        logError('API Error (GET /api/admin/catalogue/same-name):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/**
+ * Edit a game: the fields that changed, as JSON, or multipart when a
+ * `picture` comes along. Rules in CatalogueEditService. 409 `CONFIRM` carries
+ * `warnings`; the same request with `confirmed` goes through.
+ */
+router.put('/catalogue/games/:id', withUploadErrors(styleUpload.single('picture')), async (req, res) => {
+    try {
+        const id = req.params.id as string;
+        const body = EditCatalogueGameSchema.safeParse(req.body ?? {});
+        if (!body.success) {
+            return res.status(400).json({ error: body.error.issues[0]?.message ?? 'That cannot be saved' });
+        }
+        const { confirmed, ...edit } = body.data;
+        const result = await CatalogueEditService.save(id, edit, { confirmed: confirmed ?? false, picture: req.file?.buffer ?? null });
+        if (result.changes.length > 0 || result.released.length > 0) {
+            await auditCatalogue(req, 'catalogue.edit', id, {
+                name: result.game.name, changes: result.changes, released: result.released, confirmed: confirmed ?? false,
             });
         }
+        res.json({ success: true, changed: result.changes.map(c => c.field), released: result.released });
+    } catch (error) {
+        if (error instanceof CatalogueEditError) {
+            return res.status(error.status).json({ error: error.message, code: error.code, ...error.extra });
+        }
+        if (error instanceof NotAnImageError) return res.status(400).json({ error: error.message, code: 'NOT_AN_IMAGE' });
         logError('API Error (PUT /api/admin/catalogue/games/:id):', error);
         res.status(500).json({ error: 'Internal Server Error' });
     }
@@ -1391,6 +1436,7 @@ router.patch('/catalogue/games/:id/status', async (req, res) => {
         const discordId = (req as any).user?.discordId;
         const updated = await GlobalGameService.updateStatus(req.params.id as string, status, discordId);
         if (!updated) return res.status(404).json({ error: 'Game not found' });
+        await auditCatalogue(req, 'catalogue.status', req.params.id as string, { status });
         res.json({ success: true });
     } catch (error) {
         logError('API Error (PATCH /api/admin/catalogue/games/:id/status):', error);
@@ -1915,36 +1961,19 @@ router.delete('/catalogue/games/:id', async (req, res) => {
 // GlobalGameService.merge primitive when consolidating duplicates.
 // ---------------------------------------------------------------------------
 
-/** GET /admin/catalogue/pending — list pending submissions joined with room + submitter. */
+/**
+ * GET /admin/catalogue/pending?limit=&cursor=&q=&type=&from= - the games
+ * waiting, a page at a time, with how many there are and the other games of
+ * each name (C20.2.2, CatalogueApprovalService). `from` is `rooms` or `imports`.
+ */
 router.get('/catalogue/pending', async (req, res) => {
     try {
-        const limit = Math.min(parseInt(req.query.limit as string) || 50, 200);
-        const cursor = (req.query.cursor as string) || null;
-        const db = await getDatabase();
-        const rows = await db.all(`
-            SELECT
-                gg.id, gg.name, gg.manufacturer, gg.year, gg.type, gg.platforms,
-                gg.submitted_by_user_id, gg.submitted_by_room_id, gg.submitted_at,
-                gr.name as submitted_by_room_name, gr.slug as submitted_by_room_slug,
-                um.iscored_username as submitted_by_username
-            FROM global_games gg
-            LEFT JOIN game_rooms gr ON gr.id = gg.submitted_by_room_id
-            LEFT JOIN user_mappings um ON um.discord_user_id = gg.submitted_by_user_id
-            WHERE gg.status = 'pending'
-              ${cursor ? 'AND gg.submitted_at < ?' : ''}
-            ORDER BY gg.submitted_at DESC
-            LIMIT ?
-        `, ...(cursor ? [cursor, limit + 1] : [limit + 1]));
-        const hasMore = rows.length > limit;
-        const data = rows.slice(0, limit).map((r: any) => ({
-            ...r,
-            platforms: JSON.parse(r.platforms || '[]'),
+        const text = (v: unknown): string => typeof v === 'string' ? v : '';
+        res.json(await CatalogueApprovalService.list({
+            limit: parseInt(text(req.query.limit), 10) || 50,
+            cursor: text(req.query.cursor) || null,
+            q: text(req.query.q), type: text(req.query.type), from: text(req.query.from),
         }));
-        res.json({
-            data,
-            hasMore,
-            nextCursor: hasMore ? data[data.length - 1]?.submitted_at : null,
-        });
     } catch (error) {
         logError('API Error (GET /api/admin/catalogue/pending):', error);
         res.status(500).json({ error: 'Internal Server Error' });
@@ -1963,21 +1992,35 @@ router.get('/catalogue/pending-count', async (req, res) => {
     }
 });
 
-/** POST /admin/catalogue/pending/:gameId/approve — flip status to 'approved'. */
+/**
+ * POST /admin/catalogue/pending/approve `{ ids }` - approve many at once, at
+ * most APPROVE_MAX. A game that is gone or already decided is named in
+ * `failed` and does not stop the rest (C20.2.2).
+ */
+router.post('/catalogue/pending/approve', async (req, res) => {
+    try {
+        const reviewer = req.user?.discordId || req.user?.username || 'admin';
+        const result = await CatalogueApprovalService.approve(req.body?.ids, reviewer);
+        if (result.approved.length > 0) await auditCatalogue(req, 'catalogue.pending_approve', 'bulk', result);
+        res.json({ ok: true, ...result });
+    } catch (error) {
+        if (error instanceof CatalogueApprovalError) return res.status(400).json({ error: error.message });
+        logError('API Error (POST /api/admin/catalogue/pending/approve):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/** POST /admin/catalogue/pending/:gameId/approve - approve one. */
 router.post('/catalogue/pending/:gameId/approve', async (req, res) => {
     try {
         const gameId = req.params.gameId as string;
-        const db = await getDatabase();
-        const game = await db.get(`SELECT id, status FROM global_games WHERE id = ?`, gameId);
-        if (!game) return res.status(404).json({ error: 'Game not found' });
-        if (game.status !== 'pending') {
-            return res.status(409).json({ error: `Game is ${game.status}, not pending` });
+        const reviewer = req.user?.discordId || req.user?.username || 'admin';
+        const { approved, failed } = await CatalogueApprovalService.approve([gameId], reviewer);
+        if (approved.length === 0) {
+            const why = failed[0]!;
+            return res.status(why.name === null ? 404 : 409).json({ error: why.error });
         }
-        const reviewerId = req.user?.discordId || req.user?.username || 'admin';
-        await db.run(
-            `UPDATE global_games SET status = 'approved', reviewed_by = ? WHERE id = ?`,
-            reviewerId, gameId,
-        );
+        await auditCatalogue(req, 'catalogue.pending_approve', gameId, { name: approved[0]!.name });
         res.json({ ok: true, gameId, status: 'approved' });
     } catch (error) {
         logError('API Error (POST /api/admin/catalogue/pending/:gameId/approve):', error);

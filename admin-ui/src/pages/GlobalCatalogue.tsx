@@ -5,7 +5,8 @@ import NeonButton from '../components/NeonButton';
 import LoadingState from '../components/LoadingState';
 import DataTable from '../components/DataTable';
 import RAGameSearch from '../components/RAGameSearch';
-import RenameCatalogueGameModal from '../components/RenameCatalogueGameModal';
+import EditCatalogueGameModal from '../components/EditCatalogueGameModal';
+import { SameNameCheck } from '../components/SameNameNote';
 import OldWizardRowsCard from '../components/OldWizardRowsCard';
 import CatalogueHealthCard from '../components/CatalogueHealthCard';
 import ReviewQueueCard from '../components/ReviewQueueCard';
@@ -207,6 +208,7 @@ const SOURCE_LABELS: Record<string, string> = {
   'atgames': 'AtGames',
   ra: 'RetroAchievements',
   mame: 'Arcade list (MAME)',
+  super_admin: 'set by a super admin',
   // RA is the one source whose route slug and sync_logs key differ
   // (`sync-ra-masterlist` vs `ra_masterlist`), so BOTH spellings are mapped:
   // the button resolves through the first, the status card through the second.
@@ -260,7 +262,7 @@ export default function GlobalCatalogue() {
   const [syncResult, setSyncResult] = useState<{ source: string; message: string } | null>(null);
   const [mergeSource, setMergeSource] = useState<GlobalGame | null>(null);
   const [mergeRestrictIds, setMergeRestrictIds] = useState<string[] | null>(null);
-  const [renameGame, setRenameGame] = useState<GlobalGame | null>(null);
+  const [editGame, setEditGame] = useState<GlobalGame | null>(null);
 
   // v2.25.0 report-a-problem review queue
   const [feedbackItems, setFeedbackItems] = useState<GameFeedbackItem[] | null>(null);
@@ -1098,7 +1100,7 @@ export default function GlobalCatalogue() {
               onStatusChange={handleStatusChange}
               onDelete={handleDelete}
               onMerge={handleMergeOpen}
-              onRename={setRenameGame}
+              onEdit={setEditGame}
             />
           ))}
           {games.length === 0 && !loadError && (
@@ -1135,12 +1137,13 @@ export default function GlobalCatalogue() {
         />
       )}
 
-      {renameGame && (
-        <RenameCatalogueGameModal
-          game={renameGame}
-          onClose={() => setRenameGame(null)}
-          onRenamed={async () => {
-            setRenameGame(null);
+      {editGame && (
+        <EditCatalogueGameModal
+          gameId={editGame.id}
+          name={editGame.name}
+          onClose={() => setEditGame(null)}
+          onSaved={async () => {
+            setEditGame(null);
             await loadData();
           }}
         />
@@ -1172,7 +1175,7 @@ function GameRow({
   onStatusChange,
   onDelete,
   onMerge,
-  onRename,
+  onEdit,
 }: {
   game: GlobalGame;
   expanded: boolean;
@@ -1180,7 +1183,7 @@ function GameRow({
   onStatusChange: (id: string, status: string) => void;
   onDelete: (id: string) => void;
   onMerge: (game: GlobalGame) => void;
-  onRename: (game: GlobalGame) => void;
+  onEdit: (game: GlobalGame) => void;
 }) {
   const platforms: string[] = JSON.parse(game.platforms || '[]');
   const sources = deriveSources(game);
@@ -1317,6 +1320,8 @@ function GameRow({
             );
           })()}
 
+          <SameNameCheck id={game.id} name={game.name} type={game.type} />
+
           <div className="flex gap-2 pt-2 flex-wrap">
             {game.status !== 'approved' && (
               <NeonButton variant="primary" onClick={() => onStatusChange(game.id, 'approved')} className="text-xs py-1 px-3 flex items-center gap-1">
@@ -1328,8 +1333,8 @@ function GameRow({
                 <X size={12} /> Reject
               </NeonButton>
             )}
-            <NeonButton variant="secondary" onClick={() => onRename(game)} className="text-xs py-1 px-3 flex items-center gap-1">
-              <Pencil size={12} /> Rename
+            <NeonButton variant="secondary" onClick={() => onEdit(game)} className="text-xs py-1 px-3 flex items-center gap-1">
+              <Pencil size={12} /> Edit
             </NeonButton>
             <NeonButton variant="secondary" onClick={() => onMerge(game)} className="text-xs py-1 px-3 flex items-center gap-1">
               <GitMerge size={12} /> Merge into…
