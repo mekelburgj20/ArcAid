@@ -4172,6 +4172,12 @@ async function doInitDatabase(): Promise<Database> {
             const { createStandingsCache } = await import('./standingsStamp.js');
             await createStandingsCache(db);
         } },
+        // B32.3 (ADR 0044): appeals against the Arcaid standard, and the mark
+        // that keeps its alert to one per play.
+        { name: '251_standings_appeals', handler: async (db) => {
+            const { createStandingsAppeals } = await import('./standingsStamp.js');
+            await createStandingsAppeals(db);
+        } },
     ];
 
     for (const migration of migrations) {

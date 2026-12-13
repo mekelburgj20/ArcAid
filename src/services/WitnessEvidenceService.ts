@@ -8,6 +8,7 @@ import {
     isMidnightGame, normalizeMidnightResult, parseMidnightEvidence, parseUtcOffset,
     type MidnightGameResult, type MidnightResult,
 } from '../utils/midnightRule.js';
+import type { StandingsNote } from './StandingsAppealService.js';
 
 /**
  * Integrity mode — storage and the runner's view (v2.165.0, ADR 0027).
@@ -173,6 +174,13 @@ export type RecentPlay = {
     moved: { direction: 'in' | 'out'; label: string | null; at: string | null } | null;
     /** W140 - only on a private play: what posting or deleting it names, and when it goes by itself (SQLite UTC). */
     privatePlay?: { id: number; keptUntil: string };
+    /**
+     * B32.3 - the score is on the Global Scoreboard and fails the Arcaid
+     * standard, so Witness only leaves it out (unless an appeal was upheld).
+     * Set by `recentPlaysForUser` alone: nobody but the player may read it, and
+     * the other lists of plays are read by others too.
+     */
+    standings?: StandingsNote;
 };
 
 /** W131.3 - one play on a shared device: a RecentPlay plus who it went to and what decided it. */
@@ -248,6 +256,10 @@ function sqliteSeconds(text: string): number {
     return Number.isFinite(ms) ? Math.floor(ms / 1000) : 0;
 }
 
+/** One play's per-board rows share these four. */
+const playKeyOf = (r: Pick<PlayFoldRow, 'device_id' | 'played_at' | 'score' | 'table_name'>): string =>
+    `${r.device_id}|${r.played_at}|${r.score}|${r.table_name}`;
+
 /**
  * Fold trail rows (newest first) into plays: one play's per-board rows share
  * (device, played_at, score, table). At most `cap` plays; `onNew` builds the
@@ -260,7 +272,7 @@ async function foldPlays<R extends PlayFoldRow, P extends RecentPlay>(
     const plays = new Map<string, P>();
     const movedIds = new Map<RecentPlay, number>();
     for (const r of rows) {
-        const key = `${r.device_id}|${r.played_at}|${r.score}|${r.table_name}`;
+        const key = playKeyOf(r);
         let play = plays.get(key);
         if (!play) {
             if (plays.size >= cap) continue;
@@ -534,7 +546,20 @@ export class WitnessEvidenceService {
               LIMIT ?`,
             canonicalUserId, cap * 4,
         );
-        return foldPlays(rows, cap, base => base);
+        const plays = await foldPlays(rows, cap, base => base);
+
+        // B32.3 - which of them earn no Witness only points, and why.
+        const scoresOf = new Map<string, string[]>(plays.map(p => [p.key, []]));
+        for (const r of rows) {
+            if (r.global_score_id && r.moved_to_move_id == null) scoresOf.get(playKeyOf(r))?.push(r.global_score_id);
+        }
+        const { StandingsAppealService } = await import('./StandingsAppealService.js');
+        const notes = await StandingsAppealService.notesForPlays(canonicalUserId, scoresOf);
+        for (const play of plays) {
+            const note = notes.get(play.key);
+            if (note) play.standings = note;
+        }
+        return plays;
     }
 
     /**
