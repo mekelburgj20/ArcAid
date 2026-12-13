@@ -1,10 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { setupTestDb, createTestRoom, createTestTournament } from './helpers.js';
 import { getDatabase } from '../database/database.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { IScoredSessionRegistry } from '../engine/IScoredSessionRegistry.js';
 import { TournamentEngine } from '../engine/TournamentEngine.js';
+import { CommunityScoreService } from '../services/CommunityScoreService.js';
 import type { IScoredClient } from '../engine/IScoredClient.js';
 
 // Regression lock for the RTX_Pinball Daily Grind incident (2026-09-09, v2.155.6):
@@ -209,6 +212,125 @@ describe('runCleanup — games that were never on iScored (no iscored_id)', () =
         // Only the purged file's references go; a different photo of the same game survives.
         const kept = await db.get<{ photo_url: string | null }>(`SELECT photo_url FROM global_scores WHERE id = 'gs-kept'`);
         expect(kept?.photo_url).toBe(keepUrl);
+    });
+
+    describe('photo purge is scoped to the archived game (A9)', () => {
+        const photoUrl = (room: string, n: string) => `/api/score-photos/${room}/${n}.jpg`;
+        async function addScore(
+            roomId: string, name: string, url: string,
+            opts: { gameId?: string | null; tournamentId?: string | null; createdAt?: string } = {},
+        ) {
+            const db = await getDatabase();
+            await db.run(
+                `INSERT INTO score_history (game_name, game_room_id, game_id, submitted_during_tournament_id, iscored_username, score, photo_url, source, created_at)
+                 VALUES (?, ?, ?, ?, 'alice', 1000, ?, 'tournament', ?)`,
+                name, roomId, opts.gameId ?? null, opts.tournamentId ?? null, url, opts.createdAt ?? '2026-09-02 12:00:00');
+        }
+        const urlOf = async (url: string) =>
+            (await (await getDatabase()).get<{ n: number }>('SELECT COUNT(*) AS n FROM score_history WHERE photo_url = ?', url))!.n;
+
+        it('keeps the photos of the same table still ACTIVE in a sibling tournament', async () => {
+            await setupTestDb();
+            const db = await getDatabase();
+            const roomId = await createTestRoom('ph-sibling', 'Ph Sibling');
+            const dg = await createTestTournament(roomId, { name: 'Daily Grind' });
+            const wg = await createTestTournament(roomId, { name: 'Weekly Grind' });
+            const done = await addCompletedGame(dg, roomId, 'Black Rose', null, '2026-09-03T03:00:00.000Z');
+            const live = crypto.randomUUID();
+            await db.run(
+                `INSERT INTO games (id, tournament_id, name, status, start_date, game_room_id)
+                 VALUES (?, ?, 'Black Rose', 'ACTIVE', '2026-09-01T00:00:00.000Z', ?)`, live, wg, roomId);
+            const mine = photoUrl('ph-sibling', 'mine');
+            const theirs = photoUrl('ph-sibling', 'theirs');
+            await addScore(roomId, 'Black Rose', mine, { gameId: done, tournamentId: dg });
+            await addScore(roomId, 'Black Rose', theirs, { gameId: live, tournamentId: wg });
+            await db.run(
+                `INSERT INTO submissions (id, game_id, discord_user_id, iscored_username, score, photo_url, timestamp)
+                 VALUES (?, ?, 'u-b', 'bob', 900, ?, ?)`, crypto.randomUUID(), live, theirs, new Date().toISOString());
+
+            await TournamentEngine.getInstance().runCleanup(dg, { mode: 'immediate' }, null, null);
+            expect(await statusOf(done)).toBe('ARCHIVED');
+            expect(await urlOf(mine)).toBe(0);
+            expect(await urlOf(theirs)).toBe(1);
+            expect((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM submissions WHERE photo_url = ?', theirs))!.n).toBe(1);
+        });
+
+        it('a score sent from the web (two rows, one photo) loses its file; a free-play one keeps its own', async () => {
+            await setupTestDb();
+            const db = await getDatabase();
+            const roomId = await createTestRoom('ph-web', 'Ph Web');
+            const t = await createTestTournament(roomId, { name: 'Daily Grind' });
+            const done = await addCompletedGame(t, roomId, 'Taxi', null, '2026-09-03T03:00:00.000Z');
+            const dir = path.join(process.cwd(), 'data', 'score-photos', `ph-web-${crypto.randomUUID()}`);
+            fs.mkdirSync(dir, { recursive: true });
+            try {
+                const url = (n: string) => `/api/score-photos/${path.basename(dir)}/${n}.jpg`;
+                for (const n of ['run', 'free']) fs.writeFileSync(path.join(dir, `${n}.jpg`), 'x');
+                await CommunityScoreService.submitScore(roomId, 'Taxi', 'alice', 1000, '100000000000000001', url('run'), { tournamentId: t, gameId: done, engine: 'vpx', device: 'pc' });
+                await CommunityScoreService.submitScore(roomId, 'Taxi', 'bob', 900, '100000000000000002', url('free'), { engine: 'vpx', device: 'pc' });
+
+                await TournamentEngine.getInstance().runCleanup(t, { mode: 'immediate' }, null, null);
+                expect(await statusOf(done)).toBe('ARCHIVED');
+                expect(fs.existsSync(path.join(dir, 'run.jpg'))).toBe(false);
+                expect(fs.existsSync(path.join(dir, 'free.jpg'))).toBe(true);
+                const left = await db.all<Array<{ photo_url: string }>>(
+                    `SELECT photo_url FROM score_history WHERE photo_url IS NOT NULL
+                     UNION SELECT photo_url FROM community_scores WHERE photo_url IS NOT NULL`);
+                expect(left.map(r => r.photo_url)).toEqual([url('free')]);
+            } finally {
+                fs.rmSync(dir, { recursive: true, force: true });
+            }
+        });
+
+        it('purges only this run when one table ran twice in one tournament', async () => {
+            await setupTestDb();
+            const db = await getDatabase();
+            const roomId = await createTestRoom('ph-twice', 'Ph Twice');
+            const t = await createTestTournament(roomId, { name: 'Daily Grind' });
+            // Run 1 (COMPLETED, archived by cleanup) 08-20..08-21; run 2 (ACTIVE) from 10-25.
+            const run1 = crypto.randomUUID();
+            await db.run(
+                `INSERT INTO games (id, tournament_id, name, status, start_date, end_date, game_room_id)
+                 VALUES (?, ?, 'WHO dunnit', 'COMPLETED', '2026-08-20T00:00:00.000Z', '2026-08-21T00:00:00.000Z', ?)`, run1, t, roomId);
+            await db.run(
+                `INSERT INTO games (id, tournament_id, name, status, start_date, game_room_id)
+                 VALUES (?, ?, 'WHO dunnit', 'ACTIVE', '2026-10-25T00:00:00.000Z', ?)`, crypto.randomUUID(), t, roomId);
+            const old = photoUrl('ph-twice', 'old');
+            const fresh = photoUrl('ph-twice', 'fresh');
+            await addScore(roomId, 'WHO dunnit', old, { tournamentId: t, createdAt: '2026-08-20 12:00:00' });
+            await addScore(roomId, 'WHO dunnit', fresh, { tournamentId: t, createdAt: '2026-10-25 12:00:00' });
+
+            await TournamentEngine.getInstance().runCleanup(t, { mode: 'immediate' }, null, null);
+            expect(await statusOf(run1)).toBe('ARCHIVED');
+            expect(await urlOf(old)).toBe(0);
+            expect(await urlOf(fresh)).toBe(1);
+        });
+
+        it('keeps a pinned board photo of the same table and a row with no ids; a shared file is not unlinked', async () => {
+            await setupTestDb();
+            const db = await getDatabase();
+            const roomId = await createTestRoom('ph-pinned', 'Ph Pinned');
+            const t = await createTestTournament(roomId, { name: 'Daily Grind' });
+            const done = await addCompletedGame(t, roomId, 'Jaws', null, '2026-09-03T03:00:00.000Z');
+            const pinned = crypto.randomUUID();
+            await db.run(
+                `INSERT INTO games (id, tournament_id, name, status, game_room_id) VALUES (?, NULL, 'Jaws', 'ACTIVE', ?)`, pinned, roomId);
+            const pin = photoUrl('ph-pinned', 'pin');
+            const legacy = photoUrl('ph-pinned', 'legacy');
+            const shared = photoUrl('ph-pinned', 'shared');
+            await addScore(roomId, 'Jaws', pin, { gameId: pinned });
+            await addScore(roomId, 'Jaws', legacy);
+            // One file, referenced by this game's row and by a pinned-board row.
+            await addScore(roomId, 'Jaws', shared, { gameId: done, tournamentId: t });
+            await addScore(roomId, 'Jaws', shared, { gameId: pinned });
+
+            await TournamentEngine.getInstance().runCleanup(t, { mode: 'immediate' }, null, null);
+            expect(await statusOf(done)).toBe('ARCHIVED');
+            expect(await urlOf(pin)).toBe(1);
+            expect(await urlOf(legacy)).toBe(1);
+            // The archived game's own row lost the reference; the pinned row keeps the file.
+            expect(await urlOf(shared)).toBe(1);
+        });
     });
 
     it('the back-to-back-winner block still sees a previous slot that cleanup ARCHIVED', async () => {

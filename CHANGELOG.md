@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.318.1] - 2026-12-13 - Closing a table keeps other tournaments' photos, and /view-queue explains a poll
+
+### Fixed
+- **Archiving a finished table deleted photos that were not its own** (A9). The clean-up went by the table's name and room, so the same table still running in another tournament of that room lost its score photos too. It now removes only the photos of the run that ended, and never a file another score still shows.
+- **`/view-queue` said "Your queue is empty" in a tournament picked by poll** (A30). It now says the tournament is picked by poll and what is next, or that a poll is open. The Picks page says the same.
+
 ## [2.318.0] - 2026-12-13 - Country, state and birth-decade boards
 
 ### Added
