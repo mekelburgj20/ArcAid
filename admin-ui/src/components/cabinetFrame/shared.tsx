@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import type { CabinetBoardRow } from '../../lib/cabinetFrameTypes';
 
 import { artStyle, nameOf } from './helpers';
+import { registerFit } from './fit';
 
 const ONE_LINE_MIN = 0.6;
 
@@ -22,6 +23,10 @@ function steps(from: number, min: number): number[] {
  * window) goes on shrinking while it wraps, down to `minScale`, until it is
  * at most `maxLines` lines AND ends above `bottomLimit` (px in frame
  * coordinates). `oneLine` never wraps (labels): it shrinks to `minScale`.
+ *
+ * The fit is registered (`fit.ts`), so the page runs it again once everything
+ * the picture needs has loaded; the one at mount can see the browser's default
+ * sizes (W145).
  */
 export function FitTitle({ children, className = '', style, base = 'var(--aw-fs-title)', minScale = ONE_LINE_MIN, maxLines, bottomLimit, oneLine = false }: {
     children: string;
@@ -43,7 +48,11 @@ export function FitTitle({ children, className = '', style, base = 'var(--aw-fs-
             if (maxLines && Number.isFinite(fontPx) && fontPx > 0) {
                 const lh = parseFloat(getComputedStyle(el).lineHeight);
                 const linePx = Number.isFinite(lh) ? lh : fontPx * 1.2;
-                if (el.scrollHeight > linePx * maxLines + 2) return false;
+                // Count whole lines: the display face is taller than its line box, so the
+                // scroll height of n lines is n lines plus a fixed part of one. Comparing it
+                // to exactly n lines never passed, and every wrapped title fell to the
+                // smallest size (W145).
+                if (Math.round(el.scrollHeight / linePx) > maxLines) return false;
             }
             if (bottomLimit != null) {
                 const root = el.closest('.cf-root');
@@ -71,10 +80,11 @@ export function FitTitle({ children, className = '', style, base = 'var(--aw-fs-
             }
         };
         fit();
+        const unregister = registerFit(fit);
         // The display face loads late: measure again once the fonts are in.
         let live = true;
         void document.fonts?.ready?.then(() => { if (live) fit(); });
-        return () => { live = false; };
+        return () => { live = false; unregister(); };
     }, [children, base, minScale, maxLines, bottomLimit, oneLine]);
     return (
         <div ref={ref} className={className} style={{ fontSize: `calc(${base} * var(--cf-fit, 1))`, ...style }}>

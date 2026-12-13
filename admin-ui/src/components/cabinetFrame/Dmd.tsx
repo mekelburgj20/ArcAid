@@ -2,11 +2,16 @@ import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'rea
 import { CABINET_DMD_DOT_RECT, type CabinetFrameInput } from '../../lib/cabinetFrameTypes';
 import { FitTitle } from './shared';
 import { artStyle, nameOf } from './helpers';
+import { registerFit } from './fit';
+import { DMD_FOOT_TOP, DMD_HEAD_TOP, DMD_TITLE_BOTTOM } from './dmdLayout';
 
 /**
  * The DMD pictures (1920x1200), ported from the Display Lab's studio.html. The
  * dot window is an empty framed box at CABINET_DMD_DOT_RECT: the cabinet draws
  * the live dots there (countdowns, tickers, the dot logo). `pair` has none.
+ *
+ * The cabinet's window hides the panel's top and bottom rows, so the header,
+ * the dot window and the footer sit where `dmdLayout.ts` puts them (W145).
  */
 
 const BADGE_SVG = '/aw-theme/assets/logo/arcaid-witness-badge.svg';
@@ -18,11 +23,11 @@ const DotsBox = () => (
 
 function Head({ label, title, titleStyle }: { label: string; title: string; titleStyle?: CSSProperties }) {
     return (
-        <div className="cf-dmd-head">
+        <div className="cf-dmd-head" style={{ top: DMD_HEAD_TOP }}>
             <FitTitle oneLine minScale={0.3} base="var(--aw-fs-label)" className="aw-label">{label}</FitTitle>
             <FitTitle
                 className="aw-title cf-glass cf-dmd-title" base="calc(88 * var(--u))" style={titleStyle}
-                minScale={0.3} maxLines={2} bottomLimit={R.y - 16}
+                minScale={0.3} maxLines={2} bottomLimit={DMD_TITLE_BOTTOM}
             >{title}</FitTitle>
         </div>
     );
@@ -58,12 +63,13 @@ function Foot({ children }: { children: ReactNode }) {
             }
         };
         fit();
+        const unregister = registerFit(fit);
         // The chip face loads late: measure again once the fonts are in.
         let live = true;
         void document.fonts?.ready?.then(() => { if (live) fit(); });
-        return () => { live = false; };
+        return () => { live = false; unregister(); };
     }, [children]);
-    return <div ref={ref} className="cf-dmd-foot">{children}</div>;
+    return <div ref={ref} className="cf-dmd-foot" style={{ top: DMD_FOOT_TOP }}>{children}</div>;
 }
 
 function ArtBack({ artUrl }: { artUrl: string | null }) {
@@ -145,8 +151,8 @@ export default function Dmd({ input }: { input: CabinetFrameInput }) {
             const d = input.data;
             return (
                 <>
-                    <div style={{ position: 'absolute', left: 0, right: 0, top: 40, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 36 }}>
-                        <img src={BADGE_SVG} alt="" style={{ width: 230, height: 230 }} />
+                    <div style={{ position: 'absolute', left: 0, right: 0, top: DMD_HEAD_TOP, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 36 }}>
+                        <img src={BADGE_SVG} alt="" style={{ width: 220, height: 220 }} />
                         <div className="aw-brand" style={{ fontSize: 'calc(96 * var(--u))' }}>ARCAID<span className="aw-brand__sub">WITNESS</span></div>
                     </div>
                     <DotsBox />

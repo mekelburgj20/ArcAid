@@ -18,10 +18,14 @@ export const CABINET_SCREEN_CHOICES: readonly Exclude<CabinetScreenKey, 'pair'>[
     ['attract', 'card', 'global', 'standings', 'activity', 'event'];
 
 /** Bumped whenever the page's look changes, so every picture is redrawn. */
-export const CABINET_FRAME_STYLE_VERSION = 1;
+export const CABINET_FRAME_STYLE_VERSION = 2;
 
-/** The DMD's dot window (logical px on the 1920x1200 panel, right side up). */
-export const CABINET_DMD_DOT_RECT = { x: 64, y: 318, w: 1792, h: 448 } as const;
+/**
+ * The DMD's dot window (logical px on the 1920x1200 panel, right side up).
+ * Lowered from y 318 in style 2: the cabinet's window hides about 70 px at the
+ * top of the panel, and the header above the dots needs that room (W145).
+ */
+export const CABINET_DMD_DOT_RECT = { x: 64, y: 400, w: 1792, h: 448 } as const;
 
 export interface CabinetBoardRow {
     rank: string;         // "1", "14"
