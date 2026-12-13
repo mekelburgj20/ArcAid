@@ -3,6 +3,8 @@ import { render } from '@testing-library/react';
 import { FitTitle } from '../cabinetFrame/shared';
 import Dmd from '../cabinetFrame/Dmd';
 import { CABINET_DMD_DOT_RECT } from '../../lib/cabinetFrameTypes';
+import { refitAll } from '../cabinetFrame/fit';
+import { DMD_DOTS_RING, DMD_FOOT_TOP, DMD_HEAD_TOP, DMD_MARGIN, DMD_TITLE_BOTTOM, DMD_VISIBLE } from '../cabinetFrame/dmdLayout';
 
 /**
  * jsdom has no layout, so the metrics are faked from the element's own
@@ -14,14 +16,14 @@ import { CABINET_DMD_DOT_RECT } from '../../lib/cabinetFrameTypes';
 
 const fit = (el: HTMLElement) => parseFloat(el.style.getPropertyValue('--cf-fit') || '1');
 
-function fakeLayout(wide: number, boxW: number, lineH: number) {
+function fakeLayout(wide: number, boxW: number, lineH: number, overflow = 0) {
     const lines = (el: HTMLElement) => (el.style.whiteSpace === 'nowrap' ? 1 : Math.ceil((wide * fit(el)) / boxW));
     vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) {
         return this.style.whiteSpace === 'nowrap' ? wide * fit(this) : boxW;
     });
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(boxW);
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
-        return lines(this) * lineH * fit(this);
+        return (lines(this) + overflow) * lineH * fit(this);
     });
     const cs = window.getComputedStyle.bind(window);
     vi.spyOn(window, 'getComputedStyle').mockImplementation(((el: Element) => {
@@ -54,6 +56,36 @@ describe('FitTitle', () => {
         expect(fit(el)).toBeLessThan(0.6); // below the backglass's 60% floor
         expect(fit(el)).toBeGreaterThanOrEqual(0.3);
     });
+
+    it('takes the largest size that wraps to two lines, though the face is taller than its line box (W145)', () => {
+        // Two lines fit from 0.48 down. The face overflows its line box by a tenth of a line,
+        // which used to fail the two-line test at every size and leave the title at the 0.3 floor.
+        fakeLayout(7400, 1776, 130, 0.1);
+        const { getByText } = render(<FitTitle minScale={0.3} maxLines={2}>A TITLE FOR TWO LINES</FitTitle>);
+        const el = getByText('A TITLE FOR TWO LINES');
+        expect(el.style.whiteSpace).toBe('normal');
+        expect(fit(el)).toBe(0.48);
+    });
+
+    it('fits again when the page asks, on the layout as it is then (W145)', () => {
+        // At mount the kit's sizes are not in yet: the title measures small and is judged to fit.
+        let wide = 300;
+        vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) { return wide * fit(this); });
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1776);
+        const { getByText, unmount } = render(<FitTitle minScale={0.3} maxLines={2}>LEGENDS UNCHAINED VPX LEAGUE</FitTitle>);
+        const el = getByText('LEGENDS UNCHAINED VPX LEAGUE');
+        expect(fit(el)).toBe(1);
+        // The kit and its display face arrive: the same title is now far wider than its box.
+        wide = 2765;
+        refitAll();
+        expect(fit(el)).toBe(0.64);
+        expect(2765 * fit(el)).toBeLessThanOrEqual(1777);
+        // A title that has left the page is no longer fitted.
+        unmount();
+        el.style.setProperty('--cf-fit', '1');
+        refitAll();
+        expect(fit(el)).toBe(1);
+    });
 });
 
 describe('DMD header band', () => {
@@ -68,8 +100,24 @@ describe('DMD header band', () => {
         const title = container.querySelector('.cf-dmd-title') as HTMLElement;
         expect(title).toBeTruthy();
         const foot = container.querySelector('.cf-dmd-foot') as HTMLElement;
-        expect(CABINET_DMD_DOT_RECT.y + CABINET_DMD_DOT_RECT.h).toBeLessThan(830); // the footer's top (css) is below the window
         expect(foot).toBeTruthy();
+        expect(title.parentElement?.style.top).toBe(`${DMD_HEAD_TOP}px`);
+        expect(foot.style.top).toBe(`${DMD_FOOT_TOP}px`);
+    });
+
+    it('keeps the header, the dot window and the footer inside what the cabinet window shows (W145)', () => {
+        const R = CABINET_DMD_DOT_RECT;
+        // The 4KP hides about 70 px at the top and 75 at the bottom of the 1200 px panel.
+        expect(DMD_HEAD_TOP).toBeGreaterThanOrEqual(DMD_VISIBLE.top + DMD_MARGIN);
+        // header, then the dot window's border, then the dot window, then the footer
+        expect(DMD_TITLE_BOTTOM).toBeLessThan(R.y - DMD_DOTS_RING);
+        expect(DMD_TITLE_BOTTOM - DMD_HEAD_TOP).toBeGreaterThanOrEqual(230); // a label line and a full-size title line
+        expect(DMD_FOOT_TOP).toBeGreaterThan(R.y + R.h + DMD_DOTS_RING);
+        // The footer's chips are 180 px tall with their top margin (the screenshots measure 916 to 1044).
+        expect(DMD_FOOT_TOP + 180).toBeLessThanOrEqual(DMD_VISIBLE.bottom - DMD_MARGIN);
+        // The dot window's border stays clear of the hidden left edge.
+        expect(R.x - DMD_DOTS_RING).toBeGreaterThan(DMD_VISIBLE.left);
+        expect(R.x + R.w + DMD_DOTS_RING).toBeLessThan(DMD_VISIBLE.right);
     });
 
     it('footer chips stay on one row and shrink together; an empty footer line draws no chip', () => {

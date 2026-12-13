@@ -166,7 +166,7 @@ describe('pure helpers', () => {
     it('a screen: both panels, the dot window only when there are dots', () => {
         const withDots = makeScreen('pair', { code: 'AAAAAA', url: 'u' }, 10, [{ type: 'logo' }]);
         expect(withDots.rect).toBe(CABINET_DMD_RECT_TEXT);
-        expect(withDots.rect).toBe('64,318,1792,448');
+        expect(withDots.rect).toBe('64,400,1792,448');
         expect(withDots.backglass!.id).not.toBe(withDots.dmd!.id);
         expect(makeScreen('pair', { code: 'AAAAAA', url: 'u' }, 10, null)).toMatchObject({ rect: '', dots: '' });
     });
@@ -366,7 +366,7 @@ describe('the device manifest', () => {
         expectFlatManifest(first.body);
         expect(first.body).toMatchObject({ refresh: '60', count: '2', s1Kind: 'attract', s2Kind: 'card', s1Secs: '10', s1Ready: '0' });
         expect(first.body.s1Bg).toMatch(/^[0-9a-f]{32}$/);
-        expect(first.body.s2Rect).toBe('64,318,1792,448');
+        expect(first.body.s2Rect).toBe('64,400,1792,448');
         expect(Math.abs(Number(first.body.now) - nowSec())).toBeLessThan(5);
 
         // A second manifest while the first renders queues nothing new.

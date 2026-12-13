@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.311.1] - 2026-12-12 - The cabinet's DMD picture is no longer cut at the top, and a long title shrinks and wraps again
+
+### Fixed
+- **The DMD picture fits what the cabinet's window shows** (W145, owner's 4KP photo 2026-12-12). The window hides about 70 px at the top and 75 px at the bottom of the 1920x1200 panel (measured from the photo against the dot window's border; the plan had said the whole panel shows), so the room name at the top lost its upper half. The header now starts 140 px down, the dot window moved from y 318 to y 400 and the footer follows it; the attract screen's badge moved the same way. `components/cabinetFrame/dmdLayout.ts` holds the measured window and the positions.
+- **A long title is no longer drawn at full size and cut at the right edge.** A title was fitted when it mounted and when the browser's fonts settled. When the site's Google Fonts request failed in the server's browser, the fonts counted as settled while the Witness kit's sizes were still loading, so the title was measured at the browser's default size, judged to fit, and left alone; the picture was then kept under its id. Every fitted title, label and footer now registers its fit (`components/cabinetFrame/fit.ts`) and the page runs them all once more on the final layout, just before it says the picture is ready. Reproduced and checked by rendering with Google Fonts blocked.
+- **A title that wraps takes the largest size that fits on two lines.** The two-line test compared the title's height with exactly two lines, but the display face is taller than its line box, so the test never passed and every wrapped title fell to the smallest size (30%). It now counts whole lines; the long sample title is drawn at 44%.
+
+### Changed
+- `CABINET_FRAME_STYLE_VERSION` 1 -> 2, so every kept picture gets a new id and is drawn again; cabinets pick the new pictures up by themselves, no cabinet update. The manifest's dot rect is now `64,400,1792,448`.
+
 ## [2.311.0] - 2026-12-07 - The scoreboard card and the "Now Active" post name the table the picker chose
 
 ### Added

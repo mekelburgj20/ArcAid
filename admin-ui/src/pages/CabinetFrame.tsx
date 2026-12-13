@@ -7,6 +7,7 @@ import {
 import { SAMPLE_SCREENS, sampleFor } from '../lib/cabinetFrameSamples';
 import Backglass from '../components/cabinetFrame/Backglass';
 import Dmd from '../components/cabinetFrame/Dmd';
+import { refitAll } from '../components/cabinetFrame/fit';
 import '../components/cabinetFrame/cabinetFrame.css';
 
 /**
@@ -79,6 +80,10 @@ const nextFrame = () => new Promise<void>(res => requestAnimationFrame(() => res
  * `window.__cabinetFrameReady = true` once the kit stylesheets, the fonts and
  * every image have loaded (or failed). `settleMs` caps each wait; tests pass 0
  * because jsdom never fires a load event.
+ *
+ * Every fitted title and footer is fitted once more on that final layout
+ * before the picture is called ready (W145): a fit at mount can run before the
+ * kit's sizes exist, and a picture taken then is kept under its id.
  */
 function useFrameReady(input: CabinetFrameInput, settleMs: number): void {
     useEffect(() => {
@@ -97,6 +102,8 @@ function useFrameReady(input: CabinetFrameInput, settleMs: number): void {
             }
             await fonts?.ready;
             await Promise.all(frameImageUrls(input).map(u => loadImage(u, settleMs || 0)));
+            await nextFrame();
+            refitAll();
             await nextFrame();
             if (live) w[CABINET_FRAME_READY_GLOBAL] = true;
         })().catch(() => { if (live) w[CABINET_FRAME_READY_GLOBAL] = true; });

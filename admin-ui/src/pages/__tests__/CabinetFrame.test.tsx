@@ -44,7 +44,7 @@ describe('CabinetFrame with an injected frame', () => {
             const { unmount } = renderPage();
             const dots = screen.getByTestId('cf-dots');
             expect(dots.style.left).toBe('64px');
-            expect(dots.style.top).toBe('318px');
+            expect(dots.style.top).toBe('400px');
             expect(dots.style.width).toBe('1792px');
             expect(dots.style.height).toBe('448px');
             unmount();

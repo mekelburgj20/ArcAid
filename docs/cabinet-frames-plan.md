@@ -14,7 +14,11 @@ that branch is the visual reference for every screen.
 ## Facts from the hardware (HA9920, 2026-11-28)
 
 - Backglass: 1920x1080, rotation 0. DMD: a full **1920x1200** panel (mounted
-  1200x1920, rotate 90), the whole of it visible through the cabinet window.
+  1200x1920, rotate 90). **The cabinet window does not show all of it**
+  (corrected 2026-12-12, W145, from the owner's photo measured against the dot
+  window's border): rows 68 to 1125 and columns 30 to 1920 show from straight
+  on, so about 70 px are hidden at the top and 75 at the bottom. The DMD layout
+  keeps inside that (`admin-ui/src/components/cabinetFrame/dmdLayout.ts`).
 - The cabinet's SDL is older than the SDK's build SDL: `SDL_RenderFillRectF`
   (2.0.10) is missing and killed lab build 1. Only SDL 2.0.0-era calls.
 - Only the foreground tile may open the secondary displays (the launcher kills
@@ -138,7 +142,7 @@ s<i>Secs  "10"
 s<i>Bg    "<32 hex frame id>"   ("" = none)
 s<i>Dmd   "<32 hex frame id>"   ("" = none)
 s<i>Ready "1" when both pictures exist, else "0" (render queued; skip it)
-s<i>Rect  "64,318,1792,448"     dot window on the DMD, logical px ("" = no dots)
+s<i>Rect  "64,400,1792,448"     dot window on the DMD, logical px ("" = no dots)
 s<i>Dots  "text|TO TAKE 2ND ON AC/DC|+210,450;count|MOX WEEKLY ENDS IN|1796012345;logo"
 ```
 
