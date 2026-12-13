@@ -6,6 +6,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.312.1] - 2026-12-13 - Arcade games are no longer filed as pinball, and a room sees its own game proposals
+
+### Fixed
+- **Arcade games showed as Pinball in a room's Game Library** and were hidden by the Video Game filter (C20.1; Pac-Man on production). One helper now says which tournament mode a catalogue type plays in (`src/utils/catalogueType.ts`, mirrored in the admin UI with a parity test): arcade and video games play in Video Game tournaments, and the library shows each game's own type (Pinball, Video Game, Arcade).
+- **A room admin can propose an arcade game.** The form and the API accepted only pinball and video games.
+- **A game's default card art can be saved** when the game never had any. It answered "Game not found in room library"; choosing a logo or a background was worse, it said saved and kept nothing. The new library row carries looks only, so it cannot change which catalogue game a score goes to.
+- **An unknown platform is refused instead of stored as typed.** A game proposed on "MAME" read "Unspecified" everywhere. MAME is now filed as Arcade, and any other unknown platform gets a message that lists the ones Arcaid knows. The form has a platform picker, and the CSV import follows the same rule: a row with an unknown platform is listed as refused with the reason, and a file with an unknown word in the type column is refused rather than read as pinball.
+- **The first click on "Submit to global catalogue" counts.** The "Similar game found" note used to appear under the pointer and push the button away.
+
+### Added
+- **"Games this room proposed"** on the Game Library page: each proposal with "Waiting for approval" or "Turned down". Checking a game that is already proposed says it is waiting, not that it is in the catalogue.
+
 ## [2.312.0] - 2026-12-13 - Default music for the cabinet tile: tracks the owner uploads reach every cabinet
 
 ### Added
