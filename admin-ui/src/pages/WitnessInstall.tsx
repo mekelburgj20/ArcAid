@@ -99,6 +99,11 @@ export default function WitnessInstall() {
           From version 1.1.0 the cabinet fetches new versions itself. After an update arrives, open the tile once to start it. If you ever update by hand, copy the new files over the old ones. Never delete the arcaid-witness folder: it holds your pairing.
         </p>
         <hr className="aw-divider" />
+        <Heading>Music on the tile</Heading>
+        <p className="aw-body">
+          From version 1.5.0 the tile plays music while it is open, and never during a game. Arcaid's tracks download by themselves the first time the tile is open with music on. The MUSIC entry on the tile's menu turns music on or off and switches tracks. To add your own, copy MP3 files (up to 16 MB each, up to 16 files) into the music folder inside the arcaid-witness folder on the stick, with the stick in a computer or with Table Manager's file browser. The arcaid folder inside music belongs to Arcaid, and files put there are removed.
+        </p>
+        <hr className="aw-divider" />
         <Heading>Which tables post scores</Heading>
         <p className="aw-body">
           Most tables with a ROM post every game. Tables without a ROM post one score when you leave the table, so leave the table after each game. Some tables write no score at all. Games with two or more players are not posted.

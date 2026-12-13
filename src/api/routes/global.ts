@@ -1848,6 +1848,44 @@ router.get('/witness/frames/:id.jpg', witnessIngestLimiter, requireWitnessDevice
     }
 });
 
+// Device: W144.1 - default tracks for the tile's music, uploaded in Super
+// Admin. The manifest is flat strings for the cabinet's naive reader; a track's
+// name can only match `^[a-z0-9]+(-[a-z0-9]+)*\.mp3$`. READ-ONLY: no check-in,
+// last-seen or activity row. `:id` is validated as 32 hex before any path.
+router.get('/witness/music', witnessIngestLimiter, requireWitnessDevice('GET /api/witness/music'), async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+        const { WitnessMusicService, musicManifest } = await import('../../services/WitnessMusicService.js');
+        res.json(musicManifest(await WitnessMusicService.list()));
+    } catch {
+        logError('API Error (GET /api/witness/music)');
+        res.status(500).json({ ok: false });
+    }
+});
+
+router.get('/witness/music/:id.mp3', witnessIngestLimiter, requireWitnessDevice('GET /api/witness/music/:id.mp3'), async (req, res) => {
+    try {
+        const { WitnessMusicService } = await import('../../services/WitnessMusicService.js');
+        const file = await WitnessMusicService.open(req.params.id as string);
+        if (!file) {
+            res.status(404).json({ ok: false });
+            return;
+        }
+        res.status(200);
+        res.setHeader('Content-Type', 'audio/mpeg');
+        res.setHeader('Content-Length', String(file.size));
+        res.setHeader('Cache-Control', 'private, max-age=86400');
+        pipeline(file.stream, res, (err) => {
+            if (err && (err as NodeJS.ErrnoException).code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+                logError(`API Error (GET /api/witness/music/:id.mp3): stream ${(err as NodeJS.ErrnoException).code ?? 'failed'}`);
+            }
+        });
+    } catch {
+        logError('API Error (GET /api/witness/music/:id.mp3)');
+        if (!res.headersSent) res.status(500).json({ ok: false });
+    }
+});
+
 // Device: W132.8 (docs/cabinet-frames-plan.md "The launcher menu") - the
 // launcher's "HIGH SCORE" list while the Witness tile is highlighted: the
 // SDK's data/leaderboard.json, which the beacon writes VERBATIM (so the body is

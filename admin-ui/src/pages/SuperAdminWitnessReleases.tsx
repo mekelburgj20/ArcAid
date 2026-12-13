@@ -20,6 +20,8 @@ type SharedLog = {
   id: string; playerName: string; deviceModelName: string | null; appVersion: string | null;
   deviceTail: string; sharedAt: string; readyAt: string; sizeBytes: number; note: string | null; expiresAt: string;
 };
+type MusicTrack = { id: string; name: string; size: number; sha256: string; uploadedAt: string };
+type MusicResponse = { tracks: MusicTrack[]; maxTracks: number; maxBytes: number };
 type ReleasesResponse = {
   releases: Release[];
   devicesByVersion: { version: string; build?: number | null; count: number }[];
@@ -51,6 +53,10 @@ function label(r: { version: string; build?: number | null }): string {
   return r.build ? `${r.version} build ${r.build}` : r.version;
 }
 
+function formatMb(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function formatSize(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(2)} MB` : `${Math.round(bytes / 1024)} KB`;
 }
@@ -68,6 +74,12 @@ export default function SuperAdminWitnessReleases() {
   const [videoUrl, setVideoUrl] = useState('');
   const [videoError, setVideoError] = useState<string | null>(null);
   const [videoBusy, setVideoBusy] = useState(false);
+  const [music, setMusic] = useState<MusicResponse | null>(null);
+  const [musicError, setMusicError] = useState<string | null>(null);
+  const [musicFile, setMusicFile] = useState<File | null>(null);
+  const [musicName, setMusicName] = useState('');
+  const [musicBusy, setMusicBusy] = useState(false);
+  const [musicInputKey, setMusicInputKey] = useState(0);
 
   const load = useCallback(async () => {
     try {
@@ -89,6 +101,55 @@ export default function SuperAdminWitnessReleases() {
     }
   }, []);
   useEffect(() => { void loadLogs(); }, [loadLogs]);
+
+  const applyMusic = (body: MusicResponse | undefined) => setMusic({
+    tracks: Array.isArray(body?.tracks) ? body.tracks : [],
+    maxTracks: typeof body?.maxTracks === 'number' ? body.maxTracks : 8,
+    maxBytes: typeof body?.maxBytes === 'number' ? body.maxBytes : 16 * 1024 * 1024,
+  });
+  const loadMusic = async () => {
+    try {
+      applyMusic(await api.get<MusicResponse>('/admin/witness/music'));
+    } catch (err) {
+      setMusicError((err as Error).message);
+    }
+  };
+  useEffect(() => {
+    let live = true;
+    api.get<MusicResponse>('/admin/witness/music')
+      .then(body => { if (live) applyMusic(body); })
+      .catch(err => { if (live) setMusicError((err as Error).message); });
+    return () => { live = false; };
+  }, []);
+
+  const uploadMusic = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!musicFile) return;
+    setMusicBusy(true); setMusicError(null);
+    try {
+      const fd = new FormData();
+      if (musicName.trim()) fd.append('name', musicName.trim());
+      fd.append('file', musicFile);
+      await api.upload('/admin/witness/music', fd);
+      setMusicFile(null); setMusicName(''); setMusicInputKey(k => k + 1);
+      await loadMusic();
+    } catch (err) {
+      setMusicError((err as Error).message);
+    } finally {
+      setMusicBusy(false);
+    }
+  };
+
+  const removeMusic = async (t: MusicTrack) => {
+    if (!window.confirm(`Remove the track ${t.name}? It is removed from the server.`)) return;
+    setMusicError(null);
+    try {
+      await api.delete(`/admin/witness/music/${encodeURIComponent(t.id)}`);
+      await loadMusic();
+    } catch (err) {
+      setMusicError((err as Error).message);
+    }
+  };
 
   useEffect(() => {
     let live = true;
@@ -349,6 +410,62 @@ export default function SuperAdminWitnessReleases() {
           Sign a build first: npm run witness-release -- sign --elf &lt;path&gt;. The version and build are read from the file. A new release starts as Draft and is offered to nobody.
         </p>
       </form>
+
+      <h2 className="text-sm font-medium text-primary mt-8 mb-2">Tile music</h2>
+      <div className="max-w-2xl" data-testid="tile-music">
+        <p className="text-xs text-faint mb-3">
+          These tracks play on the Arcaid Witness tile of every cabinet on 1.5.0 or later. A cabinet downloads them while its tile is open. Players can add their own MP3 files to the music folder on their stick.
+        </p>
+        <p className="text-sm text-muted mb-2">
+          {music ? `${music.tracks.length} of ${music.maxTracks} tracks` : 'Loading tracks'}
+        </p>
+        <ul className="mb-4 space-y-2">
+          {(music?.tracks ?? []).map(t => (
+            <li key={t.id} className="border border-border rounded p-3 text-sm flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-primary font-mono break-words">{t.name}</div>
+                <div className="text-xs text-muted">{formatMb(t.size)} · uploaded {new Date(t.uploadedAt).toLocaleDateString()}</div>
+              </div>
+              <button
+                type="button"
+                aria-label={`Remove ${t.name}`}
+                onClick={() => void removeMusic(t)}
+                className="px-2 py-1 rounded border border-border text-xs text-muted hover:text-rose-400 hover:border-rose-500/40 cursor-pointer"
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+          {music && music.tracks.length === 0 && <li className="text-sm text-muted">No tracks uploaded yet.</li>}
+        </ul>
+        <form onSubmit={uploadMusic} className="max-w-lg space-y-3">
+          <label className="block text-xs text-muted">
+            MP3 file
+            <input
+              key={musicInputKey}
+              type="file"
+              accept=".mp3,audio/mpeg"
+              onChange={e => setMusicFile(e.target.files?.[0] ?? null)}
+              className="block mt-1 text-sm text-primary"
+            />
+          </label>
+          <label className="block text-xs text-muted">
+            Name (optional, defaults to the file name)
+            <input value={musicName} onChange={e => setMusicName(e.target.value)} className={`${inputCls} mt-1`} />
+          </label>
+          {musicError && <p className="text-sm text-rose-400" role="alert">{musicError}</p>}
+          <button
+            type="submit"
+            disabled={musicBusy || !musicFile}
+            className="px-3 py-1.5 rounded border border-border text-sm text-primary hover:border-neon-cyan/50 cursor-pointer disabled:opacity-50"
+          >
+            {musicBusy ? 'Uploading…' : 'Upload track'}
+          </button>
+          <p className="text-xs text-faint">
+            Up to {music?.maxTracks ?? 8} tracks, {formatMb(music?.maxBytes ?? 16 * 1024 * 1024)} each.
+          </p>
+        </form>
+      </div>
     </div>
   );
 }

@@ -4144,6 +4144,18 @@ async function doInitDatabase(): Promise<Database> {
             console.log(`[migration] 246: score catalogue ids: ${r.byGame} from their game's link, ${r.byChain} by the chain (${via}); ` +
                 `${r.tiedRows} rows of a tied name and ${r.noRowRows} with no catalogue row left NULL.`);
         } },
+        // W144.1 (v2.312.0): default tracks for the cabinet tile, uploaded by a
+        // super-admin; files at data/witness-music/<id>.mp3.
+        { name: '247_witness_music_tracks', handler: async (db) => {
+            await db.exec(`CREATE TABLE IF NOT EXISTS witness_music_tracks (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL UNIQUE,
+                size INTEGER NOT NULL,
+                sha256 TEXT NOT NULL,
+                uploaded_by TEXT,
+                uploaded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )`);
+        } },
     ];
 
     for (const migration of migrations) {

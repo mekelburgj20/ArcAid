@@ -2978,6 +2978,93 @@ router.delete('/witness/releases/:version/:build', async (req, res) => {
     }
 });
 
+// ─── Arcaid Witness default tile music (W144.1, v2.312.0) ───────────────
+// MP3 files every paired cabinet downloads for its tile. The limits (8 tracks,
+// 16 MiB) match the cabinet's own: `WitnessMusicService`.
+
+const witnessMusicUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 16 * 1024 * 1024, files: 1, fields: 10, fieldSize: 64 * 1024 },
+});
+const readWitnessMusicUpload: RequestHandler = (req, res, next) => {
+    witnessMusicUpload.single('file')(req, res, (err?: unknown) => {
+        if (!err) return next();
+        if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+            res.status(400).json({ error: 'The track is larger than 16 MiB', code: 'TOO_LARGE' });
+            return;
+        }
+        logError(`API Error (POST /api/admin/witness/music): upload rejected (${err instanceof multer.MulterError ? err.code : 'parse error'})`);
+        res.status(400).json({ error: 'Upload failed - send the track as the "file" field of a multipart form', code: 'UPLOAD_FAILED' });
+    });
+};
+
+/** GET /api/admin/witness/music -> { tracks, maxTracks, maxBytes } */
+router.get('/witness/music', async (_req, res) => {
+    try {
+        const { WitnessMusicService, MUSIC_MAX_TRACKS, MUSIC_MAX_BYTES } = await import('../../services/WitnessMusicService.js');
+        res.json({ tracks: await WitnessMusicService.list(), maxTracks: MUSIC_MAX_TRACKS, maxBytes: MUSIC_MAX_BYTES });
+    } catch (error) {
+        logError('API Error (GET /api/admin/witness/music):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/** POST /api/admin/witness/music multipart { file, name? } -> 201 { track } */
+router.post('/witness/music', readWitnessMusicUpload, async (req, res) => {
+    try {
+        const { WitnessMusicService, WitnessMusicError } = await import('../../services/WitnessMusicService.js');
+        const file = req.file as Express.Multer.File | undefined;
+        if (!file) return res.status(400).json({ error: 'An MP3 file is required', code: 'NOT_MP3' });
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const typed = typeof body.name === 'string' ? body.name.trim() : '';
+        const actor = auditActor(req);
+        let track;
+        try {
+            track = await WitnessMusicService.store({ file: file.buffer, name: typed || file.originalname, uploadedBy: actor });
+        } catch (err) {
+            if (err instanceof WitnessMusicError) return res.status(400).json({ error: err.message, code: err.code });
+            throw err;
+        }
+        try {
+            await AuditService.log({
+                actor, action: 'witness_music_upload', target_type: 'witness_music', target_id: track.name,
+                details: JSON.stringify({ id: track.id, size: track.size, sha256: track.sha256 }),
+                ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+                correlation_id: req.correlationId || '',
+            });
+        } catch {
+            logError(`Witness music ${track.name}: upload not audited`);
+        }
+        res.status(201).json({ track });
+    } catch (error) {
+        logError('API Error (POST /api/admin/witness/music):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/** DELETE /api/admin/witness/music/:id -> { success: true } (row + file) */
+router.delete('/witness/music/:id', async (req, res) => {
+    try {
+        const { WitnessMusicService } = await import('../../services/WitnessMusicService.js');
+        const removed = await WitnessMusicService.remove(req.params.id as string);
+        if (!removed) return res.status(404).json({ error: 'No such track' });
+        try {
+            await AuditService.log({
+                actor: auditActor(req), action: 'witness_music_delete', target_type: 'witness_music', target_id: removed.name,
+                details: JSON.stringify({ id: removed.id, size: removed.size, sha256: removed.sha256 }),
+                ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+                correlation_id: req.correlationId || '',
+            });
+        } catch {
+            logError(`Witness music ${removed.name}: delete not audited`);
+        }
+        res.json({ success: true });
+    } catch (error) {
+        logError('API Error (DELETE /api/admin/witness/music/:id):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 // ─── Global Score Backfill (one-time) ───────────────────────────────────
 // Migrates historical room scores (submissions + community_scores) into
 // global_scores. Idempotent — skips rows that already exist (dedup on
