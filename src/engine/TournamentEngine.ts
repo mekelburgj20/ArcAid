@@ -2807,8 +2807,9 @@ export class TournamentEngine {
         let bgStyleId: string | null = null;
         if (tournamentRow.game_room_id) {
             const libStyle = await db.get(
-                'SELECT catalogue_style_id, logo_style_id, bg_style_id FROM game_room_game_library WHERE game_room_id = ? AND game_name = ?',
-                tournamentRow.game_room_id, pick.name
+                `SELECT catalogue_style_id, logo_style_id, bg_style_id FROM game_room_game_library
+                  WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) ORDER BY game_name = ? DESC LIMIT 1`,
+                tournamentRow.game_room_id, pick.name, pick.name
             );
             if (libStyle) {
                 catalogueStyleId = libStyle.catalogue_style_id;

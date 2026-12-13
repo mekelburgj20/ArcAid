@@ -12,6 +12,9 @@ import CardStyleEditorSheet from '../components/scoreboard/CardStyleEditorSheet'
 import GameInfoModal from '../components/GameInfoModal';
 import RAGameSearch, { type RAImportResult } from '../components/RAGameSearch';
 import PlatformChips from '../components/PlatformChips';
+import PlatformPicker from '../components/PlatformPicker';
+import RoomProposals from '../components/RoomProposals';
+import { Select, TextInput } from '../components/parts/Field';
 import { getPlatformDisplay, normalizePlatformList } from '../lib/platforms';
 // ADR 0016 catalogue phase §6 — `global_games.platforms` is an ENGINE list, so
 // catalogue chips render through the provenance helper the rest of the app
@@ -19,7 +22,11 @@ import { getPlatformDisplay, normalizePlatformList } from '../lib/platforms';
 // matters while a deploy is mid-rollout and rows exist in either shape). Room
 // TAGS stay on `getPlatformDisplay`: they are free-form strings on the old
 // axis, not engines, and folding them would claim a meaning they don't have.
-import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
+import { getLegacyPlatformLabel, isCanonicalEngine } from '../lib/scoreProvenance';
+import {
+  CATALOGUE_TYPES, CATALOGUE_TYPE_LABELS, catalogueTypeLabel, isCatalogueType,
+  modeForCatalogueType, parseCatalogueType, type CatalogueType,
+} from '../lib/catalogueType';
 import { rankName } from '../lib/searchRank';
 
 interface GameRow {
@@ -28,6 +35,9 @@ interface GameRow {
   display_name: string;
   manufacturer?: string | null;
   year?: number | null;
+  /** The game's own kind: `pinball`, `video_game` or `arcade`. */
+  type?: string;
+  /** The tournament mode it plays in: arcade and video games are both `videogame`. */
   mode: string;
   platforms: string;
   /** Per-room custom tags (room_game_tags). Variant-keyed via id. */
@@ -44,7 +54,8 @@ interface GameRow {
   image_url?: string | null;
 }
 
-const emptyAddForm = { name: '', mode: 'pinball', platforms: '' };
+interface AddForm { name: string; type: CatalogueType; platforms: string[] }
+const emptyAddForm: AddForm = { name: '', type: 'pinball', platforms: [] };
 const ROWS_PER_PAGE = 100;
 
 const inputClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors";
@@ -388,7 +399,9 @@ export default function GameLibrary() {
   const [importing, setImporting] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [newGame, setNewGame] = useState<{ name: string; mode: string; platforms: string }>({ ...emptyAddForm });
+  const [newGame, setNewGame] = useState<AddForm>({ ...emptyAddForm });
+  // Bumped after a proposal is sent, so the room's own list reads again.
+  const [proposalsVersion, setProposalsVersion] = useState(0);
   const [search, setSearch] = useState('');
   const [showPinball, setShowPinball] = useState(true);
   const [showVideoGame, setShowVideoGame] = useState(true);
@@ -445,9 +458,14 @@ export default function GameLibrary() {
   // UI can render an inline "is this in the catalogue?" preview before submit.
   // After step 2 the only commit path is submit_to_global — exact/possible
   // matches just inform the user without presenting a "link existing" action.
-  type GlobalGameLite = { id: string; name: string; manufacturer?: string | null; year?: number | null; type: string; platforms?: string };
+  // `status` says whether a match is in the catalogue (`approved`), waiting for
+  // approval (`pending`) or turned down (`rejected`).
+  type GlobalGameLite = {
+    id: string; name: string; manufacturer?: string | null; year?: number | null; type: string; platforms?: string;
+    status?: string; from_this_room?: boolean;
+  };
   const [proposalCheck, setProposalCheck] = useState<{
-    input: { name: string; type: 'pinball' | 'video_game'; platforms: string[] };
+    input: AddForm;
     exact: GlobalGameLite | null;
     possible: GlobalGameLite[];
   } | null>(null);
@@ -455,13 +473,15 @@ export default function GameLibrary() {
 
   // CSV preview/commit flow. Post step 2: only submit_to_global decisions
   // matter; auto_link rows (already in catalogue) are skipped on commit.
-  type PreviewBucket = 'auto_link' | 'auto_submit' | 'needs_review';
+  type PreviewBucket = 'auto_link' | 'auto_submit' | 'needs_review' | 'waiting' | 'refused';
   type PreviewRow = {
     index: number;
-    input: { name: string; manufacturer?: string | null; year?: number | null; type: 'pinball' | 'video_game'; platforms?: string[] };
+    input: { name: string; manufacturer?: string | null; year?: number | null; type: CatalogueType; platforms?: string[] };
     candidates: { exact: GlobalGameLite | null; possible: GlobalGameLite[] };
     bucket: PreviewBucket;
     suggestedDecision: 'submit_to_global' | null;
+    /** Why a `refused` row cannot be imported. */
+    error?: string;
   };
   const [csvPreview, setCsvPreview] = useState<{ rows: PreviewRow[]; summary: Record<PreviewBucket, number> & { total: number } } | null>(null);
   // Per-row decisions for needs_review entries; auto_submit uses suggestedDecision.
@@ -520,10 +540,22 @@ export default function GameLibrary() {
   };
 
   const selectSuggestion = (s: { name: string; mode: string; platforms: string }) => {
-    const plats = parsePlatforms(s.platforms).join(', ');
-    const mode = s.mode === 'video_game' ? 'videogame' : (s.mode || 'pinball');
-    setNewGame(prev => ({ ...prev, name: s.name, mode, platforms: plats }));
+    // The search's `mode` is the catalogue type.
+    const type = isCatalogueType(s.mode) ? s.mode : 'pinball';
+    setNewGame({ name: s.name, type, platforms: parsePlatforms(s.platforms).filter(p => isCanonicalEngine(p)) });
     setShowSuggestions(false);
+  };
+
+  // An arcade game runs on Arcade unless the admin says otherwise, and a chip
+  // they can see and remove beats a game that reads "Unspecified".
+  const changeType = (type: CatalogueType) => {
+    setNewGame(prev => ({
+      ...prev,
+      type,
+      platforms: type === 'arcade' && prev.platforms.length === 0 ? ['arcade']
+        : prev.type === 'arcade' && prev.platforms.join() === 'arcade' ? []
+        : prev.platforms,
+    }));
   };
 
   // Close suggestions when clicking outside
@@ -642,14 +674,20 @@ export default function GameLibrary() {
           // v2.5.0: shape rows to match GameProposalSchema (name + optional
           // mfg/year/type/platforms). Legacy CSVs may still have a
           // `tournament_types` column where modern ones use `platforms`.
+          const unknownTypes = new Set<string>();
           const games = (results.data as Record<string, string>[]).map(row => {
             const platformsRaw = row.platforms || (row as any).tournament_types || '';
             const platforms = platformsRaw ? parsePlatforms(platformsRaw) : [];
             const yearStr = row.year || '';
             const yearNum = yearStr.trim() ? parseInt(yearStr, 10) : undefined;
+            // Blank means pinball; a word that names no type is refused below,
+            // not filed as pinball.
+            const typeText = (row.type || row.mode || '').trim();
+            const type = typeText ? parseCatalogueType(typeText) : 'pinball';
+            if (!type && (row.name || '').trim()) unknownTypes.add(typeText);
             return {
               name: (row.name || '').trim(),
-              type: row.mode === 'videogame' ? 'video_game' as const : 'pinball' as const,
+              type: type ?? 'pinball',
               manufacturer: row.manufacturer?.trim() || undefined,
               year: Number.isFinite(yearNum) ? yearNum : undefined,
               platforms: platforms.length ? platforms : undefined,
@@ -657,6 +695,10 @@ export default function GameLibrary() {
           }).filter(g => g.name);
           if (games.length === 0) {
             toast('CSV had no usable rows', 'error');
+            return;
+          }
+          if (unknownTypes.size > 0) {
+            toast(`The mode column must be pinball, videogame or arcade. This file also has: ${[...unknownTypes].join(', ')}`, 'error');
             return;
           }
           // Run dedup preview server-side. The FE keeps the response and the
@@ -707,11 +749,11 @@ export default function GameLibrary() {
         `${prefix}/game_library/import-csv-commit`, { games: ready },
       );
       const { counts } = result;
-      const summary = `${counts.submitted_pending} pending` + (counts.errors ? ` · ${counts.errors} failed` : '');
+      const summary = `${counts.submitted_pending} pending` + (counts.errors ? ` · ${counts.errors} failed: ${result.errors?.[0]?.error ?? 'unknown problem'}` : '');
       toast(summary, counts.errors ? 'error' : 'success');
       setCsvPreview(null);
       setCsvDecisions({});
-      fetchGames();
+      setProposalsVersion(v => v + 1);
     } catch (err: any) {
       toast(err.message || 'Commit failed', 'error');
     } finally {
@@ -721,7 +763,8 @@ export default function GameLibrary() {
 
   const downloadTemplate = () => {
     const headers = ['name','manufacturer','year','mode','platforms'];
-    const csv = headers.join(',') + '\n"Medieval Madness","Williams","1997","pinball","vpx,fp"';
+    const csv = headers.join(',') + '\n"Medieval Madness","Williams","1997","pinball","vpx,fp"'
+      + '\n"Pac-Man","Namco","1980","arcade","arcade"';
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -827,13 +870,12 @@ export default function GameLibrary() {
     if (!room) { toast('Room context required', 'error'); return; }
     setSaving(true);
     try {
-      const type = newGame.mode === 'videogame' ? 'video_game' : 'pinball';
-      const platforms = parsePlatforms(newGame.platforms);
+      const input: AddForm = { ...newGame, name: newGame.name.trim() };
       const result = await api.post<{ exact: GlobalGameLite | null; possible: GlobalGameLite[] }>(
         `${prefix}/game_library/proposals`,
-        { name: newGame.name.trim(), type, platforms },
+        input,
       );
-      setProposalCheck({ input: { name: newGame.name.trim(), type, platforms }, ...result });
+      setProposalCheck({ input, ...result });
     } catch (err: any) {
       toast(err.message || 'Could not check the catalogue', 'error');
     } finally {
@@ -869,16 +911,14 @@ export default function GameLibrary() {
     if (!proposalCheck || !room) return;
     setProposalCommitting(true);
     try {
-      await api.post(`${prefix}/game_library/submit_to_global`, {
-        name: proposalCheck.input.name,
-        type: proposalCheck.input.type,
-        platforms: proposalCheck.input.platforms,
-      });
-      toast('Submitted to global catalogue for review', 'success');
+      await api.post(`${prefix}/game_library/submit_to_global`, proposalCheck.input);
+      toast(`${proposalCheck.input.name} sent. It is waiting for approval.`, 'success');
       setProposalCheck(null);
       setNewGame({ ...emptyAddForm });
       setShowAddForm(false);
-      fetchGames();
+      setSuggestions([]);
+      // Not in the library until approved: it shows in the room's proposals.
+      setProposalsVersion(v => v + 1);
     } catch (err: any) {
       toast(err.message || 'Failed to submit game', 'error');
     } finally {
@@ -999,7 +1039,7 @@ export default function GameLibrary() {
           if (cmp === 0) cmp = cmpStr(a.manufacturer || '', b.manufacturer || '');
           break;
         case 'mode':
-          cmp = cmpStr(a.mode || 'pinball', b.mode || 'pinball');
+          cmp = cmpStr(catalogueTypeLabel(a.type), catalogueTypeLabel(b.type));
           if (cmp === 0) cmp = cmpStr(a.name, b.name);
           break;
         case 'platforms':
@@ -1177,8 +1217,6 @@ export default function GameLibrary() {
 
   if (loading) return <LoadingState message="Loading game library..." />;
 
-  const selectClass = `${inputClass} cursor-pointer`;
-
   return (
     <div>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
@@ -1289,15 +1327,14 @@ export default function GameLibrary() {
 
       {showAddForm && (
         <NeonCard glowColor="cyan" className="mb-6 border-l-2 border-l-neon-cyan" title="Add New Game">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-4">
-            <div ref={nameInputRef} className="relative">
-              <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">Game Name *</label>
-              <input
-                type="text"
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+            <div ref={nameInputRef} className="relative min-w-0">
+              <TextInput
+                id="add-game-name"
+                label="Game name"
                 value={newGame.name}
                 onChange={e => handleNameChange(e.target.value)}
                 onFocus={() => { if (suggestions.length > 0) setShowSuggestions(true); }}
-                className={inputClass}
                 autoComplete="off"
               />
               {showSuggestions && suggestions.length > 0 && (
@@ -1309,29 +1346,30 @@ export default function GameLibrary() {
                       className="w-full text-left px-3 py-2 text-sm text-primary hover:bg-raised transition-colors flex items-center justify-between gap-2"
                       onClick={() => selectSuggestion(s)}
                     >
-                      <span className="truncate">{s.name}</span>
-                      <span className="text-xs text-faint flex-shrink-0">{parsePlatforms(s.platforms).join(', ') || s.mode}</span>
+                      <span className="min-w-0 break-words">{s.name}</span>
+                      <span className="text-xs text-faint text-right">{parsePlatforms(s.platforms).map(p => getLegacyPlatformLabel(p)).join(', ') || catalogueTypeLabel(s.mode)}</span>
                     </button>
                   ))}
                 </div>
               )}
-              {!showSuggestions && newGame.name.length >= 2 && suggestions.length > 0 && (
+              {/* Stays put while the list above is open (the list covers it).
+                  Drawn only once the list closed, it pushed the buttons down
+                  between a click's press and release, and the click was lost. */}
+              {newGame.name.length >= 2 && suggestions.length > 0 && (
                 <p className="text-xs text-neon-amber mt-1">
-                  Similar game found: {suggestions[0].name}{parsePlatforms(suggestions[0].platforms).length > 0 ? ` (${parsePlatforms(suggestions[0].platforms).join(', ')})` : ''}
+                  Similar game found: {suggestions[0].name}{parsePlatforms(suggestions[0].platforms).length > 0 ? ` (${parsePlatforms(suggestions[0].platforms).map(p => getLegacyPlatformLabel(p)).join(', ')})` : ''}
                 </p>
               )}
             </div>
-            <div>
-              <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">Mode</label>
-              <select value={newGame.mode} onChange={e => setNewGame({...newGame, mode: e.target.value})} className={selectClass}>
-                <option value="pinball">Pinball</option>
-                <option value="videogame">Video Game</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">Platforms</label>
-              <input type="text" placeholder="e.g. vpx, fp" value={newGame.platforms} onChange={e => setNewGame({...newGame, platforms: e.target.value})} className={inputClass} />
-            </div>
+            <Select id="add-game-type" label="Type" value={newGame.type} onChange={e => changeType(e.target.value as CatalogueType)}>
+              {CATALOGUE_TYPES.map(t => <option key={t} value={t}>{CATALOGUE_TYPE_LABELS[t]}</option>)}
+            </Select>
+            <PlatformPicker
+              id="add-game-platforms"
+              type={newGame.type}
+              value={newGame.platforms}
+              onChange={platforms => setNewGame(prev => ({ ...prev, platforms }))}
+            />
           </div>
           <NeonButton onClick={handleAddGame} disabled={saving}>
             {saving ? 'Checking…' : 'Check catalogue'}
@@ -1342,7 +1380,7 @@ export default function GameLibrary() {
               picking it here is the approval gate, and the import is instant,
               so the admin never has to file a proposal and wait. Pinball is not
               on RA, so the section stays out of the way for `mode === pinball`. */}
-          {room && newGame.mode === 'videogame' && (
+          {room && modeForCatalogueType(newGame.type) === 'videogame' && (
             <div className="mt-4">
               <RAGameSearch
                 basePath={`/rooms/${room.roomId}/ra-catalogue`}
@@ -1364,6 +1402,8 @@ export default function GameLibrary() {
           informational; the only commit path left is submit_to_global. */}
       {proposalCheck && (
         <NeonCard glowColor="cyan" className="mb-4 border-l-2 border-l-neon-cyan" title={
+          proposalCheck.exact?.status === 'pending' ? 'Waiting for approval' :
+          proposalCheck.exact?.status === 'rejected' ? 'Turned down' :
           proposalCheck.exact ? 'Already in the catalogue' :
           proposalCheck.possible.length > 0 ? 'Possible duplicates' :
           'New game — submit to catalogue?'
@@ -1371,7 +1411,12 @@ export default function GameLibrary() {
           {proposalCheck.exact ? (
             <>
               <p className="text-sm text-muted mb-3">
-                <span className="text-primary font-medium">{proposalCheck.input.name}</span> is already in the catalogue:
+                <span className="text-primary font-medium">{proposalCheck.input.name}</span>{' '}
+                {proposalCheck.exact.status === 'pending'
+                  ? (proposalCheck.exact.from_this_room ? 'is waiting for approval. This room proposed it:' : 'is waiting for approval. Another room proposed it:')
+                  : proposalCheck.exact.status === 'rejected'
+                    ? 'was proposed before and an Arcaid admin turned it down:'
+                    : 'is already in the catalogue:'}
               </p>
               <div className="bg-raised/50 px-3 py-2 rounded text-sm mb-3">
                 <span className="text-primary font-medium">{proposalCheck.exact.name}</span>
@@ -1382,7 +1427,9 @@ export default function GameLibrary() {
                 )}
               </div>
               <p className="text-xs text-faint mb-3">
-                You can pin or activate it from the table below — no submission needed.
+                {proposalCheck.exact.status === 'pending' ? 'Once approved, it appears in the library below for every room.'
+                  : proposalCheck.exact.status === 'rejected' ? 'It cannot be proposed again from here. Contact Arcaid if you think it belongs in the catalogue.'
+                  : 'You can pin or activate it from the table below — no submission needed.'}
               </p>
               <NeonButton variant="ghost" onClick={() => setProposalCheck(null)} disabled={proposalCommitting}>
                 Close
@@ -1403,6 +1450,8 @@ export default function GameLibrary() {
                         ({[p.manufacturer, p.year].filter(Boolean).join(', ')})
                       </span>
                     )}
+                    {p.status === 'pending' && <span className="text-neon-amber ml-2">Waiting for approval</span>}
+                    {p.status === 'rejected' && <span className="ink-danger ml-2">Turned down</span>}
                   </div>
                 ))}
               </div>
@@ -1437,6 +1486,8 @@ export default function GameLibrary() {
         </NeonCard>
       )}
 
+      {room && <RoomProposals roomId={room.roomId} refresh={proposalsVersion} />}
+
       {/* v2.5.0: CSV preview panel — categorized rows + per-row decision UI. */}
       {csvPreview && (
         <NeonCard glowColor="cyan" className="mb-4 border-l-2 border-l-neon-cyan" title={`CSV Preview · ${csvPreview.summary.total} rows`}>
@@ -1454,6 +1505,26 @@ export default function GameLibrary() {
               <div className="text-neon-amber font-display text-lg">{csvPreview.summary.needs_review}</div>
             </div>
           </div>
+
+          {csvPreview.summary.waiting > 0 && (
+            <div className="mb-4 text-sm">
+              <p className="text-muted mb-1">Already waiting for approval, nothing to send:</p>
+              <p className="text-primary">{csvPreview.rows.filter(r => r.bucket === 'waiting').map(r => r.input.name).join(', ')}</p>
+            </div>
+          )}
+
+          {csvPreview.summary.refused > 0 && (
+            <div className="mb-4 text-sm">
+              <p className="ink-danger mb-1">These rows cannot be imported. Fix them in the file and import it again:</p>
+              <ul className="space-y-1">
+                {csvPreview.rows.filter(r => r.bucket === 'refused').map(r => (
+                  <li key={r.index} className="text-muted">
+                    <span className="text-primary font-medium">{r.input.name}</span>: {r.error}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {csvPreview.summary.needs_review > 0 && (
             <div className="mb-4">
@@ -1610,7 +1681,7 @@ export default function GameLibrary() {
                   <SortHeader label="Game" sortKey="name" currentKey={sortKey} currentDir={sortDir} onSort={handleSort} />
                 </th>
                 <th className="px-4 py-3 text-left">
-                  <SortHeader label="Mode" sortKey="mode" currentKey={sortKey} currentDir={sortDir} onSort={handleSort} />
+                  <SortHeader label="Type" sortKey="mode" currentKey={sortKey} currentDir={sortDir} onSort={handleSort} />
                 </th>
                 <th className="px-4 py-3 text-left">
                   <SortHeader label="Platforms" sortKey="platforms" currentKey={sortKey} currentDir={sortDir} onSort={handleSort} />
@@ -1672,7 +1743,7 @@ export default function GameLibrary() {
                       </td>
                       <td className="px-4 py-3">
                         <span className={`text-xs px-2 py-0.5 rounded ${(g.mode || 'pinball') === 'pinball' ? 'bg-neon-amber/15 text-neon-amber' : 'bg-neon-cyan/15 text-neon-cyan'}`}>
-                          {(g.mode || 'pinball') === 'pinball' ? 'Pinball' : 'Video Game'}
+                          {catalogueTypeLabel(g.type)}
                         </span>
                       </td>
                       <td className="px-4 py-3">

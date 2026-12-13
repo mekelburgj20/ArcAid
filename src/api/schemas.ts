@@ -3,6 +3,7 @@ import { containsBlockedTerm } from '../utils/contentBlocklist.js';
 import { normalizeTournamentRulesInput } from '../utils/platformRules.js';
 import { THEME_IDS } from '../utils/themeIds.js';
 import { FLOOR_CHOICES } from '../utils/floorSetting.js';
+import { CATALOGUE_TYPES } from '../utils/catalogueType.js';
 import { serializeTournamentAnnounceRoutes } from '../utils/discordAnnounceRoutes.js';
 import {
     CALLOUT_ACTIONS, CALLOUT_CATEGORIES, CalloutAction, CalloutCategory,
@@ -730,7 +731,7 @@ export const GameProposalSchema = z.object({
         v => v === '' || v === null || v === undefined ? undefined : Number(v),
         z.number().int().min(1900).max(2100).optional(),
     ),
-    type: z.enum(['pinball', 'video_game']).default('pinball'),
+    type: z.enum(CATALOGUE_TYPES).default('pinball'),
     platforms: z.array(z.string().min(1)).optional(),
 });
 

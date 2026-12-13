@@ -107,7 +107,8 @@ import { EventService, EventConfigError } from '../../services/EventService.js';
 import { EventSlugService } from '../../services/EventSlugService.js';
 import { PreferencesService } from '../../services/PreferencesService.js';
 import { onlyRowOfItsNameSql } from '../../utils/catalogueNameSql.js';
-import { trimCatalogueName } from '../../utils/catalogueUtils.js';
+import { modeForCatalogueType } from '../../utils/catalogueType.js';
+import { GameProposalService, matchRefusal, resolveProposalPlatforms } from '../../services/GameProposalService.js';
 import {
     isMachineReportedScore, MACHINE_SCORE_NOT_EDITABLE_MESSAGE, SELF_CORRECTION_LOCKED_MESSAGE,
 } from '../../utils/scoreCorrectionPolicy.js';
@@ -4259,7 +4260,10 @@ router.get('/:roomId/game_library', async (req, res) => {
             display_name: r.display_name,
             manufacturer: r.manufacturer || null,
             year: r.year || null,
-            mode: r.type === 'video_game' ? 'videogame' : 'pinball',
+            // `type` is the game's own kind, `mode` the tournament mode it
+            // plays in (arcade and video games are both `videogame`).
+            type: r.type,
+            mode: modeForCatalogueType(r.type),
             platforms: r.platforms || '[]',
             image_url: r.image_url || null,
             room_tags: tagMap.get(r.id) ?? [],
@@ -4373,31 +4377,37 @@ router.post('/:roomId/games/bulk-untag', requireAuth, requireRoomAccess('roomId'
 // "Import VPS" / "Import Wizard" buttons; those duplicate global catalogue work).
 //
 // Add-Game UX: type a name → /proposals returns dedup matches (exact + possible)
-// → user picks one of three commit paths:
-//   (a) /use_global       → link to an existing approved global_games row
-//   (b) /room_only        → add ONLY to this room's library (no global submission)
-//   (c) /submit_to_global → create a pending global_games row + link from this room
-//
-// (Step 2 cleanup: all writes go to global_games only — game_library +
-// game_room_game_library are being torn down.)
-// `global_game_id` is set when known; NULL for
-// the room-only override path.
+// → /submit_to_global files a pending `global_games` row that names the room.
+// GET /proposals lists the room's own. All three, and the CSV import, go
+// through `GameProposalService` (C20.1).
 // ---------------------------------------------------------------------------
 
 /**
  * POST /:roomId/game_library/proposals — read-only dedup preview.
- * Returns { exact: GlobalGame|null, possible: GlobalGame[] } so the FE can
- * render an "is this it?" / "did you mean one of these?" UI.
+ * Returns { exact, possible } so the FE can render an "is this it?" / "did you
+ * mean one of these?" UI. Each carries its `status`: a match may be a proposal
+ * still waiting for approval, which is not "already in the catalogue".
  */
 router.post('/:roomId/game_library/proposals', requireAuth, requireRoomAccess('roomId'), requireNotBanned, async (req, res) => {
     try {
         const validationResult = validate(GameProposalSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
-        const { GlobalGameService } = await import('../../services/GlobalGameService.js');
-        const result = await GlobalGameService.findCandidates(validationResult.data);
-        res.json(result);
+        const input = validationResult.data;
+        const platforms = resolveProposalPlatforms(input.platforms, input.type);
+        if (!platforms.ok) return res.status(400).json({ error: platforms.error });
+        res.json(await GameProposalService.check(req.params.roomId as string, input));
     } catch (error) {
         logError('API Error (POST rooms/:roomId/game_library/proposals):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/** GET /:roomId/game_library/proposals — this room's proposals that wait for approval or were turned down. */
+router.get('/:roomId/game_library/proposals', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
+    try {
+        res.json({ proposals: await GameProposalService.listForRoom(req.params.roomId as string) });
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/game_library/proposals):', error);
         res.status(500).json({ error: 'Internal Server Error' });
     }
 });
@@ -4414,75 +4424,14 @@ router.post('/:roomId/game_library/submit_to_global', requireAuth, requireRoomAc
     try {
         const validationResult = validate(GameProposalSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
-        const roomId = req.params.roomId as string;
-        const { manufacturer, year, type, platforms } = validationResult.data;
-        // C23.7: a catalogue name is stored trimmed.
-        const name = trimCatalogueName(validationResult.data.name);
-        if (!name) return res.status(400).json({ error: 'A game needs a name' });
-
-        const { GlobalGameService } = await import('../../services/GlobalGameService.js');
-        const candidates = await GlobalGameService.findCandidates({
-            name, manufacturer: manufacturer ?? null, year: year ?? null, type, platforms,
-        });
-        if (candidates.exact) {
-            return res.status(409).json({
-                error: 'A matching game already exists in the catalogue.',
-                exact: candidates.exact,
-            });
-        }
-
-        const db = await getDatabase();
-        // Build a pending global_games row inline (GlobalGameService.upsert
-        // would auto-mark it 'approved' — we want 'pending' here, with the
-        // submission metadata fields populated).
-        const crypto = await import('crypto');
-        const newId = crypto.randomUUID();
-        const now = new Date().toISOString();
         const submittedByUserId = req.user?.discordId || req.user?.username || null;
-
-        // ADR 0016 catalogue phase §5 — fold here too. This route bypasses
-        // `GlobalGameService.upsert` on purpose (upsert forces `approved`; a
-        // room proposal must land as `pending`), so it also bypasses the fold
-        // upsert applies. A room admin's browser sends whatever id list its
-        // platform picker offered, which is legacy for any client older than
-        // this release — folding upgrades it instead of seeding the catalogue
-        // with the shape the migration just cleaned up.
-        const { foldCataloguePlatforms } = await import('../../utils/scoreProvenance.js');
-        const proposedFold = foldCataloguePlatforms(platforms || []);
-        // migration 130: this route bypasses `GlobalGameService.upsert` (see
-        // above), so it also has to write the dedup key itself — a proposal
-        // row with a NULL key still dedups correctly but falls into
-        // `findByNormalizedName`'s scan branch instead of the index.
-        const { normalizeGameName } = await import('../../utils/catalogueUtils.js');
-        // C23.2 (ADR 0053 decision 4): a room's proposal is a person's row; it
-        // records its source and who wrote each field, as an upsert insert does.
-        const { fieldSourcesForInsert } = await import('../../services/GlobalGameService.js');
-        const { MANUAL_SOURCE } = await import('../../utils/catalogueSource.js');
-        const proposedPlatforms = [...proposedFold.engines, ...proposedFold.dropped];
-        await db.run(
-            `INSERT INTO global_games (
-                id, name, normalized_name, manufacturer, year, type, platforms, features, status,
-                submitted_by_user_id, submitted_by_room_id, submitted_at, created_at,
-                imported_from, imported_at, field_sources
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
-            newId,
-            name,
-            normalizeGameName(name || ''),
-            manufacturer ?? null,
-            year ?? null,
-            type,
-            JSON.stringify(proposedPlatforms),
-            JSON.stringify(proposedFold.features),
-            submittedByUserId,
-            roomId,
-            now,
-            now,
-            MANUAL_SOURCE,
-            now,
-            fieldSourcesForInsert({ name, type, manufacturer: manufacturer ?? null, year: year ?? null, platforms: proposedPlatforms }, MANUAL_SOURCE),
-        );
-
-        res.status(201).json({ ok: true, gameName: name, globalGameId: newId, status: 'pending' });
+        const result = await GameProposalService.submit(req.params.roomId as string, submittedByUserId, validationResult.data);
+        if (!result.ok) {
+            return result.reason === 'match'
+                ? res.status(409).json({ error: result.error, exact: result.exact })
+                : res.status(400).json({ error: result.error });
+        }
+        res.status(201).json({ ok: true, gameName: result.name, globalGameId: result.id, status: 'pending' });
     } catch (error) {
         logError('API Error (POST rooms/:roomId/game_library/submit_to_global):', error);
         res.status(500).json({ error: 'Internal Server Error' });
@@ -4495,6 +4444,9 @@ router.post('/:roomId/game_library/submit_to_global', requireAuth, requireRoomAc
  *   - auto_link:    exact match found → already in catalogue, nothing to commit
  *   - auto_submit:  no match at all   → commit will submit_to_global
  *   - needs_review: possible matches  → user picks per-row in the UI
+ *   - waiting:      already proposed and waiting for approval → nothing to commit
+ *   - refused:      cannot be imported (an unknown platform, a game that was
+ *                   turned down); `error` says why
  *
  * Client-side parsing pattern: the FE parses CSV in-browser and posts JSON.
  * The FE holds the preview response in memory and replays the array on
@@ -4504,36 +4456,40 @@ router.post('/:roomId/game_library/import-csv-preview', requireAuth, requireRoom
     try {
         const validationResult = validate(ImportCsvPreviewSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
-        const { GlobalGameService } = await import('../../services/GlobalGameService.js');
+        const roomId = req.params.roomId as string;
 
-        type Bucket = 'auto_link' | 'auto_submit' | 'needs_review';
+        type Bucket = 'auto_link' | 'auto_submit' | 'needs_review' | 'waiting' | 'refused';
         const rows = await Promise.all(validationResult.data.games.map(async (input, index) => {
-            const candidates = await GlobalGameService.findCandidates({
-                name: input.name,
-                manufacturer: input.manufacturer ?? null,
-                year: input.year ?? null,
-                type: input.type,
-                platforms: input.platforms,
-            });
+            const candidates = await GameProposalService.check(roomId, input);
+            const platforms = resolveProposalPlatforms(input.platforms, input.type);
             let bucket: Bucket;
-            let suggestedDecision: 'submit_to_global' | null;
-            if (candidates.exact) {
+            let suggestedDecision: 'submit_to_global' | null = null;
+            let error: string | undefined;
+            if (candidates.exact?.status === 'pending') {
+                bucket = 'waiting';
+            } else if (candidates.exact?.status === 'rejected') {
+                bucket = 'refused';
+                error = matchRefusal(candidates.exact);
+            } else if (candidates.exact) {
                 bucket = 'auto_link';
-                suggestedDecision = null;
+            } else if (!platforms.ok) {
+                bucket = 'refused';
+                error = platforms.error;
             } else if (candidates.possible.length === 0) {
                 bucket = 'auto_submit';
                 suggestedDecision = 'submit_to_global';
             } else {
                 bucket = 'needs_review';
-                suggestedDecision = null;
             }
-            return { index, input, candidates, bucket, suggestedDecision };
+            return { index, input, candidates, bucket, suggestedDecision, error };
         }));
 
         const summary = {
             auto_link:    rows.filter(r => r.bucket === 'auto_link').length,
             auto_submit:  rows.filter(r => r.bucket === 'auto_submit').length,
             needs_review: rows.filter(r => r.bucket === 'needs_review').length,
+            waiting:      rows.filter(r => r.bucket === 'waiting').length,
+            refused:      rows.filter(r => r.bucket === 'refused').length,
             total:        rows.length,
         };
 
@@ -4562,72 +4518,20 @@ router.post('/:roomId/game_library/import-csv-commit', requireAuth, requireRoomA
         const roomId = req.params.roomId as string;
         const submittedByUserId = req.user?.discordId || req.user?.username || null;
 
-        const db = await getDatabase();
-        const cryptoMod = await import('crypto');
-        const { GlobalGameService } = await import('../../services/GlobalGameService.js');
-
         const counts = { submitted_pending: 0, skipped: 0, errors: 0 };
         const errors: Array<{ index: number; error: string }> = [];
 
         for (let i = 0; i < validationResult.data.games.length; i++) {
-            const entry = validationResult.data.games[i]!;
-            // C23.7: a catalogue name is stored trimmed.
-            const input = { ...entry.input, name: trimCatalogueName(entry.input.name) };
-            if (!input.name) {
-                counts.errors++;
-                errors.push({ index: i, error: 'A game needs a name' });
-                continue;
-            }
-            const platformsJson = JSON.stringify(input.platforms || []);
-
             try {
-                // Defense-in-depth: re-check dedup at commit time. If an exact match has
-                // appeared since the preview ran (e.g. another admin's submission), skip
-                // rather than creating a duplicate pending row.
-                const candidates = await GlobalGameService.findCandidates({
-                    name: input.name,
-                    manufacturer: input.manufacturer ?? null,
-                    year: input.year ?? null,
-                    type: input.type,
-                    platforms: input.platforms,
-                });
-                if (candidates.exact) {
-                    counts.skipped++;
-                    continue;
+                // `submit` re-checks for a match: one that appeared since the
+                // preview (another admin's submission) is skipped, not filed twice.
+                const result = await GameProposalService.submit(roomId, submittedByUserId, validationResult.data.games[i]!.input);
+                if (result.ok) counts.submitted_pending++;
+                else if (result.reason === 'match') counts.skipped++;
+                else {
+                    counts.errors++;
+                    errors.push({ index: i, error: result.error });
                 }
-                const newId = cryptoMod.randomUUID();
-                const now = new Date().toISOString();
-                // migration 130 — same reason as submit_to_global above.
-                const { normalizeGameName } = await import('../../utils/catalogueUtils.js');
-                // C23.2: a person's row, as in submit_to_global above.
-                const { fieldSourcesForInsert } = await import('../../services/GlobalGameService.js');
-                const { MANUAL_SOURCE } = await import('../../utils/catalogueSource.js');
-                await db.run(
-                    `INSERT INTO global_games (
-                        id, name, normalized_name, manufacturer, year, type, platforms, status,
-                        submitted_by_user_id, submitted_by_room_id, submitted_at, created_at,
-                        imported_from, imported_at, field_sources
-                     ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
-                    newId,
-                    input.name,
-                    normalizeGameName(input.name || ''),
-                    input.manufacturer ?? null,
-                    input.year ?? null,
-                    input.type,
-                    platformsJson,
-                    submittedByUserId,
-                    roomId,
-                    now,
-                    now,
-                    MANUAL_SOURCE,
-                    now,
-                    fieldSourcesForInsert({
-                        name: input.name, type: input.type,
-                        manufacturer: input.manufacturer ?? null, year: input.year ?? null,
-                        platforms: input.platforms,
-                    }, MANUAL_SOURCE),
-                );
-                counts.submitted_pending++;
             } catch (err) {
                 counts.errors++;
                 errors.push({ index: i, error: (err as Error).message });

@@ -24,9 +24,9 @@ the phases.
   a time. No single-title lookup.
 - **Super admin**: no create route and no art upload; maker, year, platforms and
   art are not editable on a row.
-- **Room admin proposal** (`submit_to_global`): name, mode and free-text
-  platforms only; the schema allows `pinball` | `video_game`, not `arcade`
-  (`src/api/schemas.ts:715`).
+- **Room admin proposal** (`submit_to_global`): name, type (pinball, video game or
+  arcade) and platforms picked from the known ones (`GameProposalService`, since
+  C20.1); no maker, year or art.
 
 ## End-to-end test (local demo instance, fresh DB, 2026-11-28)
 
@@ -36,31 +36,34 @@ super-admin Approve (about eight steps, a bare name). Tournament creation (Rotat
 mode Video Game), activation (two clicks per card) and the player submit sheet all
 worked; nine scores landed and every board and game page rendered.
 
-Bugs found:
+Bugs found (1-4, 6 and the lost click in 9 are fixed by C20.1; each text below is
+the state the test found):
 
-1. Arcade rows show as Pinball in the room Game Library and are hidden by the
+1. **Fixed (C20.1).** Arcade rows show as Pinball in the room Game Library and are hidden by the
    Video Game filter: `src/api/routes/rooms.ts:4174` (also the fallback insert in
    `src/engine/gameCreation.ts:82`). Affects Pac-Man on production.
-2. A room admin cannot propose an `arcade` game (`src/api/schemas.ts:715`).
-3. A new game's room-default card art cannot be saved ("Game not found in room
+2. **Fixed (C20.1).** A room admin cannot propose an `arcade` game (`src/api/schemas.ts:715`).
+3. **Fixed (C20.1).** A new game's room-default card art cannot be saved ("Game not found in room
    library"): `GameLibraryService.setRoomGameStyle` only UPDATEs a
    `game_room_game_library` row nothing creates
    (`src/services/GameLibraryService.ts:41`).
-4. A free-text platform the taxonomy does not know (`MAME`) is stored raw; the game
+4. **Fixed (C20.1)** for new proposals and CSV rows (`MAME` is filed as Arcade, an
+   unknown platform is refused); a row stored before that keeps its raw platform
+   until a super admin edits it. A free-text platform the taxonomy does not know (`MAME`) is stored raw; the game
    then reads "Unspecified" everywhere and the CSV import refuses it. Workaround:
    room tag `arcade`.
 5. Same-name rows of different types are not flagged at proposal ("Galaga" as
    Pinball vs arcade). Two approved "Galaga" rows then break the CSV import
    ("Multiple catalogue games share this name") and the game page's per-platform
    ratings.
-6. A room admin cannot see their own pending proposals; re-checking one says it is
+6. **Fixed (C20.1).** A room admin cannot see their own pending proposals; re-checking one says it is
    "already in the catalogue".
 7. Pinball wording on video-game pages: "tables", "table authors", "HOT TABLES",
    "e.g. Medieval Madness", "(VPX, FX, a real machine)", an iScored lineup button
    in a Standalone room, a 120-day default cooldown.
 8. Portrait box art is centre-cropped to the card's landscape header.
 9. Lesser: the first "Submit to global catalogue" click is lost while the
-   "Similar game found" note shows; Help and the Onboard text still describe local
+   "Similar game found" note shows (**fixed, C20.1**); Help and the Onboard text still describe local
    room-admin creation; catalogue delete uses a native browser confirm.
 
 ## Spike: MAME emulator Witness (MAME 0.283, owner's PC)
@@ -220,7 +223,7 @@ live score and pause; not enough alone for Sanctioned play.
 
 ## Phases
 
-1. **Fixes** (one PR): bugs 1-4 and 6.
+1. **Fixes** (done, C20.1): bugs 1-4 and 6.
 2. **Add a game**: one search across catalogue -> RetroAchievements -> IGDB lookup
    (non-commercial terms) -> manual create with art; super-admin edit of maker, year,
    platforms and art; bulk approve; same-name warnings across types; MAME list

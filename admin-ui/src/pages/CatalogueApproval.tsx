@@ -6,6 +6,7 @@ import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
 import LoadingState from '../components/LoadingState';
 import { parseServerDate } from '../lib/format';
+import { catalogueTypeLabel } from '../lib/catalogueType';
 
 /**
  * v2.5.0 — super-admin Catalogue Approval queue.
@@ -175,7 +176,7 @@ export default function CatalogueApproval() {
                     <div className="flex items-baseline gap-2 flex-wrap mb-1">
                       <h3 className="font-display text-lg text-primary">{row.name}</h3>
                       <span className="text-xs px-2 py-0.5 rounded bg-neon-amber/15 text-neon-amber border border-neon-amber/30 font-display">
-                        {row.type}
+                        {catalogueTypeLabel(row.type)}
                       </span>
                     </div>
                     <div className="text-sm text-muted space-x-3">
