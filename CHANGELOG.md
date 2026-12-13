@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.318.0] - 2026-12-13 - Country, state and birth-decade boards
+
+### Added
+- **A Standings profile** (B32.5, ADR 0044) in Account Settings, under Scores and tables: your country, your state or province where Arcaid has a list (23 countries), and the decade you were born in. All of it is optional.
+- **Boards for each of them**, on the Global Standings, the Global Scoreboard and every table's global page. Press More beside Everyone and Friends: your own boards come first, then every other board with someone on it. A board narrows the list and never changes a score or its points.
+- **You are on a board only if you switch it on**, one switch per board, all off to start. Switched off, you are gone from the next read. Nothing about you is shown beside your name on any other board, and nobody else is ever sent what you saved.
+- **Your birth year never leaves your browser.** The page turns it into a decade, and the server refuses a year. The youngest players share one group, "Born 2000 or later", so no board is ever made up of minors.
+- A saved value can change once every 30 days. Clearing it, and the switches, work at any time.
+- The Privacy page says what is kept, why, and who sees it. Deleting your account erases it. Linking Google and Discord keeps a switch on only if both accounts had it on.
+
 ## [2.317.0] - 2026-12-13 - Edit a catalogue game, approve many at once, and a note on shared names
 
 ### Added

@@ -9,7 +9,7 @@ import { ArrowLeft, Home, ShieldCheck } from 'lucide-react';
  * the operator (and, where required, legal counsel) before launch. Keep it in
  * sync with what the app actually collects and with AccountDeletionService.
  */
-const LAST_UPDATED = 'July 2026';
+const LAST_UPDATED = 'December 2026';
 
 export default function Privacy() {
   return (
@@ -83,6 +83,13 @@ export default function Privacy() {
               and any comments, tips, and ratings you leave on games.
             </li>
             <li>
+              <strong className="font-medium text-primary">Country, state and birth decade (optional)</strong> — only
+              if you enter them in Account Settings, and only to rank you on the Global boards for your country, your
+              state and your birth decade. We store a decade, never a birth year or a date: if you type a year, your
+              browser turns it into a decade and the year is not sent to us. We also store when you last changed
+              them, so that they can change only every 30 days.
+            </li>
+            <li>
               <strong className="font-medium text-primary">Technical information</strong> — to keep you
               signed in, we store login tokens in your browser's localStorage (we do not use tracking
               cookies). We also store a random device identifier (<span className="font-mono text-xs">arcaid_anon_id</span>)
@@ -122,6 +129,14 @@ export default function Privacy() {
             (to sync scores in rooms that use it). Your display name, avatar, scores, and community
             activity are visible to other players by design.
           </p>
+          <p className="mt-3 text-sm text-muted leading-relaxed">
+            Your <strong className="font-medium text-primary">country, state and birth decade</strong> are shown to
+            nobody unless you switch on the board for each one. While a switch is on, anyone can open that board,
+            logged in or not, and see your name on it, so they learn that one fact about you (a state also tells
+            them the country). The youngest players share one board, so nobody can see which of those decades they
+            chose. These facts are never shown beside your name anywhere else. Switching a board off takes you off
+            it at once.
+          </p>
         </section>
 
         <section className="mb-6">
@@ -134,7 +149,7 @@ export default function Privacy() {
           <div className="mt-3 rounded border border-border bg-surface/50 px-4 py-3">
             <p className="text-sm text-muted leading-relaxed">
               <strong className="font-medium text-primary">What deletion does.</strong> We remove your
-              personal data — Discord ID, avatar, display name, linked handles, preferences, sessions,
+              personal data — Discord ID, avatar, display name, linked handles, country, state and birth decade, preferences, sessions,
               comments, ratings, friendships, and any score-proof photos. Your{' '}
               <strong className="font-medium text-primary">scores stay on the leaderboards under the game
               handle you used</strong>, but they are de-identified: the link to your Discord identity is
@@ -152,7 +167,7 @@ export default function Privacy() {
           <h2 className="text-sm font-medium mb-1.5">Your choices</h2>
           <p className="text-sm text-muted leading-relaxed">
             From Account Settings you can set or clear your display name, manage your notification
-            preferences, and delete your account. Logging out clears your login tokens from your browser.
+            preferences, set, hide or clear your country, state and birth decade, and delete your account. Logging out clears your login tokens from your browser.
           </p>
         </section>
 
