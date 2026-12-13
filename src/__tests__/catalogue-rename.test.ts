@@ -126,7 +126,7 @@ describe('PUT /api/admin/catalogue/games/:id', () => {
             .set('Authorization', `Bearer ${superToken()}`)
             .send({ name: '  TRON Classic Neon  ' });
         expect(res.status).toBe(200);
-        expect(res.body).toEqual({ success: true });
+        expect(res.body).toEqual({ success: true, changed: ['name'], released: [] });
 
         const db = await getDatabase();
         const row = await db.get(`SELECT name, normalized_name FROM global_games WHERE id = ?`, id);
@@ -168,7 +168,7 @@ describe('PUT /api/admin/catalogue/games/:id', () => {
             .set('Authorization', `Bearer ${superToken()}`)
             .send({ name: 'tron classic' });
         expect(res.status).toBe(409);
-        expect(res.body.error).toMatch(/Use Merge instead/);
+        expect(res.body.error).toMatch(/"TRON Classic" \(Pinball, Original 2024\).*use Merge instead/);
 
         const row = await db.get(`SELECT name, dedup_aliases FROM global_games WHERE id = 'neon-1'`);
         expect(row).toEqual({ name: 'TRON Neon', dedup_aliases: null });

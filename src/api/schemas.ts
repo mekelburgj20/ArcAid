@@ -5,6 +5,7 @@ import { THEME_IDS } from '../utils/themeIds.js';
 import { FLOOR_CHOICES } from '../utils/floorSetting.js';
 import { APPEAL_NOTE_MAX, APPEAL_REASON_MAX } from '../utils/appealLimits.js';
 import { CATALOGUE_TYPES } from '../utils/catalogueType.js';
+import { RELEASABLE_FIELDS } from '../utils/catalogueEdits.js';
 import { serializeTournamentAnnounceRoutes } from '../utils/discordAnnounceRoutes.js';
 import {
     CALLOUT_ACTIONS, CALLOUT_CATEGORIES, CalloutAction, CalloutCategory,
@@ -772,6 +773,35 @@ export const AddGameByHandSchema = z.object({
     /** The admin saw the games of the same name and says this is another one. */
     confirmed: z.preprocess(v => v === true || v === 'true', z.boolean()),
 });
+
+/** A list a multipart form sends as a JSON string; anything else as it came. */
+const formList = (v: unknown): unknown => {
+    if (typeof v !== 'string') return v;
+    try { return JSON.parse(v); } catch { return v; }
+};
+const formFlag = z.preprocess(v => v === true || v === 'true', z.boolean());
+
+/**
+ * C20.2.2 - PUT /admin/catalogue/games/:id: only the fields the super admin
+ * changed. JSON, or multipart when a `picture` comes along (then '' is "no
+ * maker" / "no year"). Messages are shown on the page as they are. Strict: a
+ * field the edit cannot change is refused rather than dropped without a word.
+ */
+export const EditCatalogueGameSchema = z.object({
+    name: z.string({ message: 'A game needs a name' }).trim().min(1, 'A game needs a name').max(200, 'The name is too long').optional(),
+    manufacturer: z.string({ message: 'The maker must be text' }).trim().max(100, 'The maker is too long').nullable().optional(),
+    year: z.preprocess(
+        v => v === '' ? null : typeof v === 'string' ? Number(v) : v,
+        z.number({ message: 'The year must be a number' }).int('The year must be a whole number')
+            .min(1900, 'The year must be 1900 or later').max(2100, 'The year is too far ahead').nullable().optional(),
+    ),
+    type: z.enum(CATALOGUE_TYPES, { message: 'Pick Pinball, Arcade or Video game' }).optional(),
+    platforms: z.preprocess(formList, z.array(z.string().min(1).max(60), { message: 'The platforms must be a list' }).max(60, 'Too many platforms').optional()),
+    remove_picture: formFlag.optional(),
+    release: z.preprocess(formList, z.array(z.enum(RELEASABLE_FIELDS, { message: 'Imports can be given the maker, year, platforms or picture' })).max(RELEASABLE_FIELDS.length).optional()),
+    /** The super admin read what the change does to games being played. */
+    confirmed: formFlag.optional(),
+}).strict();
 
 /**
  * Bulk CSV preview body. Client parses CSV in-browser and posts the row

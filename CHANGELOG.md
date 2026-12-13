@@ -6,6 +6,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.317.0] - 2026-12-13 - Edit a catalogue game, approve many at once, and a note on shared names
+
+### Added
+- **Edit a game** in Super Admin -> Global Catalogue and on Approvals (C20.2.2): name, maker, year, type, platforms and picture in one form. It replaces Rename.
+  - What you change stays when the imports run, a maker or picture you took off included. A tick box hands a field back to the imports.
+  - A change that cannot be right is refused with the reason (a VPS table stays Pinball; a second copy of another game). A change that touches games being played is asked about first. Scores are never changed or moved.
+- **Approve many games at once** on Approvals: tick them or take all shown, up to 200. Any that could not be approved is named with its reason. The page also has a search, filters for type and sender, the picture, and a Show more button.
+- **A note where two games share a name**, such as an arcade game and a pinball table: on Approvals, in the edit form, on the review list and in the catalogue. It never stops you.
+- `arcade-list/README.md`: where the arcade list comes from, how to rebuild it, and the credit to the MAME project.
+
+### Changed
+- Approving or turning down a catalogue game is now written to the audit log.
+- An import of an arcade game and one of a video game that carry the same source id update the same game instead of adding a second.
+
+### Fixed
+- Approvals showed only the first page of IGDB's games, could list a game twice when its sender had two names, and could show a raw user id.
+
 ## [2.316.0] - 2026-12-13 - Scores that are not verified: an alert, the reasons, and an appeal
 
 ### Added
