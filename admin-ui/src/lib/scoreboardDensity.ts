@@ -29,7 +29,10 @@ export type Density = 'top6' | 'mine';
 /** One rendered leaderboard line, after the density plan is resolved. */
 export interface PlannedRow {
   entry: TopScoreEntry;
+  /** Which line of the board this is, 1 = the top one. Unique on a card. */
   rank: number;
+  /** The place to print. The same number, except where a narrowed board's ties share one. */
+  place: number;
   isYou: boolean;
   /** The player exactly one rank above the viewer — the "NEXT" target. */
   isNext: boolean;
@@ -52,16 +55,23 @@ export interface RowPlan {
  * Rank → entry resolution: `top_scores` is dense from rank 1 (index + 1), and
  * `neighbors` entries carry an explicit `rank` that overlays it. Any rank with
  * no entry on either source is simply skipped — a card never invents a row.
+ *
+ * B32.1: a board narrowed to friends or to a year / month numbers its places as
+ * competition ranks, so two lines can both be 1st. The plan therefore works in
+ * LINES (`position` / `my_position`, sent only then) and carries the place to
+ * print beside them; on the default board the two are the same number.
  */
 export function planRows(game: GlobalGameCardGame, density: Density): RowPlan {
   const top = game.top_scores || [];
   const byRank = new Map<number, TopScoreEntry>();
   top.forEach((entry, i) => byRank.set(i + 1, entry));
   for (const n of game.neighbors || []) {
-    if (typeof n.rank === 'number') byRank.set(n.rank, n);
+    const line = n.position ?? n.rank;
+    if (typeof line === 'number') byRank.set(line, n);
   }
 
-  const myRank = game.my_rank ?? null;
+  const myRank = game.my_position ?? game.my_rank ?? null;
+  const placeOf = (line: number): number => byRank.get(line)?.rank ?? line;
   /** The lowest rank a Top 6 card would show — the bar for "on the board". */
   const lastQualifyingRank = Math.min(CARD_ROWS, top.length);
 
@@ -77,8 +87,10 @@ export function planRows(game: GlobalGameCardGame, density: Density): RowPlan {
       rows: present.map((rank, i) => ({
         entry: byRank.get(rank) as TopScoreEntry,
         rank,
+        place: placeOf(rank),
         isYou: highlight && myRank === rank,
-        isNext: highlight && myRank != null && rank === myRank - 1,
+        // Level with you is not ahead of you.
+        isNext: highlight && myRank != null && rank === myRank - 1 && placeOf(rank) !== placeOf(myRank),
         gapBefore: i > 0 && rank > present[i - 1] + 1,
       })),
       prompt,
@@ -96,7 +108,7 @@ export function planRows(game: GlobalGameCardGame, density: Density): RowPlan {
   // from. A board with no rows at all falls through to the "Claim 1st" CTA.
   if (myRank == null) {
     return plan([1, 2, 3], true, lastQualifyingRank > 0
-      ? { rank: lastQualifyingRank, score: (byRank.get(lastQualifyingRank) as TopScoreEntry).score }
+      ? { rank: placeOf(lastQualifyingRank), score: (byRank.get(lastQualifyingRank) as TopScoreEntry).score }
       : null);
   }
 

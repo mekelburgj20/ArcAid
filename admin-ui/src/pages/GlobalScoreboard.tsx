@@ -21,6 +21,11 @@ import GlobalGameCard, { type GlobalGameCardGame, type Density } from '../compon
 import GlobalHeroCard from '../components/GlobalHeroCard';
 import GlobalScoreboardTitle from '../components/GlobalScoreboardTitle';
 import RAGameSearch, { type RAImportResult } from '../components/RAGameSearch';
+import BoardViewControls from '../components/BoardViewControls';
+import BoardViewEmpty from '../components/BoardViewEmpty';
+import { useBoardView } from '../hooks/useBoardView';
+import { useFollowing } from '../hooks/useFollowing';
+import { isNarrowed, withBoardView } from '../lib/boardView';
 import { GRID_CLASS } from '../lib/globalGrid';
 import { formatScore } from '../lib/format';
 import { CARD_CATEGORY_ORDER, getCardCategoryLabel, engineCardCategory } from '../lib/scoreProvenance';
@@ -59,6 +64,10 @@ interface Room {
 type SortMode = 'popular' | 'most_scores' | 'highest_rated' | 'most_recent' | 'name_asc' | 'pinned';
 
 const PAGE_SIZE = 30;
+/** The most cards one request may ask for (the route's own cap). */
+const MAX_PAGE = 200;
+/** B32.1: how long a burst of scores settles before a Friends board reads itself again. */
+const FRIENDS_RELOAD_MS = 1500;
 
 /**
  * §4 — "no (or few) catalogue matches". Below this many cards a search reads as
@@ -187,6 +196,12 @@ export default function GlobalScoreboard() {
   const [search, setSearch] = useState(''); // debounced value actually sent to API
   const [rooms, setRooms] = useState<Room[]>([]);
   const [searchParams, setSearchParams] = useSearchParams();
+  /** B32.1 — whose scores and from when, in the URL beside `?room=`. */
+  const { view, wantsSignIn, setSlice, setWindow, showAll } = useBoardView();
+  const narrowed = isNarrowed(view);
+  /** Only to say "you're not following anyone yet" when that is why a board is empty. */
+  const following = useFollowing(view.slice === 'friends');
+  const followsNoOne = view.slice === 'friends' && following.ready && following.ids.size === 0;
   const [submitGame, setSubmitGame] = useState<TopGame | null>(null);
   const [toast, setToast] = useState<{ player: string; game: string; score: number } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -283,15 +298,30 @@ export default function GlobalScoreboard() {
     if (search) params.set('search', search);
     // P4: the chip state stores the category ID, never the human label.
     if (category !== 'all') params.set('category', category);
-    return params.toString();
-  }, [sort, scope, search, category]);
+    return withBoardView(params, view).toString();
+  }, [sort, scope, search, category, view]);
 
-  // Load first page whenever filters change
-  useEffect(() => {
-    setLoading(true);
-    fetch(`/api/global/scoreboard?${buildQuery(0)}`, { headers: authHeaders })
-      .then(r => r.ok ? r.json() : { data: [], total: 0, hasMore: false })
+  /** Goes up with every first-page read, so a slow answer to an older choice is dropped. */
+  const readRef = useRef(0);
+  const loadingRef = useRef(true);
+  const shownRef = useRef(0);
+  useEffect(() => { shownRef.current = games.length; }, [games.length]);
+
+  /**
+   * Read the board from the top. `quiet` keeps what is on screen until the new
+   * answer lands (and keeps it if none does), and asks for as many cards as the
+   * viewer had open.
+   */
+  const loadBoard = useCallback((quiet = false) => {
+    const keep = quiet && !loadingRef.current;
+    const read = ++readRef.current;
+    if (!keep) { loadingRef.current = true; setLoading(true); }
+    const query = new URLSearchParams(buildQuery(0));
+    if (keep) query.set('limit', String(Math.min(MAX_PAGE, Math.max(PAGE_SIZE, shownRef.current))));
+    fetch(`/api/global/scoreboard?${query}`, { headers: authHeaders })
+      .then(r => r.ok ? r.json() : keep ? null : { data: [], total: 0, hasMore: false })
       .then(payload => {
+        if (!payload || read !== readRef.current) return;
         setGames(payload.data || []);
         setTotal(payload.total || 0);
         setHasMore(Boolean(payload.hasMore));
@@ -301,20 +331,30 @@ export default function GlobalScoreboard() {
         setLastUpdate(Date.now());
       })
       .catch(() => {
+        if (keep || read !== readRef.current) return;
         setGames([]);
         setTotal(0);
         setHasMore(false);
         setHero(null);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (read !== readRef.current) return;
+        loadingRef.current = false;
+        setLoading(false);
+      });
   }, [buildQuery, authHeaders]);
+
+  // Load first page whenever filters change
+  useEffect(() => { loadBoard(); }, [loadBoard]);
 
   const loadMore = useCallback(() => {
     if (loadingMore || !hasMore) return;
     setLoadingMore(true);
+    const read = readRef.current;
     fetch(`/api/global/scoreboard?${buildQuery(games.length)}`, { headers: authHeaders })
       .then(r => r.ok ? r.json() : { data: [], hasMore: false })
       .then(payload => {
+        if (read !== readRef.current) return; // another board is on its way
         setGames(prev => [...prev, ...(payload.data || [])]);
         setHasMore(Boolean(payload.hasMore));
       })
@@ -399,13 +439,31 @@ export default function GlobalScoreboard() {
     }
   }, [playerToken, authHeaders, showError, applyPinned]);
 
-  // WebSocket — show a toast and bump the matching card's stats optimistically
+  // WebSocket — show a toast and bump the matching card's stats optimistically.
+  // B32.1: the event does not say whose account scored, so on a Friends board it
+  // cannot be added up here; the board reads itself again instead. Held in a ref
+  // so a change of filter does not drop and re-add the socket listener.
+  const friendsReloadRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    friendsReloadRef.current = view.slice === 'friends' ? () => loadBoard(true) : null;
+  }, [view.slice, loadBoard]);
   useEffect(() => {
     const socket = getSocket();
+    let reloadTimer: number | undefined;
     const handler = (data: { globalGameId: string; gameName: string; playerName: string; score: number; engine?: string | null }) => {
       setToast({ player: data.playerName, game: data.gameName, score: data.score });
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       toastTimerRef.current = window.setTimeout(() => setToast(null), 5000);
+
+      // A5a — this is what the live indicator counts from. A score landing
+      // anywhere on the global board resets the clock, which is the honest
+      // reading of "updated Ns ago" for a page that shows every room.
+      setLastUpdate(Date.now());
+      if (friendsReloadRef.current) {
+        window.clearTimeout(reloadTimer);
+        reloadTimer = window.setTimeout(() => friendsReloadRef.current?.(), FRIENDS_RELOAD_MS);
+        return;
+      }
 
       // P4 made rows per-category boards, so a game can hold several cards.
       // Target the bump at the ONE card whose category matches the score's
@@ -419,14 +477,11 @@ export default function GlobalScoreboard() {
         if (scoreCategory && g.category && g.category !== scoreCategory) return g;
         return { ...g, score_count: g.score_count + 1, top_score: Math.max(g.top_score || 0, data.score), last_submitted_at: new Date().toISOString() };
       }));
-      // A5a — this is what the live indicator counts from. A score landing
-      // anywhere on the global board resets the clock, which is the honest
-      // reading of "updated Ns ago" for a page that shows every room.
-      setLastUpdate(Date.now());
     };
     socket.on('score:new:global', handler);
     return () => {
       socket.off('score:new:global', handler);
+      window.clearTimeout(reloadTimer);
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       if (errorTimerRef.current) window.clearTimeout(errorTimerRef.current);
     };
@@ -478,12 +533,15 @@ export default function GlobalScoreboard() {
     }).catch(() => {});
   }, [playerToken, authHeaders]);
 
+  /** Back to the board as it is now, filters in the URL included (B32.1). */
+  const loginReturnPath = () => `/scoreboard${searchParams.toString() ? `?${searchParams}` : ''}`;
+
   const handleLogin = () => {
-    loginWithDiscord('__global__', '/scoreboard');
+    loginWithDiscord('__global__', loginReturnPath());
   };
 
   const handleGoogleLogin = () => {
-    loginWithGoogle('__global__', '/scoreboard');
+    loginWithGoogle('__global__', loginReturnPath());
   };
 
   /**
@@ -503,10 +561,11 @@ export default function GlobalScoreboard() {
     setRaHighlightKey(`${result.game.id}::none`);
     setSearchInput(name);
     setCategory('all');
+    showAll(); // a game without a score is on no narrowed board (B32.1)
     setRaNotice(`${name} is on Arcaid now — claim the first score.`);
     if (raNoticeTimerRef.current) window.clearTimeout(raNoticeTimerRef.current);
     raNoticeTimerRef.current = window.setTimeout(() => setRaNotice(null), 6000);
-  }, []);
+  }, [showAll]);
 
   /**
    * Scroll to the freshly-imported card once the refetch has actually put it on
@@ -591,9 +650,10 @@ export default function GlobalScoreboard() {
    * The page-level copy of the offer. Suppressed while the palette is open:
    * the palette carries its own copy (see `emptySlot`) and dims everything
    * behind it, so rendering both at once just puts a ghost of the same panel
-   * behind the live one.
+   * behind the live one. Suppressed on a narrowed board too (B32.1): what is
+   * missing there is a score in view, not a game in the catalogue.
    */
-  const raPanel = paletteOpen ? null : raSearch('card');
+  const raPanel = paletteOpen || narrowed ? null : raSearch('card');
 
   return (
     /* G36 (v2.278.0, owner 2026-11-26): the page is ALWAYS dark, on the Arcaid
@@ -796,6 +856,14 @@ export default function GlobalScoreboard() {
               </button>
             ))}
           </div>
+          {/* B32.1 - who and when, in the same chips. */}
+          <BoardViewControls
+            look="kit"
+            view={view}
+            onSlice={setSlice}
+            onWindow={setWindow}
+            signIn={wantsSignIn ? { onDiscord: handleLogin, onGoogle: handleGoogleLogin } : null}
+          />
           {/* Two rows of the shared rail tabs (parts/Tabs.tsx): arrows move
               between tabs, and a row wider than the screen scrolls sideways
               (never wraps), as rail tabs do everywhere. Side by side on a wide
@@ -840,6 +908,15 @@ export default function GlobalScoreboard() {
           </div>
         )}
 
+        {/* B32.1 — a Friends board that is only the viewer's own scores says why. */}
+        {!loading && followsNoOne && games.length > 0 && (
+          <p className="mb-4 text-sm text-muted" role="status">
+            You're not following anyone yet, so these are your own scores. Open a table and press Follow beside a
+            player, or{' '}
+            <Link to="/friends" className="text-neon-cyan underline underline-offset-2">add one by username</Link>.
+          </p>
+        )}
+
         {/* §4 — the import confirmation sits ABOVE the results, not with the RA
             panel: the panel moves between two slots depending on how many cards
             came back, and a success message that jumps around the page with it
@@ -866,6 +943,15 @@ export default function GlobalScoreboard() {
         {/* Card grid */}
         {loading ? (
           <LoadingState message="Loading global scoreboard..." />
+        ) : games.length === 0 && narrowed ? (
+          <BoardViewEmpty
+            view={view}
+            where="here"
+            followsNoOne={followsNoOne}
+            filtered={Boolean(search) || category !== 'all' || scope !== 'global'}
+            onEveryone={() => setSlice('everyone')}
+            onAllTime={() => setWindow('all')}
+          />
         ) : games.length === 0 ? (
           <div className="text-center py-16 text-muted">
             No leaderboards found. Try adjusting your filters.
@@ -900,6 +986,7 @@ export default function GlobalScoreboard() {
                   className="-mx-[14px] sm:mx-0 sm:col-span-2"
                   onSubmit={() => handleSubmitClick(hero)}
                   onTogglePin={playerToken ? () => togglePin(hero) : undefined}
+                  view={view}
                 />
               )}
               {/* P4 — filter by CARD, not by game. The hero renders one
@@ -916,6 +1003,7 @@ export default function GlobalScoreboard() {
                       density={density}
                       onSubmit={() => handleSubmitClick(game)}
                       onTogglePin={playerToken ? () => togglePin(game) : undefined}
+                      view={view}
                     />
                   );
                   // §4 — the just-imported card gets a temporary ring from a
@@ -999,11 +1087,7 @@ export default function GlobalScoreboard() {
           onClose={() => setSubmitGame(null)}
           onSubmitted={() => {
             setSubmitGame(null);
-            const params = new URLSearchParams({ sort, scope, limit: '60' });
-            fetch(`/api/global/scoreboard?${params}`)
-              .then(r => r.ok ? r.json() : { data: [] })
-              .then(payload => setGames(payload.data || []))
-              .catch(() => {});
+            loadBoard(true);
           }}
         />
       )}

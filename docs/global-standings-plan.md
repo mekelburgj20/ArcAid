@@ -1,6 +1,7 @@
 # Global Standings — Arcaid Points, friends, location and age boards (B32)
 
-Status: design, 2026-11-27. Nothing is built. Owner rulings 2026-11-26/27 (section 2). Origin: LeonSpeegle's
+Status: design, 2026-11-27; B32.1 (Friends and the year / month windows on the table boards) is built, 2026-12-13,
+and its rules are in `.claude/rules/standings.md`. Nothing else here is. Owner rulings 2026-11-26/27 (section 2). Origin: LeonSpeegle's
 "Additional Leaderboards" thread in the RTX Discord, 2026-11-24. Sister plan: `docs/run-recap-plan.md` (B31,
 the run recaps); the two were planned together with the B31 session and share helpers (section 11).
 
@@ -105,6 +106,13 @@ format (ADR 0025) and B31's season recap.
   backfill carry their original time. Good enough for month/year boundaries.
 - Boundaries are **UTC**, stated on the page ("Months and years run on UTC"). Global has no room, so the room
   timezone chain (`resolveTimezone`) does not apply. Build-time check: confirm the owner is happy with UTC.
+  *Built that way in B32.1 (the sentence is on both pages); the owner's word is still wanted.*
+- *Answered, B32.1:* `submitted_at` is TEXT in two UTC shapes, ISO with a `T` (live writes) and SQLite's with a
+  space (the column default and the admin backfill). Window bounds are therefore bare dates (`2026-12-01`), which
+  sort before both; an ISO midnight bound would lose a midnight row of the second shape (`boardWindowBounds`).
+- *Answered, B32.1:* a narrowed board is numbered with competition ranks, the default one (everyone, all time)
+  still by position, as it always was: its SQL was to stay as it is. Equal scores therefore read 1st and 1st on a
+  narrowed board and 1st and 2nd on the default one. Section 3.1's points need competition ranks on both.
 
 ### 3.4 The player explainer (R1)
 
@@ -252,8 +260,12 @@ counting in All scores (R8), and earns nothing in Witness only; the next clean g
   typing a Discord username on the Friends page, so a Friends board would start empty). `FriendsService`
   already has `addFriendById`.
 - Friend ids resolve to canonical ids (`IdentityLinkService.resolveCanonical`) before filtering, so a player
-  followed under their Google id still matches their Discord-keyed scores. Build-time check: what
-  `friendships.friend_user_id` holds for a Google-only player.
+  followed under their Google id still matches their Discord-keyed scores.
+- *Answered, B32.1:* `friendships` holds both ids as they were when Follow was pressed, so `google:<sub>` for a
+  Google-only player, and linking Discord later does not re-key it. `FriendsService` resolves both sides at every
+  read and write instead (no migration); `getFriendCircle` is the slice, as every id each player may carry.
+- *Built in B32.1:* Follow is on the game page's rows, the player quick view and the player page. Not on the
+  cards of the Global Scoreboard: avatar, name, room badge and score already fill a row at 390 px.
 
 ## 8. Groups and room members
 
@@ -368,10 +380,11 @@ Each phase ships on its own; each is one PR (or a few), with mock-data screensho
 - How many linked players have machine-reported Global scores (a prod read; ask the owner first). If it is a
   few dozen, Witness only starts thin and All scores carries the page.
 - How a desktop score is told apart from a cabinet score on a Global row (R9).
-- What `friendships.friend_user_id` holds for a Google-only player (section 7).
+- ~~What `friendships.friend_user_id` holds for a Google-only player~~ (answered, section 7).
 - The cost of the points computation on the prod row count (expected small: SQLite window functions over
-  `global_scores`).
-- UTC windows (3.3).
+  `global_scores`). For scale, B32.1 timed the card list on 50,000 made-up scores over 1,500 tables: all time
+  1.1 s, this year 0.4 s, this month 0.1 s, friends (40 followed) 0.3 s; one table's board is under 15 ms each way.
+- UTC windows (3.3): built, the owner's word still wanted.
 
 ## 14. Risks
 

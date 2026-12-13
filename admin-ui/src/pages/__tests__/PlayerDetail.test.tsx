@@ -83,7 +83,7 @@ describe('PlayerDetail — unlinked-player Follow affordance (a)', () => {
     expect(btn).toBeDisabled();
     expect(btn).toHaveAttribute('title', "This player hasn't linked Discord yet");
     // The active, clickable Follow button must NOT also be present.
-    expect(screen.queryByRole('button', { name: /^Follow$/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Follow TargetAlias' })).toBeNull();
   });
 
   it('shows an active Follow button when the player has a linked Discord identity (non-regression)', async () => {
@@ -92,7 +92,7 @@ describe('PlayerDetail — unlinked-player Follow affordance (a)', () => {
 
     renderAt('/rtx_pinball/players/TargetAlias');
 
-    const btn = await screen.findByRole('button', { name: /^Follow$/ });
+    const btn = await screen.findByRole('button', { name: 'Follow TargetAlias' });
     expect(btn).not.toBeDisabled();
     expect(screen.queryByRole('button', { name: /Follow — unavailable/i })).toBeNull();
   });

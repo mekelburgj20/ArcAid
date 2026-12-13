@@ -11,6 +11,7 @@ import { catalogueImageFor } from '../lib/catalogueImage';
 // to the other so `vpxs` reads "VPX" here exactly as it does on a score row.
 import { getCardCategoryLabel, getLegacyPlatformLabel, UNSPECIFIED_CATEGORY } from '../lib/scoreProvenance';
 import { planRows, type Density } from '../lib/scoreboardDensity';
+import { DEFAULT_VIEW, withBoardView, type BoardView } from '../lib/boardView';
 import { glitchVars } from '../lib/cardGlitch';
 
 /**
@@ -84,8 +85,12 @@ export interface TopScoreEntry {
   /** Sprint 13 — admin-set short label; falls back to slug-derived when null. */
   origin_room_short_tag: string | null;
   /** v2.52.0 (A4): present on `neighbors` entries only — the card's own rows
-   *  derive rank from their index, but a neighbour row can start at any rank. */
+   *  derive rank from their index, but a neighbour row can start at any rank.
+   *  B32.1: a board narrowed to friends or a year / month sends it on every row,
+   *  because ties share a place there. */
   rank?: number;
+  /** B32.1 — a narrowed board's `neighbors` only: the entry's line on the board. */
+  position?: number;
 }
 
 /**
@@ -129,6 +134,8 @@ export interface GlobalGameCardGame {
   /** v2.52.0 (A4) — per-viewer context. Absent entirely for anonymous viewers. */
   is_pinned?: boolean;
   my_rank?: number | null;
+  /** B32.1 — narrowed boards only: the viewer's line, which a tie makes differ from `my_rank`. */
+  my_position?: number | null;
   my_score?: number | null;
   /** Ranks my_rank-1 … my_rank+1; only the entry at `my_rank` is read. */
   neighbors?: TopScoreEntry[];
@@ -208,11 +215,13 @@ export function CategoryChip({ category, prospective = false }: {
  * A zero-score card links BARE, even when it carries a prospective band. That
  * band names a board that does not exist yet, so deep-linking it would ask the
  * page to preselect a tab it cannot render.
+ *
+ * B32.1: the who / when the card was shown under goes along, so the page opens
+ * on the same board.
  */
-export function cardDetailHref(globalGameId: string, category?: string | null): string {
-  return category
-    ? `/games/${globalGameId}?category=${encodeURIComponent(category)}`
-    : `/games/${globalGameId}`;
+export function cardDetailHref(globalGameId: string, category?: string | null, view: BoardView = DEFAULT_VIEW): string {
+  const query = withBoardView(category ? `category=${encodeURIComponent(category)}` : '', view).toString();
+  return `/games/${globalGameId}${query ? `?${query}` : ''}`;
 }
 
 /** Dashed rule with a centred ellipsis — the "…and then, you" separator. */
@@ -245,9 +254,11 @@ const RANK_TINTS: Record<number, { bg: string; border: string; medal: string; la
 /** The three places a card always shows, filled or not (v2.67.0). */
 const PODIUM_RANKS = [1, 2, 3] as const;
 
-export function LeaderboardRow({ entry, rank, isYou = false, isNext = false }: {
+export function LeaderboardRow({ entry, rank, isYou = false, isNext = false, view = DEFAULT_VIEW }: {
   entry: TopScoreEntry;
   rank: number;
+  /** B32.1 — the room badge keeps the page's who / when. */
+  view?: BoardView;
   isYou?: boolean;
   /** v2.57.0 (A5a) — the player exactly one rank above the viewer, in `mine`
    *  density. Gets the amber "next to beat" treatment. */
@@ -312,7 +323,7 @@ export function LeaderboardRow({ entry, rank, isYou = false, isNext = false }: {
             shortTag={entry.origin_room_short_tag || entry.origin_room_slug}
             size={24}
             logoUrl={entry.origin_room_logo_url}
-            href={`/scoreboard?room=${encodeURIComponent(entry.origin_room_slug)}`}
+            href={`/scoreboard?${withBoardView(`room=${encodeURIComponent(entry.origin_room_slug)}`, view)}`}
             title={`Filter to ${entry.origin_room_short_tag || entry.origin_room_slug}`}
           />
         )}
@@ -376,7 +387,7 @@ export function ClaimRow({ rank, onClaim }: { rank: number; onClaim: () => void 
   );
 }
 
-export default function GlobalGameCard({ game, onSubmit, onTogglePin, badge, density = 'top6' }: {
+export default function GlobalGameCard({ game, onSubmit, onTogglePin, badge, density = 'top6', view = DEFAULT_VIEW }: {
   game: GlobalGameCardGame;
   onSubmit: () => void;
   /** Undefined for anonymous viewers — the hotspot is not rendered at all. */
@@ -387,6 +398,8 @@ export default function GlobalGameCard({ game, onSubmit, onTogglePin, badge, den
   /** v2.57.0 (A5a) — page-level density. Defaults to the pre-A5a behaviour, so
    *  callers that don't offer the toggle (the pins carousel) are unchanged. */
   density?: Density;
+  /** B32.1 — who and when the figures on this card are for; carried by its links. */
+  view?: BoardView;
 }) {
   const img = catalogueImageFor(game);
   const displayName = game.display_name || game.name;
@@ -419,7 +432,7 @@ export default function GlobalGameCard({ game, onSubmit, onTogglePin, badge, den
    * same stated thing rather than two paths that happen to agree.
    */
   const neonKey = chipCategory ?? 'none';
-  const detailHref = cardDetailHref(game.global_game_id, game.category);
+  const detailHref = cardDetailHref(game.global_game_id, game.category, view);
 
   /**
    * A4 — the "YOU" row. Appended only when the viewer has a rank AND that rank
@@ -433,8 +446,9 @@ export default function GlobalGameCard({ game, onSubmit, onTogglePin, badge, den
    * list, so this appendix is a `top6`-only affordance.
    */
   const myRank = game.my_rank ?? null;
-  const youEntry = (density === 'top6' && myRank != null && myRank > planned.length)
-    ? (game.neighbors || []).find(n => n.rank === myRank) ?? null
+  const myLine = game.my_position ?? myRank;
+  const youEntry = (density === 'top6' && myLine != null && myLine > planned.length)
+    ? (game.neighbors || []).find(n => (n.position ?? n.rank) === myLine) ?? null
     : null;
 
   /**
@@ -584,9 +598,10 @@ export default function GlobalGameCard({ game, onSubmit, onTogglePin, badge, den
               <LeaderboardRow
                 key={`place-${rank}`}
                 entry={row.entry}
-                rank={rank}
+                rank={row.place}
                 isYou={row.isYou}
                 isNext={row.isNext}
+                view={view}
               />
             ) : (
               <ClaimRow key={`place-${rank}`} rank={rank} onClaim={onSubmit} />
@@ -599,9 +614,10 @@ export default function GlobalGameCard({ game, onSubmit, onTogglePin, badge, den
               {row.gapBefore && <BreakLine />}
               <LeaderboardRow
                 entry={row.entry}
-                rank={row.rank}
+                rank={row.place}
                 isYou={row.isYou}
                 isNext={row.isNext}
+                view={view}
               />
             </div>
           ))}
@@ -620,7 +636,7 @@ export default function GlobalGameCard({ game, onSubmit, onTogglePin, badge, den
           {/* A4 — the viewer's own row, appended when they rank below the
               rows above (Top 6 density only). */}
           {youEntry && (
-            <LeaderboardRow entry={youEntry} rank={myRank as number} isYou />
+            <LeaderboardRow entry={youEntry} rank={myRank as number} isYou view={view} />
           )}
         </div>
       </div>

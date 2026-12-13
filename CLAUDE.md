@@ -27,6 +27,7 @@ Guidance for Claude Code working in this Arcaid repository. This file is the alw
 | `events.md` | Live Event format, `EventScheduler`, check-in lobby, Throwdowns, Seasons, Pick by poll |
 | `rooms-tournaments.md` | join policy/membership, rotation engine, pick queue, rankings cache, room timezone, admin health/ops, OG meta |
 | `iscored.md` | iScored API/Playwright clients, session registry, poller, snapshots, delete kill-switch, Deactivate vs Delete, cleanup |
+| `standings.md` | Global Scoreboard boards by who and when (B32): the Friends slice, This year / This month, Follow buttons, whose id a follow holds |
 | `catalogue.md` | `global_games`, importers (VPS/Wizard/OPDB/IGDB/Steam/FX VR/AtGames), ratings, My Tables, platform taxonomy |
 | `discord.md` | slash commands and guild scoping, command policy, announcements/mentions, chat responses, notifications, lobby feed |
 | `admin-ui.md` | anything under `admin-ui/`: layouts, scoreboard rendering, service worker, score entry, live refresh, toasts |

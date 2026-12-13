@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Trophy, Upload, Download, BookOpen, Play, ExternalLink, Flag, MessageSquare, Lightbulb, Trash2, Plus, Minus } from 'lucide-react';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
@@ -28,6 +28,12 @@ import { getPortal } from '../lib/portal';
 import { toCatalogueUrl } from '../lib/catalogueImage';
 import { useMyRooms } from '../hooks/useMyRooms';
 import { findScopeRoom, scopeRoomById, scopeRoomOptions } from '../lib/globalBoardScope';
+import BoardViewControls from '../components/BoardViewControls';
+import BoardViewEmpty from '../components/BoardViewEmpty';
+import FollowButton from '../components/FollowButton';
+import { useBoardView } from '../hooks/useBoardView';
+import { useFollowing } from '../hooks/useFollowing';
+import { isNarrowed, withBoardView } from '../lib/boardView';
 
 interface GlobalGame {
   id: string;
@@ -130,6 +136,9 @@ interface GlobalComment {
   avatar_hash?: string | null;
 }
 
+/** The drill-in's heading: from a year's or month's board it lists that window only (B32.1). */
+const HISTORY_LABEL = { all: 'All scores', year: 'Scores this year', month: 'Scores this month' } as const;
+
 function formatDate(iso: string): string {
   try {
     return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
@@ -158,6 +167,11 @@ export default function GlobalGameDetail() {
   const [searchParams, setSearchParams] = useSearchParams();
   const fromSlug = searchParams.get('from');
   const { discordUser, playerToken, loginWithDiscord, loginWithGoogle, logoutPlayer } = useViewerAuth();
+  /** B32.1 — whose scores and from when; a card on the Global Scoreboard passes its own along. */
+  const { view, wantsSignIn, setSlice, setWindow } = useBoardView();
+  /** Held for the page: its rows (each with a Follow button) come and go. */
+  const following = useFollowing();
+  const followsNoOne = following.ready && following.ids.size === 0;
   const [game, setGame] = useState<GlobalGame | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -317,42 +331,71 @@ export default function GlobalGameDetail() {
    */
   const categoryParam = searchParams.get('category');
 
-  // Reset to page 0 whenever scope, category or game changes; the page-aware
+  // Reset to page 0 whenever scope, category, view or game changes; the page-aware
   // fetch effect below will re-run because `page` flips back to 0.
-  useEffect(() => { setPage(0); }, [globalGameId, scope, categoryParam]);
+  useEffect(() => { setPage(0); }, [globalGameId, scope, categoryParam, view]);
 
   // v2.157.0 — a different board means a different set of rows, so an open
   // drill-in only counts while the board it was opened on is still the one on
   // screen. Derived at render (no reset effect): switching board, scope or
   // page simply reads as "nothing expanded".
-  const boardKey = `${globalGameId}|${scope}|${categoryParam ?? ''}|${page}`;
+  const boardKey = `${globalGameId}|${scope}|${categoryParam ?? ''}|${view.slice}|${view.window}|${page}`;
   const expandedKey = expanded && expanded.board === boardKey ? expanded.playerKey : null;
   const setExpandedKey = (playerKey: string | null) =>
     setExpanded(playerKey ? { playerKey, board: boardKey } : null);
 
-  // Fetch leaderboard whenever game, scope, category or page changes.
+  // Fetch leaderboard whenever game, scope, category, view or page changes.
   //
   // The response's `categories` / `category` are stored verbatim. Nothing here
   // writes back to the URL off the response — doing so would make the fetch its
   // own trigger, which is the infinite-loop shape this page has been bitten by
   // before. A bogus `?category=` therefore stays in the URL while the server's
   // fallback board renders; the tab strip reflects what is SHOWN.
-  useEffect(() => {
+  //
+  // B32.1: the viewer's token goes along only for Friends, the one board that
+  // depends on who is asking. `quiet` keeps the rows on screen until the new
+  // answer lands; a slow answer to an older choice is dropped.
+  const friendsToken = view.slice === 'friends' ? playerToken : null;
+  const readRef = useRef(0);
+  const loadBoard = useCallback((atPage: number, quiet = false) => {
     if (!globalGameId) return;
-    setRankingsLoading(true);
-    const offset = page * PAGE_SIZE;
-    const categoryQuery = categoryParam ? `&category=${encodeURIComponent(categoryParam)}` : '';
-    fetch(`/api/global/scoreboard/${globalGameId}?scope=${scope}&limit=${PAGE_SIZE}&offset=${offset}${categoryQuery}`)
-      .then(r => r.ok ? r.json() : { data: [], total: 0 })
+    const read = ++readRef.current;
+    if (!quiet) setRankingsLoading(true);
+    const params = withBoardView(
+      `scope=${encodeURIComponent(scope)}&limit=${PAGE_SIZE}&offset=${atPage * PAGE_SIZE}${
+        categoryParam ? `&category=${encodeURIComponent(categoryParam)}` : ''}`,
+      view,
+    );
+    const url = `/api/global/scoreboard/${globalGameId}?${params}`;
+    (friendsToken ? fetch(url, { headers: { Authorization: `Bearer ${friendsToken}` } }) : fetch(url))
+      .then(r => r.ok ? r.json() : quiet ? null : { data: [], total: 0 })
       .then(payload => {
-        setRankings(payload.data || []);
-        setTotal(typeof payload.total === 'number' ? payload.total : (payload.data || []).length);
+        if (!payload || read !== readRef.current) return;
+        const rows: RankingEntry[] = payload.data || [];
+        const count = typeof payload.total === 'number' ? payload.total : rows.length;
+        // The last row of the last page went away (an unfollow): step back a page.
+        if (rows.length === 0 && count > 0 && atPage > 0) { setPage(0); return; }
+        setRankings(rows);
+        setTotal(count);
         setCategories(Array.isArray(payload.categories) ? payload.categories : []);
         setActiveCategory(payload.category ?? null);
       })
-      .catch(() => { setRankings([]); setTotal(0); setCategories([]); setActiveCategory(null); })
-      .finally(() => setRankingsLoading(false));
-  }, [globalGameId, scope, page, categoryParam]);
+      .catch(() => {
+        if (quiet || read !== readRef.current) return;
+        setRankings([]); setTotal(0); setCategories([]); setActiveCategory(null);
+      })
+      .finally(() => { if (read === readRef.current) setRankingsLoading(false); });
+  }, [globalGameId, scope, categoryParam, view, friendsToken]);
+  useEffect(() => { loadBoard(page); }, [loadBoard, page]);
+
+  // B32.1 — a Follow press changes who is on a Friends board.
+  const followVersion = following.version;
+  const seenFollowVersion = useRef(followVersion);
+  useEffect(() => {
+    if (seenFollowVersion.current === followVersion) return;
+    seenFollowVersion.current = followVersion;
+    if (view.slice === 'friends') loadBoard(page, true);
+  }, [followVersion, view.slice, loadBoard, page]);
 
   /** Switch boards. Same URL-param path an inbound deep link takes. */
   const selectCategory = (category: string) => {
@@ -435,15 +478,11 @@ export default function GlobalGameDetail() {
   // C3 - the engines offered on the per-platform rating rows.
   const ratingEngines = useMemo(() => game ? engineOptionsFor(game.platforms) : [], [game]);
 
-  const handleLogin = () => {
-    const returnPath = fromSlug ? `/games/${globalGameId}?from=${encodeURIComponent(fromSlug)}` : `/games/${globalGameId}`;
-    loginWithDiscord('__global__', returnPath);
-  };
-
-  const handleGoogleLogin = () => {
-    const returnPath = fromSlug ? `/games/${globalGameId}?from=${encodeURIComponent(fromSlug)}` : `/games/${globalGameId}`;
-    loginWithGoogle('__global__', returnPath);
-  };
+  // Back to the board as it was: the room it was opened from, its filters and
+  // (B32.1) its who / when.
+  const loginReturnPath = () => `/games/${globalGameId}${searchParams.toString() ? `?${searchParams}` : ''}`;
+  const handleLogin = () => { loginWithDiscord('__global__', loginReturnPath()); };
+  const handleGoogleLogin = () => { loginWithGoogle('__global__', loginReturnPath()); };
 
   const handleSubmitClick = () => {
     // v2.0.1 — when navigated from a room (?from=<slug>), let SubmissionSheet
@@ -469,7 +508,7 @@ export default function GlobalGameDetail() {
     const headers: HeadersInit = {};
     if (playerToken) headers['Authorization'] = `Bearer ${playerToken}`;
     fetch(
-      `/api/global/scoreboard/${globalGameId}/players/${encodeURIComponent(playerKey)}/scores?scope=${encodeURIComponent(scope)}`,
+      `/api/global/scoreboard/${globalGameId}/players/${encodeURIComponent(playerKey)}/scores?${withBoardView(`scope=${encodeURIComponent(scope)}`, view)}`,
       { headers },
     )
       .then(r => r.ok ? r.json() : { scores: [] })
@@ -537,18 +576,7 @@ export default function GlobalGameDetail() {
     // After a delete or submit, jump back to page 0 so the user lands on the
     // freshest top-of-leaderboard view; the page-driven effect will refetch.
     if (page !== 0) { setPage(0); return; }
-    setRankingsLoading(true);
-    const categoryQuery = categoryParam ? `&category=${encodeURIComponent(categoryParam)}` : '';
-    fetch(`/api/global/scoreboard/${globalGameId}?scope=${scope}&limit=${PAGE_SIZE}&offset=0${categoryQuery}`)
-      .then(r => r.ok ? r.json() : { data: [], total: 0 })
-      .then(payload => {
-        setRankings(payload.data || []);
-        setTotal(typeof payload.total === 'number' ? payload.total : (payload.data || []).length);
-        setCategories(Array.isArray(payload.categories) ? payload.categories : []);
-        setActiveCategory(payload.category ?? null);
-      })
-      .catch(() => {})
-      .finally(() => setRankingsLoading(false));
+    loadBoard(0);
   };
 
   if (loading) {
@@ -765,6 +793,17 @@ export default function GlobalGameDetail() {
             </select>
           </div>
 
+          {/* B32.1 — who and when, above the board's tabs because the tabs
+              themselves are only the boards with a score in view. */}
+          <BoardViewControls
+            look="page"
+            className="mb-3"
+            view={view}
+            onSlice={setSlice}
+            onWindow={setWindow}
+            signIn={wantsSignIn ? { onDiscord: handleLogin, onGoogle: handleGoogleLogin } : null}
+          />
+
           {/* v2.63.0 (ADR 0016) — one board per fidelity category.
 
               Cards for different categories share this page, but their SCORES
@@ -826,6 +865,16 @@ export default function GlobalGameDetail() {
 
           {rankingsLoading ? (
             <LoadingState message="Loading scores..." />
+          ) : rankings.length === 0 && isNarrowed(view) ? (
+            <BoardViewEmpty
+              view={view}
+              where="on this table"
+              followsNoOne={followsNoOne}
+              filtered={scope !== 'global'}
+              onEveryone={() => setSlice('everyone')}
+              onAllTime={() => setWindow('all')}
+              onFollowHere
+            />
           ) : rankings.length === 0 ? (
             <div className="text-center py-10 text-muted border border-border rounded-lg">
               No scores yet. Be the first to submit!
@@ -872,7 +921,11 @@ export default function GlobalGameDetail() {
                             avatarUrl={entry.avatar_url}
                             size={24}
                           />
-                          <span className="min-w-0 break-words">{playerLabel}</span>
+                          {/* B32.1 — Follow sits by the name, and under it where the column is narrow. */}
+                          <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                            <span className="min-w-0 [overflow-wrap:anywhere]">{playerLabel}</span>
+                            <FollowButton userId={entry.discord_user_id} playerKey={entry.player_key} name={playerLabel} quiet />
+                          </span>
                         </div>
                       </td>
                       <td className="px-2 sm:px-3 py-2 text-right font-mono font-semibold text-neon-cyan">
@@ -907,7 +960,7 @@ export default function GlobalGameDetail() {
                             shortTag={entry.origin_room_short_tag || entry.origin_room_slug}
                             size={16}
                             logoUrl={entry.origin_room_logo_url}
-                            href={`?room=${encodeURIComponent(entry.origin_room_slug)}`}
+                            href={`?${withBoardView(`room=${encodeURIComponent(entry.origin_room_slug)}`, view)}`}
                             title={entry.origin_room_name || entry.origin_room_slug}
                           />
                         ) : (
@@ -989,7 +1042,7 @@ export default function GlobalGameDetail() {
                               )}
                               <div>
                                 <p className="text-faint text-[10px] uppercase tracking-wider mb-1">
-                                  All scores · {playerScores.length}
+                                  {HISTORY_LABEL[view.window]} · {playerScores.length}
                                 </p>
                                 <ul className="divide-y divide-border/30">
                                   {playerScores.map(h => (

@@ -6,6 +6,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.313.0] - 2026-12-13 - Friends boards, This year and This month on the Global Scoreboard
+
+### Added
+- **Everyone or Friends, and All time, This year or This month** (B32.1, ADR 0044), on the Global Scoreboard and on every table's global page. Friends is you and the players you follow. The choice is in the address, so a link opens the same board, and a card carries it to its table's page. Months and years run on UTC, and the page says so.
+- A filter narrows the list, it never re-scores it: the cards, counts, top scores, your place and the hottest board all answer for the same scores. Ties share a place on a narrowed board (1st, 1st, 3rd); the all-time board for everyone still numbers line by line, as before.
+- **Follow beside a player** on a table's global page. The player page and the player pop-up use the same button and the same list.
+- A signed-out visitor who picks Friends is offered the log-in and comes back to the same board. An empty board says why it is empty.
+
+### Fixed
+- **Following a player survives their linking Google and Discord.** A follow kept the account id from the day it was pressed, so a player who linked the two later was no longer found.
+- Logging in from the Global Scoreboard or a table's global page returns to the page as it was, filters included.
+- The Friends page never shows a raw id for a player with no name.
+- On a phone, a long player name with no spaces no longer pushes the scores off the edge of a table's global page. The name wraps instead.
+
 ## [2.312.4] - 2026-12-13 - Limited attempts: late scores cost nothing, a void can be taken back, and sharing off means private
 
 ### Added

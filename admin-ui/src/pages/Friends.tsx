@@ -27,7 +27,7 @@ interface Friend {
 }
 
 function friendName(f: Friend): string {
-  return f.display_name || f.iscored_username || f.friend_discord_username || f.friend_user_id;
+  return f.display_name || f.iscored_username || f.friend_discord_username || 'Unnamed player';
 }
 
 /** The avatar, or the name's first letter when there is none or it does not load. */

@@ -11,6 +11,12 @@ import { CARD_CATEGORY_ORDER } from '../utils/scoreProvenance.js';
 import { resolveProfiles, looksLikeUserId, presentableName } from './PlayerProfileResolver.js';
 import type { IdentityCandidates } from './IdentityCandidateService.js';
 import { nameRankSqlCase, nameRankSqlParams } from '../utils/searchRank.js';
+import {
+    boardOwnerExpr,
+    boardSliceSql,
+    competitionRanks,
+    type BoardNarrowing,
+} from '../utils/globalBoardSlice.js';
 
 /**
  * The card category expression, for queries that alias `global_scores` as `gs`.
@@ -335,11 +341,16 @@ export class GlobalLeaderboardService {
      * must appear on the Arcade-Style card with their 700; collapsing first and
      * filtering after would silently drop them from every board but their best
      * one.
+     *
+     * `narrowing` (B32.1) sits in the same place for the same reason: a month's
+     * board ranks each player's best of that month. Its places are competition
+     * ranks; the default read's are positions, and stay so.
      */
     private static async rankedRows(
         globalGameId: string,
         scope: string = 'global',
         category?: string | null,
+        narrowing?: BoardNarrowing,
     ): Promise<CachedGlobalRow[]> {
         const db = await getDatabase();
 
@@ -351,6 +362,7 @@ export class GlobalLeaderboardService {
         const roomParams = isGlobal ? [] : [scope];
         const categoryFilter = category ? `AND ${CARD_CATEGORY_EXPR_BARE} = ?` : '';
         const categoryParams = category ? [category] : [];
+        const slice = boardSliceSql('global_scores', narrowing);
 
         // Pull all non-deleted scores for the game, pick best per player, enrich with avatar + room name.
         // Partition collapses by submitted_by_user_id when set (Discord-linked aliases combine
@@ -417,16 +429,18 @@ export class GlobalLeaderboardService {
                       ${excludeFilter}
                       ${roomFilter}
                       ${categoryFilter}
+                      ${slice.clause}
                 ) gs
             ) best
             LEFT JOIN game_rooms gr ON gr.id = best.origin_game_room_id
             WHERE best.rn = 1
             GROUP BY best.score_id
             ORDER BY best.score DESC, best.submitted_at ASC
-        `, globalGameId, ...roomParams, ...categoryParams);
+        `, globalGameId, ...roomParams, ...categoryParams, ...slice.params);
 
+        const places = narrowing ? competitionRanks(rows) : null;
         return rows.map((e: any, i: number) => ({
-            rank: i + 1,
+            rank: places ? places[i]! : i + 1,
             discord_user_id: e.discord_user_id || '',
             submitted_by_user_id: e.submitted_by_user_id || null,
             iscored_username: e.iscored_username || 'Unknown',
@@ -479,15 +493,19 @@ export class GlobalLeaderboardService {
      * correct — it just isn't worth the extra state.
      *
      * A null category is the zero-score card: no scores, so no board.
+     *
+     * Being uncached is also what lets it take a window or a slice (B32.1):
+     * `global_leaderboard_cache` holds the default read only.
      */
     static async getForCard(
         globalGameId: string,
         category: string | null,
         scope: string = 'global',
+        narrowing?: BoardNarrowing,
     ): Promise<GlobalRankedEntry[]> {
         if (!category) return [];
         return GlobalLeaderboardService.hydrate(
-            await GlobalLeaderboardService.rankedRows(globalGameId, scope, category),
+            await GlobalLeaderboardService.rankedRows(globalGameId, scope, category, narrowing),
         );
     }
 
@@ -507,7 +525,8 @@ export class GlobalLeaderboardService {
      * scope `exclude_from_global` rows never; a room scope shows only scores
      * that originated in that room. It deliberately does NOT narrow by card
      * category: this is a personal list, not a ranking, and each row carries
-     * its own engine/device chips.
+     * its own engine/device chips. It DOES narrow by the board's window and slice
+     * (B32.1): opened from the month's board it lists the month's scores.
      *
      * Uncached — one player on one game is a handful of rows. Returns null when
      * the game does not exist (the route 404s on it).
@@ -517,6 +536,7 @@ export class GlobalLeaderboardService {
         playerKey: string,
         viewerId: string | null = null,
         scope: string = 'global',
+        narrowing?: BoardNarrowing,
     ): Promise<{
         player: {
             player_key: string;
@@ -536,6 +556,7 @@ export class GlobalLeaderboardService {
         const excludeFilter = isGlobal ? 'AND exclude_from_global = 0' : '';
         const roomFilter = isGlobal ? '' : 'AND origin_game_room_id = ?';
         const roomParams = isGlobal ? [] : [scope];
+        const slice = boardSliceSql('global_scores', narrowing);
 
         const rows = await db.all(`
             SELECT
@@ -575,11 +596,12 @@ export class GlobalLeaderboardService {
                   AND orphaned_at IS NULL
                   ${excludeFilter}
                   ${roomFilter}
+                  ${slice.clause}
             ) gs
             LEFT JOIN game_rooms gr ON gr.id = gs.origin_game_room_id
             WHERE ${playerPartitionExpr('gs')} = ?
             ORDER BY gs.submitted_at DESC, gs.score DESC
-        `, globalGameId, ...roomParams, playerKey);
+        `, globalGameId, ...roomParams, ...slice.params, playerKey);
 
         const scores: GlobalPlayerScoreRow[] = rows.map((r: any) => ({
             id: r.id,
@@ -645,17 +667,20 @@ export class GlobalLeaderboardService {
      * row-count promise — the page must not print it as "N players".
      *
      * A game with no scores returns `[]`, which the caller reads as the
-     * zero-score claim state.
+     * zero-score claim state. Under a window or slice (B32.1) only the boards
+     * with a score in it are listed.
      */
     static async getCardCategories(
         globalGameId: string,
         scope: string = 'global',
+        narrowing?: BoardNarrowing,
     ): Promise<Array<{ category: string; score_count: number }>> {
         const db = await getDatabase();
         const isGlobal = scope === 'global';
         const excludeFilter = isGlobal ? 'AND gs.exclude_from_global = 0' : '';
         const roomFilter = isGlobal ? '' : 'AND gs.origin_game_room_id = ?';
         const roomParams = isGlobal ? [] : [scope];
+        const slice = boardSliceSql('gs', narrowing);
 
         const rows = await db.all(`
             SELECT ${CARD_CATEGORY_EXPR} as category, COUNT(*) as score_count
@@ -665,8 +690,9 @@ export class GlobalLeaderboardService {
               AND gs.orphaned_at IS NULL
               ${excludeFilter}
               ${roomFilter}
+              ${slice.clause}
             GROUP BY category
-        `, globalGameId, ...roomParams);
+        `, globalGameId, ...roomParams, ...slice.params);
 
         const rank = (category: string) => {
             const i = CARD_CATEGORY_ORDER.indexOf(category);
@@ -769,6 +795,10 @@ export class GlobalLeaderboardService {
      * Score-level predicates belong in the LEFT JOIN (so zero-score games still
      * appear); game-level predicates belong in WHERE (so non-matching games
      * vanish entirely).
+     *
+     * A window or slice (B32.1) is a score-level predicate AND lists only games
+     * with a score in it, so under one the join is a plain JOIN (`joinKind`).
+     * That also lets SQLite start from the scores instead of the catalogue.
      */
     private static buildCatalogueFilters(options: {
         scope?: string;
@@ -776,7 +806,8 @@ export class GlobalLeaderboardService {
         type?: string;
         platforms?: string[];
         category?: string;
-    }): { joinClause: string; joinParams: any[]; whereClause: string; whereParams: any[] } {
+        narrowing?: BoardNarrowing;
+    }): { joinKind: string; joinClause: string; joinParams: any[]; whereClause: string; whereParams: any[] } {
         const scope = options.scope || 'global';
         const isGlobal = scope === 'global';
 
@@ -787,6 +818,16 @@ export class GlobalLeaderboardService {
         } else {
             joinConditions.push('gs.origin_game_room_id = ?');
             joinParams.push(scope);
+        }
+        if (options.narrowing) {
+            // The rows, ranks and categories skip orphaned scores; a card that
+            // only appears because of one would open on an empty board.
+            joinConditions.push('gs.orphaned_at IS NULL');
+            const slice = boardSliceSql('gs', options.narrowing);
+            if (slice.clause) {
+                joinConditions.push(slice.clause.replace(/^AND /, ''));
+                joinParams.push(...slice.params);
+            }
         }
 
         const whereConditions: string[] = [
@@ -901,6 +942,7 @@ export class GlobalLeaderboardService {
         }
 
         return {
+            joinKind: options.narrowing ? 'JOIN' : 'LEFT JOIN',
             joinClause: joinConditions.join(' AND '),
             joinParams,
             whereClause: whereConditions.join(' AND '),
@@ -934,9 +976,11 @@ export class GlobalLeaderboardService {
         type?: string;
         platforms?: string[];
         category?: string;
+        /** B32.1: the hero is the window's and the slice's own, like the grid under it. */
+        narrowing?: BoardNarrowing;
     } = {}): Promise<HeroGameRow | null> {
         const db = await getDatabase();
-        const { joinClause, joinParams, whereClause, whereParams } =
+        const { joinKind, joinClause, joinParams, whereClause, whereParams } =
             GlobalLeaderboardService.buildCatalogueFilters(options);
 
         const since = new Date(Date.now() - HERO_WINDOW_DAYS * 86_400_000).toISOString();
@@ -963,7 +1007,7 @@ export class GlobalLeaderboardService {
                 COALESCE(gr.rating_count, 0) as rating_count,
                 COALESCE(SUM(CASE WHEN gs.submitted_at >= ? THEN 1 ELSE 0 END), 0) as weekly_score_count
             FROM global_games gg
-            LEFT JOIN global_scores gs ON ${joinClause}
+            ${joinKind} global_scores gs ON ${joinClause}
             LEFT JOIN (
                 SELECT global_game_id, AVG(r) AS avg_rating, COUNT(*) AS rating_count
                   FROM (SELECT global_game_id, discord_user_id, AVG(rating) AS r
@@ -988,7 +1032,7 @@ export class GlobalLeaderboardService {
          */
         const withCategory = async (row: any, isHot: boolean): Promise<HeroGameRow> => {
             const cards = await GlobalLeaderboardService.getDominantCards(
-                [row.global_game_id], options.scope || 'global', options.category,
+                [row.global_game_id], options.scope || 'global', options.category, options.narrowing,
             );
             const category = cards[row.global_game_id]?.category ?? null;
             return {
@@ -1038,6 +1082,7 @@ export class GlobalLeaderboardService {
         gameIds: string[],
         scope: string = 'global',
         category?: string,
+        narrowing?: BoardNarrowing,
     ): Promise<Record<string, { category: string; score_count: number; top_score: number | null }>> {
         if (gameIds.length === 0) return {};
         const db = await getDatabase();
@@ -1047,6 +1092,7 @@ export class GlobalLeaderboardService {
         const roomParams = isGlobal ? [] : [scope];
         const categoryFilter = category ? `AND ${CARD_CATEGORY_EXPR} = ?` : '';
         const categoryParams = category ? [category] : [];
+        const slice = boardSliceSql('gs', narrowing);
         const placeholders = gameIds.map(() => '?').join(',');
 
         const rows = await db.all(`
@@ -1062,9 +1108,10 @@ export class GlobalLeaderboardService {
               ${excludeFilter}
               ${roomFilter}
               ${categoryFilter}
+              ${slice.clause}
             GROUP BY gs.global_game_id, category
             ORDER BY gs.global_game_id ASC, score_count DESC, top_score DESC, category ASC
-        `, ...gameIds, ...roomParams, ...categoryParams);
+        `, ...gameIds, ...roomParams, ...categoryParams, ...slice.params);
 
         const out: Record<string, { category: string; score_count: number; top_score: number | null }> = {};
         for (const row of rows) {
@@ -1150,6 +1197,12 @@ export class GlobalLeaderboardService {
          * (zero-score catalogue games still appear there).
          */
         hasScores?: boolean;
+        /**
+         * B32.1 — a time window and / or a player slice. Every figure on the
+         * card (counts, top score, latest score, popularity) is then that
+         * window's and slice's, and only cards with a score in it are listed.
+         */
+        narrowing?: BoardNarrowing;
     } = {}): Promise<{
         data: Array<{
             global_game_id: string;
@@ -1203,7 +1256,7 @@ export class GlobalLeaderboardService {
         const scope = options.scope || 'global';
         const isGlobal = scope === 'global';
 
-        const { joinClause, joinParams, whereClause, whereParams } =
+        const { joinKind, joinClause, joinParams, whereClause, whereParams } =
             GlobalLeaderboardService.buildCatalogueFilters(options);
 
         // Popularity: recency-weighted score count, 14-day half-life.
@@ -1289,7 +1342,7 @@ export class GlobalLeaderboardService {
             `SELECT COUNT(*) as c FROM (
                 SELECT gg.id, ${categorySelect}
                 FROM global_games gg
-                LEFT JOIN global_scores gs ON ${joinClause}
+                ${joinKind} global_scores gs ON ${joinClause}
                 WHERE ${whereClause}
                 GROUP BY ${groupKey}
                 ${havingClause}
@@ -1318,7 +1371,7 @@ export class GlobalLeaderboardService {
                 COALESCE(gr.rating_count, 0) as rating_count,
                 ${categorySelect}${pinnedAtSelect}
             FROM global_games gg
-            LEFT JOIN global_scores gs ON ${joinClause}
+            ${joinKind} global_scores gs ON ${joinClause}
             LEFT JOIN (
                 SELECT global_game_id, AVG(r) AS avg_rating, COUNT(*) AS rating_count
                   FROM (SELECT global_game_id, discord_user_id, AVG(rating) AS r
@@ -1390,12 +1443,17 @@ export class GlobalLeaderboardService {
      * One call still covers a whole page: it returns EVERY card the viewer
      * scored on across `gameIds`, so the caller looks up by `card_id` and
      * ignores the rest.
+     *
+     * Under a window or slice (B32.1) `rank` is the competition rank the board
+     * shows and `position` is the viewer's line on it (1 = the top line), which
+     * ties make two different numbers. The default read's rank IS the position.
      */
     static async getViewerCardRanks(
         gameIds: string[],
         viewerUserId: string,
         scope: string = 'global',
-    ): Promise<Record<string, { rank: number; score: number }>> {
+        narrowing?: BoardNarrowing,
+    ): Promise<Record<string, { rank: number; score: number; position?: number }>> {
         if (gameIds.length === 0 || !viewerUserId) return {};
         const db = await getDatabase();
         const isGlobal = scope === 'global';
@@ -1403,15 +1461,22 @@ export class GlobalLeaderboardService {
         const roomFilter = isGlobal ? '' : 'AND gs.origin_game_room_id = ?';
         const roomParams = isGlobal ? [] : [scope];
         const placeholders = gameIds.map(() => '?').join(',');
+        const slice = boardSliceSql('gs', narrowing);
+        const placeSelect = narrowing
+            ? `, RANK() OVER (
+                        PARTITION BY best.global_game_id, best.category
+                        ORDER BY best.score DESC
+                    ) AS place`
+            : '';
 
         const rows = await db.all(`
-            SELECT resolved.global_game_id, resolved.category, resolved.rank, resolved.score
+            SELECT resolved.global_game_id, resolved.category, resolved.rank, resolved.score${narrowing ? ', resolved.place' : ''}
             FROM (
                 SELECT
                     best.global_game_id,
                     best.category,
                     best.score,
-                    COALESCE(
+                    ${narrowing ? boardOwnerExpr('best') : `COALESCE(
                         best.submitted_by_user_id,
                         CASE WHEN best.player_id LIKE 'iscored:%' THEN (
                             SELECT um.discord_user_id FROM user_mappings um
@@ -1419,11 +1484,11 @@ export class GlobalLeaderboardService {
                             LIMIT 1
                         ) END,
                         best.player_id
-                    ) AS owner_id,
+                    )`} AS owner_id,
                     ROW_NUMBER() OVER (
                         PARTITION BY best.global_game_id, best.category
                         ORDER BY best.score DESC, best.submitted_at ASC
-                    ) AS rank
+                    ) AS rank${placeSelect}
                 FROM (
                     SELECT
                         gs.global_game_id,
@@ -1443,15 +1508,18 @@ export class GlobalLeaderboardService {
                       AND gs.orphaned_at IS NULL
                       ${excludeFilter}
                       ${roomFilter}
+                      ${slice.clause}
                 ) best
                 WHERE best.player_rn = 1
             ) resolved
             WHERE resolved.owner_id = ?
-        `, ...gameIds, ...roomParams, viewerUserId);
+        `, ...gameIds, ...roomParams, ...slice.params, viewerUserId);
 
-        const out: Record<string, { rank: number; score: number }> = {};
+        const out: Record<string, { rank: number; score: number; position?: number }> = {};
         for (const row of rows) {
-            out[cardId(row.global_game_id, row.category ?? null)] = { rank: row.rank, score: row.score };
+            out[cardId(row.global_game_id, row.category ?? null)] = narrowing
+                ? { rank: row.place, score: row.score, position: row.rank }
+                : { rank: row.rank, score: row.score };
         }
         return out;
     }
@@ -1620,11 +1688,15 @@ export class GlobalLeaderboardService {
      * score still appears on the Arcade-Style card with the FX one. Callers
      * pass game ids and look results up by `card_id`; every category of every
      * requested game comes back in the one query.
+     *
+     * Under a window or slice (B32.1) each entry also carries its competition
+     * `rank`; the default read's rank is the entry's index, as it always was.
      */
     static async getTopScoresForCards(
         gameIds: string[],
         topN: number = 5,
-        scope: string = 'global'
+        scope: string = 'global',
+        narrowing?: BoardNarrowing,
     ): Promise<Record<string, Array<{
         iscored_username: string;
         /**
@@ -1644,6 +1716,8 @@ export class GlobalLeaderboardService {
         origin_room_logo_url: string | null;
         /** Sprint 13 — admin-set label preferred over slug for RoomTag. */
         origin_room_short_tag: string | null;
+        /** Only under a window or slice: the place shown, ties sharing it. */
+        rank?: number;
     }>>> {
         if (gameIds.length === 0) return {};
         const db = await getDatabase();
@@ -1651,6 +1725,10 @@ export class GlobalLeaderboardService {
         const excludeFilter = isGlobal ? 'AND gs.exclude_from_global = 0' : '';
         const roomFilter = isGlobal ? '' : 'AND gs.origin_game_room_id = ?';
         const roomParams = isGlobal ? [] : [scope];
+        const slice = boardSliceSql('gs', narrowing);
+        // A tie goes to whoever got there first, as on the full board. Only the
+        // narrowed read says so here; the default SQL is left as it is.
+        const earliest = (column: string) => (narrowing ? `, ${column} ASC` : '');
 
         const placeholders = gameIds.map(() => '?').join(',');
 
@@ -1676,10 +1754,10 @@ export class GlobalLeaderboardService {
                     gs.submitted_by_user_id,
                     gs.iscored_username,
                     gs.score,
-                    gs.origin_game_room_id,
+                    gs.origin_game_room_id,${narrowing ? ' gs.submitted_at,' : ''}
                     ROW_NUMBER() OVER (
                         PARTITION BY gs.global_game_id, ${CARD_CATEGORY_EXPR}, COALESCE(gs.submitted_by_user_id, 'iscored:' || LOWER(COALESCE(gs.iscored_username, gs.player_id)))
-                        ORDER BY gs.score DESC
+                        ORDER BY gs.score DESC${earliest('gs.submitted_at')}
                     ) as player_rn
                 FROM global_scores gs
                 WHERE gs.global_game_id IN (${placeholders})
@@ -1687,6 +1765,7 @@ export class GlobalLeaderboardService {
                   AND gs.orphaned_at IS NULL
                   ${excludeFilter}
                   ${roomFilter}
+                  ${slice.clause}
             ) ranked
             LEFT JOIN game_rooms gr ON gr.id = ranked.origin_game_room_id
             LEFT JOIN user_mappings um ON (
@@ -1695,8 +1774,8 @@ export class GlobalLeaderboardService {
             )
             LEFT JOIN user_profiles up ON up.discord_user_id = COALESCE(ranked.submitted_by_user_id, um.discord_user_id)
             WHERE ranked.player_rn = 1
-            ORDER BY ranked.global_game_id, ranked.category, ranked.score DESC
-        `, ...gameIds, ...roomParams);
+            ORDER BY ranked.global_game_id, ranked.category, ranked.score DESC${earliest('ranked.submitted_at')}
+        `, ...gameIds, ...roomParams, ...slice.params);
 
         // Group by CARD and take top N per card.
         const result: Record<string, Array<{
@@ -1709,6 +1788,7 @@ export class GlobalLeaderboardService {
             origin_room_slug: string | null;
             origin_room_logo_url: string | null;
             origin_room_short_tag: string | null;
+            rank?: number;
         }>> = {};
         for (const row of rows) {
             const key = cardId(row.global_game_id, row.category ?? null);
@@ -1726,6 +1806,12 @@ export class GlobalLeaderboardService {
                     origin_room_logo_url: row.origin_room_logo_url || null,
                     origin_room_short_tag: row.origin_room_short_tag || null,
                 });
+            }
+        }
+        if (narrowing) {
+            for (const entries of Object.values(result)) {
+                const places = competitionRanks(entries);
+                entries.forEach((entry, i) => { entry.rank = places[i]!; });
             }
         }
         return result;

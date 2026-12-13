@@ -7,8 +7,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { Flame, Users, Trophy, Target, Medal, UserPlus, UserCheck, GitCompare } from 'lucide-react';
+import { Flame, Users, Trophy, Target, Medal, UserPlus, GitCompare } from 'lucide-react';
 import { PlayerAvatar, playerName } from '../components/ScoreboardComponents';
+import FollowButton from '../components/FollowButton';
 import { Dialog } from '../components/parts/Dialog';
 import Button, { ButtonLink } from '../components/parts/Button';
 import { SkeletonTiles } from '../components/parts/Skeleton';
@@ -120,9 +121,7 @@ function PlayerQuickViewModal({ slug, entry, fromTab, onClose }: OpenArgs & { on
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
-  const { discordUser, playerToken } = useViewerAuth();
-  const [friendIds, setFriendIds] = useState<Set<string>>(new Set());
-  const [followPending, setFollowPending] = useState(false);
+  const { discordUser } = useViewerAuth();
 
   // Fetch player stats. Same pattern as PlayerDetail.tsx — find the room by
   // slug first, then hit the enhanced player-stats endpoint.
@@ -154,54 +153,6 @@ function PlayerQuickViewModal({ slug, entry, fromTab, onClose }: OpenArgs & { on
     return () => { cancelled = true; };
   }, [slug, entry.iscored_username]);
 
-  // Follow list — fetched once per viewer session (dep on the token string,
-  // never a headers object; see v2.18.1 lesson).
-  useEffect(() => {
-    if (!discordUser?.discordId || !playerToken) { setFriendIds(new Set()); return; }
-    let cancelled = false;
-    fetch('/api/me/friends', { headers: { Authorization: `Bearer ${playerToken}` } })
-      .then(r => r.ok ? r.json() : [])
-      .then((list: Array<{ friend_user_id: string }>) => {
-        if (!cancelled) setFriendIds(new Set(list.map(f => f.friend_user_id)));
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [discordUser?.discordId, playerToken]);
-
-  const toggleFollow = async () => {
-    if (!playerToken || !stats?.discordUserId || followPending) return;
-    const targetId = stats.discordUserId;
-    const wasFollowing = friendIds.has(targetId);
-    setFollowPending(true);
-    setFriendIds(prev => {
-      const next = new Set(prev);
-      if (wasFollowing) next.delete(targetId); else next.add(targetId);
-      return next;
-    });
-    try {
-      const res = wasFollowing
-        ? await fetch(`/api/me/friends/${targetId}`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${playerToken}` },
-          })
-        : await fetch('/api/me/friends', {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${playerToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ friendUserId: targetId }),
-          });
-      if (!res.ok) throw new Error('follow-toggle-failed');
-    } catch {
-      // Revert the optimistic toggle.
-      setFriendIds(prev => {
-        const next = new Set(prev);
-        if (wasFollowing) next.add(targetId); else next.delete(targetId);
-        return next;
-      });
-    } finally {
-      setFollowPending(false);
-    }
-  };
-
   const display = playerName(entry);
   // Thread ?from + ?tab into the full-page link so PlayerDetail's back link
   // returns to the originating leaderboard view.
@@ -209,12 +160,10 @@ function PlayerQuickViewModal({ slug, entry, fromTab, onClose }: OpenArgs & { on
   const allPlayersHref = `/${slug}/players${fromTab === 'all-games' ? '?tab=all-games' : ''}`;
 
   // WP2 — S14 social loops: Follow + Compare.
-  const canFollow = !!discordUser?.discordId && !!stats?.discordUserId && discordUser.discordId !== stats.discordUserId;
   // (a) Unlinked-player affordance — mirrors PlayerDetail.tsx: a logged-in
   // viewer looking at a player who has no Discord identity previously saw no
   // Follow button at all. Show a disabled one with an explanatory tooltip.
   const showDisabledFollow = !!discordUser?.discordId && !!stats && !stats.discordUserId;
-  const isFollowing = !!stats?.discordUserId && friendIds.has(stats.discordUserId);
   const compareIdentifier = entry.iscored_username;
   // Pre-fill side B with the viewer's Discord SNOWFLAKE — the compare
   // resolver accepts a snowflake or an iscored_username, NOT the raw
@@ -344,18 +293,8 @@ function PlayerQuickViewModal({ slug, entry, fromTab, onClose }: OpenArgs & { on
 
       {/* WP2 — S14 social loops: Follow + Compare */}
       <div className="flex items-center gap-2 mt-4">
-        {canFollow && (
-          <Button
-            variant={isFollowing ? 'secondary' : 'primary'}
-            onClick={toggleFollow}
-            disabled={followPending}
-            className="flex-1"
-          >
-            {isFollowing ? <UserCheck size={14} aria-hidden="true" /> : <UserPlus size={14} aria-hidden="true" />}
-            {isFollowing ? 'Following' : 'Follow'}
-          </Button>
-        )}
-        {!canFollow && showDisabledFollow && (
+        <FollowButton userId={stats?.discordUserId} name={display} size="md" className="flex-1" />
+        {showDisabledFollow && (
           <Button
             variant="secondary"
             disabled
