@@ -101,7 +101,7 @@ export default function WitnessInstall() {
         <hr className="aw-divider" />
         <Heading>Music on the tile</Heading>
         <p className="aw-body">
-          From version 1.5.0 the tile plays music while it is open, and never during a game. Arcaid's tracks download by themselves the first time the tile is open with music on. The MUSIC entry on the tile's menu turns music on or off and switches tracks. To add your own, copy MP3 files (up to 16 MB each, up to 16 files) into the music folder inside the arcaid-witness folder on the stick, with the stick in a computer or with Table Manager's file browser. The arcaid folder inside music belongs to Arcaid, and files put there are removed.
+          From version 1.5.0 the tile plays music while it is open, and never during a game. The first time the tile is open with music on, Arcaid's tracks download into the music folder inside the arcaid-witness folder on the stick. They are yours from then on: delete any you do not want and they will not come back. To add your own, copy MP3 files into the same folder, with the stick in a computer or with Table Manager's file browser. The tile plays up to 16 files of up to 16 MB each. The MUSIC entry on the tile's menu turns music on or off, switches tracks, and sets REPEAT to ONE (the track loops) or ALL (every track in the folder plays in turn).
         </p>
         <hr className="aw-divider" />
         <Heading>Which tables post scores</Heading>

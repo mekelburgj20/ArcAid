@@ -141,7 +141,7 @@ export default function SuperAdminWitnessReleases() {
   };
 
   const removeMusic = async (t: MusicTrack) => {
-    if (!window.confirm(`Remove the track ${t.name}? It is removed from the server.`)) return;
+    if (!window.confirm(`Remove the track ${t.name}? It is removed from the server. Cabinets that already have it keep it.`)) return;
     setMusicError(null);
     try {
       await api.delete(`/admin/witness/music/${encodeURIComponent(t.id)}`);
@@ -414,7 +414,7 @@ export default function SuperAdminWitnessReleases() {
       <h2 className="text-sm font-medium text-primary mt-8 mb-2">Tile music</h2>
       <div className="max-w-2xl" data-testid="tile-music">
         <p className="text-xs text-faint mb-3">
-          These tracks play on the Arcaid Witness tile of every cabinet on 1.5.0 or later. A cabinet downloads them while its tile is open. Players can add their own MP3 files to the music folder on their stick.
+          Every cabinet on 1.5.0 or later is given these tracks: it downloads each one once, into the music folder on its stick, while its tile is open. A player can delete a track there and it does not come back. Removing a track here stops new cabinets getting it; cabinets that have it keep it. To send a changed track, give it a new name: a name a cabinet was given before is not sent to it again.
         </p>
         <p className="text-sm text-muted mb-2">
           {music ? `${music.tracks.length} of ${music.maxTracks} tracks` : 'Loading tracks'}

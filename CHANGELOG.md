@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.312.3] - 2026-12-13 - Tile music: the guide and Super Admin say what cabinet 1.5.0 now does
+
+### Changed
+- **The install guide's "Music on the tile" section and the Super Admin Tile music card describe the released behaviour** (W144.1, cabinet 1.5.0 build 3). Arcaid's tracks are downloaded once into the player's own `music` folder and are theirs from then on: one they delete does not come back, because the cabinet records what it was given (`data/music-arcaid.txt`, by id and by name). The tile never removes or replaces a file there, so removing a track in Super Admin only stops new cabinets getting it, and a changed track needs a new name. The guide also names the new REPEAT setting (ONE loops the track, ALL plays every track in the folder in turn). Text only: the two device routes and the upload are unchanged.
+
 ## [2.312.2] - 2026-12-13 - A score's chips open on a phone, and no player is shown as a raw id
 
 ### Fixed
