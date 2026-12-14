@@ -113,7 +113,7 @@ describe('Add Game', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Activate in a tournament' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Weekly' }));
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/rooms/r1/tournaments/t1/activate-game', { gameName: 'Galaga', globalGameId: 'gal' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Pin to the scoreboard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pin without a tournament' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pin' }));
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/rooms/r1/games/pin', { gameName: 'Galaga', globalGameId: 'gal', createOnIScored: true }));
   });

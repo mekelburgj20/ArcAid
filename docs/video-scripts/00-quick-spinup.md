@@ -128,7 +128,7 @@ Format: beat sheet, not teleprompter. Key lines are quoted; everything else is d
 For each item — one line on what it does, one line on when you'd open it:
 
 - **Tournaments.** "Schedules, platform rules, rotation knobs. Open this when you want to change *what's running or when*."
-- **Game Library.** "The catalogue of every game this room knows about — variant tags, per-game style overlays, pin-to-scoreboard. Open this to activate new games or check whether something exists."
+- **Game Library.** "The catalogue of every game this room knows about — variant tags, per-game style overlays. Open this to activate new games or check whether something exists."
 - **Game States.** "The rescue page. Stuck picks, phantom rows, Force Maintenance. Open it when something feels wedged."
 - **Leaderboard.** "Where you fix bad scores — wipe a single row, wipe a player off a game entirely. The single most-used page for player-facing problems."
 - **Rankings.** "Cross-tournament standings. Mostly read-only — open it when a player asks where they stack overall."

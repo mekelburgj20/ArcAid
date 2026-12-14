@@ -478,6 +478,7 @@ export class ScoreReportService {
             { table: 'score_history', roomColumn: 'game_room_id' },
         ];
 
+        const touchedCards = new Set<string>();
         for (const { table, roomColumn } of scoreTables) {
             const roomClause = gameRoomId ? `AND ${roomColumn} = ?` : '';
             const params: unknown[] = gameRoomId ? [...identityCandidates, gameRoomId] : [...identityCandidates];
@@ -488,12 +489,9 @@ export class ScoreReportService {
                    ${roomClause}`,
                 ...params,
             );
-            if (rows.length === 0) continue;
-
-            const touchedGames = new Map<string, string>(); // gameId -> roomId
             for (const row of rows) {
                 const rowId = row.id as string | number;
-                let cardId = row.game_id as string | null;
+                const cardId = await this.cardOf(table, row as { id: string | number; game_id?: string | null });
                 if (action === 'hide') {
                     await db.run(`UPDATE ${table} SET orphaned_at = datetime('now') WHERE id = ?`, rowId);
                     await db.run(
@@ -512,13 +510,10 @@ export class ScoreReportService {
                             row as unknown as Parameters<typeof ScoreHistoryService.recordAutoSuppressionForRow>[0],
                             banId,
                         );
-                        // A web score names no game (B47). An auto-posted one never
-                        // came from iScored, so its card needs no tombstone.
-                        if (!cardId && !isAutoScoreSource(row.source as string)) {
-                            cardId = await ScoreHistoryService.ownGameId({ id: row.id as number, game_id: null });
-                        }
                     }
-                    if (table === 'score_history' && cardId) {
+                    // An auto-posted score never came from iScored: the tombstone
+                    // above is its only one (ADR 0024).
+                    if (table === 'score_history' && cardId && !isAutoScoreSource(row.source as string)) {
                         // Tombstone so the iScored sync poller doesn't
                         // re-import this score on its next tick — same
                         // pattern as ScoreHistoryService.deleteEvent /
@@ -543,23 +538,10 @@ export class ScoreReportService {
                         banId, table, String(rowId),
                     );
                 }
-                if (cardId) {
-                    const roomForRow = gameRoomId ?? (row[roomColumn] as string | null);
-                    if (roomForRow) touchedGames.set(cardId, roomForRow);
-                }
-            }
-
-            // Cache invalidation + broadcast — mirrors the admin "wipe
-            // player" precedent (DELETE rooms/:roomId/admin/games/:gameId/submissions/:submissionId).
-            if (touchedGames.size > 0) {
-                const { LeaderboardService } = await import('./LeaderboardService.js');
-                const { emitLeaderboardUpdated } = await import('../api/websocket.js');
-                for (const [gameId, roomId] of touchedGames) {
-                    await LeaderboardService.invalidate(gameId);
-                    emitLeaderboardUpdated(roomId, { gameId });
-                }
+                if (cardId) touchedCards.add(cardId);
             }
         }
+        await this.refreshCards(touchedCards);
 
         // game_comments — room-scoped content, swept by both ban tiers.
         await this.cascadeCommentTable(
@@ -575,6 +557,28 @@ export class ScoreReportService {
                 '', [...identityCandidates],
                 action,
             );
+        }
+    }
+
+    /** The card a score row is on; a web `score_history` row names none (B47). */
+    private static async cardOf(table: string, row: { id: string | number; game_id?: string | null }): Promise<string | null> {
+        if (row.game_id || table !== 'score_history') return row.game_id ?? null;
+        const { ScoreHistoryService } = await import('./ScoreHistoryService.js');
+        return ScoreHistoryService.ownGameId({ id: row.id as number, game_id: null });
+    }
+
+    /** Rebuild and announce these boards, once every table is done: `score_history` is what they read. */
+    private static async refreshCards(cards: Set<string>): Promise<void> {
+        if (cards.size === 0) return;
+        const db = await getDatabase();
+        const { LeaderboardService } = await import('./LeaderboardService.js');
+        const { emitLeaderboardUpdated } = await import('../api/websocket.js');
+        for (const gameId of cards) {
+            await LeaderboardService.invalidate(gameId);
+            const game = await db.get<{ room: string | null }>(
+                `SELECT COALESCE(g.game_room_id, t.game_room_id) AS room FROM games g
+                 LEFT JOIN tournaments t ON t.id = g.tournament_id WHERE g.id = ?`, gameId);
+            if (game?.room) emitLeaderboardUpdated(game.room, { gameId });
         }
     }
 
@@ -627,6 +631,7 @@ export class ScoreReportService {
             banId,
         );
         let restored = 0;
+        const touchedCards = new Set<string>();
         for (const row of rows) {
             const column = this.HIDEABLE_TABLES[row.table_name];
             if (!column) continue; // defensive — should never happen, allowlist is closed
@@ -634,7 +639,13 @@ export class ScoreReportService {
                 `UPDATE ${row.table_name} SET ${column} = NULL WHERE id = ?`,
                 row.row_id,
             );
-            if ((result.changes ?? 0) > 0) restored++;
+            if ((result.changes ?? 0) === 0) continue;
+            restored++;
+            if (row.table_name !== 'submissions' && row.table_name !== 'score_history') continue;
+            const score = await db.get<{ id: string | number; game_id: string | null }>(
+                `SELECT id, game_id FROM ${row.table_name} WHERE id = ?`, row.row_id);
+            const cardId = score && await this.cardOf(row.table_name, score);
+            if (cardId) touchedCards.add(cardId);
         }
         // The tracking rows have served their purpose (row is restored) —
         // remove them so a hypothetical future ban on the same identity
@@ -642,6 +653,7 @@ export class ScoreReportService {
         // action rows for this ban are untouched — they stay forever as the
         // non-restorable audit trail.
         await db.run(`DELETE FROM ban_content_actions WHERE ban_id = ? AND action = 'hide'`, banId);
+        await this.refreshCards(touchedCards);
         return restored;
     }
 

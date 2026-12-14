@@ -269,11 +269,11 @@ describe('S23.4 — score import commit', () => {
         expect(JSON.parse(audit.details).imported).toBe(1);
     });
 
-    it('keeps submissions in step when the game is live in the room', async () => {
+    it('leaves the live card of the same table alone (B49)', async () => {
         const app = await createTestApp();
         const roomId = await createTestRoom('s23-imp-subs');
         const tId = await createTestTournament(roomId);
-        const gameId = await createTestGame(tId, { name: 'Cirqus Voltaire' });
+        await createTestGame(tId, { name: 'Cirqus Voltaire' });
         await seedCatalogueGame('Cirqus Voltaire');
 
         await request(app)
@@ -282,10 +282,8 @@ describe('S23.4 — score import commit', () => {
             .send({ rows: [{ game_name: 'Cirqus Voltaire', player_name: 'Alice', score: '4242', engine: 'vpx', device: 'pc' }] });
 
         const db = await getDatabase();
-        const sub = await db.get('SELECT * FROM submissions WHERE id = ?', `${gameId}-alice`);
-        expect(sub).toBeTruthy();
-        expect(sub.score).toBe(4242);
-        expect(sub.engine).toBe('vpx');
+        expect(await db.all('SELECT id FROM submissions')).toEqual([]);
+        expect(await db.all('SELECT game_id, score FROM score_history')).toEqual([{ game_id: null, score: 4242 }]);
     });
 });
 

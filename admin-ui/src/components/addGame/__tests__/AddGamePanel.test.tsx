@@ -134,7 +134,7 @@ describe('a pick', () => {
     expect(screen.queryByText(/has no pictures/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Activate in a tournament' }));
     expect(props.onActivate).toHaveBeenCalledWith(game);
-    fireEvent.click(screen.getByRole('button', { name: 'Pin to the scoreboard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pin without a tournament' }));
     expect(props.onPin).toHaveBeenCalledWith(game);
     fireEvent.click(screen.getByRole('button', { name: 'Add another game' }));
     expect(screen.getByLabelText('Game title')).toHaveValue('');
