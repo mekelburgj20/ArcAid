@@ -78,7 +78,7 @@ import {
 } from '../../utils/platformRules.js';
 import { deleteScorePhotoFiles } from '../../utils/scorePhotoCleanup.js';
 import {
-    checkPickQueueEligibility, pollPickedRefusal, findActiveTwin, getPlayerQueue, queueGameOnBehalf,
+    checkPickQueueEligibility, pollPickedRefusal, pollPickedStatusLine, findActiveTwin, getPlayerQueue, queueGameOnBehalf,
     PICK_QUEUE_MAX, compactQueue, cooldownDaysFromLastPlayed, cooldownDaysRemaining,
     notifyQueuedOnBehalf, queueOrderSql,
 } from '../../services/PickQueueService.js';
@@ -1141,7 +1141,7 @@ router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
         // Room default timezone: a cadence without its own zone falls back to
         // the room's ROOM_TIMEZONE before BOT_TIMEZONE (one lookup per request).
         const pickStatusRoomTz = await roomTimezone(roomId);
-        const tournaments = tournamentRows.map((t: any) => ({
+        const tournaments = await Promise.all(tournamentRows.map(async (t: any) => ({
             id: t.id,
             name: t.name,
             type: t.type,
@@ -1149,8 +1149,10 @@ router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
             max_active_games: t.max_active_games,
             platform_rules: t.platform_rules,
             poll_picks: !!t.poll_picks,
+            // A30: the same sentence Discord /view-queue shows (one source).
+            poll_status_line: t.poll_picks ? await pollPickedStatusLine(t.id) : null,
             nextRotationAt: nextRotationIso(t.cadence, undefined, pickStatusRoomTz),
-        }));
+        })));
 
         // Pick-award gate state (plan §5) — room-scoped, controls UI enablement.
         // v2.56.0: resolves as "any tournament in this room has winner-picks on".

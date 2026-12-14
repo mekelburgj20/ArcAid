@@ -63,6 +63,7 @@ const POLL_TOURNAMENT = { id: 't-3', name: 'Poll Night', type: 'PN', mode: 'pinb
 const statusTournaments = (list: Array<{ id: string; name: string; poll_picks?: number }>) => list.map(t => ({
   id: t.id, name: t.name, type: 'X', mode: 'pinball', max_active_games: 1, platform_rules: '{}',
   nextRotationAt: t.id === 't-1' ? '2026-09-01T22:00:00.000Z' : null, poll_picks: !!t.poll_picks,
+  poll_status_line: t.poll_picks ? `${t.name} is picked by poll. Next up: Medieval Madness, from the week 5 poll.` : null,
 }));
 
 const QUEUED = [
@@ -241,6 +242,7 @@ describe('Picks — the tournament rail', () => {
     expect(await screen.findAllByText('Twilight Zone')).not.toHaveLength(0);
     expect(headerName()).toHaveTextContent('Poll Night');
     expect(screen.getByTestId('poll-picked-notice')).toHaveTextContent('Vote in the Lobby');
+    expect(screen.getByTestId('poll-status-line')).toHaveTextContent('Poll Night is picked by poll. Next up: Medieval Madness, from the week 5 poll.');
     expect(screen.queryByTestId('picks-pick-button')).not.toBeInTheDocument();
     expect(screen.queryByTestId('picks-if-i-win')).not.toBeInTheDocument();
     expect(screen.getByTestId('picks-rail-t-3')).toHaveTextContent('Picked by poll');

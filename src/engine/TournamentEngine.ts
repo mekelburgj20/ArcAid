@@ -29,6 +29,7 @@ import { accountSettingsUrl, tournamentRunUrl } from '../utils/publicLinks.js';
 import { resolvePick, MAX_PLACES } from './pickResolution.js';
 import { tournamentUrlSlug } from '../utils/tournamentSlug.js';
 import { QUEUE_ORDER_SQL } from '../utils/queueOrder.js';
+import { gameRunWindowSql } from '../utils/gameRunWindow.js';
 import { resolveTournamentTimezone, serverTimezone } from '../utils/roomTimezone.js';
 import { applyLibraryDefaults } from '../utils/gameLibraryDefaults.js';
 import { rememberCatalogueEntry, type PickedCatalogueGame } from '../services/CatalogueEntryResolver.js';
@@ -3051,44 +3052,76 @@ export class TournamentEngine {
             await db.run('UPDATE games SET status = ? WHERE id = ?', 'ARCHIVED', game.id);
             archivedNames.push(game.name);
 
-            // Clean up score photos for this game
+            // Clean up score photos for THIS game only (A9). The scope is the
+            // archived game, never (name, room): the same table can be ACTIVE in a
+            // sibling tournament of the room and its photos are not ours to purge.
+            //   score_history   - game_id = this game, or (no game_id, same
+            //                     tournament, inside this run's window).
+            //   community_scores - same tournament + run window, plus the second
+            //                     row of a score purged here: a web submit writes
+            //                     both tables with one photo, and this one never
+            //                     carries the tournament. Any other row with no
+            //                     tournament id is free play and is KEPT.
+            // A row with neither id (older rows) is kept: a photo that might belong
+            // elsewhere outlives a table. A file is unlinked only when no row of any
+            // score table still points at it.
             if (roomId) {
                 try {
-                    const photoRows = await db.all(`
-                        SELECT photo_url FROM score_history
-                        WHERE LOWER(game_name) = LOWER(?) AND game_room_id = ?
-                          AND photo_url LIKE '/api/score-photos/%'
-                        UNION
-                        SELECT photo_url FROM community_scores
-                        WHERE LOWER(game_name) = LOWER(?) AND game_room_id = ?
-                          AND photo_url LIKE '/api/score-photos/%'
-                    `, game.name, roomId, game.name, roomId);
+                    const scoped = await db.all(`
+                        SELECT 'score_history' AS tbl, sh.id AS id, sh.photo_url AS photo_url
+                        FROM score_history sh JOIN games g ON g.id = ?
+                        WHERE sh.game_room_id = ? AND LOWER(sh.game_name) = LOWER(g.name)
+                          AND sh.photo_url LIKE '/api/score-photos/%'
+                          AND (sh.game_id = g.id
+                               OR (sh.game_id IS NULL AND g.tournament_id IS NOT NULL
+                                   AND sh.submitted_during_tournament_id = g.tournament_id
+                                   AND ${gameRunWindowSql('sh', 'g')}))
+                        UNION ALL
+                        SELECT 'community_scores' AS tbl, sh.id AS id, sh.photo_url AS photo_url
+                        FROM community_scores sh JOIN games g ON g.id = ?
+                        WHERE sh.game_room_id = ? AND LOWER(sh.game_name) = LOWER(g.name)
+                          AND sh.photo_url LIKE '/api/score-photos/%'
+                          AND g.tournament_id IS NOT NULL
+                          AND sh.submitted_during_tournament_id = g.tournament_id
+                          AND ${gameRunWindowSql('sh', 'g')}
+                    `, game.id, roomId, game.id, roomId);
 
-                    for (const row of photoRows) {
-                        const relativePath = (row.photo_url as string).replace('/api/score-photos/', '');
-                        const filePath = path.join(process.cwd(), 'data', 'score-photos', relativePath);
-                        try { fs.unlinkSync(filePath); } catch {}
+                    const historyUrls = [...new Set(scoped.filter((r) => r.tbl === 'score_history').map((r) => r.photo_url as string))];
+                    for (let i = 0; i < historyUrls.length; i += 400) {
+                        const chunk = historyUrls.slice(i, i + 400);
+                        scoped.push(...await db.all(
+                            `SELECT 'community_scores' AS tbl, id, photo_url FROM community_scores
+                              WHERE game_room_id = ? AND submitted_during_tournament_id IS NULL
+                                AND photo_url IN (${chunk.map(() => '?').join(',')})`, roomId, ...chunk));
                     }
 
-                    // Null out photo_url in DB to prevent broken image links
-                    await db.run(`
-                        UPDATE score_history SET photo_url = NULL
-                        WHERE LOWER(game_name) = LOWER(?) AND game_room_id = ?
-                          AND photo_url LIKE '/api/score-photos/%'
-                    `, game.name, roomId);
-                    await db.run(`
-                        UPDATE community_scores SET photo_url = NULL
-                        WHERE LOWER(game_name) = LOWER(?) AND game_room_id = ?
-                          AND photo_url LIKE '/api/score-photos/%'
-                    `, game.name, roomId);
+                    // Null the in-scope rows by id (no broken image links).
+                    for (const tbl of ['score_history', 'community_scores']) {
+                        const ids = scoped.filter((r) => r.tbl === tbl).map((r) => r.id as number);
+                        for (let i = 0; i < ids.length; i += 400) {
+                            const chunk = ids.slice(i, i + 400);
+                            await db.run(`UPDATE ${tbl} SET photo_url = NULL WHERE id IN (${chunk.map(() => '?').join(',')})`, ...chunk);
+                        }
+                    }
 
-                    // The same file is referenced verbatim by the `submissions`
-                    // best-per-player row and by any Global Scoreboard fan-out
-                    // (GlobalScoreService copies the room's photo_url; the file is
-                    // never duplicated). Pre-v2.155.6 those two references were
-                    // left dangling after the unlink — 113 `submissions` rows on
-                    // prod pointed at photos that no longer existed.
-                    const unlinkedUrls = photoRows.map((row) => row.photo_url as string);
+                    // Only a file nothing else points at goes. The same file is
+                    // referenced verbatim by the `submissions` best-per-player row
+                    // and by any Global Scoreboard fan-out (the file is never
+                    // duplicated), so those references go with it; a file another
+                    // row (a sibling tournament's score) still holds stays, with
+                    // every reference to it.
+                    const urls = [...new Set(scoped.map((r) => r.photo_url as string))];
+                    const unlinkedUrls: string[] = [];
+                    for (const url of urls) {
+                        const held = await db.get(
+                            `SELECT 1 AS x FROM score_history WHERE photo_url = ?
+                             UNION ALL SELECT 1 FROM community_scores WHERE photo_url = ? LIMIT 1`, url, url);
+                        if (held) continue;
+                        const relativePath = url.replace('/api/score-photos/', '');
+                        const filePath = path.join(process.cwd(), 'data', 'score-photos', relativePath);
+                        try { fs.unlinkSync(filePath); } catch {}
+                        unlinkedUrls.push(url);
+                    }
                     for (let i = 0; i < unlinkedUrls.length; i += 400) {
                         const chunk = unlinkedUrls.slice(i, i + 400);
                         const marks = chunk.map(() => '?').join(',');
@@ -3096,8 +3129,8 @@ export class TournamentEngine {
                         await db.run(`UPDATE global_scores SET photo_url = NULL WHERE photo_url IN (${marks})`, ...chunk);
                     }
 
-                    if (photoRows.length > 0) {
-                        logInfo(`   -> Cleaned up ${photoRows.length} score photo(s) for ${game.name}`);
+                    if (unlinkedUrls.length > 0) {
+                        logInfo(`   -> Cleaned up ${unlinkedUrls.length} score photo(s) for ${game.name}`);
                     }
                 } catch (err) {
                     logWarn(`   -> Failed to clean up score photos for ${game.name}:`, err);

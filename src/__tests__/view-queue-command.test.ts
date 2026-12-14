@@ -214,3 +214,59 @@ describe('/view-queue', () => {
         expect(text).not.toContain('Foreign Table');
     });
 });
+
+describe('/view-queue in a Pick-by-poll tournament (A30)', () => {
+    beforeEach(async () => {
+        await setupTestDb();
+        delete process.env.DISCORD_GUILD_ID;
+        delete process.env.PUBLIC_URL;
+    });
+
+    async function pollTournament(slug: string, guild: string) {
+        const seeded = await seedRoom(slug, guild, 'Weekly Grind', 'WG');
+        const db = await getDatabase();
+        await db.run('UPDATE tournaments SET poll_picks = 1 WHERE id = ?', seeded.tournamentId);
+        return seeded;
+    }
+
+    it('names the poll winner that is queued, with its week', async () => {
+        const { tournamentId } = await pollTournament('vq-poll-won', '1200000000000000010');
+        const gameId = await queueRow(tournamentId, 'Medieval Madness', null, 1);
+        const db = await getDatabase();
+        await db.run(
+            `INSERT INTO season_polls (id, tournament_id, slot_no, status, result_game_name, result_queued_game_id)
+             VALUES ('p5', ?, 5, 'resolved', 'Medieval Madness', ?)`, tournamentId, gameId);
+        const { interaction, replies } = makeInteraction('1200000000000000010');
+        await viewqueue.execute(interaction);
+        const text = replyText(replies);
+        expect(text).toContain('Weekly Grind is picked by poll. Next up: Medieval Madness, from the week 5 poll.');
+        expect(text).not.toContain('Your queue is empty');
+    });
+
+    it('says nothing is queued yet when no poll has queued a table', async () => {
+        await pollTournament('vq-poll-none', '1200000000000000011');
+        const { interaction, replies } = makeInteraction('1200000000000000011');
+        await viewqueue.execute(interaction);
+        const text = replyText(replies);
+        expect(text).toContain('Weekly Grind is picked by poll. Nothing is queued yet; the next poll has not opened.');
+        expect(text).not.toContain('Your queue is empty');
+    });
+
+    it('says the poll is open when one is open', async () => {
+        const { tournamentId } = await pollTournament('vq-poll-open', '1200000000000000012');
+        const db = await getDatabase();
+        await db.run(`INSERT INTO season_polls (id, tournament_id, slot_no, status) VALUES ('p6', ?, 6, 'open')`, tournamentId);
+        const { interaction, replies } = makeInteraction('1200000000000000012');
+        await viewqueue.execute(interaction);
+        expect(replyText(replies)).toContain('the week 6 poll is open now, so vote in the Lobby');
+    });
+
+    it('leaves an ordinary tournament unchanged', async () => {
+        await seedRoom('vq-ordinary', '1200000000000000013', 'Daily Grind');
+        const { interaction, replies } = makeInteraction('1200000000000000013');
+        await viewqueue.execute(interaction);
+        const text = replyText(replies);
+        expect(text).toContain('Your queue is empty.');
+        expect(text).not.toContain('picked by poll');
+    });
+});
