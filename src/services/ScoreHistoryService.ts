@@ -41,6 +41,8 @@ export interface DeletableScoreRow {
      */
     created_at?: string | null;
     discord_user_id?: string | null;
+    /** The catalogue game it was played on. Given, it picks which Global copy is this score's. */
+    global_game_id?: string | null;
 }
 
 export class ScoreHistoryService {
@@ -396,7 +398,14 @@ export class ScoreHistoryService {
         });
     }
 
-    static async deleteEvent(row: DeletableScoreRow, actorId: string): Promise<void> {
+    /**
+     * `opts` (B22) is for `TableScoreRemovalService`, which deletes many rows as
+     * one action: `bulk` leaves the activity row and the board broadcast to it,
+     * `keepGlobalCopy` leaves a Global copy that is also a kept score's.
+     */
+    static async deleteEvent(
+        row: DeletableScoreRow, actorId: string, opts: { bulk?: boolean; keepGlobalCopy?: boolean } = {},
+    ): Promise<void> {
         const db = await getDatabase();
         const autoPosted = isAutoScoreSource(row.source);
         // v2.156.0 (ADR 0024) — an auto-posted play is tombstoned BEFORE the
@@ -408,7 +417,7 @@ export class ScoreHistoryService {
         await db.run('DELETE FROM score_history WHERE id = ?', row.id);
 
         // G14 (ADR 0037) - the delete is an activity row, whoever did it.
-        void ActivityLogService.record({
+        if (!opts.bulk) void ActivityLogService.record({
             roomId: row.game_room_id,
             category: 'score',
             eventType: 'score_deleted',
@@ -442,7 +451,7 @@ export class ScoreHistoryService {
         // v2.108.0 (B2) — global fan-out cleanup, every source. One-way by
         // design: the reverse direction (global self-delete → room tables) is
         // still not wired.
-        await this.softDeleteFannedOutGlobalScore(row, actorId);
+        if (!opts.keepGlobalCopy) await this.softDeleteFannedOutGlobalScore(row, actorId);
 
         // ── Resolve the game ROW this score belongs to ──
         //
@@ -529,7 +538,7 @@ export class ScoreHistoryService {
         // Broadcast when a game row resolved (the payload type requires a
         // gameId). A name with NO games row left renders on fetch-on-load
         // surfaces only, so there is no live board to nudge anyway.
-        if (resolvedGameId) {
+        if (resolvedGameId && !opts.bulk) {
             const { emitLeaderboardUpdated } = await import('../api/websocket.js');
             emitLeaderboardUpdated(row.game_room_id, { gameId: resolvedGameId });
         }
@@ -915,12 +924,12 @@ export class ScoreHistoryService {
      * recorded and an admin can restore. `GlobalScoreService.softDelete`
      * invalidates `global_leaderboard_cache` itself.
      */
-    private static async findFannedOutGlobalScoreId(row: DeletableScoreRow): Promise<string | null> {
+    static async findFannedOutGlobalScoreId(row: DeletableScoreRow): Promise<string | null> {
         if (!row.submitted_by_user_id) return null;
         const db = await getDatabase();
 
-        let globalGameId: string | null = null;
-        if (row.game_id) {
+        let globalGameId: string | null = row.global_game_id ?? null;
+        if (!globalGameId && row.game_id) {
             const g = await db.get('SELECT global_game_id FROM games WHERE id = ?', row.game_id);
             globalGameId = g?.global_game_id ?? null;
         }

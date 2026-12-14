@@ -35,6 +35,8 @@ export interface ScoreCardGridProps {
    * changes nothing (rows stay on plain inline expand, as before).
    */
   onOpenQuickView?: (lb: GameLeaderboard) => void;
+  /** Drawn below one card, or null for none (Room Scores' "Remove this table"). */
+  renderUnderCard?: (lb: GameLeaderboard) => React.ReactNode;
 }
 
 export default function ScoreCardGrid({
@@ -53,6 +55,7 @@ export default function ScoreCardGrid({
   onSubmit,
   onTitleClick,
   onOpenQuickView,
+  renderUnderCard,
 }: ScoreCardGridProps) {
   const useNewCards = !!config.SCOREBOARD_STYLE;
   const newConfig = deriveScoreboardConfig(config, roomName);
@@ -100,11 +103,13 @@ export default function ScoreCardGrid({
       >
         {cards.map(lb => {
           const linkTo = linkFor(lb);
+          const underCard = renderUnderCard?.(lb);
+          const key = `${lb.gameStatus}-${lb.gameId}`;
 
-          return (
+          const card = (
             <div
-              key={`${lb.gameStatus}-${lb.gameId}`}
-              className="relative group/card justify-self-center w-full"
+              key={key}
+              className={`relative group/card justify-self-center w-full${underCard ? ' flex-1' : ''}`}
               style={{ maxWidth: `${cardWidth}px` }}
             >
               {/* v2.2.8: overlay Link removed — title is a Link inside CardRouter. */}
@@ -167,6 +172,14 @@ export default function ScoreCardGrid({
               </button>
             </div>
           );
+
+          // The card fills its cell, so what goes below it needs a column of its own.
+          return underCard ? (
+            <div key={key} className="flex flex-col items-center min-w-0">
+              {card}
+              {underCard}
+            </div>
+          ) : card;
         })}
       </div>
       {hasMore && (

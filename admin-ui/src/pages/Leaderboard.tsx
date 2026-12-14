@@ -10,6 +10,7 @@ import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import LoadingState from '../components/LoadingState';
 import ConfirmModal from '../components/ConfirmModal';
 import CorrectScoreModal from '../components/CorrectScoreModal';
+import RemoveTableDialog from '../components/RemoveTableDialog';
 import { isWitnessedScore } from '../lib/provenanceDisplay';
 import NeonButton from '../components/NeonButton';
 import GameQuickView from '../components/GameQuickView';
@@ -129,7 +130,6 @@ export default function Leaderboard() {
   const [displayNameInput, setDisplayNameInput] = useState('');
   const [displayNameSaving, setDisplayNameSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<GameLeaderboard | null>(null);
-  const [deleting, setDeleting] = useState(false);
   const [notesTarget, setNotesTarget] = useState<GameLeaderboard | null>(null);
   const [notesInput, setNotesInput] = useState('');
   const [notesSaving, setNotesSaving] = useState(false);
@@ -907,38 +907,20 @@ export default function Leaderboard() {
         </div>
       )}
 
-      {/* Delete Game Confirmation Modal */}
       {deleteTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" onClick={() => setDeleteTarget(null)}>
-          <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-md" onClick={e => e.stopPropagation()}>
-            <h2 className="font-display text-lg font-bold mb-1 text-red-400">Remove Game</h2>
-            <p className="text-sm text-muted mb-2">
-              Are you sure you want to remove <strong className="text-primary">{deleteTarget.displayName || deleteTarget.gameName}</strong> from the leaderboard?
-            </p>
-            <p className="text-xs text-muted mb-4">
-              This will delete the game entry and remove it from iScored. Player scores and history will be retained.
-            </p>
-            <div className="flex gap-3 justify-end">
-              <NeonButton variant="ghost" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancel</NeonButton>
-              <NeonButton variant="danger" disabled={deleting} onClick={async () => {
-                setDeleting(true);
-                try {
-                  await api.delete(`/rooms/${room.roomId}/admin/games/${deleteTarget.gameId}`);
-                  toast(`Removed: ${deleteTarget.displayName || deleteTarget.gameName}`, 'success');
-                  loadData();
-                  loadRankings();
-                  setDeleteTarget(null);
-                } catch (err: any) {
-                  toast(err.message || 'Failed to remove game', 'error');
-                } finally {
-                  setDeleting(false);
-                }
-              }}>
-                {deleting ? 'Removing...' : 'Remove Game'}
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+        <RemoveTableDialog
+          roomId={room.roomId}
+          gameId={deleteTarget.gameId}
+          gameName={deleteTarget.gameName}
+          title={deleteTarget.displayName || deleteTarget.gameName}
+          onClose={() => setDeleteTarget(null)}
+          onRemoved={message => {
+            toast(message, 'success');
+            loadData();
+            loadRankings();
+            setDeleteTarget(null);
+          }}
+        />
       )}
 
       {/* Notes Edit Modal */}
