@@ -35,6 +35,7 @@ import UpdateNudgeBanner from './UpdateNudgeBanner';
 import ThemeFloor from './ThemeFloor';
 import { tigerColumnFor } from '../lib/tigerColumn';
 import { roomFetch } from '../lib/roomFetch';
+import { leaveRoomConfirm } from '../lib/leaveRoomCopy';
 
 interface PublicLayoutProps {
   gameRoomName?: string;
@@ -655,10 +656,7 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
 
       {confirmLeave && (
         <ConfirmModal
-          title={`Leave ${roomName}?`}
-          message="Leaving takes this room off Your rooms and the room switcher; your scores stay on its boards. You can join again any time."
-          confirmLabel="Leave room"
-          tone="pink"
+          {...leaveRoomConfirm(roomName)}
           onConfirm={leaveConfirmed}
           onCancel={() => setConfirmLeave(false)}
         />
