@@ -101,8 +101,6 @@ interface GameLeaderboard {
   rankings: RankedEntry[];
   /** Sprint 10 / v2.0.1 — surfaces cooldown banner state to SubmissionSheet. */
   gameStatus?: string;
-  /** Backend includes this so we can link to the rich global catalogue page. */
-  globalGameId?: string | null;
   /**
    * v2.166.0 (ADR 0027) — the tournament this board belongs to, so the page
    * can fetch its integrity verdicts and draw a chip per witnessed row.
@@ -468,9 +466,27 @@ export default function GameDetail() {
   const [selectedEngine, setSelectedEngine] = useState<string | null>(null);
   const [filteredRankings, setFilteredRankings] = useState<RankedEntry[] | null>(null);
 
+  /**
+   * B43 — the catalogue game this room's game is LINKED to: the server's one
+   * rule, shared with the Stats tab's Global scope. Never the board card's own
+   * `globalGameId`, which may have been found by name and be another game of
+   * that name. No link = no Global Scoreboard link, no catalogue facts, no
+   * owners line and no report here; the Stats tab's Global scope says why.
+   */
+  const [linkedGame, setLinkedGame] = useState<{ subject: string; id: string | null } | null>(null);
+  const { load: loadLinkedGame } = useRetryingLoad(
+    () => roomFetch(`/api/rooms/${roomId}/games/${encodeURIComponent(name ?? '')}/catalogue-game`),
+    async res => {
+      const body: { globalGameId?: string | null } = await res.json();
+      setLinkedGame({ subject: `${roomId}|${name}`, id: body.globalGameId ?? null });
+    },
+    `${roomId}|${name}`,
+  );
+  const globalGameId = linkedGame?.subject === `${roomId}|${name}` ? linkedGame.id : null;
+
   // "About this game" — catalogue metadata (Table Authors, Downloads,
-  // Tutorials, References). Fetched once the leaderboard resolves the
-  // room-pinned game's globalGameId. Failure/absence just hides the section.
+  // Tutorials, References). Fetched once the link above is known.
+  // Failure/absence just hides the section.
   const [catalogueGame, setCatalogueGame] = useState<CatalogueGameInfo | null>(null);
 
   // Full game score history
@@ -532,6 +548,7 @@ export default function GameDetail() {
     if (!name || !roomId) return;
 
     loadStats();
+    loadLinkedGame();
 
     // v2.86.0 — room-scoped ratings (migration 139): read via raw fetch
     // against the room-prefixed endpoint, not api.ts's legacy `/ratings`
@@ -563,7 +580,7 @@ export default function GameDetail() {
         setDiscordEnabled(cfg.DISCORD_ENABLED !== 'false');
       })
       .catch(() => {});
-  }, [name, roomId, loadStats]);
+  }, [name, roomId, loadStats, loadLinkedGame]);
 
   // v2.147.0 — per-score share deep link (`?score=<score_history.id>`).
   // Silent on a miss (deleted score, stale bookmark, malformed id) — the page
@@ -683,7 +700,6 @@ export default function GameDetail() {
   // globalGameId resolves. Public endpoint; failures are silent (section
   // just doesn't render).
   useEffect(() => {
-    const globalGameId = leaderboard?.globalGameId;
     if (!globalGameId) { setCatalogueGame(null); return; }
     let cancelled = false;
     fetch(`/api/global/games/${globalGameId}`)
@@ -691,16 +707,16 @@ export default function GameDetail() {
       .then((data: CatalogueGameInfo | null) => { if (!cancelled) setCatalogueGame(data); })
       .catch(() => { if (!cancelled) setCatalogueGame(null); });
     return () => { cancelled = true; };
-  }, [leaderboard?.globalGameId]);
+  }, [globalGameId]);
 
   // C3 - the catalogue platforms behind the per-platform rating rows. The
   // rating payload names the catalogue row it lives on; usually that is the
-  // same row "About this game" already fetched, otherwise (a rotation game
-  // the leaderboard carries no globalGameId for) fetch just its platforms.
+  // same row "About this game" already fetched, otherwise (ratings still find
+  // their row by name, C23.4.2) fetch just its platforms.
   const ratingCatalogueId = ratingInfo?.unified ? (ratingInfo.global_game_id ?? null) : null;
   const [ratingCataloguePlatforms, setRatingCataloguePlatforms] = useState<{ id: string; platforms: string[] } | null>(null);
   useEffect(() => {
-    if (!ratingCatalogueId || ratingCatalogueId === leaderboard?.globalGameId) return;
+    if (!ratingCatalogueId || ratingCatalogueId === globalGameId) return;
     let cancelled = false;
     fetch(`/api/global/games/${ratingCatalogueId}`)
       .then(r => r.ok ? r.json() : null)
@@ -709,16 +725,16 @@ export default function GameDetail() {
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [ratingCatalogueId, leaderboard?.globalGameId]);
+  }, [ratingCatalogueId, globalGameId]);
   const ratingEngines = useMemo(() => {
     if (!ratingCatalogueId) return [];
     // Still loading -> no offered engines yet (rows come from by_platform
     // alone), rather than flashing the full canonical list.
-    const platforms = ratingCatalogueId === leaderboard?.globalGameId
+    const platforms = ratingCatalogueId === globalGameId
       ? (catalogueGame ? (catalogueGame.platforms ?? []) : null)
       : (ratingCataloguePlatforms?.id === ratingCatalogueId ? ratingCataloguePlatforms.platforms : null);
     return platforms ? engineOptionsFor(platforms) : [];
-  }, [ratingCatalogueId, leaderboard?.globalGameId, catalogueGame, ratingCataloguePlatforms]);
+  }, [ratingCatalogueId, globalGameId, catalogueGame, ratingCataloguePlatforms]);
 
   // v2.166.0 (ADR 0027) — the verdict map, per tournament and again with
   // every score refresh (B35). A failure leaves the board exactly as it was.
@@ -1207,9 +1223,9 @@ export default function GameDetail() {
           {leaderboard && (
             <div className="flex items-center gap-3 flex-wrap">
               <p className="text-white/50 text-xs uppercase tracking-wider">{leaderboard.tournamentName}</p>
-              {leaderboard.globalGameId && (
+              {globalGameId && (
                 <Link
-                  to={`/games/${leaderboard.globalGameId}?from=${encodeURIComponent(slug || '')}${fromTab ? `&tab=${fromTab}` : ''}`}
+                  to={`/games/${globalGameId}?from=${encodeURIComponent(slug || '')}${fromTab ? `&tab=${fromTab}` : ''}`}
                   className="text-neon-cyan/70 hover:text-neon-cyan text-xs uppercase tracking-wider no-underline transition-colors"
                   title="Cross-room scores, wheel art, downloads, tutorials"
                 >
@@ -1256,8 +1272,8 @@ export default function GameDetail() {
             onRate={playerToken ? ((platform, n) => handleRate(n, platform)) : undefined}
           />
         )}
-        {leaderboard?.globalGameId && (
-          <TableOwnersLine globalGameId={leaderboard.globalGameId} playerToken={playerToken} />
+        {globalGameId && (
+          <TableOwnersLine globalGameId={globalGameId} playerToken={playerToken} />
         )}
         {/* Stat Cards — only when tournament data exists. B40.1: they count
             this room only, and say so; Avg Score went (an average of every
@@ -2369,7 +2385,7 @@ export default function GameDetail() {
 
         {/* v2.25.0 report-a-problem — gated on the catalogue mapping (reports
             file against the global entry). Discord login handled in-modal. */}
-        {leaderboard?.globalGameId && (
+        {globalGameId && (
           <div className="mt-6 text-right">
             <button
               onClick={() => setReportOpen(true)}
@@ -2423,9 +2439,9 @@ export default function GameDetail() {
         />
       )}
 
-      {reportOpen && leaderboard?.globalGameId && (
+      {reportOpen && globalGameId && (
         <ReportProblemModal
-          globalGameId={leaderboard.globalGameId}
+          globalGameId={globalGameId}
           gameName={stats?.gameName || name || ''}
           playerToken={playerToken}
           onClose={() => setReportOpen(false)}
