@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.322.3] - 2026-12-13 - Discord scores go under your own name
+
+### Changed
+- **`/submit-score` no longer has a `username` option** (E29). A score is always saved under your own player name, as on the website. The option let anyone put a score on another player's row.
+- **Your first score from Discord uses the name the website would use,** and keeps it in that room, so changing your server nickname changes nothing. If another player has the name, yours is saved as `Name_2` and the reply says so.
+- With several linked names, the one you use in the room is taken, then the oldest.
+
 ## [2.322.2] - 2026-12-13 - Deleting one score touches only that score
 
 ### Fixed
