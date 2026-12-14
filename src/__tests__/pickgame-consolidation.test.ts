@@ -266,7 +266,7 @@ describe('/pick-game consolidation — immediate path (HOLDING the pick)', () =>
         const { tournamentId, roomId, guildId } = await setupTournament('pgc-live-forfeit');
         const wonGameId = await createTestGame(tournamentId, { status: 'COMPLETED', name: 'Won Game' });
         await seedSubmission(wonGameId, { iscoredUsername: 'Winner', submittedByUserId: 'live-fwinner', score: 500 });
-        await seedSubmission(wonGameId, { iscoredUsername: 'Runner', submittedByUserId: 'live-frunner', score: 400 });
+        await seedSubmission(wonGameId, { iscoredUsername: 'Runner', submittedByUserId: '222222222222222222', score: 400 });
         const slotId = await seedHeldPick(tournamentId, { pickerDiscordId: 'live-fwinner', wonGameId, gameRoomId: roomId });
 
         const { interaction, replies, channelMessages } = makeInteraction({
@@ -279,12 +279,12 @@ describe('/pick-game consolidation — immediate path (HOLDING the pick)', () =>
         await pickgame.execute(interaction);
 
         const slot = await getGame(slotId);
-        expect(slot.picker_discord_id).toBe('live-frunner');
+        expect(slot.picker_discord_id).toBe('222222222222222222');
         expect(slot.picker_type).toBe('RUNNER_UP');
 
         const text = JSON.stringify(replies[replies.length - 1]);
         expect(text).toMatch(/holding the pick/i);
-        expect(text).toMatch(/<@live-frunner>/);
+        expect(text).toMatch(/<@222222222222222222>/);
         expect(channelMessages.join(' ')).toMatch(/forfeited/i);
 
         // No disposition row should have been touched — this was the

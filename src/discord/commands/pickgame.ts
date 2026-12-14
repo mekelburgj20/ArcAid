@@ -6,7 +6,7 @@ import { logInfo, logError } from '../../utils/logger.js';
 import { TournamentEngine } from '../../engine/TournamentEngine.js';
 // IScoredClient construction is owned by IScoredSessionRegistry.
 import { checkCooldown } from '../../utils/cooldown.js';
-import { getTournamentColor } from '../../utils/discord.js';
+import { formatUserMention, getTournamentColor } from '../../utils/discord.js';
 import { PickAwardGate, PICK_AWARD_DISABLED_REPLY } from '../../services/PickAwardGate.js';
 import { catalogueTypeMatchesTournamentMode } from '../../utils/tournamentMode.js';
 import { BanService } from '../../services/BanService.js';
@@ -20,6 +20,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { PICK_QUEUE_MAX, checkChosenCatalogueGame } from '../../services/PickQueueService.js';
 import { RotationAuditService } from '../../services/RotationAuditService.js';
 import { PlayTableService } from '../../services/PlayTableService.js';
+import { resolveUserLabels } from '../../services/PlayerProfileResolver.js';
 // TODO(§8): gate /mystery-award when that command is authored (Q6 — out of scope for Sprint 5).
 
 /**
@@ -441,10 +442,13 @@ export const pickgame: Command = {
                         runnerUpId, new Date().toISOString(), heldPick.id,
                     );
 
-                    await interaction.editReply(`You're holding the pick — forfeited it to <@${runnerUpId}> (the runner-up).`);
+                    // A runner-up who signed in with Google has no mention, only a name.
+                    const runnerUpName = (await resolveUserLabels([runnerUpId]))[runnerUpId] ?? runnerUpRow.iscored_username;
+                    const runnerUp = await formatUserMention(runnerUpId, runnerUpName, tournament.game_room_id);
+                    await interaction.editReply(`You're holding the pick — forfeited it to ${runnerUp} (the runner-up).`);
 
                     if (interaction.channel && 'send' in interaction.channel) {
-                        await interaction.channel.send(`${interaction.user.toString()} forfeited their pick for **${tournament.name}** — it passes to <@${runnerUpId}>.`).catch(() => {});
+                        await interaction.channel.send(`${interaction.user.toString()} forfeited their pick for **${tournament.name}** — it passes to ${runnerUp}.`).catch(() => {});
                     }
                     return;
                 }

@@ -441,6 +441,14 @@ export class Scheduler {
             } catch (error) {
                 logError('Deleted account leftovers prune error:', error);
             }
+            // D27 - logins past their 30 days. No refresh accepts one (`refreshAccessToken`).
+            try {
+                const { cleanExpiredSessions } = await import('../api/auth.js');
+                const removed = await cleanExpiredSessions();
+                if (removed > 0) logInfo(`Expired logins prune: removed ${removed}.`);
+            } catch (error) {
+                logError('Expired logins prune error:', error);
+            }
         }, { timezone });
 
         this.tasks.set('__activity_log_prune__', task);

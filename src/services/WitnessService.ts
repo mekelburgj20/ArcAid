@@ -482,8 +482,11 @@ export class WitnessService {
                     tokenHash, input.atgamesUsername || null, deviceType, deviceId,
                 );
             } else await db.run(
-                `INSERT INTO witness_devices (atgames_unique_id, canonical_user_id, atgames_username, device_type, token_hash, revoked_at)
-                 VALUES (?, ?, ?, ?, ?, NULL)
+                // D27: a first pairing is a takeover when somebody who deleted their
+                // account was on the device days ago (their place is all that is left).
+                `INSERT INTO witness_devices (atgames_unique_id, canonical_user_id, atgames_username, device_type, token_hash, revoked_at, taken_over_at)
+                 VALUES (?, ?, ?, ?, ?, NULL,
+                         CASE WHEN EXISTS (SELECT 1 FROM witness_device_players WHERE device_id = ? AND canonical_user_id <> ?) THEN datetime('now') END)
                  ON CONFLICT(atgames_unique_id) DO UPDATE SET
                     canonical_user_id = excluded.canonical_user_id,
                     atgames_username = excluded.atgames_username,
@@ -494,6 +497,9 @@ export class WitnessService {
                     -- owner's re-pair keeps its date.
                     paired_at = CASE WHEN witness_devices.canonical_user_id <> excluded.canonical_user_id
                                      THEN datetime('now') ELSE witness_devices.paired_at END,
+                    -- D27: no game from before this moment is the new account's.
+                    taken_over_at = CASE WHEN witness_devices.canonical_user_id <> excluded.canonical_user_id
+                                         THEN datetime('now') ELSE witness_devices.taken_over_at END,
                     -- W100: the update switches are the PLAYER's choice, so a
                     -- device taken by another account starts from the defaults.
                     auto_update = CASE WHEN witness_devices.canonical_user_id <> excluded.canonical_user_id
@@ -501,7 +507,7 @@ export class WitnessService {
                     test_builds = CASE WHEN witness_devices.canonical_user_id <> excluded.canonical_user_id
                                        THEN 0 ELSE witness_devices.test_builds END,
                     revoked_at = NULL`,
-                deviceId, canonicalUserId, input.atgamesUsername || null, deviceType, tokenHash,
+                deviceId, canonicalUserId, input.atgamesUsername || null, deviceType, tokenHash, deviceId, canonicalUserId,
             );
             await WitnessDevicePlayersService.onPaired(db, { deviceId, pairerId: canonicalUserId, wasLive: !!live });
             if (input.inTransaction) await input.inTransaction(db);
@@ -788,7 +794,7 @@ export class WitnessService {
         // leaves no session and no activity rows. Judged on the LAUNCH, so the
         // exit report of the same session always gets the same answer.
         const { WitnessNowhereService, playStartOnServer } = await import('./WitnessNowhereService.js');
-        // D24 - nor does one opened by somebody whose account is deleted since.
+        // D24, D27 - nor does one that is nobody's now.
         if (attribution.kind === 'gone' || await WitnessNowhereService.isOn(
             deviceId, device.canonical_user_id, playStartOnServer(input.launchTs, input.clockOffset),
         )) {
@@ -1005,11 +1011,14 @@ export class WitnessService {
             startedTs: input.startedTs, clockOffset: input.clockOffset,
         });
         const device = { ...auth, canonical_user_id: attribution.userId };
-        // D24 - somebody who deleted their account since: nobody's score now, and
-        // never the score of whoever else is on the device. Not filed anywhere.
+        // D24, D27 - its player deleted their account or cannot be told any more, or
+        // it is from before this pairing: nobody's score now, and never the score
+        // of whoever is on the device. Not filed anywhere; the log names nobody.
         if (attribution.kind === 'gone') {
             await WitnessService.touchDevice(deviceId);
-            return { status: 'no_match', reason: PLAYER_GONE_TEXT, deviceType: device.device_type };
+            const reason = attribution.reason ?? PLAYER_GONE_TEXT;
+            logInfo(`VPX ingest: a late game from device ${deviceId} is nobody's - ${reason}`);
+            return { status: 'no_match', reason, deviceType: device.device_type };
         }
 
         // What the ingest takes, minus where the device sends. W140 keeps it
@@ -1158,9 +1167,9 @@ export class WitnessService {
             slot: input.player, attemptKey: key, startedTs, clockOffset: input.clockOffset,
         });
         const device = { ...auth, canonical_user_id: attribution.userId };
-        if (attribution.kind === 'gone') { // D24, as for the score
+        if (attribution.kind === 'gone') { // D24, D27, as for the score
             await WitnessService.touchDevice(deviceId);
-            return { status: 'no_match', ...empty, reason: PLAYER_GONE_TEXT };
+            return { status: 'no_match', ...empty, reason: attribution.reason ?? PLAYER_GONE_TEXT };
         }
 
         // W136 (ADR 0048) - the same test as the score call, so a game start and
@@ -1879,7 +1888,8 @@ export class WitnessService {
      * W131.1 (ADR 0045): routing is each PLAYER's own, on their
      * `witness_device_players` row. `playerId` names whose; omitted, it is
      * whoever is playing on the device NOW (W131.2: the open session, else the
-     * default player). A person not on the device gets the defaults.
+     * default player). Somebody who left keeps theirs, for a game that arrives
+     * late (D27); a person never on the device gets the defaults.
      *
      * W136 (ADR 0048): `nowhere` means nothing is recorded, and every other
      * field then reads as unset. For a PLAY, pass `atSec` (the game's start on
@@ -1909,7 +1919,6 @@ export class WitnessService {
                JOIN witness_device_players p
                  ON p.device_id = d.atgames_unique_id
                 AND p.canonical_user_id = COALESCE(?, d.canonical_user_id)
-                AND p.removed_at IS NULL
                LEFT JOIN tournaments t ON t.id = p.target_tournament_id
               WHERE d.atgames_unique_id = ?`,
             playerId ?? null, deviceId,

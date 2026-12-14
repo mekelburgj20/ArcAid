@@ -4,7 +4,7 @@ import { getDatabase } from '../../database/database.js';
 import { getTerminology } from '../../utils/terminology.js';
 import { logError } from '../../utils/logger.js';
 import { StatsService } from '../../services/StatsService.js';
-import { getTournamentColor } from '../../utils/discord.js';
+import { formatUserMention, getTournamentColor } from '../../utils/discord.js';
 import {
     resolveGuildReadScope,
     buildGuildScopedRoomSqlFilter,
@@ -76,7 +76,8 @@ export const viewstats: Command = {
                     stats.allTimeHighPlayer
                 );
                 if (mapping?.discord_user_id) {
-                    highHolderDisplay = `<@${mapping.discord_user_id}>`;
+                    // A name, not a mention, for somebody who signed in with Google.
+                    highHolderDisplay = await formatUserMention(mapping.discord_user_id, stats.allTimeHighPlayer);
                 }
             }
 

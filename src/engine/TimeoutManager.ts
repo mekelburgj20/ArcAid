@@ -23,6 +23,7 @@ import { RotationAuditService, type RotationSource } from '../services/RotationA
 import { queueSourceForPlace } from './TournamentEngine.js';
 import { rankAutoPick } from '../utils/autoPickRanking.js';
 import { AutoPickSignalService } from '../services/AutoPickSignalService.js';
+import { NEUTRAL_PLAYER_LABEL, resolveUserLabels } from '../services/PlayerProfileResolver.js';
 import { DiscordScorePostService } from '../services/DiscordScorePostService.js';
 import { PlayTableService } from '../services/PlayTableService.js';
 
@@ -176,7 +177,9 @@ export class TimeoutManager {
 
             if (channelId) {
                 const color = getTournamentColor(info.type);
-                const pickerMention = await resolveUserMention(game.pickerDiscordId!, game.pickerDiscordId!, info.gameRoomId);
+                const pickerId = game.pickerDiscordId!;
+                const pickerName = (await resolveUserLabels([pickerId]))[pickerId] ?? NEUTRAL_PLAYER_LABEL;
+                const pickerMention = await resolveUserMention(pickerId, pickerName, info.gameRoomId);
                 // Every pick prompt names its tournament (2026-09-30: several
                 // tournaments announce into one channel, and a runner-up picked
                 // for the wrong one because the prompt never said which).
