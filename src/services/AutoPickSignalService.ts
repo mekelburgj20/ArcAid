@@ -7,6 +7,7 @@ import {
     type AutoPickSignals, type AutoPickResult,
 } from '../utils/autoPickRanking.js';
 import { resolveUserLabels } from './PlayerProfileResolver.js';
+import { catalogueLinkFor } from './CatalogueEntryResolver.js';
 
 /**
  * Loads the signals `rankAutoPick` (src/utils/autoPickRanking.ts) ranks on, in
@@ -42,25 +43,38 @@ export class AutoPickSignalService {
             queueMap.set(r.picker_discord_id, q);
         }
 
-        // Ratings: one vote per (name, user) — ADR 0035 stores a row per
-        // platform, so a user's rows on one table average into one opinion.
-        const ratingRows = await db.all(
-            `SELECT LOWER(gg.name) AS lname, r.discord_user_id AS uid, AVG(r.rating) AS avg_rating,
-                    EXISTS (SELECT 1 FROM room_members rm
-                             WHERE rm.room_id = ? AND rm.user_id = r.discord_user_id) AS is_member
-               FROM global_game_ratings r
-               JOIN global_games gg ON gg.id = r.global_game_id
-              WHERE LOWER(gg.name) IN (SELECT value FROM json_each(?))
-              GROUP BY LOWER(gg.name), r.discord_user_id`,
-            roomId, namesJson,
-        ) as Array<{ lname: string; uid: string; avg_rating: number; is_member: number }>;
+        // Ratings: those of the catalogue game a pick of the name would be
+        // linked to (C23), so a name two games share counts as unrated rather
+        // than as both added up. Only names with a rated game are looked up.
+        const rated = await db.all(
+            `SELECT LOWER(gg.name) AS lname FROM global_games gg
+              WHERE gg.id IN (SELECT global_game_id FROM global_game_ratings)
+                AND LOWER(gg.name) IN (SELECT value FROM json_each(?))
+             UNION
+             SELECT LOWER(grl.game_name) FROM game_room_game_library grl
+              WHERE grl.game_room_id = ? AND grl.global_game_id IN (SELECT global_game_id FROM global_game_ratings)
+                AND LOWER(grl.game_name) IN (SELECT value FROM json_each(?))`,
+            namesJson, roomId, namesJson,
+        ) as Array<{ lname: string }>;
         const ratings = new Map<string, AutoPickRating>();
-        for (const r of ratingRows) {
-            const agg = ratings.get(r.lname) ?? { sum: 0, count: 0, memberLow: false };
-            agg.sum += r.avg_rating;
-            agg.count += 1;
-            if (roomId && r.is_member && r.avg_rating <= LOW_RATING_MAX) agg.memberLow = true;
-            ratings.set(r.lname, agg);
+        for (const { lname } of rated) {
+            const link = await catalogueLinkFor({ name: lname, tournamentId, roomId }, db);
+            if (!link || link === 'tie') continue;
+            // One vote per user: ADR 0035 stores a row per platform, so a
+            // user's rows on one table average into one opinion.
+            const votes = await db.all(
+                `SELECT AVG(r.rating) AS avg_rating,
+                        EXISTS (SELECT 1 FROM room_members rm
+                                 WHERE rm.room_id = ? AND rm.user_id = r.discord_user_id) AS is_member
+                   FROM global_game_ratings r WHERE r.global_game_id = ? GROUP BY r.discord_user_id`,
+                roomId, link.id,
+            ) as Array<{ avg_rating: number; is_member: number }>;
+            if (!votes.length) continue;
+            ratings.set(lname, {
+                sum: votes.reduce((s, v) => s + v.avg_rating, 0),
+                count: votes.length,
+                memberLow: !!roomId && votes.some(v => v.is_member && v.avg_rating <= LOW_RATING_MAX),
+            });
         }
         const meanRow = await db.get('SELECT AVG(rating) AS m FROM global_game_ratings') as { m: number | null } | undefined;
         const siteMean = typeof meanRow?.m === 'number' ? meanRow.m : DEFAULT_SITE_MEAN;

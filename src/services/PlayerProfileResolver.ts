@@ -291,3 +291,11 @@ export async function resolveUserLabels(ids: Iterable<string>): Promise<Record<s
     }
     return names;
 }
+
+/** B46: report rows with the name of the admin who resolved each (null when nothing names them). */
+export async function withResolverNames<T extends { resolved_by: string | null }>(
+    rows: T[],
+): Promise<Array<T & { resolved_by_name: string | null }>> {
+    const names = await resolveUserLabels(rows.map(r => r.resolved_by ?? ''));
+    return rows.map(r => ({ ...r, resolved_by_name: (r.resolved_by && names[r.resolved_by]) || null }));
+}

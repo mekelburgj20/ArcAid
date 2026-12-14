@@ -45,7 +45,7 @@ describe('catalogue link ownership', () => {
             name: 'Future World', manufacturer: 'Zaccaria', year: 1978, vps_id: 'v1', imported_from: 'wizard',
             tutorial_urls: [{ url: 'https://x/2' }, { url: 'https://x/4' }],
         });
-        expect(JSON.parse((await read()).tutorial_urls)).toEqual([{ url: 'https://x/2' }, { url: 'https://x/4' }]);
+        expect(JSON.parse((await read()).tutorial_urls)).toEqual([{ url: 'https://x/2', source: 'wizard' }, { url: 'https://x/4', source: 'wizard' }]);
     });
 
     it('a room creating a game never blanks the links of the row it lands on', async () => {
@@ -119,6 +119,6 @@ describe('catalogue link ownership', () => {
             name: 'Future World', manufacturer: 'Zaccaria', year: 1978, vps_id: 'v1', imported_from: 'vps',
             table_download_urls: [{ format: 'vpx', url: 'https://x/9' }], tutorial_urls: [], rules_urls: [],
         });
-        expect(await read()).toMatchObject({ table_download_urls: '[{"format":"vpx","url":"https://x/9"}]', tutorial_urls: null, rules_urls: null });
+        expect(await read()).toMatchObject({ table_download_urls: '[{"format":"vpx","url":"https://x/9","source":"vps"}]', tutorial_urls: null, rules_urls: null });
     });
 });

@@ -9,6 +9,7 @@ import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 import { ARTWORK_NOT_EDITED_SQL, editedFields, releaseFields, type ReleasableField } from '../utils/catalogueEdits.js';
 import { modeForCatalogueType } from '../utils/catalogueType.js';
 import { settleRoomRatings } from '../utils/ratingTarget.js';
+import { addLinks, labelLinks, parseLinks, replaceLinks, type CatalogueLink } from '../utils/catalogueLinks.js';
 import { CatalogueRecordService, recordKeysOf, type SourceRecordKey } from './CatalogueRecordService.js';
 import { CatalogueReviewService, startsProvisional } from './CatalogueReviewService.js';
 
@@ -1128,41 +1129,22 @@ export class GlobalGameService {
                 input.imported_from && existing.imported_from &&
                 input.imported_from !== existing.imported_from
             );
-            // Only the source that imported this row may replace (and so prune)
-            // a link list, and only one it supplies (VPS always sends all three,
-            // empty or not; the Wizard never sends rules). Every other write,
-            // to a row with no recorded source or from an input with none (a
-            // room creating a game), only adds links: replacing blanked
-            // downloads, tutorials and rules nightly (v2.301.3).
-            const ownsLinks = !!input.imported_from && input.imported_from === existing.imported_from;
-
-            type Link = { url?: string; format?: string };
-            const appendByUrl = (
-                existingJson: string | null, newItems?: Link[], othersLink: (x: Link) => boolean = () => false,
-            ): string | null => {
-                const ax: Link[] = existingJson ? JSON.parse(existingJson) : [];
-                if (ownsLinks && !input.fill_only && newItems !== undefined) {
-                    const kept = ax.filter(x => othersLink(x) && !newItems.some(n => n.url === x.url));
-                    const out = [...newItems, ...kept];
-                    return out.length > 0 ? JSON.stringify(out) : null;
-                }
-                const bx = newItems || [];
-                if (bx.length === 0) return existingJson;
-                const seen = new Set(ax.map(x => x.url).filter(Boolean));
-                const out = [...ax];
-                for (const item of bx) {
-                    if (item.url && !seen.has(item.url)) { out.push(item); seen.add(item.url); }
-                    else if (!item.url) out.push(item);
-                }
-                return out.length > 0 ? JSON.stringify(out) : null;
+            // C25: an importer replaces (and so prunes) only the links it listed
+            // itself, and only in a list it supplies (VPS always sends all
+            // three, empty or not; the Wizard never sends rules). An input
+            // with no source (a room creating a game) or a fill-only one just
+            // adds its links. Entries stored before they named their source:
+            // `replaceLinks`.
+            const ownsLinks = !isCrossSource && !!existing.imported_from;
+            const mergeLinks = (json: string | null, links?: CatalogueLink[]): string | null => {
+                if (!links) return json;
+                return input.imported_from && !input.fill_only
+                    ? replaceLinks(json, links, input.imported_from, ownsLinks)
+                    : addLinks(json, labelLinks(links, input.imported_from));
             };
-
-            // C22: the Wizard's list is its one `wizard` link, not all the
-            // downloads, so on its own rows it replaces only that.
-            const mergedDownloadJson = appendByUrl(existing.table_download_urls, input.table_download_urls,
-                x => input.imported_from === 'wizard' && x.format !== 'wizard');
-            const mergedTutorialsJson = appendByUrl(existing.tutorial_urls, input.tutorial_urls);
-            const mergedRulesJson = appendByUrl(existing.rules_urls, input.rules_urls);
+            const mergedDownloadJson = mergeLinks(existing.table_download_urls, input.table_download_urls);
+            const mergedTutorialsJson = mergeLinks(existing.tutorial_urls, input.tutorial_urls);
+            const mergedRulesJson = mergeLinks(existing.rules_urls, input.rules_urls);
 
             const existingMergedSources: string[] = JSON.parse(existing.merged_from_sources || '[]');
             let mergedSources = existingMergedSources;
@@ -1366,9 +1348,9 @@ export class GlobalGameService {
             input.ra_imported_by ?? null,
             input.ipdb_url ?? null, input.based_on_ipdb_url ?? null, input.external_url ?? null,
             JSON.stringify(input.table_authors || []),
-            input.table_download_urls ? JSON.stringify(input.table_download_urls) : null,
-            input.tutorial_urls ? JSON.stringify(input.tutorial_urls) : null,
-            input.rules_urls ? JSON.stringify(input.rules_urls) : null,
+            input.table_download_urls ? JSON.stringify(labelLinks(input.table_download_urls, insertSource)) : null,
+            input.tutorial_urls ? JSON.stringify(labelLinks(input.tutorial_urls, insertSource)) : null,
+            input.rules_urls ? JSON.stringify(labelLinks(input.rules_urls, insertSource)) : null,
             input.description ?? null, input.source_rating ?? null,
             JSON.stringify(input.features || []),
             input.status || 'approved',
@@ -1884,7 +1866,7 @@ export class GlobalGameService {
      * target is missing one and the source has it.
      *
      * Object-array merges (table_download_urls, tutorial_urls, rules_urls)
-     * dedup by `.url` so re-running the merge is idempotent and you don't
+     * dedup by what they point at, so re-running the merge is idempotent and you don't
      * accumulate duplicate links.
      */
     static async merge(targetId: string, sourceId: string): Promise<{ scoresMoved: number }> {
@@ -1921,10 +1903,18 @@ export class GlobalGameService {
                 targetId, sourceId
             );
 
-            // global_game_ratings has UNIQUE(global_game_id, discord_user_id).
-            // OR IGNORE moves rows where the user hasn't already rated the
-            // target; the leftover source rows (where they had) are dropped
-            // with a follow-up DELETE so the source is fully cleared.
+            // global_game_ratings is unique per player and platform. Where a
+            // player rated both games the NEWER opinion stands (as in
+            // `moveRoomRatings`): the target's older one goes first, OR IGNORE
+            // then moves what does not collide, and the DELETE clears the rest.
+            await db.run(
+                `DELETE FROM global_game_ratings
+                  WHERE global_game_id = ?
+                    AND EXISTS (SELECT 1 FROM global_game_ratings s
+                                 WHERE s.global_game_id = ? AND s.discord_user_id = global_game_ratings.discord_user_id
+                                   AND s.platform = global_game_ratings.platform AND s.updated_at > global_game_ratings.updated_at)`,
+                targetId, sourceId
+            );
             await db.run(
                 `UPDATE OR IGNORE global_game_ratings SET global_game_id = ? WHERE global_game_id = ?`,
                 targetId, sourceId
@@ -2143,24 +2133,12 @@ export class GlobalGameService {
                         sourceDownloads.push({ format: labelForSource(source), url: source.external_url });
                     }
 
-                    // Object arrays — append source items whose .url isn't
-                    // already on target. Idempotent: re-merging the same pair
-                    // doesn't accumulate duplicates.
-                    const appendByUrl = (a: string | null | undefined, items: Array<{ url?: string }>): string | null => {
-                        const ax: Array<{ url?: string }> = a ? JSON.parse(a) : [];
-                        const seen = new Set(ax.map(x => x.url).filter(Boolean));
-                        const merged = [...ax];
-                        for (const item of items) {
-                            if (item.url && !seen.has(item.url)) { merged.push(item); seen.add(item.url); }
-                            else if (!item.url) merged.push(item);
-                        }
-                        return merged.length > 0 ? JSON.stringify(merged) : null;
-                    };
-                    const sourceTutorials: Array<{ url?: string }> = source.tutorial_urls ? JSON.parse(source.tutorial_urls) : [];
-                    const sourceRules: Array<{ url?: string }> = source.rules_urls ? JSON.parse(source.rules_urls) : [];
-                    updates.push('table_download_urls = ?'); updateParams.push(appendByUrl(target.table_download_urls, sourceDownloads));
-                    updates.push('tutorial_urls = ?');       updateParams.push(appendByUrl(target.tutorial_urls, sourceTutorials));
-                    updates.push('rules_urls = ?');          updateParams.push(appendByUrl(target.rules_urls, sourceRules));
+                    // Object arrays: append source items the target does not
+                    // list yet. Idempotent: re-merging the same pair doesn't
+                    // accumulate duplicates.
+                    updates.push('table_download_urls = ?'); updateParams.push(addLinks(target.table_download_urls, sourceDownloads));
+                    updates.push('tutorial_urls = ?');       updateParams.push(addLinks(target.tutorial_urls, parseLinks(source.tutorial_urls)));
+                    updates.push('rules_urls = ?');          updateParams.push(addLinks(target.rules_urls, parseLinks(source.rules_urls)));
 
                     // v2.12.0: track absorbed sources. Carry forward target's
                     // existing merged_from_sources, plus source's own

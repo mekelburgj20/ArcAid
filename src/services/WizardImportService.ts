@@ -8,6 +8,7 @@ import { CatalogueRecordService } from './CatalogueRecordService.js';
 import { getDatabase } from '../database/database.js';
 import { logInfo, logWarn, logError } from '../utils/logger.js';
 import { isWizardFileFeature } from '../utils/wizardLegacy.js';
+import { linkSource, parseLinks, storeLinks } from '../utils/catalogueLinks.js';
 
 /**
  * Legends Unchained publishes the Table Manager's catalogue as ONE JSON file on
@@ -189,6 +190,27 @@ export async function reconcileWizardPlatformTags(
         await db.run(
             `UPDATE global_games SET platforms = ?, features = ? WHERE id = ?`,
             JSON.stringify([...new Set(platforms)]), JSON.stringify([...new Set(features)]), id,
+        );
+    }
+}
+
+/**
+ * C25: takes the Wizard's links off the VPS games it no longer lists. VPS used
+ * to do this by replacing the whole list every night; it now leaves other
+ * sources' links alone. The Wizard's own games keep theirs: that link is how an
+ * old row is paired with its folder (`wizardFolderSlugs`).
+ */
+async function dropUnlistedWizardLinks(listedIds: ReadonlySet<string>): Promise<void> {
+    const db = await getDatabase();
+    const rows = await db.all<Array<{ id: string; table_download_urls: string | null; tutorial_urls: string | null }>>(
+        `SELECT id, table_download_urls, tutorial_urls FROM global_games
+          WHERE imported_from = 'vps' AND (table_download_urls LIKE '%"wizard"%' OR tutorial_urls LIKE '%"wizard"%')`,
+    );
+    const others = (json: string | null) => storeLinks(parseLinks(json).filter(x => linkSource(x) !== 'wizard'));
+    for (const row of rows.filter(r => !listedIds.has(r.id))) {
+        await db.run(
+            'UPDATE global_games SET table_download_urls = ?, tutorial_urls = ? WHERE id = ?',
+            others(row.table_download_urls), others(row.tutorial_urls), row.id,
         );
     }
 }
@@ -565,6 +587,9 @@ export class WizardImportService {
 
             for (const table of tables) {
                 try {
+                    // One VPS game can ship as several folders (stock + mod): each
+                    // write names them all, because it replaces the Wizard's links.
+                    const folders = table.vpsId ? tables.filter(t => t.vpsId === table.vpsId) : [table];
                     const sourceUrl = wizardSourceUrl(table.slug);
                     const input: GlobalGameInput = {
                         name: table.name,
@@ -583,10 +608,11 @@ export class WizardImportService {
                         // merge onto a row that already has its own
                         // `external_url` (e.g. the VPS database link) — and,
                         // since v2.199.0 (C9), a later cross-source sync too.
-                        table_download_urls: [{ format: 'wizard', url: wizardRepoUrl(table.slug) }],
-                        // C11: the author-linked VPS tutorial, same shape the VPS
-                        // importer writes, so the two append onto one list by URL.
-                        tutorial_urls: table.tutorial ? [table.tutorial] : undefined,
+                        table_download_urls: folders.map(t => ({ format: 'wizard', url: wizardRepoUrl(t.slug) })),
+                        // C11: the author-linked VPS tutorial. Sent when there is
+                        // none too, so one the author took off goes (C25).
+                        tutorial_urls: folders.flatMap(t => t.tutorial ?? [])
+                            .filter((t, i, all) => all.findIndex(o => o.youtubeId === t.youtubeId) === i),
                         imported_from: 'wizard',
                         // C19: the maker and year label this FOLDER ("Attack
                         // from Mars LE, JP's" says Chicago Gaming Company 2017
@@ -637,6 +663,8 @@ export class WizardImportService {
             // each touched row (both columns), add back `vpxs`. Other tags are
             // left alone.
             await reconcileWizardPlatformTags(touchedIds);
+            // A table that failed above is still listed: try again next time.
+            if (errors.length === 0) await dropUnlistedWizardLinks(new Set(touchedIds.keys()));
 
             logInfo(`Wizard Import: metadata pass complete. Starting background image downloads...`);
 
