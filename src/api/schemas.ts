@@ -880,6 +880,9 @@ export const GameCommentSchema = z.object({
     body: z.string().min(1).max(500),
 });
 
+/** D6 - editing your own comment or tip, room or Global: the text only, never its kind. */
+export const EditCommentSchema = GameCommentSchema.pick({ body: true });
+
 export const UpdateGameStateSchema = z.object({
     status: z.enum(['QUEUED', 'ACTIVE', 'COMPLETED', 'ARCHIVED']),
     syncIScored: z.boolean().default(false),

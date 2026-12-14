@@ -377,9 +377,11 @@ describe('WizardLegacyMergeService', () => {
         await db.run(`INSERT INTO global_scores (id, global_game_id, player_id, iscored_username, score, origin_type) VALUES ('s2', ?, 'p1', 'A', 20, 'global')`, old);
         await db.run(`INSERT INTO global_scores (id, global_game_id, player_id, iscored_username, score, origin_type) VALUES ('s3', ?, 'p2', 'B', 30, 'global')`, old);
         await db.run(`INSERT INTO player_tables (user_id, global_game_id, platform) VALUES ('u1', ?, '')`, old);
+        // A comment its author deleted is not counted (D6).
+        await db.run(`INSERT INTO global_game_comments (global_game_id, discord_user_id, display_name, body, deleted_at) VALUES (?, 'u1', 'A', 'kept', NULL), (?, 'u1', 'A', 'gone', datetime('now'))`, old, old);
 
         const plan = (await WizardLegacyMergeService.preview()).rows.find(r => r.id === old)!;
-        expect(plan.counts).toMatchObject({ globalScores: 3, globalPlayers: 2, myTables: 1, ratings: 0 });
+        expect(plan.counts).toMatchObject({ globalScores: 3, globalPlayers: 2, myTables: 1, ratings: 0, comments: 1 });
     });
 
     it('merges ticked pairs, one transaction each, and refuses what is not an old row', async () => {

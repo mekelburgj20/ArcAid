@@ -202,7 +202,10 @@ describe('S11 (a) — rate limiting on guest-writable routes', () => {
 describe('S11 (b) — comment-delete authorization tiers', () => {
     const gameName = 'game';
 
-    it('author can delete their own comment (x-user-id matches)', async () => {
+    // D6 (owner decision in ROADMAP "Player Self-Service + Moderation" B): a
+    // comment from before login was required has no account, so no player can
+    // delete it, not even from the browser whose x-user-id it was stored under.
+    it('an old comment with no account cannot be deleted by its x-user-id (403)', async () => {
         const app = await createTestApp();
         const roomId = await createTestRoom('s11-cd-author', 'S11 CD Author');
         const authorId = `author-${crypto.randomUUID()}`;
@@ -213,9 +216,9 @@ describe('S11 (b) — comment-delete authorization tiers', () => {
             .set('X-Forwarded-For', freshIp())
             .set('x-user-id', authorId);
 
-        expect(res.status).toBe(200);
+        expect(res.status).toBe(403);
         const db = await getDatabase();
-        expect(await db.get('SELECT id FROM game_comments WHERE id = ?', commentId)).toBeUndefined();
+        expect(await db.get('SELECT deleted_at FROM game_comments WHERE id = ?', commentId)).toEqual({ deleted_at: null });
     });
 
     it('a stranger x-user-id cannot delete (403) and the row survives', async () => {
@@ -329,26 +332,16 @@ describe('S11 (b) — comment-delete authorization tiers', () => {
 
         expect(res.status).toBe(200);
         const db = await getDatabase();
-        expect(await db.get('SELECT id FROM game_comments WHERE id = ?', commentId)).toBeUndefined();
+        // The author's own delete keeps the row, marked (D6).
+        expect(await db.get('SELECT deleted_by FROM game_comments WHERE id = ? AND deleted_at IS NOT NULL', commentId)).toEqual({ deleted_by: discordId });
     });
 
-    // v2.47.0 (S22 follow-ups M4) — pre-existing comments were stored under
-    // the anon x-user-id BEFORE the poster ever logged in. Once they log in,
-    // a request carries BOTH their Discord token AND the same anon
-    // x-user-id header (the FE now sends both). The server must match the
-    // comment as "own" via EITHER id, not just prefer req.user.discordId —
-    // otherwise a logged-in user loses the delete control (and the GET route
-    // starts showing a Flag button) on comments they posted anonymously
-    // before logging in.
-    it('a logged-in user can still delete a comment stored under their OLD anon x-user-id when both identities are present', async () => {
+    it('logging in does not turn an old x-user-id comment into your own (403)', async () => {
         const app = await createTestApp();
         const roomId = await createTestRoom('s11-cd-historical', 'S11 CD Historical');
         const anonId = `anon-${crypto.randomUUID()}`;
-        // Comment stored under the anon id — as it would be pre-login.
         const commentId = await seedComment(roomId, gameName, anonId);
-
-        const discordId = `disc-historical-${crypto.randomUUID()}`;
-        const token = signToken({ role: 'player', gameRoomIds: [], discordId });
+        const token = signToken({ role: 'player', gameRoomIds: [], discordId: `disc-historical-${crypto.randomUUID()}` });
 
         const res = await request(app)
             .delete(`/api/rooms/${roomId}/games/${gameName}/comments/${commentId}`)
@@ -356,12 +349,12 @@ describe('S11 (b) — comment-delete authorization tiers', () => {
             .set('Authorization', `Bearer ${token}`)
             .set('x-user-id', anonId);
 
-        expect(res.status).toBe(200);
+        expect(res.status).toBe(403);
         const db = await getDatabase();
-        expect(await db.get('SELECT id FROM game_comments WHERE id = ?', commentId)).toBeUndefined();
+        expect(await db.get('SELECT deleted_at FROM game_comments WHERE id = ?', commentId)).toEqual({ deleted_at: null });
     });
 
-    it('GET comments masks user_id to the caller\'s OLD anon x-user-id even when a Discord token is also present', async () => {
+    it('GET comments never marks an old x-user-id comment as the caller\'s own', async () => {
         const app = await createTestApp();
         const roomId = await createTestRoom('s11-cd-historical-get', 'S11 CD Historical GET');
         const anonId = `anon-get-${crypto.randomUUID()}`;
@@ -377,7 +370,7 @@ describe('S11 (b) — comment-delete authorization tiers', () => {
 
         expect(res.status).toBe(200);
         expect(res.body.length).toBeGreaterThan(0);
-        expect(res.body[0].user_id).toBe(anonId); // survives the mask — caller owns this row via x-user-id
+        expect(res.body[0].user_id).toBeNull();
     });
 });
 

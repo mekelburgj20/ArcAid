@@ -14,6 +14,7 @@ import SubmissionSheet from '../components/SubmissionSheet';
 import ReportProblemModal from '../components/ReportProblemModal';
 import ReportContentModal from '../components/ReportContentModal';
 import ConfirmModal from '../components/ConfirmModal';
+import CommentCard from '../components/CommentCard';
 import { deleteConfirmText } from '../lib/scoreDelete';
 import RoomTag from '../components/RoomTag';
 import UserMenu from '../components/UserMenu';
@@ -130,11 +131,13 @@ interface Room {
 
 interface GlobalComment {
   id: number;
-  discord_user_id: string;
+  /** The viewer's id on their own rows, null on everyone else's. */
+  discord_user_id: string | null;
   display_name: string;
   type: 'comment' | 'tip';
   body: string;
   created_at: string;
+  edited_at?: string | null;
   avatar_hash?: string | null;
 }
 
@@ -419,16 +422,18 @@ export default function GlobalGameDetail() {
   }, [globalGameId, playerToken]);
 
   // Fetch comments and tips
-  const loadComments = (id: string) => {
-    fetch(`/api/global/games/${id}/comments?type=tip`)
+  const loadComments = useCallback((id: string) => {
+    // The token tells the server which rows are the viewer's own, to edit or delete.
+    const init = playerToken ? { headers: { Authorization: `Bearer ${playerToken}` } } : undefined;
+    fetch(`/api/global/games/${id}/comments?type=tip`, init)
       .then(r => r.ok ? r.json() : []).then(setTips).catch(() => {});
-    fetch(`/api/global/games/${id}/comments?type=comment`)
+    fetch(`/api/global/games/${id}/comments?type=comment`, init)
       .then(r => r.ok ? r.json() : []).then(setComments).catch(() => {});
-  };
+  }, [playerToken]);
 
   useEffect(() => {
     if (globalGameId) loadComments(globalGameId);
-  }, [globalGameId]);
+  }, [globalGameId, loadComments]);
 
   const handleRateGame = async (rating: number, platform = '') => {
     if (!playerToken || !globalGameId) return;
@@ -462,17 +467,6 @@ export default function GlobalGameDetail() {
       }
     } catch { /* silent */ }
     setCommentSubmitting(false);
-  };
-
-  const handleDeleteComment = async (commentId: number) => {
-    if (!playerToken || !globalGameId) return;
-    try {
-      await fetch(`/api/global/games/${globalGameId}/comments/${commentId}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${playerToken}` },
-      });
-      loadComments(globalGameId);
-    } catch { /* silent */ }
   };
 
   const displayName = useMemo(() => game ? (game.display_name || game.name) : '', [game]);
@@ -1308,30 +1302,17 @@ export default function GlobalGameDetail() {
           ) : (
             <div className="space-y-3">
               {(commentTab === 'tips' ? tips : comments).map(c => (
-                <div key={c.id} className="rounded-lg border border-border bg-surface p-3">
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <div className="flex items-center gap-2">
-                      <PlayerAvatar
-                        username={c.display_name}
-                        discordUserId={c.discord_user_id}
-                        avatarHash={c.avatar_hash}
-                        size={20}
-                      />
-                      <span className="text-sm font-semibold">{c.display_name}</span>
-                      <span className="text-xs text-muted">{formatDate(c.created_at)}</span>
-                    </div>
-                    {discordUser?.discordId === c.discord_user_id && (
-                      <button
-                        onClick={() => handleDeleteComment(c.id)}
-                        className="text-muted hover:text-red-400"
-                        title="Delete"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                  <p className="text-sm whitespace-pre-wrap break-words">{c.body}</p>
-                </div>
+                <CommentCard
+                  key={c.id}
+                  comment={c}
+                  url={`/api/global/games/${globalGameId}/comments/${c.id}`}
+                  token={playerToken}
+                  own={!!discordUser && c.discord_user_id === discordUser.discordId}
+                  onChanged={() => { if (globalGameId) loadComments(globalGameId); }}
+                  postedOn={formatDate(c.created_at)}
+                  avatar={<PlayerAvatar username={c.display_name} discordUserId={c.discord_user_id} avatarHash={c.avatar_hash} size={20} />}
+                  className="border-border"
+                />
               ))}
             </div>
           )}
