@@ -2615,12 +2615,12 @@ router.post('/bans/:banId/lift', async (req, res) => {
         // Explicit audit write — auditMiddleware does NOT fire on router routes.
         await AuditService.log({
             actor, action: 'user.unban', target_type: 'ban', target_id: banId,
-            details: JSON.stringify({ restoredCount: result.restoredCount }),
+            details: JSON.stringify({ restoredCount: result.restoredCount, stillHiddenCount: result.stillHiddenCount }),
             ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
             correlation_id: req.correlationId || '',
         });
 
-        res.json({ success: true, restoredCount: result.restoredCount });
+        res.json({ success: true, restoredCount: result.restoredCount, stillHiddenCount: result.stillHiddenCount });
     } catch (error) {
         logError('API Error (POST /api/admin/bans/:banId/lift):', error);
         res.status(500).json({ error: 'Internal Server Error' });

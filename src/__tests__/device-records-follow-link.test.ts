@@ -104,18 +104,20 @@ describe('what a player who paired first and linked later can do', () => {
     });
 
     it('reaches the games kept privately before, and a re-send does not bring one back', async () => {
+        // A re-send carries the same times, whatever second it arrives in.
+        const times = { startedTs: now() - 600, endedTs: now() - 300 };
         await WitnessNowhereService.start(CAB, GOOGLE);
         await run('UPDATE witness_nowhere_periods SET started_ts = started_ts - 3600');
-        await play(1000);
-        await play(2000);
+        await play(1000, times);
+        await play(2000, times);
         const ids = (await WitnessPrivatePlayService.listForUser(GOOGLE)).map(p => p.privatePlay!.id);
         await WitnessPrivatePlayService.remove(GOOGLE, ids.find((_, i) => i === 0)!);
         await link();
         const kept = await WitnessPrivatePlayService.listForUser(ME);
         expect(kept).toHaveLength(1);
         expect(await WitnessNowhereService.isOn(CAB, ME)).toBe(true);
-        await play(1000);
-        await play(2000);
+        await play(1000, times);
+        await play(2000, times);
         expect(await WitnessPrivatePlayService.listForUser(ME)).toHaveLength(1);
         expect(await owners()).toEqual({});
 
@@ -388,9 +390,8 @@ describe('migration 264: people who linked before', () => {
         expect(await all(`SELECT checked_in_at AS at FROM tournament_participants WHERE tournament_id = ? AND user_id = ?`, b.tournamentId, ME)).toEqual([{ at: 'mine' }]);
     });
 
-    it('is the last migration recorded on a fresh database', async () => {
-        const rows = await all('SELECT name FROM schema_migrations ORDER BY id DESC LIMIT 1');
-        expect(rows[0].name).toBe('264_witness_records_follow_link');
+    it('is recorded on a fresh database', async () => {
+        expect(await all(`SELECT name FROM schema_migrations WHERE name = '264_witness_records_follow_link'`)).toHaveLength(1);
     });
 });
 

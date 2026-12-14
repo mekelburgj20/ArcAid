@@ -386,6 +386,13 @@ export class Scheduler {
             } catch (error) {
                 logError('Witness play move expiry error:', error);
             }
+            // B50 - timed bans that have run out give back what they hid.
+            try {
+                const { ScoreReportService } = await import('../services/ScoreReportService.js');
+                await ScoreReportService.endRunOutBans();
+            } catch (error) {
+                logError('Ban expiry error:', error);
+            }
         }, { timezone });
 
         this.tasks.set('__event_scheduler__', task);
