@@ -11,6 +11,7 @@ import { RoomMembershipService } from '../services/RoomMembershipService.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { EventService } from '../services/EventService.js';
 import { SCOPE_TOP_LIMIT, type ScopeBoard } from '../services/GameStatsScopeService.js';
+import { REPO_ROOT } from './workDir.js';
 
 /**
  * B40.2 + B40.3 — the Stats tab's Global and My rooms scopes:
@@ -431,7 +432,7 @@ describe('the room game page', () => {
     });
 
     it('no route decodes a param a second time', () => {
-        const dir = path.join(process.cwd(), 'src/api/routes');
+        const dir = path.join(REPO_ROOT, 'src/api/routes');
         const twice = fs.readdirSync(dir).filter(f => f.endsWith('.ts'))
             .filter(f => /decodeURIComponent\(\s*\(?\s*req\.params/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
         expect(twice).toEqual([]);

@@ -66,6 +66,7 @@ async function seedScore(opts: {
 
 /** A room + tournament + game with a deliberately mixed-provenance leaderboard. */
 async function seedMixedGame() {
+    await setupTestDb();
     const roomId = await createTestRoom();
     const tournamentId = await createTestTournament(roomId);
     const gameName = 'WHO dunnit';
