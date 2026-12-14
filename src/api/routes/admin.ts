@@ -1615,6 +1615,41 @@ router.get('/catalogue/health', async (_req, res) => {
     }
 });
 
+// C23.4.3 (ADR 0053 decision 5): say which catalogue game a room's game is, when
+// its name is held by two or more, or change a wrong link (`from` names the one
+// it has). The choices are the report's own rows. Rules in RoomGameLinkService.
+router.post('/catalogue/room-game-link', async (req, res) => {
+    const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    const { RoomGameLinkService, RoomGameLinkError } = await import('../../services/RoomGameLinkService.js');
+    try {
+        const game = { roomId: text(req.body?.roomId), tournamentId: text(req.body?.tournamentId), name: text(req.body?.name) ?? '' };
+        const from = text(req.body?.from);
+        const globalGameId = text(req.body?.globalGameId);
+        if (!globalGameId) return res.status(400).json({ error: 'Say which catalogue game it is' });
+        const { gameIds, ...result } = await RoomGameLinkService.link(game, from, globalGameId, req.user!.discordId ?? null);
+        await AuditService.log({
+            actor: req.user!.discordId || req.user!.username || req.user!.localAdminId || 'admin',
+            action: 'catalogue.room_game_link',
+            target_type: 'game_room',
+            target_id: game.roomId ?? game.tournamentId ?? '',
+            details: JSON.stringify({ ...game, from, gameIds, ...result }),
+            ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+            correlation_id: req.correlationId || '',
+        });
+        if (game.roomId) {
+            try {
+                const { emitLeaderboardUpdated } = await import('../websocket.js');
+                for (const gameId of gameIds) emitLeaderboardUpdated(game.roomId, { gameId });
+            } catch { /* socket optional */ }
+        }
+        res.json({ success: true, games: gameIds.length, ...result });
+    } catch (error) {
+        if (error instanceof RoomGameLinkError) return res.status(error.status).json({ error: error.message });
+        logError('API Error (POST /api/admin/catalogue/room-game-link):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 // C23.3.3 (ADR 0053 decision 3): New games to review. Provisional games (an
 // import no VPS id anchors, from Steam / AtGames / Wizard / FX) are usable at
 // once; the owner keeps each one or merges it into the right game. Rules in
@@ -3159,6 +3194,8 @@ router.post('/global-backfill', requireAuth, requireSuperAdmin, async (_req, res
                 stats.gamesLinked++;
             }
         }
+        const { settleRoomRatings } = await import('../../utils/ratingTarget.js');
+        await settleRoomRatings(dbConn);
 
         // Step 3: Backfill submissions → global_scores
         const submissions = await dbConn.all(`

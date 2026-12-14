@@ -973,12 +973,10 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
             libraryGames.map((lg: any) => lg.global_game_id).filter((id: unknown): id is string => typeof id === 'string' && id !== ''),
         );
 
-        // A14.1 - the per-rater headline rating for every listed name, ONE
-        // bulk read (the same one the room Game Library page uses), keyed by
-        // the LOWERCASED name so a case difference still finds the rating.
-        const ratingsByName = await RatingService.getAllRatings(roomId);
-        const ratingMap = new Map<string, { avg_rating: number; rating_count: number }>();
-        for (const [k, v] of Object.entries(ratingsByName)) ratingMap.set(k.toLowerCase(), v);
+        // A14.1 - the per-rater headline rating for every listed game, ONE
+        // bulk read (the same one the room Game Library page uses), by
+        // catalogue id, so two games of one name keep their own (C23.4.2).
+        const { games: ratingByGame } = await RatingService.getAllRatings(roomId);
 
         // Build availability list
         const now = new Date();
@@ -1005,8 +1003,8 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
                 features: parsePlatformsList(lg.features || '[]'),
                 room_tags: tagMap.get(key) ?? [],
                 owner_count: lg.global_game_id ? (ownerCounts[lg.global_game_id] ?? 0) : 0,
-                avg_rating: ratingMap.get(key)?.avg_rating ?? 0,
-                rating_count: ratingMap.get(key)?.rating_count ?? 0,
+                avg_rating: ratingByGame[lg.global_game_id]?.avg_rating ?? 0,
+                rating_count: ratingByGame[lg.global_game_id]?.rating_count ?? 0,
             };
 
             if (recent) {
@@ -5050,10 +5048,8 @@ router.post('/:roomId/scores/import-csv-commit', requireAuth, requireRoomAccess(
 router.get('/:roomId/ratings', optionalDiscordUser, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
-        const ratings = await RatingService.getAllRatings(roomId);
         const userId = req.user?.discordId || (req.headers['x-user-id'] as string) || '';
-        const userRatings = userId ? await RatingService.getUserRatings(roomId, userId) : {};
-        res.json({ ratings, userRatings });
+        res.json(await RatingService.getAllRatings(roomId, userId || undefined));
     } catch (error) {
         logError('API Error (GET rooms/:roomId/ratings):', error);
         res.status(500).json({ error: 'Internal Server Error' });
@@ -5073,12 +5069,16 @@ router.get('/:roomId/ratings/by-user/:userId', async (req, res) => {
     }
 });
 
+// C23.4.2 - the server decides which catalogue game a room's game is
+// (`ratingGameFor`). `gameId` only says which of the ROOM's games is meant, for
+// a score card whose name another tournament's game shares.
 router.get('/:roomId/ratings/:gameName', optionalDiscordUser, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
         const gameName = req.params.gameName as string;
         const userId = req.user?.discordId || (req.headers['x-user-id'] as string) || '';
-        const info = await RatingService.getGameRating(roomId, gameName, userId || undefined);
+        const gameId = typeof req.query.gameId === 'string' ? req.query.gameId : null;
+        const info = await RatingService.getGameRating(roomId, gameName, userId || undefined, gameId);
         res.json(info);
     } catch (error) {
         logError('API Error (GET rooms/:roomId/ratings/:gameName):', error);
@@ -5100,8 +5100,9 @@ router.post('/:roomId/ratings/:gameName', guestContentLimiter, requireDiscordUse
         // canonical engine id); only a catalogue table can take one.
         const platform = normalizeRatingPlatform(req.body?.platform);
         if (platform === null) return res.status(400).json({ error: 'PLATFORM_INVALID' });
-        await RatingService.setRating(roomId, gameName, userId, rating, platform);
-        const info = await RatingService.getGameRating(roomId, gameName, userId);
+        const gameId = typeof req.body?.gameId === 'string' ? req.body.gameId : null;
+        await RatingService.setRating(roomId, gameName, userId, rating, platform, gameId);
+        const info = await RatingService.getGameRating(roomId, gameName, userId, gameId);
         res.json(info);
     } catch (error) {
         if (error instanceof PlatformUnsupportedError) return res.status(400).json({ error: 'PLATFORM_UNSUPPORTED' });

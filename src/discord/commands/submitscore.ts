@@ -679,7 +679,7 @@ export const submitscore: Command = {
                 await interaction.editReply(`Successfully submitted your score of **${score.toLocaleString()}** to **${gameName}** (${game.tournament_name})!${rankLine}${nameNote ? `\n> ${nameNote}` : ''}${webTip}`);
 
                 // Send rating follow-up (fire-and-forget, don't block the score confirmation)
-                sendRatingFollowUp(interaction, gameName, username!, roomId, engine).catch(err => {
+                sendRatingFollowUp(interaction, gameName, username!, roomId, engine, game.id).catch(err => {
                     logError('Error in rating follow-up:', err);
                 });
             } finally {
@@ -707,6 +707,8 @@ async function sendRatingFollowUp(
     username: string,
     gameRoomId: string,
     engine?: string,
+    /** The game the score went to: its catalogue link decides what is rated. */
+    gameId?: string,
 ) {
     const uniqueId = uuidv4().slice(0, 8);
 
@@ -777,10 +779,10 @@ async function sendRatingFollowUp(
             // falls back to the general rating.
             const platform = engine && isCanonicalEngine(engine) ? engine.trim().toLowerCase() : '';
             try {
-                await RatingService.setRating(gameRoomId, gameName, interaction.user.id, rating, platform);
+                await RatingService.setRating(gameRoomId, gameName, interaction.user.id, rating, platform, gameId);
             } catch (err) {
                 if (!(err instanceof PlatformUnsupportedError) || platform === '') throw err;
-                await RatingService.setRating(gameRoomId, gameName, interaction.user.id, rating, '');
+                await RatingService.setRating(gameRoomId, gameName, interaction.user.id, rating, '', gameId);
             }
             logInfo(`Game rated: ${interaction.user.tag} gave ${gameName} ${rating} stars`);
         } catch (err) {

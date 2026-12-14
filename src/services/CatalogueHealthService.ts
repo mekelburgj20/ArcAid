@@ -6,6 +6,9 @@ import { isReadmeEraWizardRow, isUnstampedWizardRow } from '../utils/wizardLegac
 import { OpsAlertService } from './OpsAlertService.js';
 import { CatalogueRecordService } from './CatalogueRecordService.js';
 import { REVIEW_STALE_DAYS } from './CatalogueReviewService.js';
+import { disambiguationsFor } from './CatalogueDisambiguation.js';
+import type { RoomGameRef } from './RoomGameLinkService.js';
+import { parsePlatformsList } from '../utils/platformRules.js';
 import { logError, logInfo } from '../utils/logger.js';
 
 /**
@@ -47,12 +50,26 @@ export interface HealthRow {
     atgames_id: number | null;
     ra_id: number | null;
     ipdb_url: string | null;
+    /** Room games only (C23.4.3): what else tells two games of one name apart. */
+    image_url?: string | null;
+    platforms?: string[];
+    /** "Original 2022, Balutito and team" (`disambiguationsFor`). */
+    told_apart_by?: string | null;
+}
+
+/** C23.4.3: the room game an item is about, so a person can say which of its rows it is. */
+export interface HealthRoomGame extends RoomGameRef {
+    /** The row it is linked to; null = nothing says. */
+    linkedTo: string | null;
+    live: number;
+    finished: number;
 }
 
 export interface HealthItem {
     /** What the rows share, for a grouped check ("vps_id ImqfuWt4"); absent for one-row items. */
     label?: string;
     rows: HealthRow[];
+    game?: HealthRoomGame;
 }
 
 export interface HealthCheck {
@@ -63,6 +80,12 @@ export interface HealthCheck {
     alerts: boolean;
     /** At most `ITEM_CAP` of them. */
     items: HealthItem[];
+    /**
+     * `room_games_tied` only: the room games of a shared name that ARE linked
+     * (by a pick, a rule or a person), where a wrong link is changed. Not
+     * counted: nothing says they are wrong.
+     */
+    linked?: HealthItem[];
 }
 
 export interface HealthSnapshot {
@@ -216,23 +239,39 @@ export class CatalogueHealthService {
         //     machine it is, so its scores stay off Global and its card takes
         //     no catalogue art; the tie is reported, never guessed.
         const byLowerName = new Map(sharedNames.map(i => [i.label!.trim().toLowerCase(), i.rows]));
-        const liveUnlinked = await db.all<Array<{ name: string; room: string | null; games: number }>>(
-            `SELECT g.name, COALESCE(r.name, '(no room)') AS room, COUNT(*) AS games
+        //     C23.4.3: each item carries its room game, so the page can ask
+        //     which row it is, and the linked ones are listed to be corrected.
+        const roomGames = (await db.all<Array<{
+            name: string; room_id: string | null; room: string; tournament_id: string | null; linked_to: string | null; live: number; finished: number;
+        }>>(
+            `SELECT TRIM(g.name) AS name, r.id AS room_id, COALESCE(r.name, t.name, '(no room)') AS room,
+                    CASE WHEN r.id IS NULL THEN g.tournament_id END AS tournament_id, gg.id AS linked_to,
+                    SUM(g.status IN ('ACTIVE', 'QUEUED', 'SCHEDULED')) AS live,
+                    SUM(g.status NOT IN ('ACTIVE', 'QUEUED', 'SCHEDULED')) AS finished
                FROM games g
                LEFT JOIN tournaments t ON t.id = g.tournament_id
                LEFT JOIN game_rooms r ON r.id = COALESCE(g.game_room_id, t.game_room_id)
                LEFT JOIN global_games gg ON gg.id = g.global_game_id AND gg.status = 'approved'
-              WHERE g.status IN ('ACTIVE', 'QUEUED', 'SCHEDULED') AND gg.id IS NULL AND g.name <> '[Pending Pick]'
-              GROUP BY LOWER(g.name), r.id`,
-        );
-        const tiedGames: HealthItem[] = liveUnlinked
-            .filter(g => byLowerName.has(g.name.trim().toLowerCase()))
-            .map(g => ({
-                label: `${g.name} in ${g.room}${g.games > 1 ? ` (${g.games} games)` : ''}`,
-                rows: byLowerName.get(g.name.trim().toLowerCase())!,
-            }))
-            .sort((a, b) => a.label.localeCompare(b.label));
-        checks.push(check('room_games_tied', true, tiedGames));
+              WHERE g.name <> '[Pending Pick]'
+              GROUP BY LOWER(TRIM(g.name)), COALESCE(r.id, g.tournament_id), gg.id`,
+        )).filter(g => byLowerName.has(g.name.toLowerCase()));
+        const choices = await CatalogueHealthService.choiceRows(roomGames.flatMap(g => byLowerName.get(g.name.toLowerCase())!));
+        const toItem = (g: typeof roomGames[number]): HealthItem => ({
+            label: `${g.name} in ${g.room}${g.live > 1 ? ` (${g.live} games)` : ''}`,
+            rows: byLowerName.get(g.name.toLowerCase())!.map(r => choices.get(r.id)!),
+            game: {
+                roomId: g.room_id, tournamentId: g.tournament_id, name: g.name,
+                linkedTo: g.linked_to, live: g.live, finished: g.finished,
+            },
+        });
+        const byLabel = (a: HealthItem, b: HealthItem) => a.label!.localeCompare(b.label!);
+        checks.push({
+            ...check('room_games_tied', true, roomGames.filter(g => !g.linked_to && g.live > 0).map(toItem).sort(byLabel)),
+            linked: roomGames.filter(g => g.linked_to
+                // Linked by a name since changed: its rows are not the choice.
+                && byLowerName.get(g.name.toLowerCase())!.some(r => r.id === g.linked_to))
+                .map(toItem).sort((a, b) => Number(b.game!.live > 0) - Number(a.game!.live > 0) || byLabel(a, b)).slice(0, ITEM_CAP),
+        });
         checks.push(check('shared_names', false, sharedNames));
 
         return {
@@ -241,6 +280,25 @@ export class CatalogueHealthService {
             checks,
             previous: await CatalogueHealthService.lastSnapshot(),
         };
+    }
+
+    /** The rows a person chooses between, with the picture, platforms and authors that tell them apart. */
+    private static async choiceRows(rows: HealthRow[]): Promise<Map<string, HealthRow>> {
+        const unique = [...new Map(rows.map(r => [r.id, r])).values()];
+        if (unique.length === 0) return new Map();
+        const db = await getDatabase();
+        const facts = new Map((await db.all<Array<{ id: string; image: string | null; platforms: string | null }>>(
+            `SELECT id, COALESCE(local_image_path, wheel_image_path, image_url) AS image, platforms
+               FROM global_games WHERE id IN (SELECT value FROM json_each(?))`,
+            JSON.stringify(unique.map(r => r.id)),
+        )).map(f => [f.id, f]));
+        const apart = await disambiguationsFor(unique);
+        return new Map(unique.map(r => [r.id, {
+            ...r,
+            image_url: facts.get(r.id)?.image ?? null,
+            platforms: parsePlatformsList(facts.get(r.id)?.platforms || '[]'),
+            told_apart_by: apart.get(r.id) ?? null,
+        }]));
     }
 
     /**

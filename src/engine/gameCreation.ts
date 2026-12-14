@@ -5,6 +5,7 @@ import { IScoredSessionRegistry } from './IScoredSessionRegistry.js';
 import { getIScoredCredsForRoom } from '../utils/iscoredCreds.js';
 import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 import { isCatalogueType } from '../utils/catalogueType.js';
+import { settleRoomRatings } from '../utils/ratingTarget.js';
 
 /**
  * Result of a pin-to-scoreboard operation. iScored mirroring is best-effort —
@@ -133,6 +134,10 @@ export async function pinGameToScoreboard(opts: PinGameOptions): Promise<PinGame
         displayName,
         externalUrl,
     );
+
+    // C23.4.2: what the room had rated under this name before it had a link.
+    await settleRoomRatings(db, { roomId: opts.roomId, gameName: opts.gameName })
+        .catch(err => logWarn(`Pin: moving the ratings of "${opts.gameName}" failed (they move when next read):`, err));
 
     logInfo(`Pinned "${opts.gameName}" as game ${gameId} in room ${opts.roomId}`);
 

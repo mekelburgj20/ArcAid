@@ -46,9 +46,13 @@ export class GameStatsScopeService {
      * a catalogue name search: the room's game row (the live one first, then the
      * latest run), the room's game list, and last what the room's own scores of
      * that name were filed under, when they all agree.
+     * `dbIn` lets a migration run it (`getDatabase` waits for the migrations).
      */
-    static async linkedCatalogueGame(gameRoomId: string, gameName: string): Promise<string | null> {
-        const db = await getDatabase();
+    static async linkedCatalogueGame(
+        gameRoomId: string, gameName: string,
+        dbIn?: Pick<Awaited<ReturnType<typeof getDatabase>>, 'get' | 'all'>,
+    ): Promise<string | null> {
+        const db = dbIn ?? await getDatabase();
         const game = await db.get<{ id: string }>(
             `SELECT gg.id FROM games g
                LEFT JOIN tournaments t ON t.id = g.tournament_id

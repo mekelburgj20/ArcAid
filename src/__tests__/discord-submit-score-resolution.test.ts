@@ -295,6 +295,24 @@ describe('/submit-score: which game the score lands on', () => {
         const db = await getDatabase();
         expect(await db.all('SELECT game_room_id, body FROM game_comments')).toEqual([{ game_room_id: mine, body: 'Aim for the ship' }]);
     });
+
+    it('the rating buttons rate the catalogue game the chosen card is linked to (C23.4.2)', async () => {
+        const f = await seedTwins();
+        const db = await getDatabase();
+        await db.run(`INSERT INTO global_games (id, name, type, manufacturer, platforms, status) VALUES ('other', ?, 'pinball', 'Bally', '["real"]', 'approved')`, GAME);
+        const [one, two] = await db.all('SELECT id FROM global_games ORDER BY id');
+        await db.run('UPDATE games SET global_game_id = ? WHERE id = ?', one.id, f.weeklyGame);
+        await db.run('UPDATE games SET global_game_id = ? WHERE id = ?', two.id, f.dailyGame);
+        for (const [game, stars] of [[f.weeklyGame, 5], [f.dailyGame, 1]] as const) {
+            const { collectors } = await submit({ game: `${SUBMIT_CHOICE_PREFIX}${game}` });
+            await collectors.collect!({
+                customId: `rate_x_${stars}`, update: async () => {}, showModal: async () => {}, editReply: async () => {},
+                awaitModalSubmit: async () => { throw new Error('no tip'); },
+            });
+        }
+        expect(await db.all('SELECT global_game_id AS g, rating FROM global_game_ratings ORDER BY rating DESC'))
+            .toEqual([{ g: one.id, rating: 5 }, { g: two.id, rating: 1 }]);
+    });
 });
 
 describe('/submit-score: the cooldown is for scores, and an unused rating leaves the reply alone (E28)', () => {
