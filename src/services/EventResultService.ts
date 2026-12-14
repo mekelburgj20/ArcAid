@@ -413,6 +413,29 @@ export class EventResultService {
      * has started (a SCHEDULED round has no scores). Uncached by design.
      */
     static async preventedHistoryIds(gameRoomId: string, gameName: string): Promise<number[]> {
+        return EventResultService.preventedIdsOfRounds(
+            't.game_room_id = ? AND LOWER(g.name) = LOWER(?)', [gameRoomId, gameName],
+        );
+    }
+
+    /**
+     * B40.3 — the same ids for one CATALOGUE game over a set of rooms (the game
+     * page's "My rooms" numbers). A round is taken by its link, or because the
+     * table's scores there carry its name (a round saved before rounds had a
+     * link); ids of another game's scores match nothing in the caller's read.
+     */
+    static async preventedHistoryIdsForCatalogueGame(globalGameId: string, gameRoomIds: string[]): Promise<number[]> {
+        const rooms = JSON.stringify(gameRoomIds);
+        return EventResultService.preventedIdsOfRounds(
+            `t.game_room_id IN (SELECT value FROM json_each(?))
+                AND (g.global_game_id = ? OR LOWER(g.name) IN (
+                        SELECT LOWER(sh.game_name) FROM score_history sh
+                         WHERE sh.global_game_id = ? AND sh.game_room_id IN (SELECT value FROM json_each(?))))`,
+            [rooms, globalGameId, globalGameId, rooms],
+        );
+    }
+
+    private static async preventedIdsOfRounds(which: string, params: string[]): Promise<number[]> {
         const db = await getDatabase();
         const rounds = await db.all<EventRoundRow[]>(
             `SELECT g.id, g.tournament_id, g.game_room_id, g.name, g.status, g.round_no,
@@ -420,12 +443,11 @@ export class EventResultService {
                FROM games g
                JOIN tournaments t ON t.id = g.tournament_id
               WHERE t.format = 'event'
-                AND t.game_room_id = ?
                 AND (t.witness_flag_mode IS NULL OR t.witness_flag_mode <> 'flag')
                 AND g.round_no IS NOT NULL
                 AND g.status <> 'SCHEDULED'
-                AND LOWER(g.name) = LOWER(?)`,
-            gameRoomId, gameName,
+                AND ${which}`,
+            ...params,
         );
         const ids: number[] = [];
         const events = new Map<string, EventTournamentRow | null>();

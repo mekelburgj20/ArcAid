@@ -110,6 +110,55 @@ function roomInClause(
     return { sql: `${column} IN (${roomIds.map(() => '?').join(', ')})`, params: roomIds };
 }
 
+/** One engine's rungs, each a real player's best. */
+export interface ScoreLadderRung {
+    engine: string;
+    players: number;
+    median: number;
+    top25: number;
+    top10: number;
+    record: number;
+}
+
+/** The ladder's one rule (B40): one entry per player per engine in, rungs per engine out. */
+export function scoreLadder(rows: Array<{ engine: string; best: number }>): ScoreLadderRung[] {
+    const byEngine = new Map<string, number[]>();
+    for (const r of rows) {
+        const list = byEngine.get(r.engine) ?? [];
+        list.push(r.best);
+        byEngine.set(r.engine, list);
+    }
+    // Nearest rank: the smallest best that at least `p` of the players are at or under.
+    const rung = (sorted: number[], p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)]!;
+    return [...byEngine.entries()]
+        .map(([engine, bests]) => {
+            const sorted = [...bests].sort((a, b) => a - b);
+            return {
+                engine,
+                players: sorted.length,
+                median: rung(sorted, 0.5),
+                top25: rung(sorted, 0.75),
+                top10: rung(sorted, 0.9),
+                record: sorted[sorted.length - 1]!,
+            };
+        })
+        .sort((a, b) => b.players - a.players || a.engine.localeCompare(b.engine));
+}
+
+/** The signed-in player's own numbers on one game, in one scope. */
+export interface ViewerGameStats {
+    rank: number;
+    players: number;
+    best: number;
+    plays: number;
+    lastPlayed: string;
+    /** Their newest scores, oldest first. */
+    trend: Array<{ score: number; at: string }>;
+}
+
+/** How many of the viewer's newest scores the trend line holds. */
+export const VIEWER_TREND_LIMIT = 50;
+
 export class StatsService {
     /**
      * Get comprehensive stats for a player by Discord user ID.
@@ -539,27 +588,7 @@ export class StatsService {
             GROUP BY 1, COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username))
         `, gameRoomId, gameName, ...excludeHistoryIds);
 
-        const byEngine = new Map<string, number[]>();
-        for (const r of rows) {
-            const list = byEngine.get(r.engine) ?? [];
-            list.push(r.best);
-            byEngine.set(r.engine, list);
-        }
-        // Nearest rank: the smallest best that at least `p` of the players are at or under.
-        const rung = (sorted: number[], p: number) => sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)];
-        return [...byEngine.entries()]
-            .map(([engine, bests]) => {
-                const sorted = [...bests].sort((a, b) => a - b);
-                return {
-                    engine,
-                    players: sorted.length,
-                    median: rung(sorted, 0.5),
-                    top25: rung(sorted, 0.75),
-                    top10: rung(sorted, 0.9),
-                    record: sorted[sorted.length - 1],
-                };
-            })
-            .sort((a, b) => b.players - a.players || a.engine.localeCompare(b.engine));
+        return scoreLadder(rows);
     }
 
     /**
@@ -569,7 +598,7 @@ export class StatsService {
      * name), plays, last played, and their scores oldest first for the trend
      * line. Null when they have no counted score here.
      */
-    static async getViewerGameStats(gameName: string, gameRoomId: string, userId: string, excludeHistoryIds: number[] = []) {
+    static async getViewerGameStats(gameName: string, gameRoomId: string, userId: string, excludeHistoryIds: number[] = []): Promise<ViewerGameStats | null> {
         const rankings = await this.getGamePlayerRankings(gameName, gameRoomId, excludeHistoryIds);
         const mine = rankings.find(r => r.player_key === userId);
         if (!mine) return null;
@@ -586,7 +615,7 @@ export class StatsService {
               AND orphaned_at IS NULL
               ${excludeClause}
             ORDER BY created_at DESC, id DESC
-            LIMIT 50
+            LIMIT ${VIEWER_TREND_LIMIT}
         `, gameRoomId, gameName, userId, ...excludeHistoryIds);
 
         return {

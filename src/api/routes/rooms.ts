@@ -2552,6 +2552,39 @@ router.get('/:roomId/stats/game/:name/me', requireDiscordUser, async (req, res) 
     }
 });
 
+// B40.2 / B40.3 — the same game beyond this room: the Global board of the
+// catalogue game it is linked to, and the viewer's own rooms. `linked: false`
+// when the room's game has no catalogue link, so there is nothing to match by.
+// The answer depends on who asks (You, and which rooms count): no server cache,
+// and `no-store` for every cache after it.
+router.get('/:roomId/stats/game/:name/scope/global', optionalDiscordUser, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+        const { GameStatsScopeService } = await import('../../services/GameStatsScopeService.js');
+        const globalGameId = await GameStatsScopeService.linkedCatalogueGame(req.params.roomId as string, req.params.name as string);
+        if (!globalGameId) return res.json({ linked: false });
+        const boards = await GameStatsScopeService.globalBoards(globalGameId, req.user?.discordId ?? null);
+        res.json({ linked: true, globalGameId, boards });
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/stats/game/:name/scope/global):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+router.get('/:roomId/stats/game/:name/scope/my-rooms', requireDiscordUser, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+        const { GameStatsScopeService } = await import('../../services/GameStatsScopeService.js');
+        const globalGameId = await GameStatsScopeService.linkedCatalogueGame(req.params.roomId as string, req.params.name as string);
+        if (!globalGameId) return res.json({ linked: false });
+        const { rooms, boards } = await GameStatsScopeService.myRoomsBoards(globalGameId, req.user!.discordId!);
+        res.json({ linked: true, globalGameId, rooms, boards });
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/stats/game/:name/scope/my-rooms):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 // Per-game player stats
 router.get('/:roomId/stats/game/:name/player/:identifier', async (req, res) => {
     try {
