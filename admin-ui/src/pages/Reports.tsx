@@ -8,6 +8,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import LoadingState from '../components/LoadingState';
 import { useToast } from '../components/Toast';
 import { parseServerDate, relativeTimeFrom } from '../lib/format';
+import { nameOrId } from '../lib/nameOrId';
 
 /**
  * S22 content moderation — super-admin Reports queue.
@@ -133,7 +134,7 @@ interface BanRow {
 const timeAgo = relativeTimeFrom;
 
 function reporterLabel(r: ContentReportRow): string {
-  return r.reporter_display_name || r.reporter_username || r.reporter_user_id;
+  return nameOrId(r.reporter_display_name, r.reporter_username, r.reporter_user_id);
 }
 
 /**
@@ -160,14 +161,6 @@ function banStatus(b: BanRow): 'active' | 'expired' | 'lifted' {
   if (b.lifted_at) return 'lifted';
   if (b.expires_at && (parseServerDate(b.expires_at)?.getTime() ?? 0) <= Date.now()) return 'expired';
   return 'active';
-}
-
-/** v2.49.0 — resolved-name-or-raw-id fallback, mirrored across the Scores,
- *  Comments, and Bans tabs (each ships its own reporter/actor id + resolved
- *  display_name/username fields; the raw id is never the primary label,
- *  only a `title` tooltip / secondary line). */
-function nameOrId(displayName: string | null | undefined, username: string | null | undefined, id: string): string {
-  return displayName || username || id;
 }
 
 /** v2.49.0 — Bans tab scope column: "Global" or the owning room's name. */

@@ -26,6 +26,9 @@ export type { PlayDestination, RecentPlay } from '../lib/witnessPlays';
 
 const SHOWN = 8;
 
+/** A play's pressable chip (Quit, Launcher-signed): the `before:` box widens what a finger can hit, never the chip. */
+const PLAY_CHIP = "relative text-xs px-1.5 py-0.5 rounded before:absolute before:-inset-1 before:content-['']";
+
 function boardText(d: PlayDestination): string {
     const t = d.tournamentName ?? d.gameName ?? 'a tournament';
     const round = d.roundNo != null ? ` round ${d.roundNo}` : '';
@@ -177,7 +180,7 @@ export default function WitnessRecentPlays({ playerToken }: { playerToken: strin
                                     <span className="text-sm tabular-nums" title={scoreTitle(play.score)}>{formatScore(play.score)}</span>
                                     {play.quit === true && (
                                         <ChipDetail
-                                            className="relative text-xs px-1.5 py-0.5 rounded bg-raised text-muted before:absolute before:-inset-1 before:content-['']"
+                                            className={`${PLAY_CHIP} bg-raised text-muted`}
                                             testId="play-quit"
                                             heading={quitText}
                                             detail={QUIT_PLAY_TITLE}
@@ -188,13 +191,15 @@ export default function WitnessRecentPlays({ playerToken }: { playerToken: strin
                                     )}
                                     <MidnightChip midnight={midnightLabel(play.midnight)} testId="play-midnight" />
                                     {play.signedBy && (
-                                        <span
-                                            className="text-xs px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan"
-                                            data-testid="play-signed"
-                                            title={signedTitleFor(play.signedBy)}
+                                        <ChipDetail
+                                            className={`${PLAY_CHIP} bg-neon-cyan/10 text-neon-cyan`}
+                                            testId="play-signed"
+                                            heading="Launcher-signed"
+                                            detail={signedTitleFor(play.signedBy)}
+                                            label="Launcher record"
                                         >
                                             Launcher-signed
-                                        </span>
+                                        </ChipDetail>
                                     )}
                                     {!play.signedBy && play.signedOtherGame && (
                                         <span className="text-xs text-muted" data-testid="play-signed-other-game">

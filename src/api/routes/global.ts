@@ -5314,7 +5314,7 @@ router.post('/global/games/:id/comments', writeLimiter, requireDiscordUser, requ
         if (!type || !['comment', 'tip'].includes(type)) {
             return res.status(400).json({ error: 'type must be "comment" or "tip"' });
         }
-        if (!body || typeof body !== 'string' || body.length < 1 || body.length > 500) {
+        if (typeof body !== 'string' || !body.trim() || body.length > 500) {
             return res.status(400).json({ error: 'body must be 1-500 characters' });
         }
         if (!display_name || typeof display_name !== 'string' || display_name.length < 1 || display_name.length > 50) {

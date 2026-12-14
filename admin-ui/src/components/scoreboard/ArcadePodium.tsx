@@ -1,5 +1,5 @@
-import { Medal, Plus, Minus, BadgeCheck, ChevronRight } from 'lucide-react';
-import { WitnessFlagMark } from '../WitnessBadge';
+import { Medal, Plus, Minus, ChevronRight } from 'lucide-react';
+import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { RankedEntry } from '../ScoreboardComponents';
 import { PlayerAvatar, playerName } from '../ScoreboardComponents';
 import PlayerNameLink from '../PlayerNameLink';
@@ -152,11 +152,7 @@ function PodiumRow({
       </FitRowName>
       {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
       <WitnessFlagMark witness={entry.witness} size={13} />
-      {entry.verified && (
-        <span className="inline-flex shrink-0 items-center text-neon-green" title="Verified by an admin" aria-label="Verified score">
-          <BadgeCheck size={13} />
-        </span>
-      )}
+      {entry.verified && <VerifiedMark size={13} />}
       <span
         className={`sb-art-text shrink-0 sb-row-score font-mono text-[16px] font-bold tabular-nums ${rank === 1 ? 'text-neon-amber' : isViewer ? 'text-neon-cyan' : 'text-primary'}`}
         title={abbreviated.endsWith('T') ? entry.score.toLocaleString() : undefined}
