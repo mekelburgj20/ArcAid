@@ -10,7 +10,7 @@ import { getTerminology } from '../../utils/terminology.js';
 import { logInfo, logWarn, logError } from '../../utils/logger.js';
 // IScoredClient construction is owned by IScoredSessionRegistry.
 import { LeaderboardService } from '../../services/LeaderboardService.js';
-import { checkCooldown } from '../../utils/cooldown.js';
+import { checkCooldown, shortenCooldown } from '../../utils/cooldown.js';
 import { normalizeSubmitterUserId } from '../../services/SubmissionContextService.js';
 import { trackBackground } from '../../utils/backgroundTasks.js';
 import { BanService } from '../../services/BanService.js';
@@ -177,6 +177,10 @@ async function freeRoomName(userId: string, roomId: string, discordName: string)
     }
 }
 
+/** Seconds between two scores, and between tries that saved nothing (E28). */
+const COOLDOWN_SEC = 30;
+const RETRY_COOLDOWN_SEC = 5;
+
 export const submitscore: Command = {
     data: new SlashCommandBuilder()
         .setName('submit-score')
@@ -302,8 +306,10 @@ export const submitscore: Command = {
             return;
         }
 
-        // Check cooldown (30 seconds)
-        const remaining = checkCooldown(interaction.user.id, 'submit-score', 30);
+        // Taken now, so two submits cannot run at once; a try that saves
+        // nothing gives most of it back in the `finally` below.
+        const remaining = checkCooldown(interaction.user.id, 'submit-score', COOLDOWN_SEC);
+        let didWork = false;
         if (remaining > 0) {
             await interaction.reply({ content: `Please wait ${remaining}s before submitting another score.`, ephemeral: true });
             return;
@@ -327,15 +333,15 @@ export const submitscore: Command = {
             interaction.user.id, excludeGlobalOption ?? undefined,
         );
 
-        // Validate score is a positive integer
-        if (score <= 0) {
-            await interaction.editReply('Score must be a positive number.');
-            return;
-        }
-
         const db = await getDatabase();
 
         try {
+            // Validate score is a positive integer
+            if (score <= 0) {
+                await interaction.editReply('Score must be a positive number.');
+                return;
+            }
+
             // E1: which room and name the player means, from this server's
             // open cards only. WHICH card is `resolveSubmissionGame`'s answer,
             // once, after the event gate, as on the web.
@@ -486,6 +492,9 @@ export const submitscore: Command = {
             engine = provenance.engine;
             device = provenance.device;
             const platform = provenance.platform;
+
+            // Past every "run it again" reply: from here the try counts.
+            didWork = true;
 
             // Resolve username: explicit param > saved mapping > claim the Discord display name
             let nameNote: string | null = null;
@@ -681,6 +690,8 @@ export const submitscore: Command = {
         } catch (error) {
             logError('Error in /submit-score:', error);
             await interaction.editReply('An error occurred while submitting your score.');
+        } finally {
+            if (!didWork) shortenCooldown(interaction.user.id, 'submit-score', COOLDOWN_SEC, RETRY_COOLDOWN_SEC);
         }
     },
 };
@@ -846,10 +857,12 @@ async function sendRatingFollowUp(
     });
 
     collector.on('end', async (collected) => {
-        // If no buttons were clicked, silently clean up
+        // No button clicked: take the buttons off the rating message. Without
+        // `message`, editReply would overwrite the score reply (E28).
         if (collected.size === 0) {
             await interaction.editReply({
-                content: `Successfully submitted your score to **${gameName}**!`,
+                message: followUp,
+                content: `You can rate **${gameName}** anytime on the web.`,
                 components: [],
             }).catch(() => {});
         }
