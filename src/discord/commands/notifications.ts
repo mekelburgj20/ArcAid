@@ -1,4 +1,4 @@
-import { ChatInputCommandInteraction, SlashCommandBuilder, EmbedBuilder } from 'discord.js';
+import { AutocompleteInteraction, ChatInputCommandInteraction, SlashCommandBuilder, EmbedBuilder } from 'discord.js';
 import { Command } from './index.js';
 import { logError } from '../../utils/logger.js';
 import { checkCooldown } from '../../utils/cooldown.js';
@@ -30,44 +30,47 @@ const PLAY_DELAY_CHOICES: Record<string, number> = {
     play_delay_72: 72,
 };
 
+/**
+ * What the `action` option offers. Suggestions, not fixed choices: Discord
+ * allows 25 of those and the notification types had nearly filled them (E30).
+ * Past 25 the list shows the first 25, and typing finds the rest.
+ */
+const ACTIONS: Array<{ name: string; value: string }> = [
+    { name: 'Show current settings', value: 'show' },
+    ...Object.entries(PREF_LABELS).map(([value, label]) => ({ name: `Toggle: ${label}`, value })),
+    ...Object.entries(PLAY_DELAY_CHOICES).map(([value, hours]) => ({ name: `Not Played Yet delay: ${hours} hours`, value })),
+    { name: 'Enable all', value: 'enable_all' },
+    { name: 'Disable all', value: 'disable_all' },
+    // v2.125.0 — Arcaid Chat Responses. Two explicit choices rather than a
+    // toggle: this one defaults ON, so someone reaching for it wants a
+    // specific direction ("make it stop"), not a flip whose result they have
+    // to read back.
+    { name: 'Chat responses: ON', value: 'chat_responses_on' },
+    { name: 'Chat responses: OFF', value: 'chat_responses_off' },
+];
+
+/** The action a chosen value or a fully typed name means. */
+function findAction(input: string): string | undefined {
+    const typed = input.trim().toLowerCase();
+    return ACTIONS.find(a => [a.value, a.name, a.name.replace('Toggle: ', '')].some(v => v.toLowerCase() === typed))?.value;
+}
+
 export const notifications: Command = {
     data: new SlashCommandBuilder()
         .setName('arcaid-notifications')
         .setDescription('Manage your Arcaid notification preferences.')
         .addStringOption(opt =>
             opt.setName('action')
-                .setDescription('Show or toggle notifications')
+                .setDescription('Show or toggle notifications (type to search)')
                 .setRequired(true)
-                .addChoices(
-                    { name: 'Show current settings', value: 'show' },
-                    { name: 'Toggle: Tournament Win', value: 'tournamentWin' },
-                    { name: 'Toggle: Turn to Pick', value: 'turnToPick' },
-                    { name: 'Toggle: Tournament Starting', value: 'tournamentStarting' },
-                    { name: 'Toggle: Rank Dethroned', value: 'rankDethroned' },
-                    { name: 'Toggle: Friend Score', value: 'friendScore' },
-                    { name: 'Toggle: Rotation Ready', value: 'rotationReady' },
-                    { name: 'Toggle: Queue Running Low', value: 'queueLow' },
-                    { name: 'Toggle: Not Played Yet', value: 'playReminder' },
-                    { name: 'Toggle: Halfway Point', value: 'halfwayReminder' },
-                    { name: 'Toggle: 3 Days Left', value: 'endingSoon' },
-                    { name: 'Toggle: 3 Days Without a Score', value: 'inactiveReminder' },
-                    { name: 'Toggle: Knocked Off the Podium', value: 'podiumLost' },
-                    { name: 'Toggle: Witness Play Moves', value: 'witnessPlayMove' },
-                    { name: 'Toggle: Score Not Verified', value: 'standingsFlag' },
-                    { name: 'Toggle: Appeal Decided', value: 'appealDecision' },
-                    { name: 'Toggle: Passed by a Player You Follow', value: 'friendPassed' },
-                    { name: 'Not Played Yet delay: 24 hours', value: 'play_delay_24' },
-                    { name: 'Not Played Yet delay: 48 hours', value: 'play_delay_48' },
-                    { name: 'Not Played Yet delay: 72 hours', value: 'play_delay_72' },
-                    { name: 'Enable all', value: 'enable_all' },
-                    { name: 'Disable all', value: 'disable_all' },
-                    // v2.125.0 — Arcaid Chat Responses. Two explicit choices
-                    // rather than a toggle: this one defaults ON, so someone
-                    // reaching for it wants a specific direction ("make it
-                    // stop"), not a flip whose result they have to read back.
-                    { name: 'Chat responses: ON', value: 'chat_responses_on' },
-                    { name: 'Chat responses: OFF', value: 'chat_responses_off' },
-                )),
+                .setAutocomplete(true)),
+
+    async autocomplete(interaction: AutocompleteInteraction) {
+        const typed = interaction.options.getFocused().toLowerCase();
+        await interaction.respond(ACTIONS
+            .filter(a => a.name.toLowerCase().includes(typed) || a.value.toLowerCase().includes(typed))
+            .slice(0, 25));
+    },
 
     async execute(interaction: ChatInputCommandInteraction) {
         const remaining = checkCooldown(interaction.user.id, 'arcaid-notifications', 3);
@@ -79,7 +82,11 @@ export const notifications: Command = {
         await interaction.deferReply({ ephemeral: true });
 
         try {
-            const action = interaction.options.getString('action', true);
+            const action = findAction(interaction.options.getString('action', true));
+            if (!action) {
+                await interaction.editReply('That is not one of the actions. Choose one from the list that opens as you type.');
+                return;
+            }
             const userId = interaction.user.id;
             const prefs = await NotificationService.getPrefs(userId);
 
@@ -150,11 +157,6 @@ export const notifications: Command = {
 
             // Toggle a specific pref
             const key = action as NotificationType;
-            if (!(key in PREF_LABELS)) {
-                await interaction.editReply('Unknown notification type.');
-                return;
-            }
-
             const newValue = !prefs[key];
             await NotificationService.mergePrefs(userId, { [key]: newValue });
 

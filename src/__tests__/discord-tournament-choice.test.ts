@@ -9,6 +9,9 @@ import { activategame } from '../discord/commands/activategame.js';
 import { deactivategame } from '../discord/commands/deactivategame.js';
 import { pickgame } from '../discord/commands/pickgame.js';
 import { forcemaintenance } from '../discord/commands/forcemaintenance.js';
+import { listscores } from '../discord/commands/listscores.js';
+import { checkin } from '../discord/commands/checkin.js';
+import { EventService } from '../services/EventService.js';
 
 /**
  * E28 — `/activate-game` and `/pick-game` looked their tournament up by bare
@@ -38,7 +41,7 @@ function makeInteraction(strings: Record<string, string>, userId = nextUser(), g
         guildId, channelId: 'chan', ephemeral: null as boolean | null,
         options: {
             getString: (n: string) => strings[n] ?? null,
-            getBoolean: () => null, getUser: () => null,
+            getBoolean: () => null, getUser: () => null, getInteger: () => null,
         },
         deferReply: async (o?: { ephemeral?: boolean }) => { deferredEphemeral = o?.ephemeral === true; },
         reply: async (p: { ephemeral?: boolean }) => push(p, p.ephemeral === true),
@@ -59,7 +62,10 @@ async function choices(command: Command, name: string, value = '', strings: Reco
     let out: Array<{ name: string; value: string }> = [];
     await command.autocomplete!({
         guildId: GUILD, user: { id: 'typist' },
-        options: { getFocused: () => ({ name, value }), getString: (n: string) => strings[n] ?? null },
+        options: {
+            getFocused: (full?: boolean) => (full ? { name, value } : value),
+            getString: (n: string) => strings[n] ?? null,
+        },
         respond: async (c: typeof out) => { out = c; },
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any);
@@ -233,11 +239,105 @@ describe("a game or tournament outside this server's rooms (E28)", () => {
         await (await getDatabase()).run('UPDATE tournaments SET game_room_id = NULL WHERE id = ?', tournamentId);
         const maintenance = vi.spyOn(TournamentEngine.getInstance(), 'runMaintenance').mockResolvedValue(undefined as never);
         try {
-            const reply = await run(forcemaintenance, { tournament: tournamentId });
-            expect(reply.text).toContain(FOREIGN);
+            const reply = await run(forcemaintenance, { tournament: `tournament:${tournamentId}` });
+            expect(reply.text).toContain('Choose it from the list again');
             expect(maintenance).not.toHaveBeenCalled();
         } finally {
             maintenance.mockRestore();
         }
+    });
+});
+
+describe('a name two tournaments of this server share, in the other commands that take one (E30)', () => {
+    let a: Awaited<ReturnType<typeof room>>;
+    let b: Awaited<ReturnType<typeof room>>;
+    beforeEach(async () => {
+        a = await room('room-a');
+        b = await room('room-b');
+    });
+    const labels = [`${NAME} (room-a)`, `${NAME} (room-b)`];
+    const pick = (offered: Array<{ name: string; value: string }>, label: string) => offered.find(c => c.name === label)!.value;
+
+    it('/list-scores asks which one, privately, and shows the one chosen from the list', async () => {
+        await createTestGame(a.tournamentId, { name: 'Table A' });
+        await createTestGame(b.tournamentId, { name: 'Table B' });
+
+        const asked = await run(listscores, { tournament: NAME });
+        expect(asked.ephemeral).toBe(true);
+        for (const label of labels) expect(asked.text).toContain(label);
+
+        const offered = await choices(listscores, 'tournament');
+        expect(offered.map(c => c.name).sort()).toEqual(labels);
+        const shown = await run(listscores, { tournament: pick(offered, labels[1]!) });
+        expect(shown.text).toContain('Table B');
+        expect(shown.text).not.toContain('Table A');
+    });
+
+    describe('/force-maintenance', () => {
+        const rotations = () => vi.spyOn(TournamentEngine.getInstance(), 'runMaintenance').mockResolvedValue(undefined as never);
+
+        it('names the room of each, asks back for a typed name, and rotates the one chosen', async () => {
+            const maintenance = rotations();
+            const asked = await run(forcemaintenance, { tournament: NAME });
+            for (const label of labels) expect(asked.text).toContain(label);
+            expect(maintenance).not.toHaveBeenCalled();
+
+            const offered = await choices(forcemaintenance, 'tournament');
+            expect(offered.map(c => c.name).sort()).toEqual(labels);
+            await run(forcemaintenance, { tournament: pick(offered, labels[1]!) });
+            expect(maintenance.mock.calls).toEqual([[b.tournamentId]]);
+        });
+
+        it('takes a typed name only one tournament has, and says so when that one is stopped', async () => {
+            const maintenance = rotations();
+            const { tournamentId } = await room('room-c', GUILD, 'Daily Grind');
+            await run(forcemaintenance, { tournament: 'daily grind' });
+            expect(maintenance.mock.calls).toEqual([[tournamentId]]);
+
+            await (await getDatabase()).run('UPDATE tournaments SET is_active = 0 WHERE id = ?', tournamentId);
+            expect((await run(forcemaintenance, { tournament: 'Daily Grind' })).text).toContain('not running');
+            expect(maintenance).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe('/check-in', () => {
+        const MINUTE = 60_000;
+        /** Turn the room's tournament into an event whose check-in opens `opensInMin` from now. */
+        async function event(tournamentId: string, opensInMin = -30) {
+            await (await getDatabase()).run(`UPDATE tournaments SET format = 'event' WHERE id = ?`, tournamentId);
+            const iso = (min: number) => new Date(Date.now() + min * MINUTE).toISOString();
+            await EventService.createOrUpdateEvent(tournamentId, {
+                rounds: [{ roundNo: 1, gameName: GAME, scheduledStartAt: iso(60), scheduledEndAt: iso(85) }],
+                checkinOpensAt: iso(opensInMin),
+            });
+        }
+        const inWhich = async (userId: string) => {
+            const ids = [a.tournamentId, b.tournamentId];
+            return (await Promise.all(ids.map(id => EventService.isParticipant(id, userId)))).map(Boolean);
+        };
+
+        it('asks which one, checks in to none, and then to the one chosen from the list', async () => {
+            await event(a.tournamentId);
+            await event(b.tournamentId);
+            const userId = nextUser();
+            for (const strings of [{ event: NAME }, {}]) {
+                const asked = await run(checkin, strings as Record<string, string>, userId);
+                for (const label of labels) expect(asked.text).toContain(label);
+            }
+            expect(await inWhich(userId)).toEqual([false, false]);
+
+            const offered = await choices(checkin, 'event');
+            expect(offered.map(c => c.name).sort()).toEqual(labels);
+            expect((await run(checkin, { event: pick(offered, labels[1]!) }, userId)).text).toContain('checked in');
+            expect(await inWhich(userId)).toEqual([false, true]);
+        });
+
+        it('a typed name means the event that is open for check-in, as the list shows', async () => {
+            await event(a.tournamentId, 30);
+            await event(b.tournamentId);
+            const userId = nextUser();
+            expect((await run(checkin, { event: NAME }, userId)).text).toContain('checked in');
+            expect(await inWhich(userId)).toEqual([false, true]);
+        });
     });
 });

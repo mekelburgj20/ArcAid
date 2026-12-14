@@ -5,6 +5,7 @@ import { getTerminology } from '../../utils/terminology.js';
 import { logError } from '../../utils/logger.js';
 import { StatsService } from '../../services/StatsService.js';
 import { formatUserMention, getTournamentColor } from '../../utils/discord.js';
+import { escapeMd } from '../../utils/runRecapText.js';
 import {
     resolveGuildReadScope,
     buildGuildScopedRoomSqlFilter,
@@ -69,7 +70,7 @@ export const viewstats: Command = {
             }
 
             // Resolve all-time high holder to Discord mention
-            let highHolderDisplay = stats.allTimeHighPlayer || 'Unknown';
+            let highHolderDisplay = escapeMd(stats.allTimeHighPlayer || 'Unknown');
             if (stats.allTimeHighPlayer) {
                 const mapping = await db.get(
                     'SELECT discord_user_id FROM user_mappings WHERE LOWER(iscored_username) = LOWER(?)',

@@ -1,4 +1,5 @@
 import { PickDispositionService } from '../services/PickDispositionService.js';
+import { escapeMd } from '../utils/runRecapText.js';
 
 /**
  * pickResolution — who gets the pick when a tournament slot completes.
@@ -123,7 +124,9 @@ export interface PickResolutionDeps {
  * `nominate`. Everyone else is read without being consumed, so one person
  * winning never clears other people's settings.
  */
-export async function resolvePick(deps: PickResolutionDeps): Promise<PickResolution> {
+export async function resolvePick(input: PickResolutionDeps): Promise<PickResolution> {
+    // The narrative is Discord text, so a name in it must not format anything.
+    const deps = { ...input, labelFor: async (id: string) => escapeMd(await input.labelFor(id)) };
     const narrative: string[] = [];
     const dispositionsApplied: AppliedDisposition[] = [];
     const places = deps.places.slice(0, MAX_PLACES);

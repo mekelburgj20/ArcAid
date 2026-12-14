@@ -4,6 +4,7 @@ import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js'
 import { isDeletedUserId, isDiscordUserId, isGoogleUserId } from './identityProvider.js';
 import { DELETED_PLAYER_LABEL, presentableName } from '../services/PlayerProfileResolver.js';
 import { trackBackground } from './backgroundTasks.js';
+import { escapeMd } from './runRecapText.js';
 import { DISCORD_ANNOUNCE_ROUTES_KEY, parseAnnounceRoutes, parseTournamentAnnounceRoutes, type AnnounceKind } from './discordAnnounceRoutes.js';
 
 /** Embed accent colors keyed by tournament tag or type. */
@@ -494,7 +495,7 @@ export async function resolveUserMention(
     fallbackName: string,
     gameRoomId?: string | null,
 ): Promise<{ text: string; pingIds: string[] }> {
-    const name = isDeletedUserId(fallbackName) ? DELETED_PLAYER_LABEL : presentableName(fallbackName);
+    const name = escapeMd(isDeletedUserId(fallbackName) ? DELETED_PLAYER_LABEL : presentableName(fallbackName));
     // Non-Discord identities (e.g. `google:<sub>`) can never be mentioned —
     // always fall back to the plain-bold-name branch.
     if (!isDiscordUserId(userId)) {

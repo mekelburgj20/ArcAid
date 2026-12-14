@@ -12,6 +12,8 @@ import { IdentityAliasEffectsService } from '../services/IdentityAliasEffectsSer
 import { IdentityClaimService } from '../services/IdentityClaimService.js';
 import { LobbyFeedGenerator } from '../services/LobbyFeedGenerator.js';
 import { IScoredSessionRegistry } from '../engine/IScoredSessionRegistry.js';
+import { UserProfileService } from '../services/UserProfileService.js';
+import { BLOCKED_TERMS } from '../utils/blocklistTerms.js';
 import * as resolver from '../services/SubmissionGameResolver.js';
 
 /**
@@ -437,7 +439,7 @@ describe('/submit-score: the name a first-time player submits under', () => {
         const { reply } = await submit({ game: GAME }, { userId, displayName: 'Bob', score: 9000 });
         expect(reply).toContain('Successfully submitted');
         expect(reply).toContain('belongs to another player');
-        expect(reply).toContain('**Bob_2**');
+        expect(reply).toContain('**Bob\\_2**');
         expect(await db.all('SELECT id, discord_user_id AS u, score FROM submissions ORDER BY score')).toEqual([
             { id: `${f.gameId}-bob`, u: 'holder-1', score: 100 },
             { id: `${f.gameId}-bob_2`, u: userId, score: 9000 },
@@ -446,7 +448,7 @@ describe('/submit-score: the name a first-time player submits under', () => {
 
         // The same player keeps the same name next time.
         const { claimSubmitName } = await import('../discord/commands/submitscore.js');
-        expect((await claimSubmitName(userId, f.roomId, 'Bob')).username).toBe('Bob_2');
+        expect((await claimSubmitName(userId, f.roomId, 'Bob'))!.username).toBe('Bob_2');
     });
 
     // E29: the player never chooses the name, as on the website. An outdated
@@ -496,7 +498,7 @@ describe('/submit-score: the name a first-time player submits under', () => {
         const userId = nextUser();
         const { reply } = await submit({ game: GAME }, { userId, displayName: 'carla' });
         expect(reply).toContain('belongs to another player');
-        expect(reply).toContain('**carla_2**');
+        expect(reply).toContain('**carla\\_2**');
         expect(await db.all('SELECT id FROM submissions')).toEqual([{ id: `${f.gameId}-carla_2` }]);
         expect(await claims(userId)).toEqual([]);
     });
@@ -533,6 +535,53 @@ describe('/submit-score: the name a first-time player submits under', () => {
         expect(await aliases(userId)).toEqual([]);
         expect(await claims(userId)).toEqual([]);
         expect(await db.all('SELECT id FROM submissions')).toEqual([{ id: `${f.gameId}-one` }]);
+    });
+
+    describe('a name on the blocked-words list is refused, as on the website (E30)', () => {
+        const BAD = BLOCKED_TERMS[0]!;
+        const submittedNames = async () => (await (await getDatabase()).all(
+            'SELECT iscored_username AS n FROM submissions ORDER BY rowid')).map(r => r.n);
+
+        it('nothing is saved or claimed, the reply says where to set a name, and that name then works at once', async () => {
+            await oneGame();
+            const userId = nextUser();
+            const refused = (await submit({ game: GAME }, { userId, displayName: BAD })).reply;
+            expect(refused).toContain('/account/settings');
+            expect(refused).not.toContain(BAD);
+            expect(await counts()).toEqual(NOTHING);
+            expect(await claims(userId)).toEqual([]);
+
+            await UserProfileService.setDisplayName(userId, 'Zed');
+            vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 6_000 });
+            try {
+                expect((await submit({ game: GAME }, { userId, displayName: BAD })).reply).toContain('Successfully submitted');
+            } finally {
+                vi.useRealTimers();
+            }
+            expect(await submittedNames()).toEqual(['Zed']);
+        });
+
+        it('a blocked server nickname gives way to the Discord name the website uses', async () => {
+            await oneGame();
+            const ctx = makeSubmit({ game: GAME }, { displayName: BAD });
+            ctx.interaction.user.displayName = 'Real Name';
+            await submitscore.execute(ctx.interaction);
+            expect(await submittedNames()).toEqual(['Real Name']);
+        });
+
+        it('a blocked linked name is not used either, unless it is already their name in this room', async () => {
+            const f = await oneGame();
+            const [fresh, settled] = [nextUser(), nextUser()];
+            await giveAlias(fresh, BAD);
+            await submit({ game: GAME }, { userId: fresh, displayName: 'Fresh' });
+            expect(await submittedNames()).toEqual(['Fresh']);
+
+            await giveAlias(settled, `${BAD}2`);
+            await (await getDatabase()).run(
+                `INSERT INTO room_members (user_id, room_id, source, display_name) VALUES (?, ?, 'self_join', ?)`, settled, f.roomId, `${BAD}2`);
+            await submit({ game: GAME }, { userId: settled, displayName: 'Settled' });
+            expect(await submittedNames()).toEqual(['Fresh', `${BAD}2`]);
+        });
     });
 
     it('a broken claim never costs the score', async () => {

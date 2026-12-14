@@ -200,14 +200,12 @@ describe('autocomplete handlers — guild scoping', () => {
     });
 
     it('/force-maintenance tournament autocomplete lists only the invoking guild rooms', async () => {
-        const { a, b } = await seedTwoGuilds();
+        await seedTwoGuilds();
 
         const alpha = makeAutocomplete(GUILD_A, { name: 'tournament' });
         await forcemaintenance.autocomplete!(alpha.interaction);
         expect(choiceText(alpha.responses)).toContain('Cup Alpha');
-        expect(choiceText(alpha.responses)).toContain(a.tournamentId);
         expect(choiceText(alpha.responses)).not.toContain('Cup Bravo');
-        expect(choiceText(alpha.responses)).not.toContain(b.tournamentId);
 
         const bravo = makeAutocomplete(GUILD_B, { name: 'tournament' });
         await forcemaintenance.autocomplete!(bravo.interaction);

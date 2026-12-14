@@ -11,6 +11,7 @@ import {
 } from '../utils/discordScorePosts.js';
 import { gamePageUrl } from '../utils/publicLinks.js';
 import { logInfo, logError } from '../utils/logger.js';
+import { escapeMd } from '../utils/runRecapText.js';
 
 /**
  * Discord posts for top-N scores and dethrones (v2.225.0, E13).
@@ -119,11 +120,6 @@ export function mergeHeldPost(earlier: ScoreRankedParams, later: ScoreRankedPara
         };
     }
     return keep;
-}
-
-/** Bold-safe text: a name with `*` or `_` must not break the markdown around it. */
-function escapeMd(text: string): string {
-    return text.replace(/([\\*_~|`])/g, '\\$1');
 }
 
 export function formatScorePost(p: {

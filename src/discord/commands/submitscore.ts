@@ -28,6 +28,9 @@ import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { PreferencesService } from '../../services/PreferencesService.js';
 import { ActivityLogService, fmtScore } from '../../services/ActivityLogService.js';
+import { containsBlockedTerm } from '../../utils/contentBlocklist.js';
+import { accountSettingsUrl } from '../../utils/publicLinks.js';
+import { escapeMd } from '../../utils/runRecapText.js';
 
 /** The one games row the score is written to, whichever gate named it. */
 interface SubmitGame {
@@ -100,24 +103,25 @@ function ambiguousNameReply(gameName: string, candidates: SubmitCandidate[]): st
 /**
  * The player's own linked name this score goes under, or null when they hold
  * none. Never a choice (E29): the website has none either. With several, the
- * one they use in this room wins, then this login's own, then the oldest.
+ * one they use in this room wins, then this login's own, then the oldest. A
+ * blocked name counts only where it is already theirs in the room, as on the web.
  */
 async function linkedSubmitName(userId: string, roomId: string): Promise<string | null> {
     const db = await getDatabase();
     const { IdentityLinkService } = await import('../../services/IdentityLinkService.js');
     const ids = Array.from(await IdentityLinkService.expandCandidates(userId));
     const marks = ids.map(() => '?').join(', ');
-    const row = await db.get<{ iscored_username: string }>(
-        `SELECT um.iscored_username FROM user_mappings um
+    const rows = await db.all<Array<{ name: string; here: number }>>(
+        `SELECT um.iscored_username AS name,
+                EXISTS (SELECT 1 FROM room_members rm
+                         WHERE rm.room_id = ? AND rm.user_id IN (${marks})
+                           AND LOWER(rm.display_name) = LOWER(um.iscored_username)) AS here
+           FROM user_mappings um
           WHERE um.discord_user_id IN (${marks})
-          ORDER BY EXISTS (SELECT 1 FROM room_members rm
-                            WHERE rm.room_id = ? AND rm.user_id IN (${marks})
-                              AND LOWER(rm.display_name) = LOWER(um.iscored_username)) DESC,
-                   um.discord_user_id = ? DESC, um.created_at, um.rowid
-          LIMIT 1`,
-        ...ids, roomId, ...ids, userId,
+          ORDER BY here DESC, um.discord_user_id = ? DESC, um.created_at, um.rowid`,
+        roomId, ...ids, ...ids, userId,
     );
-    return row?.iscored_username ?? null;
+    return rows.find(r => r.here || !containsBlockedTerm(r.name))?.name ?? null;
 }
 
 /**
@@ -126,21 +130,23 @@ async function linkedSubmitName(userId: string, roomId: string): Promise<string 
  * kept as their name in this room so a new nickname never changes it, and
  * claimed through `IdentityClaimService.claim`. A refused claim never costs the
  * score: it only decides the name it is saved under, and `note` tells the player.
+ * `null` = the name is on the blocked-words list, which the website refuses too.
  */
 export async function claimSubmitName(
     userId: string, roomId: string, discordName: string,
-): Promise<{ username: string; note: string | null }> {
+): Promise<{ username: string; note: string | null } | null> {
     const { IdentityClaimService, ClaimError } = await import('../../services/IdentityClaimService.js');
     const { UserProfileService } = await import('../../services/UserProfileService.js');
     const db = await getDatabase();
 
     const wanted = await UserProfileService.resolveSubmitName({ discordUserId: userId, roomId, jwtUsername: discordName });
     const username = await freeRoomName(userId, roomId, wanted);
+    if (username === null) return null;
     if (username !== wanted) {
-        return { username, note: `The name **${wanted}** belongs to another player, so this score is saved as **${username}**. If that name is yours, ask a room admin.` };
+        return { username, note: `The name **${escapeMd(wanted)}** belongs to another player, so this score is saved as **${escapeMd(username)}**. If that name is yours, ask a room admin.` };
     }
 
-    const waiting = `Your scores are saved as **${username}**. A room admin still has to confirm that name is yours.`;
+    const waiting = `Your scores are saved as **${escapeMd(username)}**. A room admin still has to confirm that name is yours.`;
     try {
         // The claim matches against the player's own Discord name, which only
         // this fills in for someone who never logged in on the web.
@@ -185,9 +191,9 @@ async function nameHeldByOther(userId: string, roomId: string, name: string): Pr
 /**
  * `wanted`, stepped past names another player holds, and claimed in the room:
  * `submissions` is keyed on the name, so using the holder's name would write
- * this score onto the holder's row.
+ * this score onto the holder's row. `null` = the name is not allowed.
  */
-async function freeRoomName(userId: string, roomId: string, wanted: string): Promise<string> {
+async function freeRoomName(userId: string, roomId: string, wanted: string): Promise<string | null> {
     const { RoomNameClaimService } = await import('../../services/RoomNameClaimService.js');
     let candidate = wanted;
     for (let n = 2; await nameHeldByOther(userId, roomId, candidate); n++) candidate = `${wanted}_${n}`;
@@ -196,6 +202,7 @@ async function freeRoomName(userId: string, roomId: string, wanted: string): Pro
             roomId, candidate, RoomNameClaimService.buildClaimant({ discordUserId: userId }),
         )).displayName;
     } catch (err) {
+        if ((err as { code?: string }).code === 'NAME_NOT_ALLOWED') return null;
         logWarn(`/submit-score: room name "${candidate}" not claimed (score continues): ${err}`);
         return candidate;
     }
@@ -511,21 +518,31 @@ export const submitscore: Command = {
             device = provenance.device;
             const platform = provenance.platform;
 
-            // Past every "run it again" reply: from here the try counts.
-            didWork = true;
-
             // E29: the server decides the name, as on the website: a linked
             // name, else the first-time claim. A name the player sends is ignored.
             let username = await linkedSubmitName(interaction.user.id, roomId);
             let nameNote: string | null = null;
             if (!username) {
                 const member = await interaction.guild?.members.fetch(interaction.user.id).catch(() => null);
+                // The website knows the Discord name only, so a blocked nickname gives way to it.
+                const nickname = containsBlockedTerm(member?.displayName) ? null : member?.displayName;
                 const claimed = await claimSubmitName(
-                    interaction.user.id, roomId, member?.displayName || interaction.user.displayName,
+                    interaction.user.id, roomId, nickname || interaction.user.displayName,
                 );
+                if (!claimed) {
+                    logDiscordScoreRefusal(interaction.user.id, roomId, game, gameName, score, 'name', "This name isn't allowed.");
+                    await interaction.editReply(
+                        "Your score was not saved, because the name it would go under isn't allowed here. "
+                        + `Set a display name at ${accountSettingsUrl()} (sign in with Discord), then run /submit-score again.`,
+                    );
+                    return;
+                }
                 username = claimed.username;
                 nameNote = claimed.note;
             }
+
+            // Past every "run it again" reply: from here the try counts.
+            didWork = true;
 
             // Download Photo
             const photoRes = await fetch(photo.url);
