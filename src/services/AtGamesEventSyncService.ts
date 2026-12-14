@@ -55,9 +55,9 @@ export const ATGAMES_ANNOUNCE_MAX_AGE_MS = 30 * 60_000;
  *   Arcaid account would silently attribute one player's score to another.
  * - **Ingest is idempotent.** `ScoreHistoryService.log` dedups on
  *   (room, game row, player, score), so re-running mid-round costs nothing.
- * - **No Global Scoreboard fan-out.** Deliberate, matching `'sync'`: these
- *   scores were never observed by Arcaid and mostly belong to unlinked
- *   accounts. Revisit as a product call, not as an oversight.
+ * - **A linked account's score reaches the Global Scoreboard** unless the
+ *   player opted out (ADR 0023, v2.153.0). An unlinked account's stays on the
+ *   room board: there is nobody to credit.
  */
 
 export interface AtGamesSyncResult {
