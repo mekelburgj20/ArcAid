@@ -438,6 +438,9 @@ export type EvidenceRow = {
     createdAt: string;
 };
 
+/** What `EvidenceDetails` shows of a row. */
+export type EvidenceFacts = Pick<EvidenceRow, 'id' | 'checks' | 'evidence' | 'midnightResult' | 'deviceStartedTs' | 'playedAt'>;
+
 type EngineSample = {
     t?: number | null;
     difficulty?: number | null;
@@ -585,7 +588,7 @@ function describeBinary(b: Binary): string | null {
  * it the device's own. Nothing for another title, unless its device sent
  * something about the mode: the rule does not cover it, so no result is shown.
  */
-function MidnightDetails({ row }: { row: EvidenceRow }) {
+function MidnightDetails({ row }: { row: EvidenceFacts }) {
     const result = row.midnightResult ?? null;
     const midnight = row.evidence?.midnight ?? null;
     if (!result && !midnight) return null;
@@ -608,7 +611,8 @@ function MidnightDetails({ row }: { row: EvidenceRow }) {
     );
 }
 
-function EvidenceDetails({ row }: { row: EvidenceRow }) {
+/** Also on the super-admin's Appeals page (B32.3), where the checks are the Arcaid standard's. */
+export function EvidenceDetails({ row }: { row: EvidenceFacts }) {
     const ev = row.evidence?.midnightOnly ? null : row.evidence;
     const ini = ev?.ini ?? null;
     const n = (k: string): number | null => (ini && typeof ini[k] === 'number' ? ini[k] as number : null);

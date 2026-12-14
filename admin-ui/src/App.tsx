@@ -47,6 +47,7 @@ const Help = lazy(() => import('./pages/Help'));
 const ActivityLog = lazy(() => import('./pages/ActivityLog'));
 const SuperAdminActivity = lazy(() => import('./pages/SuperAdminActivity'));
 const CabinetFrame = lazy(() => import('./pages/CabinetFrame'));
+const SuperAdminAppeals = lazy(() => import('./pages/SuperAdminAppeals'));
 const SuperAdminWitnessReleases = lazy(() => import('./pages/SuperAdminWitnessReleases'));
 const GameStates = lazy(() => import('./pages/GameStates'));
 const Identity = lazy(() => import('./pages/Identity'));
@@ -193,6 +194,7 @@ function App() {
           <Route path="reports" element={<Reports />} />
           <Route path="backups" element={<Backups />} />
           <Route path="activity" element={<SuperAdminActivity />} />
+          <Route path="appeals" element={<SuperAdminAppeals />} />
           <Route path="witness-releases" element={<SuperAdminWitnessReleases />} />
           <Route path="logs" element={<Logs />} />
           <Route path="settings" element={<GlobalSettings />} />

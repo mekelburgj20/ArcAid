@@ -18,6 +18,8 @@ const PREF_LABELS: Record<NotificationType, string> = {
     inactiveReminder: '3 Days Without a Score',
     podiumLost: 'Knocked Off the Podium',
     witnessPlayMove: 'Witness Play Moves',
+    standingsFlag: 'Score Not Verified',
+    appealDecision: 'Appeal Decided',
 };
 
 /** Choice value -> hours for the "Not Played Yet" delay choices. */
@@ -50,6 +52,8 @@ export const notifications: Command = {
                     { name: 'Toggle: 3 Days Without a Score', value: 'inactiveReminder' },
                     { name: 'Toggle: Knocked Off the Podium', value: 'podiumLost' },
                     { name: 'Toggle: Witness Play Moves', value: 'witnessPlayMove' },
+                    { name: 'Toggle: Score Not Verified', value: 'standingsFlag' },
+                    { name: 'Toggle: Appeal Decided', value: 'appealDecision' },
                     { name: 'Not Played Yet delay: 24 hours', value: 'play_delay_24' },
                     { name: 'Not Played Yet delay: 48 hours', value: 'play_delay_48' },
                     { name: 'Not Played Yet delay: 72 hours', value: 'play_delay_72' },

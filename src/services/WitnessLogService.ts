@@ -591,10 +591,12 @@ export class WitnessLogService {
      * (`POST /me/witness/log-requests/:id/share`) and for a bundle the cabinet's
      * tile asked for, sent on receipt (W105, `onReceipt`). Null = not the
      * caller's / not ready, and then nothing is audited or alerted.
+     * `alert: false` (B32.3): an appeal tells the operator itself, once, with
+     * the score it is about.
      */
     static async sendToSupport(
         canonicalUserId: string, requestId: string, rawNote: unknown,
-        opts: { correlationId?: string; onReceipt?: boolean } = {},
+        opts: { correlationId?: string; onReceipt?: boolean; alert?: false } = {},
     ): Promise<LogRequest | null> {
         const request = await WitnessLogService.share(canonicalUserId, requestId, rawNote);
         if (!request) return null;
@@ -612,12 +614,12 @@ export class WitnessLogService {
         } catch {
             logError('Witness logs: a log share was not audited');
         }
-        await alertSupportOfSharedLog(canonicalUserId, request.deviceId, rawNote);
+        if (opts.alert !== false) await alertSupportOfSharedLog(canonicalUserId, request.deviceId, rawNote);
         return request;
     }
 
-    /** The super-admin's list: bundles players sent, newest sent first. */
-    static async listShared(): Promise<SharedLog[]> {
+    /** The super-admin's list: bundles players sent, newest sent first. `only` (B32.3) = these ids, however many. */
+    static async listShared(only?: string[]): Promise<SharedLog[]> {
         await WitnessLogService.sweep();
         const db = await getDatabase();
         const rows = await db.all<Array<LogRequestRow & { device_model_name: string | null; app_version: string | null; atgames_username: string | null }>>(
@@ -625,8 +627,9 @@ export class WitnessLogService {
                FROM witness_log_requests r
                LEFT JOIN witness_devices d ON d.atgames_unique_id = r.atgames_unique_id
               WHERE r.status = 'ready' AND r.shared_at IS NOT NULL
+                ${only ? 'AND r.id IN (SELECT value FROM json_each(?))' : ''}
               ORDER BY r.shared_at DESC, r.rowid DESC LIMIT ?`,
-            SHARED_LOGS_LIST_LIMIT,
+            ...(only ? [JSON.stringify(only), only.length] : [SHARED_LOGS_LIST_LIMIT]),
         );
         const labels = await resolveUserLabels(rows.map(r => r.canonical_user_id));
         return rows.map((r) => {
