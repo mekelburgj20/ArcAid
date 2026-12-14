@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Filter, Circle, LayoutGrid } from 'lucide-react';
+import { Filter, Circle, LayoutGrid, Medal } from 'lucide-react';
 import { getSocket } from '../lib/websocket';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import LoadingState from '../components/LoadingState';
@@ -693,6 +693,11 @@ export default function GlobalScoreboard() {
             <Link to="/" className="gs-navlink gs-ui inline-flex items-center justify-center">
               <LayoutGrid aria-hidden="true" />
               <span className="sr-only sm:not-sr-only">Rooms</span>
+            </Link>
+            {/* B32.2: the points made of these tables. */}
+            <Link to="/standings" className="gs-navlink gs-ui inline-flex items-center justify-center">
+              <Medal aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only">Standings</span>
             </Link>
             {localStorage.getItem('arcaid_token') && (
               <Link to="/admin" className="gs-navlink gs-ui hidden sm:inline-flex items-center">

@@ -9,6 +9,9 @@ import { Link } from 'react-router-dom';
  * `::after` covers the row, and the menu's hover highlight shows. `trailing`
  * sits above that cover, so a small secondary `Button` there stays clickable.
  * Min height 56 px. The tone is the panel's (cyan elsewhere).
+ * A ranked list (the Standings, B32.2) puts the place in `lead` and what it is
+ * ranked by in `value`: both stay on the name's line on a phone, while
+ * `trailing` drops under it.
  */
 export function ListRows({ children, label, testId }: { children: ReactNode; label?: string; testId?: string }) {
     return <div className="part-rows" role="list" aria-label={label} data-testid={testId}>{children}</div>;
@@ -20,12 +23,17 @@ const CHEV = (
     </svg>
 );
 
-export function ListRow({ tile, name, caption, href, onClick, trailing, below, testId }: {
-    tile: ReactNode;
+export function ListRow({ lead, tile, name, caption, href, onClick, value, trailing, below, testId }: {
+    /** A place number, before the tile. */
+    lead?: ReactNode;
+    /** Absent = no tile column (a list of things with no picture). */
+    tile?: ReactNode;
     name: string;
     caption?: ReactNode;
     href?: string;
     onClick?: () => void;
+    /** The row's number (points), right of the name. */
+    value?: ReactNode;
     trailing?: ReactNode;
     /** Controls under the caption (chips, a badge); the whole area sits above the row's link cover. */
     below?: ReactNode;
@@ -39,12 +47,14 @@ export function ListRow({ tile, name, caption, href, onClick, trailing, below, t
             : <span className="part-row__name">{name}</span>;
     return (
         <div className={`part-row${interactive ? ' part-row--link' : ''}${trailing ? ' part-row--trail' : ''}`} role="listitem" data-testid={testId}>
-            <span className="part-row__tile" aria-hidden="true">{tile}</span>
+            {lead != null && <span className="part-row__lead">{lead}</span>}
+            {tile !== undefined && <span className="part-row__tile" aria-hidden="true">{tile}</span>}
             <div className="part-row__text">
                 {nameEl}
                 {caption && <span className="part-row__cap">{caption}</span>}
                 {below && <div className="part-row__below">{below}</div>}
             </div>
+            {value != null && <span className="part-row__value">{value}</span>}
             {(trailing || interactive) && (
                 <span className="part-row__end">
                     {trailing}

@@ -2586,7 +2586,7 @@ textarea.part-field__input { display: block; min-height: 96px; padding: 10px 12p
 
 /* Loading (parts/Skeleton.tsx): bars in the content's shape, an attract-mode glint across them. */
 .part-skel__bar { display: block; position: relative; overflow: hidden; border-radius: 3px; background: color-mix(in srgb, var(--color-muted) 12%, transparent); }
-.part-skel__tile { width: 40px; height: 40px; border-radius: 5px; }
+.part-skel__tile { grid-area: tile; margin-right: 12px; width: 40px; height: 40px; border-radius: 5px; }
 @keyframes part-glint { 0% { transform: translateX(-110%); } 48%, 100% { transform: translateX(110%); } }
 @media (prefers-reduced-motion: no-preference) {
   .part-skel__bar::after {
@@ -2668,7 +2668,7 @@ textarea.part-field__input { display: block; min-height: 96px; padding: 10px 12p
 .part-rows { --part-row-tone: var(--part-tone, var(--aw-group, var(--color-neon-cyan))); container-type: inline-size; display: flex; flex-direction: column; margin: 0 -10px; padding: 0; list-style: none; }
 .part-row {
   --t: var(--part-row-tone);
-  position: relative; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; grid-template-areas: "tile text end"; align-items: center; column-gap: 12px;
+  position: relative; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "lead tile text value end"; align-items: center;
   min-height: 56px; padding: 8px 10px; border-radius: 4px;
 }
 .part-row + .part-row::before {
@@ -2680,7 +2680,7 @@ textarea.part-field__input { display: block; min-height: 96px; padding: 10px 12p
 }
 .part-row:has(.part-row__name:focus-visible) { outline: 2px solid var(--color-neon-cyan); outline-offset: 2px; }
 .part-row__tile {
-  grid-area: tile; width: 40px; height: 40px; border-radius: 5px; display: grid; place-items: center; overflow: hidden;
+  grid-area: tile; margin-right: 12px; width: 40px; height: 40px; border-radius: 5px; display: grid; place-items: center; overflow: hidden;
   font-size: 13px; line-height: 1; font-weight: 600; letter-spacing: .04em; color: var(--color-muted);
   background: var(--color-raised); box-shadow: inset 0 0 0 1px var(--color-border);
 }
@@ -2697,14 +2697,17 @@ a.part-row__name::after, button.part-row__name::after { content: ""; position: a
 .part-row__below { position: relative; z-index: 1; margin-top: .375rem; }
 /* A row with controls under its caption is tall: tile and trailing button align to the top, not the middle. */
 .part-row:has(.part-row__below) { align-items: start; }
-.part-row__end { grid-area: end; display: flex; align-items: center; justify-content: flex-end; gap: 10px; position: relative; z-index: 1; pointer-events: none; }
+/* A ranked row: the place before the tile, the number it is ranked by after the name. */
+.part-row__lead { grid-area: lead; margin-right: 12px; min-width: 30px; text-align: center; font-family: var(--font-display); font-size: 15px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--part-row-tone); }
+.part-row__value { grid-area: value; margin-left: 12px; text-align: right; font-family: var(--font-display); font-size: 16px; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--color-primary); }
+.part-row__end { grid-area: end; margin-left: 12px; display: flex; align-items: center; justify-content: flex-end; gap: 10px; position: relative; z-index: 1; pointer-events: none; }
 .part-row__end :is(button, a, input, select) { pointer-events: auto; }
 .part-row__chev { flex: none; width: 16px; height: 16px; color: var(--color-muted); }
 @container (max-width: 420px) { .part-row__cap { letter-spacing: .12em; } }
 /* A row with a trailing button stacks it under the name in a narrow list, so the name keeps its width. */
 @container (max-width: 520px) {
-  .part-row--trail { grid-template-areas: "tile text" "tile end"; grid-template-columns: 40px minmax(0, 1fr); row-gap: 6px; }
-  .part-row--trail .part-row__end { justify-content: flex-start; }
+  .part-row--trail { grid-template-areas: "lead tile text value" ". tile end end"; grid-template-columns: auto auto minmax(0, 1fr) auto; row-gap: 6px; }
+  .part-row--trail .part-row__end { justify-content: flex-start; margin-left: 0; }
 }
 
 /* ─── The Arcaid menu (G26; components/parts/Menu.tsx) ─────────────────────
@@ -3374,7 +3377,7 @@ a.part-row__name::after, button.part-row__name::after { content: ""; position: a
 }
 .lp-gs__sub { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-top: 10px; }
 .lp-gs__line { margin: 0; font-weight: 500; font-size: 18px; line-height: 1.4; color: var(--aw-chrome); }
-.lp-gs__act { grid-column: 2; margin-top: 18px; }
+.lp-gs__act { grid-column: 2; margin-top: 18px; display: flex; flex-wrap: wrap; gap: 10px; }
 .lp-gs__hot { min-width: 0; }
 /* The LIVE lamp: the kit's live pill (`.aw-live`) at the page's size, naming when the newest score came in. */
 .lp-lamp {
@@ -3720,8 +3723,8 @@ a.part-row__name::after, button.part-row__name::after { content: ""; position: a
      menu's trigger (`[data-tour="user-menu"]`) at the kit's sizes.
    - `.gs-lede` / `.gs-live`: the subtitle and the LIVE line.
    - `.gs-chip`: the category filter in the kit's chip (Account Settings' jump
-     chip: tracked caps and a dot, cyan when on). A page rule, not a part: no
-     other page filters with chips like these.
+     chip: tracked caps and a dot, cyan when on). Not a part: only the two
+     global lists filter with it, this page and the Standings (`BoardChips`).
    - `.gs-tabs`: the two rail-tab rows sit side by side sized to their tabs,
      so the part's inline-size containment (which would size them to nothing)
      is off here, its narrow-row tightening with it; a row never grows past
@@ -3775,7 +3778,7 @@ a.part-row__name::after, button.part-row__name::after { content: ""; position: a
 .gs-chip {
   gap: 9px; min-height: 38px; padding: 7px 12px; border-radius: 5px; cursor: pointer;
   font-size: 12.8px; line-height: 1.2; font-weight: 600; letter-spacing: .16em; text-transform: uppercase;
-  color: var(--color-muted); background: color-mix(in srgb, var(--gs-ground) 55%, transparent);
+  color: var(--color-muted); background: color-mix(in srgb, var(--gs-ground, var(--color-deep)) 55%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-neon-cyan) 32%, transparent);
   transition: color .15s, border-color .15s, background-color .15s;
 }

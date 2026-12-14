@@ -81,7 +81,7 @@ describe('RoomSwitcher', () => {
 
         const rows = roomRows(menu);
         expect(rowNames(menu)).toEqual([
-            'RTX Pinball', 'Neon Alley Pinball', 'Flipper Cove', 'Arcade Annex', 'Tilt Club After Dark', 'Global Scoreboard',
+            'RTX Pinball', 'Neon Alley Pinball', 'Flipper Cove', 'Arcade Annex', 'Tilt Club After Dark', 'Global Scoreboard', 'Global Standings',
         ]);
 
         const here = rows[0]!;
@@ -131,8 +131,9 @@ describe('RoomSwitcher', () => {
         expect(within(menu).getByRole('group', { name: 'Game rooms' })).toBeInTheDocument();
         expect(menu.querySelector('.arc-menu__count')).toBeNull();
         // The Global Scoreboard is public: its row is there for a signed-out viewer too.
-        expect(rowNames(menu)).toEqual(['RTX Pinball', 'Global Scoreboard']);
+        expect(rowNames(menu)).toEqual(['RTX Pinball', 'Global Scoreboard', 'Global Standings']);
         expect(within(menu).getByRole('menuitem', { name: 'Global Scoreboard' })).toHaveAttribute('href', '/scoreboard');
+        expect(within(menu).getByRole('menuitem', { name: 'Global Standings' })).toHaveAttribute('href', '/standings');
         expect(within(menu).getByText('Sign in to see your rooms')).toBeInTheDocument();
         expect(within(menu).getByRole('menuitem', { name: /All game rooms/ })).toHaveAttribute('href', '/');
         expect(within(menu).queryByRole('menuitem', { name: /Manage my rooms/ })).toBeNull();
@@ -142,7 +143,7 @@ describe('RoomSwitcher', () => {
         renderSwitcher({ rooms: [ROOMS[0]!] });
         const menu = await openMenu();
         expect(within(menu).getByText('1', { selector: '.arc-menu__count' })).toBeInTheDocument();
-        expect(rowNames(menu)).toEqual(['RTX Pinball', 'Global Scoreboard']);
+        expect(rowNames(menu)).toEqual(['RTX Pinball', 'Global Scoreboard', 'Global Standings']);
         const note = within(menu).getByText('This is your only room so far.');
         const more = within(menu).getByRole('menuitem', { name: /Find more rooms/ });
         expect(more).toHaveAttribute('href', '/');
@@ -155,7 +156,7 @@ describe('RoomSwitcher', () => {
         const menu = await openMenu();
         expect(within(menu).getByText('2', { selector: '.arc-menu__count' })).toBeInTheDocument();
         const rows = roomRows(menu);
-        expect(rowNames(menu)).toEqual(['RTX Pinball', 'Neon Alley Pinball', 'Flipper Cove', 'Global Scoreboard']);
+        expect(rowNames(menu)).toEqual(['RTX Pinball', 'Neon Alley Pinball', 'Flipper Cove', 'Global Scoreboard', 'Global Standings']);
         expect(rows[0]).toHaveAttribute('aria-current', 'page');
         expect(rows[0]).toHaveTextContent('You are here');
     });
@@ -163,7 +164,7 @@ describe('RoomSwitcher', () => {
     it('while the rooms load: the current room, one placeholder row, and Global', async () => {
         renderSwitcher({ loading: true, rooms: [] });
         const menu = await openMenu();
-        expect(rowNames(menu)).toEqual(['RTX Pinball', 'Global Scoreboard']);
+        expect(rowNames(menu)).toEqual(['RTX Pinball', 'Global Scoreboard', 'Global Standings']);
         expect(within(menu).getByText('Loading your rooms')).toBeInTheDocument();
         expect(menu.querySelector('.arc-menu__count')).toBeNull();
         expect(within(menu).queryByText('This is your only room so far.')).toBeNull();
@@ -229,7 +230,7 @@ describe('RoomSwitcher with Global as the current place (the Global Scoreboard h
         // Every room is listed and counted: an empty slug and no room id never match a room.
         expect(within(menu).getByText('5', { selector: '.arc-menu__count' })).toBeInTheDocument();
         expect(rowNames(menu)).toEqual([
-            'Global Scoreboard', 'Neon Alley Pinball', 'Flipper Cove', 'RTX Pinball', 'Arcade Annex', 'Tilt Club After Dark',
+            'Global Scoreboard', 'Neon Alley Pinball', 'Flipper Cove', 'RTX Pinball', 'Arcade Annex', 'Tilt Club After Dark', 'Global Standings',
         ]);
 
         const here = roomRows(menu)[0]!;
@@ -251,7 +252,7 @@ describe('RoomSwitcher with Global as the current place (the Global Scoreboard h
         renderSwitcher({ current: GLOBAL, rooms: [] });
         const menu = await openMenu(globalTrigger());
         expect(within(menu).getByText('0', { selector: '.arc-menu__count' })).toBeInTheDocument();
-        expect(rowNames(menu)).toEqual(['Global Scoreboard']);
+        expect(rowNames(menu)).toEqual(['Global Scoreboard', 'Global Standings']);
         const note = within(menu).getByText('You have not joined a game room yet.');
         expect(within(menu).getByRole('menuitem', { name: /Find more rooms/ })).toHaveAttribute('aria-describedby', note.id);
         expect(within(menu).queryByRole('menuitem', { name: /Manage my rooms/ })).toBeNull();
@@ -280,7 +281,7 @@ describe('RoomSwitcher on the landing page (the `home` place, G35c)', () => {
         expect(within(menu).getByRole('group', { name: /Your game rooms/ })).toBeInTheDocument();
         expect(within(menu).getByText('5', { selector: '.arc-menu__count' })).toBeInTheDocument();
         expect(rowNames(menu)).toEqual([
-            'Neon Alley Pinball', 'Flipper Cove', 'RTX Pinball', 'Arcade Annex', 'Tilt Club After Dark', 'Global Scoreboard',
+            'Neon Alley Pinball', 'Flipper Cove', 'RTX Pinball', 'Arcade Annex', 'Tilt Club After Dark', 'Global Scoreboard', 'Global Standings',
         ]);
         expect(within(menu).queryByText('You are here')).toBeNull();
         expect(menu.querySelector('[aria-current]')).toBeNull();
@@ -295,7 +296,7 @@ describe('RoomSwitcher on the landing page (the `home` place, G35c)', () => {
     it('with no rooms yet: Global and a line saying so', async () => {
         renderSwitcher({ current: HOME, rooms: [] });
         const menu = await openMenu(homeTrigger());
-        expect(rowNames(menu)).toEqual(['Global Scoreboard']);
+        expect(rowNames(menu)).toEqual(['Global Scoreboard', 'Global Standings']);
         expect(within(menu).getByText('You have not joined a game room yet.')).toBeInTheDocument();
         expect(within(menu).queryByRole('menuitem', { name: /Find more rooms/ })).toBeNull();
     });

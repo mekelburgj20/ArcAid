@@ -6,6 +6,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.314.0] - 2026-12-13 - Global Standings: Arcaid Points across every table
+
+### Added
+- **The Global Standings page, `/standings`** (B32.2, ADR 0044). Every table on the Global Scoreboard earns a player up to 100 Arcaid Points: the share of the field they finished level with or ahead of. A table with fewer than 10 players counts as if it had 10, and a player's best 20 tables are their total.
+- **All scores or Witness only.** Witness only counts scores recorded by Arcaid Witness and scores pulled from AtGames tournaments. A score from a PC must also arrive with its settings, and they must pass the standard check. Photo and typed scores count in All scores only.
+- All time, This year and This month; Everyone or Friends; and one type of table at a time. A filter narrows the list and never changes anyone's points.
+- **Press a player to see where their points come from**, table by table, with the arithmetic. In Witness only, your own page also lists your scores that were not verified and why; nobody else sees that list.
+- "How Arcaid Points work" on the page and in Help. Links from the Global Scoreboard, the landing page and the room menu.
+
+### Changed
+- `standings` is now a reserved room address.
+
 ## [2.313.1] - 2026-12-13 - A private room's scores stay with its members
 
 ### Fixed
