@@ -770,6 +770,9 @@ export class Scheduler {
             try {
                 const { EngagementReminderService } = await import('../services/EngagementReminderService.js');
                 await EngagementReminderService.sweep();
+                // B32.4 - the daily "you've been passed" digest keeps its own time of day.
+                const { FriendPassedService } = await import('../services/FriendPassedService.js');
+                await FriendPassedService.sweep();
             } catch (error) {
                 logError('Engagement reminder sweep error:', error);
             } finally {

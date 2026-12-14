@@ -35,6 +35,19 @@ export function gamePageUrl(slug: string, gameName: string): string {
 }
 
 /**
+ * One table's board on the Global Scoreboard: the game page opened on that card
+ * category. Same shape as the FE's `cardDetailHref` (components/GlobalGameCard.tsx).
+ */
+export function globalBoardUrl(globalGameId: string, category: string): string {
+    return `${publicBaseUrl()}/games/${encodeURIComponent(globalGameId)}?category=${encodeURIComponent(category)}`;
+}
+
+/** The Global Scoreboard narrowed to the reader and the players they follow (B32.1). */
+export function friendsBoardUrl(): string {
+    return `${publicBaseUrl()}/scoreboard?slice=friends`;
+}
+
+/**
  * One run's final standings on the tournament page (v2.238.0, B24):
  * `/:slug/tournaments/:id?run=<gameId>` opens the Runs tab with that run
  * expanded. Same shape as the FE's `tournamentResultsPath` (lib/tournamentLinks.ts).

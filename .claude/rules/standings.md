@@ -9,6 +9,7 @@ paths:
   - "src/api/routes/appeals.ts"
   - "src/services/GlobalLeaderboardService.ts"
   - "src/services/FriendsService.ts"
+  - "src/services/FriendPassedService.ts"
   - "src/api/routes/global.ts"
   - "src/services/PlayerAttributesService.ts"
   - "src/api/routes/standingsProfile.ts"
@@ -55,6 +56,11 @@ The design is `docs/global-standings-plan.md` (ADR 0044). Names and the fan-out 
 ## Friends
 - **`friendships` holds ids as they were when Follow was pressed** (a snowflake or `google:<sub>`), and linking accounts does not re-key it. Go through `FriendsService`, which resolves both sides; never read the table with a bare `user_id = ?`. `getFriendCircle` is the slice: the viewer and whoever they follow, as every id each may carry on a row.
 - One way: a board shows who I follow, never who follows me.
+
+## "You've been passed" (B32.4)
+- **`friendPassed` has no hook at score time.** `FriendPassedService.sweep` (every 15 min, with the engagement reminders) replays each board from `global_scores` once a day, at noon on the server clock, from the follower's last digest to now (`passOn`). So every writer counts, and a pass that stopped being true is never found. Not news: a lead from before, a better score while above, my own score being deleted, a correction, a pass from before the follow.
+- **`global_scores.on_global_since`** is when a private score was FIRST posted to Global (NULL = `submitted_at`); `setShareToGlobal` is its one writer. A new way to make an existing row public stamps it.
+- `friend_passed_digests`: one row per player with the alert on. `last_day` is claimed before sending, `since` moves after it went out (an undelivered day joins the next one, 7 days back at most). `told_scores` = scores `rankDethroned` already told them about; the digest leaves those out.
 
 ## Country, state and birth decade (B32.5, ADR 0044 decision 6)
 - **Personal data, all of it.** `player_attributes` (migration 252) is one row per canonical id. No API sends one player's country, state or decade to another, as a field or beside a name. No log line and **no activity row** for a change: the one deliberate exception to "every new event source writes an activity row". Route errors are fixed words that never repeat what was sent.

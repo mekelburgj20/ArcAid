@@ -38,6 +38,8 @@ export interface NotificationPrefs {
     standingsFlag: boolean;
     /** B32.3 - your appeal of such a score was decided. */
     appealDecision: boolean;
+    /** B32.4 - a player you follow went above you on a Global table. Sent by FriendPassedService, one digest a day at most. */
+    friendPassed: boolean;
 }
 
 export type NotificationType = keyof NotificationPrefs;
@@ -59,6 +61,7 @@ export const PREF_TYPE_KEYS: readonly NotificationType[] = [
     'witnessPlayMove',
     'standingsFlag',
     'appealDecision',
+    'friendPassed',
 ];
 
 /**
@@ -153,6 +156,8 @@ export const WEB_PUSH_TYPES: ReadonlySet<NotificationType> = new Set<Notificatio
     // B32.3 - an appeal has to be made within 7 days of the game.
     'standingsFlag',
     'appealDecision',
+    // B32.4 - once a day, and the score to beat is the point.
+    'friendPassed',
 ]);
 
 /** Notification-tray titles per push-eligible type; body carries the detail. */
@@ -170,6 +175,7 @@ const PUSH_TITLES: Partial<Record<NotificationType, string>> = {
     witnessPlayMove: 'Arcaid Witness: whose plays?',
     standingsFlag: 'A score was not verified',
     appealDecision: 'Your appeal was decided',
+    friendPassed: 'You\u2019ve been passed',
 };
 
 /**
@@ -477,6 +483,7 @@ export class NotificationService {
             witnessPlayMove: false,
             standingsFlag: false,
             appealDecision: false,
+            friendPassed: false,
             ...DEFAULT_ON_PREFS,
         };
         try {
