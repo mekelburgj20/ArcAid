@@ -1135,11 +1135,16 @@ export class GlobalGameService {
             // downloads, tutorials and rules nightly (v2.301.3).
             const ownsLinks = !!input.imported_from && input.imported_from === existing.imported_from;
 
-            const appendByUrl = (existingJson: string | null, newItems?: Array<{ url?: string }>): string | null => {
+            type Link = { url?: string; format?: string };
+            const appendByUrl = (
+                existingJson: string | null, newItems?: Link[], othersLink: (x: Link) => boolean = () => false,
+            ): string | null => {
+                const ax: Link[] = existingJson ? JSON.parse(existingJson) : [];
                 if (ownsLinks && !input.fill_only && newItems !== undefined) {
-                    return newItems && newItems.length > 0 ? JSON.stringify(newItems) : null;
+                    const kept = ax.filter(x => othersLink(x) && !newItems.some(n => n.url === x.url));
+                    const out = [...newItems, ...kept];
+                    return out.length > 0 ? JSON.stringify(out) : null;
                 }
-                const ax: Array<{ url?: string }> = existingJson ? JSON.parse(existingJson) : [];
                 const bx = newItems || [];
                 if (bx.length === 0) return existingJson;
                 const seen = new Set(ax.map(x => x.url).filter(Boolean));
@@ -1151,7 +1156,10 @@ export class GlobalGameService {
                 return out.length > 0 ? JSON.stringify(out) : null;
             };
 
-            const mergedDownloadJson = appendByUrl(existing.table_download_urls, input.table_download_urls);
+            // C22: the Wizard's list is its one `wizard` link, not all the
+            // downloads, so on its own rows it replaces only that.
+            const mergedDownloadJson = appendByUrl(existing.table_download_urls, input.table_download_urls,
+                x => input.imported_from === 'wizard' && x.format !== 'wizard');
             const mergedTutorialsJson = appendByUrl(existing.tutorial_urls, input.tutorial_urls);
             const mergedRulesJson = appendByUrl(existing.rules_urls, input.rules_urls);
 
