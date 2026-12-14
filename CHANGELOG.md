@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.326.1] - 2026-12-14 - AtGames scores are announced like any other
+
+### Fixed
+- **Scores pulled from an AtGames private tournament get the Discord post, the toast, the lobby line and the "you've been dethroned" message** (A44), by the same rules as other scores. Each pull announces at most one score per table, its best new one. Scores more than 30 minutes old when they arrive are added to the boards quietly.
+- **An AtGames name is never taken for a player who has that name on iScored** (A44) when Arcaid works out who was passed or who took first.
+- **A player who renames on AtGames during an event no longer has their scores written again** (A44).
+- **An automatic pull and a host's "Pull scores" at the same moment no longer write a score twice** (A44).
+
 ## [2.326.0] - 2026-12-14 - Room Stats
 
 ### Added
