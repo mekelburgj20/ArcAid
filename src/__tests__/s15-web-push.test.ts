@@ -366,6 +366,7 @@ describe('web-push subscription lifecycle', () => {
         expect(ok).toBe(true); // DM unaffected by the push failure
 
         const db = await getDatabase();
+        await settle();
         await vi.waitFor(async () => {
             const row = await db.get(
                 'SELECT COUNT(*) as c FROM push_subscriptions WHERE discord_user_id = ?', '300000000000000013');
@@ -384,6 +385,7 @@ describe('web-push subscription lifecycle', () => {
         });
 
         const db = await getDatabase();
+        await settle();
         await vi.waitFor(async () => {
             const row = await db.get(
                 'SELECT COUNT(*) as c FROM push_subscriptions WHERE discord_user_id = ?', '300000000000000015');

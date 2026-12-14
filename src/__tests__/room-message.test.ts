@@ -8,6 +8,7 @@ import { setupTestDb, createTestRoom } from './helpers.js';
 import { signToken } from '../api/auth.js';
 import { initWebSocket } from '../api/websocket.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { RoomMembershipService } from '../services/RoomMembershipService.js';
 import { activityAdminLog } from '../api/activityAdminMiddleware.js';
@@ -20,6 +21,7 @@ import { activityAdminLog } from '../api/activityAdminMiddleware.js';
  */
 class Viewer {
     got: Array<{ roomId: string; message: string }> = [];
+    private fences: Array<() => void> = [];
     private constructor(private ws: WebSocket) {}
 
     static async open(port: number, token?: string): Promise<Viewer> {
@@ -35,16 +37,27 @@ class Viewer {
                 else if (frame.startsWith('42')) {
                     const [event, data] = JSON.parse(frame.slice(2));
                     if (event === 'room:message') viewer.got.push(data);
-                }
+                } else if (frame.startsWith('431')) viewer.fences.shift()?.();
             });
         });
         return viewer;
     }
     send(event: string, data: unknown) { this.ws.send(`42${JSON.stringify([event, data])}`); }
+    /** Frames keep their order both ways: the answer comes after everything sent before it. */
+    fence() {
+        return new Promise<void>(resolve => {
+            this.fences.push(resolve);
+            this.ws.send('421["test:fence"]');
+        });
+    }
     close() { this.ws.close(); }
 }
 
-const settle = () => new Promise(resolve => setTimeout(resolve, 150));
+/** The server has dealt with every frame the open pages sent, and they have got all it sent them. */
+async function settle() {
+    await Promise.all(viewers.map(v => v.fence()));
+    await drainBackgroundTasks();
+}
 const adminOf = (...roomIds: string[]) => signToken({ role: 'room_admin', gameRoomIds: roomIds });
 const player = (discordId: string) => signToken({ role: 'player', discordId, gameRoomIds: [] } as any);
 
@@ -79,6 +92,17 @@ beforeEach(async () => {
     app.use('/api/rooms', roomsRouter);
     server = http.createServer(app);
     io = initWebSocket(server);
+    io.on('connection', socket => {
+        // Joining asks the database first, so it can still be at work when the next frame is read.
+        const [join] = socket.listeners('join:messages') as Array<(roomId: string) => Promise<void>>;
+        let joined: Promise<void> = Promise.resolve();
+        socket.removeAllListeners('join:messages');
+        socket.on('join:messages', (roomId: string) => { joined = join!(roomId); });
+        socket.on('test:fence', async (answer: () => void) => {
+            await joined;
+            answer();
+        });
+    });
     await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
     port = (server.address() as AddressInfo).port;
 });

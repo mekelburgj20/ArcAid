@@ -35,6 +35,7 @@ vi.mock('../utils/discord.js', async (importOriginal) => {
 
 const { setupTestDb, createTestRoom, createTestTournament, createTestGame } = await import('./helpers.js');
 const { getDatabase } = await import('../database/database.js');
+const { drainBackgroundTasks } = await import('../utils/backgroundTasks.js');
 const { GameRoomSettingsService } = await import('../services/GameRoomSettingsService.js');
 const { PickAwardGate } = await import('../services/PickAwardGate.js');
 const { TournamentEngine } = await import('../engine/TournamentEngine.js');
@@ -109,6 +110,7 @@ describe('rotation copy — who gets pinged, who gets named', () => {
         expect(rotation!.embed.description).toContain(`[Final standings](${link})`);
 
         // The Lobby item is emitted fire-and-forget after the close.
+        await drainBackgroundTasks();
         await vi.waitFor(async () => {
             const row = await db.get(
                 `SELECT metadata FROM lobby_feed_events WHERE type = 'tournament_results' AND tournament_id = ?`,

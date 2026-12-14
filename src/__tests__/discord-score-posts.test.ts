@@ -264,7 +264,8 @@ describe('DiscordScorePostService.onScoreRanked', () => {
             await DiscordScorePostService.onScoreRanked(base({ displayName: 'Mox', rank: 4 }));
             expect(post).toHaveBeenCalledTimes(1);
             await vi.advanceTimersByTimeAsync(20_000);
-            await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+            await drainBackgroundTasks();
+            expect(post).toHaveBeenCalledTimes(2);
         } finally {
             vi.useRealTimers();
         }
@@ -292,7 +293,8 @@ describe('E27: one post per player per burst', () => {
         }
         expect(post).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(20_000);
-        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        await drainBackgroundTasks();
+        expect(post).toHaveBeenCalledTimes(1);
         expect(contents()[0]).toContain('**actingsmith** just scored **56,506,040** on **Pizza Time**! (Rank: 5)');
         await vi.advanceTimersByTimeAsync(60_000);
         expect(post).toHaveBeenCalledTimes(1);
@@ -302,7 +304,8 @@ describe('E27: one post per player per burst', () => {
         await DiscordScorePostService.onScoreRanked(base({ playerKey: 'u-1', score: 9000, rank: 2 }));
         await DiscordScorePostService.onScoreRanked(base({ playerKey: 'u-1', score: 5000, rank: 3 }));
         await vi.advanceTimersByTimeAsync(20_000);
-        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        await drainBackgroundTasks();
+        expect(post).toHaveBeenCalledTimes(1);
         expect(contents()[0]).toContain('**9,000**');
         expect(contents()[0]).toContain('(Rank: 2)');
     }));
@@ -311,7 +314,8 @@ describe('E27: one post per player per burst', () => {
         await DiscordScorePostService.onScoreRanked(base({ playerKey: 'u-1', score: 5000, rank: 1, isNewRoomTop: true, previousTopName: 'Mox' }));
         await DiscordScorePostService.onScoreRanked(base({ playerKey: 'u-1', score: 8000, rank: 1, isNewRoomTop: true }));
         await vi.advanceTimersByTimeAsync(20_000);
-        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        await drainBackgroundTasks();
+        expect(post).toHaveBeenCalledTimes(1);
         expect(contents()[0]).toContain('**8,000** on **Pizza Time**! (Rank: 1) — took #1 from **Mox**');
     }));
 
@@ -320,10 +324,12 @@ describe('E27: one post per player per burst', () => {
         await DiscordScorePostService.onScoreRanked(base({ displayName: 'Mox', playerKey: 'u-2', score: 2000 }));
         await DiscordScorePostService.onScoreRanked(base({ displayName: 'Scorpio', playerKey: 'u-1', score: 3000 }));
         await vi.advanceTimersByTimeAsync(20_000);
-        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        await drainBackgroundTasks();
+        expect(post).toHaveBeenCalledTimes(1);
         // The second post waits out the per-game spacing.
         await vi.advanceTimersByTimeAsync(20_000);
-        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+        await drainBackgroundTasks();
+        expect(post).toHaveBeenCalledTimes(2);
         const all = contents().join('\n');
         expect(all).toContain('**Scorpio** just scored **3,000**');
         expect(all).toContain('**Mox** just scored **2,000**');
@@ -333,10 +339,12 @@ describe('E27: one post per player per burst', () => {
     it('a best after the hold has passed posts on its own', () => withHold(async () => {
         await DiscordScorePostService.onScoreRanked(base({ playerKey: 'u-1', score: 1000 }));
         await vi.advanceTimersByTimeAsync(20_000);
-        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        await drainBackgroundTasks();
+        expect(post).toHaveBeenCalledTimes(1);
         await DiscordScorePostService.onScoreRanked(base({ playerKey: 'u-1', score: 2000 }));
         await vi.advanceTimersByTimeAsync(20_000);
-        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+        await drainBackgroundTasks();
+        expect(post).toHaveBeenCalledTimes(2);
         expect(contents()[1]).toContain('**2,000**');
     }));
 
@@ -363,7 +371,8 @@ describe('E27: one post per player per burst', () => {
         await drainBackgroundTasks();
         expect(post).not.toHaveBeenCalled();
         await vi.advanceTimersByTimeAsync(20_000);
-        await vi.waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+        await drainBackgroundTasks();
+        expect(post).toHaveBeenCalledTimes(1);
         expect(contents()[0]).toContain('**actingsmith** just scored **56,506,040** on **Pizza Time**! (Rank: 3)');
     }));
 });

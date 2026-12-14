@@ -7,6 +7,8 @@ import type { TestProject } from 'vitest/node';
 
 declare module 'vitest' {
     export interface ProvidedContext {
+        /** The run's own temp folder: the database below and each test process's work folder. */
+        testRunDir: string;
         /** The run's ready-made empty database, or null in watch mode. */
         testDbTemplate: string | null;
     }
@@ -66,19 +68,24 @@ function removeLeftovers(): void {
 }
 
 /**
- * Vitest global setup: run the real `initDatabase` once per run and keep the
- * result in a folder only this run knows. Built from the source every time, so
- * it cannot be out of date.
+ * Vitest global setup: a temp folder only this run knows, and in it the result
+ * of one real `initDatabase`. Built from the source every time, so it cannot be
+ * out of date.
  */
 export default async function setup(project: TestProject) {
+    removeLeftovers();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `${DIR_PREFIX}${process.pid}-`));
+    const removeDir = () => {
+        try {
+            fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+        } catch { /* Windows can hold a file a moment longer; the next run removes it */ }
+    };
+    project.provide('testRunDir', dir);
     if (project.config.watch) {
         // Global setup does not run again when a migration is edited.
         project.provide('testDbTemplate', null);
-        return;
+        return removeDir;
     }
-    removeLeftovers();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `${DIR_PREFIX}${process.pid}-`));
-    const removeDir = () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
 
     // The test processes inherit this one's environment, and some backend modules
     // load `.env` when imported.
