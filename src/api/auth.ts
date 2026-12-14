@@ -16,6 +16,8 @@ function getJwtSecret(): string {
 
 const JWT_SECRET = getJwtSecret();
 const JWT_EXPIRY = '24h';
+/** How long a deleted account's cut-off is kept: just past the longest access token. */
+const LOGIN_CUTOFF_KEEP_MS = 25 * 60 * 60 * 1000;
 
 export interface TokenPayload {
     role: 'room_admin' | 'super_admin' | 'player';
@@ -49,15 +51,50 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 }
 
 export function signToken(payload: TokenPayload): string {
-    return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRY });
+    // `iat` to the millisecond (jsonwebtoken rounds to seconds): somebody who deletes
+    // their account and signs straight in again may do both within one second.
+    return jwt.sign({ ...payload, iat: Date.now() / 1000 }, JWT_SECRET, { expiresIn: JWT_EXPIRY });
 }
 
+/** The ONE check of an access token. Null = expired, forged, or handed out before its account was deleted (D24). */
 export function verifyToken(token: string): TokenPayload | null {
     try {
-        return jwt.verify(token, JWT_SECRET) as TokenPayload;
+        const payload = jwt.verify(token, JWT_SECRET) as TokenPayload & { iat?: number };
+        if (loginCutoffs.size > 0 && payload.discordId) {
+            const cutoff = loginCutoffs.get(loginHash(payload.discordId));
+            if (cutoff !== undefined && Math.round((payload.iat ?? 0) * 1000) < cutoff) return null;
+        }
+        return payload;
     } catch {
         return null;
     }
+}
+
+/**
+ * D24 - the logins of deleted accounts, and the moment each was deleted (ms): an
+ * access token issued before it is refused, so an open tab cannot write under the
+ * deleted id. In memory because `verifyToken` runs on every request; the table
+ * (`login_cutoffs`, migration 255) is what survives a restart. It holds no id, only
+ * a hash keyed with JWT_SECRET, and a row goes once no such token can still be valid.
+ */
+let loginCutoffs = new Map<string, number>();
+
+function loginHash(userId: string): string {
+    return crypto.createHmac('sha256', JWT_SECRET).update(userId).digest('hex');
+}
+
+/** Write the cut-off of these logins, inside the deletion's own transaction. `loadLoginCutoffs` after its COMMIT puts it in force. */
+export async function writeLoginCutoffs(db: Awaited<ReturnType<typeof getDatabase>>, userIds: string[]): Promise<void> {
+    for (const id of userIds) {
+        await db.run('INSERT OR REPLACE INTO login_cutoffs (login_hash, cutoff_ms) VALUES (?, ?)', loginHash(id), Date.now());
+    }
+}
+
+/** Drop the cut-offs that are no longer needed and load the rest: at startup, after an account deletion, and daily. */
+export async function loadLoginCutoffs(db: Awaited<ReturnType<typeof getDatabase>>): Promise<void> {
+    await db.run('DELETE FROM login_cutoffs WHERE cutoff_ms < ?', Date.now() - LOGIN_CUTOFF_KEEP_MS);
+    const rows = await db.all<Array<{ login_hash: string; cutoff_ms: number }>>('SELECT login_hash, cutoff_ms FROM login_cutoffs');
+    loginCutoffs = new Map(rows.map(r => [r.login_hash, r.cutoff_ms]));
 }
 
 export function generateRefreshToken(): string {
@@ -165,10 +202,12 @@ export async function refreshAccessToken(
     const newRefreshHash = hashToken(newRefresh);
     const accessTokenHash = hashToken(token);
     const newExpiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-    await db.run(
+    const stored = await db.run(
         `UPDATE sessions SET refresh_token = ?, access_token_hash = ?, expires_at = ?, last_used_at = datetime('now') WHERE id = ?`,
         newRefreshHash, accessTokenHash, newExpiry, session.id,
     );
+    // The account was deleted while this ran (D24): its session is gone, so is the login.
+    if (!stored.changes) return null;
 
     return { token, refreshToken: newRefresh };
 }

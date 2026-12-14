@@ -3,7 +3,9 @@ import { getDatabase } from '../database/database.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
 import { DELETED_PLAYER_LABEL } from './PlayerProfileResolver.js';
 import { WitnessLogService } from './WitnessLogService.js';
+import { GONE_KEEP_DAYS, VIA_DEFAULT, WitnessPlaySessionService } from './WitnessPlaySessionService.js';
 import { JOIN_TOLERANCE_SEC, LAUNCH_GRACE_SEC } from './WitnessVerifyService.js';
+import { loadLoginCutoffs, writeLoginCutoffs } from '../api/auth.js';
 import { DELETED_USER_SENTINEL, isDeletedUserId, isGoogleUserId } from '../utils/identityProvider.js';
 import { deleteScorePhotoFiles } from '../utils/scorePhotoCleanup.js';
 import { logInfo, logWarn } from '../utils/logger.js';
@@ -90,6 +92,10 @@ export class LastSuperAdminError extends Error {
  *     test until it is handled here or kept on purpose with a reason.
  *  8. What other people still need keeps working: a shared Witness device stays
  *     paired for the others, results and poll tallies keep their numbers.
+ *  9. Kept for a short while, naming nobody (D24): when the account was deleted,
+ *     for 25 hours, so a login token already handed out is refused (`auth.ts`);
+ *     and when somebody who is gone was playing on a shared device, for
+ *     `GONE_KEEP_DAYS`, so a play it re-sends late is not credited to the others.
  *
  * The caller (route) is responsible for AuditService.log (needs req.ip /
  * correlationId) and for emitting the post-commit `leaderboard:updated`
@@ -182,6 +188,9 @@ export class AccountDeletionService {
          * The Witness devices, and everything they reported about this person
          * (D23). Runs before the scores stop saying whose they are.
          *
+         * On a device that stays, their place and their last days of sessions stay
+         * under `gone`: `WitnessPlaySessionService.resolve` needs them (D24).
+         *
          * A device others are on stays paired for them: the person leaves it, and
          * when no owner is left the longest-standing player becomes one (an owner
          * may never be missing, ADR 0045). A device nobody else is on is unpaired:
@@ -259,10 +268,28 @@ export class AccountDeletionService {
                     'UPDATE witness_evidence SET canonical_user_id = ?, device_id = ? WHERE device_id = ? AND canonical_user_id = ?',
                     gone, keptAs, deviceId, id);
 
+                // Playing by default needs no session, so that time is written down as one.
+                if (stays && (await WitnessPlaySessionService.defaultPlayer(deviceId, db)) === id) {
+                    await anon('witness_play_sessions',
+                        `INSERT INTO witness_play_sessions (device_id, canonical_user_id, started_at, ended_at, started_via)
+                         SELECT device_id, ?, MAX(added_at, datetime('now', '-${GONE_KEEP_DAYS} days')), datetime('now'), '${VIA_DEFAULT}'
+                           FROM witness_device_players WHERE device_id = ? AND canonical_user_id = ? AND removed_at IS NULL`, gone, deviceId, id);
+                }
                 // Their place on the device goes. Their event scores, now under the
                 // handle, still have to find its sessions: a past player by handle.
-                await del('witness_device_players',
-                    'DELETE FROM witness_device_players WHERE device_id = ? AND canonical_user_id = ?', deviceId, id);
+                if (stays) {
+                    await anon('witness_play_sessions',
+                        `UPDATE witness_play_sessions SET canonical_user_id = ?, started_by = NULL, ended_at = COALESCE(ended_at, datetime('now'))
+                          WHERE device_id = ? AND canonical_user_id = ? AND (ended_at IS NULL OR ended_at > datetime('now', '-${GONE_KEEP_DAYS} days'))`,
+                        gone, deviceId, id);
+                    await anon('witness_device_players',
+                        `UPDATE witness_device_players SET canonical_user_id = ?, role = 'player', added_by = NULL, cabinet_screens = NULL,
+                                target_room_id = NULL, target_tournament_id = NULL, removed_at = COALESCE(removed_at, datetime('now'))
+                          WHERE device_id = ? AND canonical_user_id = ?`, gone, deviceId, id);
+                } else {
+                    await del('witness_device_players',
+                        'DELETE FROM witness_device_players WHERE device_id = ? AND canonical_user_id = ?', deviceId, id);
+                }
                 if (await db.get(
                     `SELECT 1 FROM witness_observations WHERE atgames_unique_id = ?
                       UNION ALL SELECT 1 FROM witness_checkins WHERE atgames_unique_id = ?`, keptAs, keptAs)) {
@@ -652,7 +679,8 @@ export class AccountDeletionService {
             await scrubDetails('rotation_events', id);
         };
 
-        // STEP 3 — the transaction.
+        // STEP 3 — the transaction. The logins are cut off last, so nothing they
+        // got while it ran is good either.
         await db.exec('BEGIN');
         try {
             for (const login of logins) await renameIdHandles(login);
@@ -670,11 +698,14 @@ export class AccountDeletionService {
                 cachesBusted = (c1.changes || 0) + (c2.changes || 0) + (c3.changes || 0) + (c4.changes || 0);
             }
 
+            await writeLoginCutoffs(db, logins);
             await db.exec('COMMIT');
         } catch (err) {
             await db.exec('ROLLBACK');
             throw err;
         }
+
+        await loadLoginCutoffs(db);
 
         // POST-COMMIT — unlink proof-photo files best-effort. A failure here leaves
         // an unreferenced orphan on disk (acceptable) and never affects the DB.

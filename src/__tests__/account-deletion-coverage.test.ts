@@ -231,6 +231,37 @@ describe('account deletion covers every column that can name a person (D23)', ()
         expect(again.rowsDeleted + again.rowsAnonymized).toBe(0);
     });
 
+    it('what is kept for a short while on purpose names nobody (D24)', async () => {
+        const db = await getDatabase();
+        const OTHER = '515151515151515151';
+        await db.run(
+            `INSERT INTO witness_devices (atgames_unique_id, canonical_user_id, token_hash, default_player) VALUES ('cab', ?, 'h', ?)`, OTHER, ME);
+        // Every column of the two tables that can be filled, filled, on a device that stays.
+        for (const user of [OTHER, ME]) {
+            await db.run(
+                `INSERT INTO witness_device_players (device_id, canonical_user_id, role, slot, added_by, target_room_id, target_tournament_id, cabinet_screens)
+                 VALUES ('cab', ?, 'owner', ?, ?, 'their-room', 'their-tournament', 'their-screens')`, user, `slot-${user}`.slice(0, 8), ME);
+        }
+        await db.run(`INSERT INTO witness_play_sessions (device_id, canonical_user_id, started_by) VALUES ('cab', ?, ?)`, ME, ME);
+
+        await AccountDeletionService.anonymizeUser(ME, { actor: 'self' });
+
+        expect(await whereFound(columns, [ME])).toEqual([]);
+        // When somebody who is gone was playing here: 8 days (`GONE_KEEP_DAYS`).
+        const gone = expect.stringMatching(/^DELETED-/);
+        expect(await db.all('SELECT canonical_user_id, started_by, started_via FROM witness_play_sessions ORDER BY started_via')).toEqual([
+            { canonical_user_id: gone, started_by: null, started_via: 'default' },
+            { canonical_user_id: gone, started_by: null, started_via: 'web' },
+        ]);
+        expect(await db.get(`SELECT canonical_user_id, role, added_by, target_room_id, target_tournament_id, cabinet_screens
+                                FROM witness_device_players WHERE removed_at IS NOT NULL`)).toEqual({
+            canonical_user_id: gone, role: 'player', added_by: null, target_room_id: null, target_tournament_id: null, cabinet_screens: null,
+        });
+        // When the account was deleted, under a hash: 25 hours.
+        expect(await db.all('SELECT * FROM login_cutoffs')).toEqual([
+            { login_hash: expect.stringMatching(/^[0-9a-f]{64}$/), cutoff_ms: expect.any(Number) }]);
+    });
+
     it('every name, free text or JSON column says what happens to it', () => {
         const unlisted = columns.map(c => `${c.table}.${c.name}`)
             .filter(k => isWordsColumn(k) && !(k in WORDS) && !(k in NOT_A_PERSON));

@@ -5,6 +5,8 @@ import { CalloutAction, CalloutRoomContext } from '../utils/callouts.js';
 import { getNextRunTime } from '../utils/cronUtils.js';
 import { roomTimezonesFor, resolveTimezone } from '../utils/roomTimezone.js';
 import { parseTournamentRules } from '../utils/platformRules.js';
+import { formatUserMention } from '../utils/discord.js';
+import { NEUTRAL_PLAYER_LABEL, resolveUserLabels } from '../services/PlayerProfileResolver.js';
 import { ActiveGameRow, listActiveGamesForScope } from './activeGames.js';
 
 /**
@@ -392,9 +394,13 @@ async function renderPickStatus(scope: GuildReadScope, rooms: CalloutRoom[]): Pr
     }
 
     const now = Date.now();
+    const names = await resolveUserLabels(rows.map(r => r.picker_discord_id ?? ''));
     const lines: string[] = ['**Waiting on a pick:**'];
     for (const row of rows) {
-        const who = row.picker_discord_id ? `<@${row.picker_discord_id}>` : 'an unclaimed winner';
+        // A mention only for a real Discord account: a deleted one (D24) or a Google login is a name.
+        const who = row.picker_discord_id
+            ? await formatUserMention(row.picker_discord_id, names[row.picker_discord_id] ?? NEUTRAL_PLAYER_LABEL)
+            : 'an unclaimed winner';
         const prefix = roomPrefix(rooms, row.game_room_id);
         const label = `${prefix}**${row.tournament_name || 'Manual'}**`;
         const windowMin = row.picker_type === 'RUNNER_UP'

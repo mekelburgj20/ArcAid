@@ -4232,6 +4232,13 @@ async function doInitDatabase(): Promise<Database> {
             const r = await settleRoomRatings(db);
             console.log(`[migration] 254: room ratings: ${r.moved} moved to the catalogue game their room game is, ${r.kept} stay in the room (no catalogue game, or a name two games share).`);
         } },
+        // D24: when an account was deleted, so a login token handed out before that
+        // is refused (`src/api/auth.ts`). No id: a hash keyed with JWT_SECRET. A row
+        // is dropped after 25 hours, when the last such token has run out.
+        { name: '255_login_cutoffs', sql: `CREATE TABLE IF NOT EXISTS login_cutoffs (
+            login_hash TEXT PRIMARY KEY,
+            cutoff_ms INTEGER NOT NULL
+        )` },
     ];
 
     for (const migration of migrations) {
