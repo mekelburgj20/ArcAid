@@ -1,0 +1,296 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import crypto from 'crypto';
+import { setupTestDb, createTestRoom } from './helpers.js';
+import { getDatabase } from '../database/database.js';
+
+/**
+ * A44 — a score pulled from AtGames reaches the ONE score hook (toast, lobby
+ * line, dethrone DM, top-N Discord post), as W115 did for Witness plays.
+ *
+ * A pull lands a batch, so it announces at most one play per table: the best
+ * new one. A first pull, an old play and an event that is over announce nothing.
+ */
+
+const sentDMs: Array<{ userId: string; content: string }> = [];
+
+vi.mock('../utils/discord.js', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../utils/discord.js')>(),
+    sendDirectMessage: vi.fn(async (userId: string, content: string) => {
+        sentDMs.push({ userId, content });
+        return true;
+    }),
+    isDiscordEnabledForRoom: async () => true,
+}));
+
+import { AtGamesPrivateClient } from '../services/AtGamesPrivateClient.js';
+import { AtGamesEventSyncService, ATGAMES_ANNOUNCE_MAX_AGE_MS } from '../services/AtGamesEventSyncService.js';
+import { LobbyFeedGenerator } from '../services/LobbyFeedGenerator.js';
+import { DiscordScorePostService } from '../services/DiscordScorePostService.js';
+import { NotificationService } from '../services/NotificationService.js';
+import { BanService } from '../services/BanService.js';
+import { ATGAMES_AUTO_PULL_BACKOFF_MS } from '../engine/EventScheduler.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
+import { normalizeGameName } from '../utils/catalogueUtils.js';
+import { BLOCKED_TERMS } from '../utils/blocklistTerms.js';
+
+const MINUTE = 60_000;
+const AFM = { id: 50334, name: 'Attack from Mars' };
+const TAF = { id: 50335, name: 'The Addams Family' };
+const WYO = { account: 11, name: 'WyoCab', discordId: '300000000000000011' };
+const BOB = { account: 12, name: 'BobCab', discordId: '300000000000000012' };
+const ANN = { account: 13, name: 'AnnCab' }; // never linked
+
+type Player = { account: number; name: string };
+type Play = { game?: typeof AFM; player: Player; score: number; agoMs?: number };
+
+let roomId: string;
+let tournamentId: string;
+let plays: Play[];
+
+const atgamesTime = (ms: number) => `${new Date(ms).toISOString().replace('T', ' ').slice(0, 19)}.0`;
+
+async function addRound(no: number, game: typeof AFM, startMs: number, endMs: number) {
+    const db = await getDatabase();
+    await db.run(
+        `INSERT INTO games (id, tournament_id, name, status, game_room_id, round_no, scheduled_start_at, scheduled_end_at)
+         VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`,
+        crypto.randomUUID(), tournamentId, game.name, roomId, no,
+        new Date(startMs).toISOString(), new Date(endMs).toISOString(),
+    );
+}
+
+/** One pull of everything in `plays`, in the order AtGames sent it. */
+async function pull(opts?: { dryRun?: boolean }) {
+    const result = await AtGamesEventSyncService.syncTournament(tournamentId, opts);
+    await drainBackgroundTasks();
+    return result;
+}
+
+/** A pull that is not the first: one finished score is already on the board. */
+async function pullTheBacklog(player: Player = BOB, score = 1_000) {
+    plays = [{ player, score, agoMs: 2 * MINUTE }];
+    await pull();
+}
+
+async function feed(type: string) {
+    const db = await getDatabase();
+    const rows = await db.all<Array<{ title: string }>>(
+        'SELECT title FROM lobby_feed_events WHERE game_room_id = ? AND type = ? ORDER BY id', roomId, type,
+    );
+    return rows.map(r => r.title);
+}
+
+const hookSpy = () => vi.spyOn(LobbyFeedGenerator, 'onScoreSubmitted');
+let post: ReturnType<typeof vi.spyOn<typeof DiscordScorePostService, 'onScoreRanked'>>;
+
+beforeEach(async () => {
+    await setupTestDb();
+    sentDMs.length = 0;
+    NotificationService._resetForTesting();
+    process.env.DISCORD_BOT_TOKEN = 'test-token';
+    roomId = await createTestRoom(`ag-${crypto.randomUUID().slice(0, 8)}`, 'AtGames Room');
+    const db = await getDatabase();
+    for (const [key, value] of [
+        ['ISCORED_ENABLED', 'false'], ['ATGAMES_EMAIL', 'owner@example.com'], ['ATGAMES_PASSWORD', 'pw'], ['ATGAMES_DEVICE_FP', 'fp'],
+    ]) {
+        await db.run(`INSERT OR REPLACE INTO game_room_settings (game_room_id, key, value) VALUES (?, ?, ?)`, roomId, key, value);
+    }
+    for (const g of [AFM, TAF]) {
+        await db.run(
+            `INSERT INTO global_games (id, name, normalized_name, type, atgames_id, status, platforms, features)
+             VALUES (?, ?, ?, 'pinball', ?, 'approved', '["atgames_native"]', '[]')`,
+            crypto.randomUUID(), g.name, normalizeGameName(g.name), g.id,
+        );
+    }
+    for (const p of [WYO, BOB]) {
+        await db.run(
+            `INSERT INTO user_identity_links (provider_user_id, canonical_user_id) VALUES (?, ?)`,
+            `atgames:${p.account}`, p.discordId,
+        );
+        await db.run(
+            `INSERT INTO user_mappings (discord_user_id, iscored_username) VALUES (?, ?)`, p.discordId, p.name,
+        );
+        await db.run(
+            `INSERT INTO user_preferences (discord_user_id, notification_prefs) VALUES (?, ?)`,
+            p.discordId, JSON.stringify({ rankDethroned: true }),
+        );
+    }
+    tournamentId = crypto.randomUUID();
+    await db.run(
+        `INSERT INTO tournaments (id, name, type, mode, cadence, is_active, game_room_id, format, end_grace_sec, atgames_tournament_id)
+         VALUES (?, 'Stream Night', 'DG', 'pinball', '{"timezone":"UTC"}', 1, ?, 'event', 60, '1170')`,
+        tournamentId, roomId,
+    );
+    const now = Date.now();
+    await addRound(1, AFM, now - 180 * MINUTE, now + 60 * MINUTE);
+    await addRound(2, TAF, now - 180 * MINUTE, now + 60 * MINUTE);
+
+    plays = [];
+    vi.spyOn(AtGamesPrivateClient.prototype, 'getPrivateTournament').mockImplementation(async () => ({
+        id: 1170, name: 'Stream Night',
+        games: [AFM, TAF].map(g => ({
+            game_id: g.id,
+            rankings: plays.filter(p => (p.game ?? AFM).id === g.id).map(p => ({
+                account: p.player.account, user_name: p.player.name, game_id: g.id,
+                score: String(p.score), created_at: atgamesTime(Date.now() - (p.agoMs ?? MINUTE)),
+            })),
+        })),
+    }) as never);
+    post = vi.spyOn(DiscordScorePostService, 'onScoreRanked').mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+    vi.restoreAllMocks();
+    delete process.env.DISCORD_BOT_TOKEN;
+    NotificationService._resetForTesting();
+});
+
+describe('A44 — a pulled AtGames score reaches the score hook', () => {
+    it('a new play fires the hook as source atgames, gets its rank, a lobby line and the dethrone DM', async () => {
+        await pullTheBacklog(BOB, 1_000);
+        const hook = hookSpy();
+
+        plays = [...plays, { player: WYO, score: 5_000 }];
+        await pull();
+
+        const row = await (await getDatabase()).get<{ id: number }>(`SELECT id FROM score_history WHERE score = 5000`);
+        expect(hook).toHaveBeenCalledTimes(1);
+        expect(hook.mock.calls[0]![0]).toMatchObject({
+            gameRoomId: roomId, gameName: AFM.name, username: WYO.name, score: 5_000,
+            discordUserId: WYO.discordId, source: 'atgames', historyId: row!.id, tournamentId,
+        });
+        expect(post.mock.calls.map(c => c[0])).toMatchObject([{ rank: 1, total: 2, isNewRoomTop: true, score: 5_000 }]);
+        expect(await feed('new_high_score')).toHaveLength(1);
+        expect(sentDMs.map(d => d.userId)).toEqual([BOB.discordId]);
+    });
+
+    it('many new plays on one table announce the best one only, against the board as it was before the pull', async () => {
+        await pullTheBacklog(BOB, 1_000);
+
+        // Worst first: the lower play must not become "the #1 it was taken from".
+        plays = [...plays, { player: ANN, score: 2_000 }, { player: WYO, score: 5_000 }];
+        const result = await pull();
+
+        expect(result.ingested).toBe(2);
+        expect(post.mock.calls.map(c => c[0].score)).toEqual([5_000]);
+        expect(await post.mock.calls[0]![0].resolvePreviousTopName!()).toBe(BOB.name);
+        expect(sentDMs.map(d => d.userId)).toEqual([BOB.discordId]);
+        expect(await feed('score_posted')).toHaveLength(1);
+    });
+
+    it('each table gets its own announcement; two rounds of one table share one', async () => {
+        await pullTheBacklog();
+        const now = Date.now();
+        await (await getDatabase()).run(
+            `UPDATE games SET scheduled_end_at = ? WHERE tournament_id = ? AND round_no = 1`,
+            new Date(now - 12 * MINUTE).toISOString(), tournamentId,
+        );
+        await addRound(3, AFM, now - 10 * MINUTE, now + 60 * MINUTE);
+
+        plays = [
+            { player: WYO, score: 5_000, agoMs: 20 * MINUTE },  // round 1
+            { player: WYO, score: 7_000 },                      // round 3, same table
+            { game: TAF, player: WYO, score: 3_000 },
+            { game: TAF, player: ANN, score: 4_000 },
+        ];
+        const result = await pull();
+
+        expect(result.ingested).toBe(4);
+        expect(post.mock.calls.map(c => [c[0].gameName, c[0].score])).toEqual([[AFM.name, 7_000], [TAF.name, 4_000]]);
+    });
+
+    it('an unlinked account is announced by its AtGames name, never its id', async () => {
+        await pullTheBacklog();
+        const hook = hookSpy();
+
+        plays = [...plays, { player: ANN, score: 5_000 }];
+        await pull();
+
+        expect(hook.mock.calls[0]![0].discordUserId).toBeUndefined();
+        expect(post.mock.calls[0]![0].displayName).toBe(ANN.name);
+        expect((await feed('score_posted')).join()).not.toContain('atgames:');
+    });
+});
+
+describe('A44 — what a pull keeps quiet', () => {
+    it('the first pull that brings scores in lands them all and announces nothing', async () => {
+        const hook = hookSpy();
+        await pull(); // nobody has played yet: not the first pull that brings scores
+
+        plays = [{ player: WYO, score: 5_000 }, { player: BOB, score: 4_000 }, { game: TAF, player: BOB, score: 1 }];
+        const result = await pull();
+
+        expect(result.ingested).toBe(3);
+        expect(result.affectedGameIds).toHaveLength(2); // the boards still refresh
+        expect(hook).not.toHaveBeenCalled();
+    });
+
+    it('a play that is old when it arrives lands quietly; a newer, lower one is judged with it on the board', async () => {
+        await pullTheBacklog(BOB, 1_000);
+
+        plays = [...plays, { player: ANN, score: 9_000, agoMs: ATGAMES_ANNOUNCE_MAX_AGE_MS + 5 * MINUTE }];
+        expect((await pull()).ingested).toBe(1);
+        expect(post).not.toHaveBeenCalled();
+        expect(sentDMs).toEqual([]);
+
+        plays = [
+            ...plays,
+            { game: TAF, player: WYO, score: 50, agoMs: ATGAMES_ANNOUNCE_MAX_AGE_MS + 5 * MINUTE },
+            { player: WYO, score: 5_000, agoMs: ATGAMES_ANNOUNCE_MAX_AGE_MS - 5 * MINUTE },
+        ];
+        expect((await pull()).ingested).toBe(2);
+        expect(post.mock.calls.map(c => [c[0].score, c[0].rank])).toEqual([[5_000, 2]]);
+        expect(sentDMs).toEqual([]);
+    });
+
+    it('the age limit outlasts a failed read and its retry', () => {
+        expect(ATGAMES_ANNOUNCE_MAX_AGE_MS).toBeGreaterThan(ATGAMES_AUTO_PULL_BACKOFF_MS);
+    });
+
+    it('a repeat pull, and two pulls at once, announce a play once', async () => {
+        await pullTheBacklog();
+        const hook = hookSpy();
+
+        plays = [...plays, { player: WYO, score: 5_000 }];
+        const results = await Promise.all([pull(), pull()]);
+        await pull();
+
+        expect(results.map(r => r.ingested).sort()).toEqual([0, 1]);
+        expect(hook).toHaveBeenCalledTimes(1);
+    });
+
+    it('a preview announces nothing', async () => {
+        await pullTheBacklog();
+        const hook = hookSpy();
+
+        plays = [...plays, { player: WYO, score: 5_000 }];
+        expect((await pull({ dryRun: true })).ingested).toBe(1);
+        expect(hook).not.toHaveBeenCalled();
+    });
+
+    it('an event that is over or called off announces nothing', async () => {
+        await pullTheBacklog();
+        const hook = hookSpy();
+        await (await getDatabase()).run('UPDATE tournaments SET is_active = 0 WHERE id = ?', tournamentId);
+
+        plays = [...plays, { player: WYO, score: 5_000 }];
+        expect((await pull()).ingested).toBe(1);
+        expect(hook).not.toHaveBeenCalled();
+    });
+
+    it('a banned player and a blocked name are passed over for the next best play', async () => {
+        await pullTheBacklog();
+        const hook = hookSpy();
+        vi.spyOn(BanService, 'isIdentityBanned')
+            .mockImplementation(async (id, room) => ({ banned: id === WYO.discordId && room === roomId }) as never);
+
+        plays = [
+            ...plays,
+            { player: WYO, score: 9_000 },
+            { player: { account: 14, name: `x${BLOCKED_TERMS[0]}x` }, score: 8_000 },
+            { player: ANN, score: 7_000 },
+        ];
+        expect((await pull()).ingested).toBe(3);
+        expect(hook.mock.calls.map(c => c[0].username)).toEqual([ANN.name]);
+    });
+});

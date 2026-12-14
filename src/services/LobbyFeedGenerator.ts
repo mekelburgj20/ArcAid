@@ -17,8 +17,8 @@ interface ScoreSubmittedParams {
     username: string;
     score: number;
     discordUserId?: string;
-    /** `'vpx'` = an Arcaid Witness play (cabinet or Castcade), W115. */
-    source: 'community' | 'tournament' | 'sync' | 'vpx';
+    /** `'vpx'` = an Arcaid Witness play (W115); `'atgames'` = pulled from an AtGames private tournament (A44). */
+    source: 'community' | 'tournament' | 'sync' | 'vpx' | 'atgames';
     /**
      * E25: the `score_history` row this score was written as (what
      * `ScoreHistoryService.log` returned). The score is judged against the
