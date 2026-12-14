@@ -250,7 +250,6 @@ describe('2. wiping a player from a game', () => {
 
 describe('3. one activity row per action', () => {
     const logged = async (name = NAME) => {
-        await new Promise(r => setTimeout(r, 30));
         await drainBackgroundTasks();
         return [
             (await ActivityLogService.query({ roomId: room }, { superAdmin: false })).rows.map(r => [r.event_type, r.summary, r.actor, r.game_name]),

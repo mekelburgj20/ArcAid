@@ -1819,8 +1819,8 @@ export class TournamentEngine {
 
         // Lobby feed: tournament results
         if (tournamentRow.game_room_id) {
-            import('../services/LobbyFeedService.js').then(({ LobbyFeedService }) => {
-                LobbyFeedService.emit({
+            trackBackground(import('../services/LobbyFeedService.js').then(({ LobbyFeedService }) => {
+                return LobbyFeedService.emit({
                     gameRoomId: tournamentRow.game_room_id,
                     type: 'tournament_results',
                     icon: undefined,
@@ -1833,15 +1833,15 @@ export class TournamentEngine {
                     // final standings (`/:slug/tournaments/:id?run=`).
                     metadata: { score: winnerScore, gameId: activeGame.id },
                 }).catch(() => {});
-            }).catch(() => {});
+            }).catch(() => {}));
 
             // Notify winner via DM
             if (winnerId) {
-                import('../services/NotificationService.js').then(({ NotificationService }) => {
+                trackBackground(import('../services/NotificationService.js').then(({ NotificationService }) => {
                     const room = db.get('SELECT slug FROM game_rooms WHERE id = ?', tournamentRow.game_room_id);
-                    (room as Promise<any>).then((r: any) => {
+                    return (room as Promise<any>).then((r: any) => {
                         const link = r?.slug ? NotificationService.buildLink(r.slug) : '';
-                        NotificationService.notify({
+                        return NotificationService.notify({
                             userId: winnerId!,
                             type: 'tournamentWin',
                             message: `Congrats! You won **${activeGame.name}** in **${tournamentRow.name}**!${winnerScore ? ` Score: **${winnerScore.toLocaleString()}**` : ''}${link ? `\n${link}` : ''}`,
@@ -1850,7 +1850,7 @@ export class TournamentEngine {
                             pushUrl: link || undefined,
                         }).catch(() => {});
                     }).catch(() => {});
-                }).catch(() => {});
+                }).catch(() => {}));
             }
         }
 
@@ -2153,8 +2153,8 @@ export class TournamentEngine {
                 }).catch(() => {});
 
                 // Lobby feed: new active game
-                import('../services/LobbyFeedService.js').then(({ LobbyFeedService }) => {
-                    LobbyFeedService.emit({
+                trackBackground(import('../services/LobbyFeedService.js').then(({ LobbyFeedService }) => {
+                    return LobbyFeedService.emit({
                         gameRoomId: tournamentRow.game_room_id,
                         type: 'tournament_active',
                         icon: undefined,
@@ -2162,7 +2162,7 @@ export class TournamentEngine {
                         gameName: queuedRow.name,
                         tournamentId: tournamentRow.id,
                     }).catch(() => {});
-                }).catch(() => {});
+                }).catch(() => {}));
             }
 
             // Queued game was activated — no picker slot needed (queue already had a game).
@@ -2326,8 +2326,8 @@ export class TournamentEngine {
                 // days later. The FE counts down against the deadline and
                 // renders a closed state past it.
                 if (tournamentRow.game_room_id) {
-                    import('../services/LobbyFeedService.js').then(({ LobbyFeedService }) => {
-                        LobbyFeedService.emit({
+                    trackBackground(import('../services/LobbyFeedService.js').then(({ LobbyFeedService }) => {
+                        return LobbyFeedService.emit({
                             gameRoomId: tournamentRow.game_room_id,
                             type: 'pick_prompt',
                             title: `${pickerLabel}, pick the next ${term.game} for ${tournamentRow.name}`,
@@ -2343,7 +2343,7 @@ export class TournamentEngine {
                                 reasonNote: announceExtra,
                             },
                         }).catch(() => {});
-                    }).catch(() => {});
+                    }).catch(() => {}));
                 }
 
                 if (picksChannelId) {
@@ -2386,13 +2386,13 @@ export class TournamentEngine {
                 // `notify`, so the per-type pref, the webPush channel flag, the
                 // rate limit and the pick-award gate all still apply, and a
                 // user who never opted in gets nothing.
-                import('../services/NotificationService.js').then(({ NotificationService }) => {
-                    db.get('SELECT slug FROM game_rooms WHERE id = ?', tournamentRow.game_room_id).then((r: any) => {
+                trackBackground(import('../services/NotificationService.js').then(({ NotificationService }) => {
+                    return db.get('SELECT slug FROM game_rooms WHERE id = ?', tournamentRow.game_room_id).then((r: any) => {
                         const link = r?.slug ? NotificationService.buildLink(r.slug, '/picks') : '';
                         const message = announceExtra
                             ? `${announceExtra} It's your turn to pick the next ${term.game} for **${tournamentRow.name}**. You have **${pickWindowMin} minutes** to use \`/pick-game\` or pick from the web, or ${pickFallbackPhrase(pickFallback)}.${link ? `\n${link}` : ''}`
                             : `You won **${activeGame.name}** in **${tournamentRow.name}** — it's your turn to pick the next ${term.game} for that slot. You have **${pickWindowMin} minutes** to use \`/pick-game\` or pick from the web, or ${pickFallbackPhrase(pickFallback)}.${link ? `\n${link}` : ''}`;
-                        NotificationService.notify({
+                        return NotificationService.notify({
                             userId: pickerId,
                             type: 'turnToPick',
                             message,
@@ -2402,7 +2402,7 @@ export class TournamentEngine {
                             pushUrl: link || undefined,
                         }).catch(() => {});
                     }).catch(() => {});
-                }).catch(() => {});
+                }).catch(() => {}));
             } else if (!winnerPicks && !autoPick) {
                 // Manual only — no pick windows, no auto-select
                 logInfo(`   -> No ${term.game} queued. winner_picks=off, auto_pick=off — waiting for admin.`);
@@ -2883,8 +2883,8 @@ export class TournamentEngine {
             }).catch(() => {});
 
             // Lobby feed: auto-picked game activated
-            import('../services/LobbyFeedService.js').then(({ LobbyFeedService }) => {
-                LobbyFeedService.emit({
+            trackBackground(import('../services/LobbyFeedService.js').then(({ LobbyFeedService }) => {
+                return LobbyFeedService.emit({
                     gameRoomId: tournamentRow.game_room_id,
                     type: 'tournament_active',
                     icon: '\u{1F3C6}',
@@ -2892,7 +2892,7 @@ export class TournamentEngine {
                     gameName: pick.name,
                     tournamentId: tournamentRow.id,
                 }).catch(() => {});
-            }).catch(() => {});
+            }).catch(() => {}));
         }
 
         // Announce

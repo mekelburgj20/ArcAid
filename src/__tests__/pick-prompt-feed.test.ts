@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { setupTestDb, createTestRoom, createTestTournament, createTestGame } from './helpers.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 import { PickAwardGate } from '../services/PickAwardGate.js';
 import { TournamentEngine } from '../engine/TournamentEngine.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
@@ -39,26 +40,15 @@ async function seedWinningSubmission(gameId: string, discordUserId: string) {
     );
 }
 
-/** Poll for feed rows of a type — the emit is fire-and-forget. */
-async function waitForFeedEvents(roomId: string, type: string, timeoutMs = 2000): Promise<any[]> {
+/** Feed rows of a type. The emit is fire-and-forget, so let it finish first. */
+async function waitForFeedEvents(roomId: string, type: string): Promise<any[]> {
     const db = await getDatabase();
-    const deadline = Date.now() + timeoutMs;
-    let rows: any[] = [];
-    while (Date.now() < deadline) {
-        rows = await db.all(
-            'SELECT * FROM lobby_feed_events WHERE game_room_id = ? AND type = ?',
-            roomId, type,
-        );
-        if (rows.length) return rows;
-        await new Promise(r => setTimeout(r, 25));
-    }
-    return rows;
+    await drainBackgroundTasks();
+    return db.all('SELECT * FROM lobby_feed_events WHERE game_room_id = ? AND type = ?', roomId, type);
 }
 
 /** Settle any pending fire-and-forget emits before asserting absence. */
-async function settle(ms = 400) {
-    await new Promise(r => setTimeout(r, ms));
-}
+const settle = drainBackgroundTasks;
 
 async function feedEventsOfType(roomId: string, type: string): Promise<any[]> {
     const db = await getDatabase();

@@ -6,6 +6,7 @@ import express from 'express';
 import request from 'supertest';
 import { setupTestDb, createTestRoom, createTestTournament, seedCatalogueGames } from './helpers.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 import { signToken } from '../api/auth.js';
 import { activityAdminLog } from '../api/activityAdminMiddleware.js';
 import { ScoreHistoryService } from '../services/ScoreHistoryService.js';
@@ -84,7 +85,7 @@ const removeGame = (gameId: string, check: string) =>
 const previewTable = (name = NAME) => auth(request(app).get(`/api/rooms/${roomId}/admin/name-only-table`).query({ name }));
 const removeTable = (check: string, name = NAME) =>
     auth(request(app).delete(`/api/rooms/${roomId}/admin/name-only-table`).query({ name, check }));
-const settle = () => new Promise(r => setTimeout(r, 30));
+const settle = drainBackgroundTasks;
 
 beforeEach(async () => {
     await setupTestDb();

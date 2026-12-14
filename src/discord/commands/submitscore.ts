@@ -711,9 +711,9 @@ export const submitscore: Command = {
                 await interaction.editReply(`Successfully submitted your score of **${score.toLocaleString()}** to **${gameName}** (${game.tournament_name})!${rankLine}${nameNote ? `\n> ${nameNote}` : ''}${webTip}`);
 
                 // Send rating follow-up (fire-and-forget, don't block the score confirmation)
-                sendRatingFollowUp(interaction, gameName, username!, roomId, engine, game.id).catch(err => {
+                trackBackground(sendRatingFollowUp(interaction, gameName, username!, roomId, engine, game.id).catch(err => {
                     logError('Error in rating follow-up:', err);
-                });
+                }));
             } finally {
                 // Always cleanup temp photo, even on error
                 await fs.unlink(tempPhotoPath).catch(() => {});

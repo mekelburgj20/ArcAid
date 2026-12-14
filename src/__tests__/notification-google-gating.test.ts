@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { setupTestDb } from './helpers.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 
 // ---------------------------------------------------------------------------
 // NotificationService — Google-id DM gating (v2.35.0 Google-login contract,
@@ -54,9 +55,7 @@ async function seedSubscription(discordUserId: string) {
     );
 }
 
-async function settle(ms = 75) {
-    await new Promise((r) => setTimeout(r, ms));
-}
+const settle = drainBackgroundTasks;
 
 beforeEach(async () => {
     await setupTestDb();

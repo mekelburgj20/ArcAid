@@ -4,6 +4,7 @@ import express from 'express';
 import request from 'supertest';
 import { setupTestDb, createTestRoom, seedCatalogueGames } from './helpers.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 import { signToken } from '../api/auth.js';
 import { AttemptService } from '../services/AttemptService.js';
 import { WitnessEvidenceService } from '../services/WitnessEvidenceService.js';
@@ -92,13 +93,11 @@ const trail = async (score: number) =>
 const activity = async (score: number) => {
     // `record` is fire-and-forget: wait for the row.
     const db = await getDatabase();
-    for (let i = 0; i < 50; i++) {
-        const row = await db.get<{ event_type: string; severity: string; summary: string; game_room_id: string | null }>(
-            `SELECT event_type, severity, summary, game_room_id FROM activity_log WHERE score = ? ORDER BY id DESC LIMIT 1`, score);
-        if (row) return row;
-        await new Promise(r => setTimeout(r, 20));
-    }
-    throw new Error('no activity row');
+    await drainBackgroundTasks();
+    const row = await db.get<{ event_type: string; severity: string; summary: string; game_room_id: string | null }>(
+        `SELECT event_type, severity, summary, game_room_id FROM activity_log WHERE score = ? ORDER BY id DESC LIMIT 1`, score);
+    if (!row) throw new Error('no activity row');
+    return row;
 };
 
 beforeEach(async () => {

@@ -22,6 +22,7 @@ import { GameRoomSettingsService } from './GameRoomSettingsService.js';
 import { resolveUserLabels } from './PlayerProfileResolver.js';
 import { getIO } from '../api/websocket.js';
 import { ActivityLogService } from './ActivityLogService.js';
+import { trackBackground } from '../utils/backgroundTasks.js';
 
 /**
  * Pick-by-poll queue (docs/season-format-plan.md §5, §13; ADR 0025 + 0026).
@@ -902,8 +903,8 @@ export class SeasonPollService {
     ): Promise<void> {
         const game = await engine.activateGame(t.id, gameName, undefined, undefined, false,
             { actor, source: 'admin_manual' }, { promoteQueued: true });
-        engine.announceGameActivated({ tournamentId: t.id, gameName: game.name, gameId: game.id }).catch(err =>
-            logWarn('Failed to announce the chosen tie winner:', err));
+        trackBackground(engine.announceGameActivated({ tournamentId: t.id, gameName: game.name, gameId: game.id }).catch(err =>
+            logWarn('Failed to announce the chosen tie winner:', err)));
         if (!t.game_room_id || game.iscoredId) return;
         if ((await GameRoomSettingsService.get(t.game_room_id, 'ISCORED_ENABLED')) === 'false') return;
         const { getIScoredCredsForRoom } = await import('../utils/iscoredCreds.js');
