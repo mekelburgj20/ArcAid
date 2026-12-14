@@ -14,6 +14,7 @@ import {
     maybeBuildOgShell,
     resetShellCacheForTests,
 } from '../api/ogMeta.js';
+import { REPO_ROOT } from './workDir.js';
 
 // S16 — OG meta injection. The safety contract under test:
 //   - only confirmed preview-bot UAs ever receive modified HTML,
@@ -117,7 +118,7 @@ describe('injectOgTags', () => {
     // while this suite stays green. Bind directly to the shipped file on
     // disk so that class of regression fails the build.
     it('produces a non-null injection against the real admin-ui/index.html shell', () => {
-        const realShellPath = path.join(process.cwd(), 'admin-ui', 'index.html');
+        const realShellPath = path.join(REPO_ROOT, 'admin-ui', 'index.html');
         const realShell = fs.readFileSync(realShellPath, 'utf8');
         const injected = injectOgTags(realShell, {
             title: 'Medieval Madness · Share Test Room',

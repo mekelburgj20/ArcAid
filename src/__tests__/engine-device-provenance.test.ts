@@ -3,6 +3,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { getDatabase, _resetForTesting } from '../database/database.js';
+import { setupTestDb } from './helpers.js';
 import { addEngineDeviceProvenance } from '../database/migrations/engineDeviceProvenance.js';
 import { ScoreProvenanceService } from '../services/ScoreProvenanceService.js';
 import { ScoreHistoryService } from '../services/ScoreHistoryService.js';
@@ -21,7 +22,7 @@ import { UNKNOWN, mapLegacyPlatform, deriveLegacyPlatform } from '../utils/score
 const ROOM_ID = 'room-prov';
 
 async function seedRoom() {
-    const db = await getDatabase();
+    const db = await setupTestDb();
     await db.run(
         `INSERT OR REPLACE INTO game_rooms (id, name, slug, is_public) VALUES (?, ?, ?, 1)`,
         ROOM_ID, 'Provenance Room', 'provenance-room',

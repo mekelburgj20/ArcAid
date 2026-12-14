@@ -30,6 +30,7 @@ process.env.DISCORD_BOT_TOKEN = 'test-token';
 
 const { setupTestDb } = await import('./helpers.js');
 const { getDatabase } = await import('../database/database.js');
+const { drainBackgroundTasks } = await import('../utils/backgroundTasks.js');
 const { SeasonPollService } = await import('../services/SeasonPollService.js');
 const { createSeason, addCatalogueGame, openPollDirect, refreshSeason } = await import('./seasonHelpers.js');
 
@@ -256,11 +257,9 @@ describe('closeAndResolve', () => {
             expect(rows).toEqual([{ id: poll.result_queued_game_id, status: 'ACTIVE', queue_order: null }]);
 
             // "Now Active", not a "Next up ... Starts <next week>".
-            await vi.waitFor(() => {
-                const titles = post.mock.calls.filter(c => c[1]?.body?.embeds).map(c => c[1].body.embeds[0].title);
-                expect(titles).toContain('Now Active: Attack from Mars');
-            });
+            await drainBackgroundTasks();
             const titles = post.mock.calls.filter(c => c[1]?.body?.embeds).map(c => c[1].body.embeds[0].title as string);
+            expect(titles).toContain('Now Active: Attack from Mars');
             expect(titles.some(t => t.startsWith('Next up'))).toBe(false);
 
             const db = await getDatabase();

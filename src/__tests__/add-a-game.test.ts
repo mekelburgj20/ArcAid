@@ -6,6 +6,7 @@ import path from 'path';
 import request from 'supertest';
 import { setupTestDb, createTestRoom, createTestTournament } from './helpers.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 import { activityAdminLog } from '../api/activityAdminMiddleware.js';
 import { signToken } from '../api/auth.js';
 import { pinGameToScoreboard } from '../engine/gameCreation.js';
@@ -473,6 +474,7 @@ describe('adding by hand', () => {
         await byHand();
         await post('add', { source: 'arcade', key: 'galaga' });
         const db = await getDatabase();
+        await drainBackgroundTasks();
         await vi.waitFor(async () => {
             const rows = await db.all<Array<{ summary: string }>>("SELECT summary FROM activity_log WHERE game_room_id = ? ORDER BY id", roomId);
             expect(rows.map(r => r.summary)).toEqual([

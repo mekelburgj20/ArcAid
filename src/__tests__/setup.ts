@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import './workDir.js';
+import { existsSync, readFileSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import { beforeAll, beforeEach, expect, vi } from 'vitest';
 import { _resetForTesting } from '../database/database.js';
 import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
@@ -36,13 +38,27 @@ process.env.JWT_SECRET = 'test-secret';
 // Deterministic base64 32-byte key for crypto tests (all-zero key — test only)
 process.env.SECRETS_KEY = Buffer.alloc(32).toString('base64');
 
-// Loading a router loads most of the backend, which takes seconds on a busy
-// runner. Test files import them inside a test, so the first test of a file paid
-// for it out of its own ten seconds. Paid here instead, where it is the only work.
+// Much of the backend is loaded with `import()` while it runs (a route the test
+// asks for, the Lobby feed after a score), and the first test to get there paid
+// for it, seconds on a busy runner, out of its own ten. Paid here instead, for
+// what the code this file starts with asks for. The migrations are left out:
+// `setupTestDb` runs none.
+function loadedOnDemand(file: string, seen = new Set<string>(), found = new Set<string>()): Set<string> {
+    seen.add(file);
+    const isDatabase = basename(dirname(file)) === 'database';
+    for (const [, how, spec] of readFileSync(file, 'utf8').matchAll(/(from|import|import\()\s*'(\.[^']+)\.js'/g)) {
+        const target = resolve(dirname(file), `${spec}.ts`);
+        if (how === 'import(') {
+            if (!isDatabase) found.add(target);
+        } else if (!seen.has(target) && existsSync(target)) loadedOnDemand(target, seen, found);
+    }
+    return found;
+}
 beforeAll(async () => {
-    const source = readFileSync(expect.getState().testPath!, 'utf8');
-    const routers = new Set([...source.matchAll(/await import\('(\.\.\/api\/[^']+)'\)/g)].map(m => m[1]!));
-    for (const path of routers) await import(path);
+    for (const file of loadedOnDemand(expect.getState().testPath!)) {
+        // One that cannot load (the file mocks a part of it away) is not for this file.
+        await import(file).catch(() => {});
+    }
 }, 120_000);
 
 beforeEach(async () => {

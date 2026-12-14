@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import crypto from 'crypto';
 import { setupTestDb, createTestRoom } from './helpers.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 
 // ---------------------------------------------------------------------------
 // S6 notification-core regression suite.
@@ -84,12 +85,10 @@ async function seedCommunityScore(gameRoomId: string, gameName: string, username
 
 /**
  * onScoreSubmitted dispatches the dethrone DM fire-and-forget (it is NOT awaited
- * inside the generator). Flush the microtask + timer queue so the spy has
- * recorded the send before assertions run.
+ * inside the generator). Let it finish so the spy has recorded the send before
+ * assertions run.
  */
-async function flush(ms = 50): Promise<void> {
-    await new Promise((r) => setTimeout(r, ms));
-}
+const flush = drainBackgroundTasks;
 
 /** Disable a single feed type for a room via LOBBY_FEED_SETTINGS. */
 async function disableFeedType(gameRoomId: string, omit: string) {
@@ -609,7 +608,7 @@ describe('LobbyFeedGenerator — friend_score room-visibility guard', () => {
             source: 'community',
             historyId: null,
         });
-        await flush(120);
+        await flush();
 
         const friendEvents = emitSpy.mock.calls
             .map((c) => c[0] as any)
