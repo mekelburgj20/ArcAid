@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.321.3] - 2026-12-13 - After an account is deleted
+
+### Fixed
+- **Other tabs and devices are signed out when an account is deleted** (D24, migration 255). A login from before the deletion used to work for up to a day. Signing in again works at once.
+- **A late score from a deleted player is no longer given to someone else on a shared cabinet.** It is not posted anywhere.
+- Season poll voters, event check-ins and Discord replies show a name, "Deleted player" or "A player", never an id.
+
+### Internal
+- Two short-lived records that name nobody: a keyed hash of the deleted login (up to about two days) and when a deleted player was playing on a shared device (up to nine days). The Privacy page gets its wording in a separate change.
+
 ## [2.321.2] - 2026-12-13 - Each source keeps its own links, and pins, autopick and the cabinet follow the right game
 
 ### Fixed

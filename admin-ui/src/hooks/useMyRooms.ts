@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import type { MemberRoom } from '../lib/landingRooms';
 import { joinErrorMessage } from '../lib/joinErrors';
+import { noteRefusal } from '../lib/playerRefused';
 import { useRetryingLoad } from './useRetryingLoad';
 import type { LoadPhase } from '../lib/loadRetry';
 
@@ -74,7 +75,7 @@ export function useMyRooms(options?: { retry?: boolean }): UseMyRoomsResult {
       return;
     }
     try {
-      const res = await fetch('/api/me/rooms', { headers: { Authorization: `Bearer ${playerToken}` } });
+      const res = noteRefusal(await fetch('/api/me/rooms', { headers: { Authorization: `Bearer ${playerToken}` } }), playerToken);
       if (res.ok) setRooms(await res.json());
     } catch {
       // best-effort — leave existing state on transient failure
@@ -84,7 +85,7 @@ export function useMyRooms(options?: { retry?: boolean }): UseMyRoomsResult {
   }, [playerToken]);
 
   const patient = useRetryingLoad(
-    () => fetch('/api/me/rooms', { headers: { Authorization: `Bearer ${playerToken}` } }),
+    () => fetch('/api/me/rooms', { headers: { Authorization: `Bearer ${playerToken}` } }).then(res => noteRefusal(res, playerToken)),
     async res => {
       const json: unknown = await res.json();
       if (!Array.isArray(json)) throw new Error('shape');

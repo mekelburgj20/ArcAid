@@ -819,12 +819,12 @@ describe('live answers', () => {
         await db.run(
             `UPDATE games SET picker_discord_id = ?, picker_type = 'WINNER',
                               picker_designated_at = ? WHERE id = ?`,
-            'discord-krobs', new Date(Date.now() - 20 * 60_000).toISOString(), placeholder,
+            '123456789012345678', new Date(Date.now() - 20 * 60_000).toISOString(), placeholder,
         );
 
         const out = await renderCalloutAction('pick_status', s, rooms);
         expect(out).toContain('Waiting on a pick');
-        expect(out).toContain('<@discord-krobs>');
+        expect(out).toContain('<@123456789012345678>');
         // 60-minute window, 20 minutes elapsed.
         expect(out).toMatch(/\*\*(39|40)m\*\* left to pick/);
     });
