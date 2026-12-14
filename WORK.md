@@ -105,7 +105,7 @@ Lane: `src/services/{ScoreHistory,ScoreRank,ScoreProvenance,ScoreReport,Communit
 - **B4** `done 2.95.2` Lock indicator visible from across the room (RTX demo [QUICK])
 - **B5** `done 2.319.2` Submit-moment rank on PINNED iScored-bridged games ignores synced rivals — rank against the rows `LeaderboardService` renders for pinned games; regression test beside the Jaws fixture in `scoreRank.test.ts` · tier: 2 · spec: ROADMAP.md §"[QUICK] Submit-moment rank" · owner: opus@vigorous-pasteur · since: 2026-12-13
 - **B6** `done 2.78.0` Global Scoreboard sort/density strip overflowed phones (strip contained in its own `overflow-x-auto`)
-- **B7** `claimed` Room Stats — a third tab on `PublicStats`: most selected tables (picker-attributed), highest rated room vs global, tables played lifetime + activations, per-tournament breakdown; one cached `GET /:roomId/stats/room`; names via `resolveUserLabels` (owner-asked 2026-10-20) · spec: ROADMAP.md §"Room Stats" · owner: opus@vigorous-pasteur · since: 2026-12-14
+- **B7** `review` Room Stats — a third tab on `PublicStats`: most selected tables (picker-attributed), highest rated room vs global, tables played lifetime + activations, per-tournament breakdown; one cached `GET /:roomId/stats/room`; names via `resolveUserLabels` (owner-asked 2026-10-20) · spec: ROADMAP.md §"Room Stats" · owner: opus@vigorous-pasteur · since: 2026-12-14
 - **B8** `done 2.124.0` Leaderboard settings consolidation C1–C3 (2.116.0 / 2.119.0 / 2.124.0; `StylePicker.tsx` deleted)
 - **B9** `idea` Room scoreboard revamp, phases 2–3 — direction not picked · tier: 5 · spec: ROADMAP.md §"Room scoreboard revamp"
   - **B9.1** `done 2.106.0` Arcade card style (phase 1): the Global card language as a fourth `SCOREBOARD_STYLE`
