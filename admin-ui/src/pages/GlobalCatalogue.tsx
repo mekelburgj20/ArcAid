@@ -12,6 +12,7 @@ import CatalogueHealthCard from '../components/CatalogueHealthCard';
 import ReviewQueueCard from '../components/ReviewQueueCard';
 import { Search, RefreshCw, ChevronDown, ChevronUp, Check, X, Trash2, ExternalLink, GitMerge, AlertTriangle, Layers, Flag, Pencil } from 'lucide-react';
 import { parseServerDate } from '../lib/format';
+import { nameOrId } from '../lib/nameOrId';
 
 interface GlobalGame {
   id: string;
@@ -962,7 +963,7 @@ export default function GlobalCatalogue() {
                       {item.note && <p className="text-sm text-muted mt-1 whitespace-pre-wrap">{item.note}</p>}
                       <div className="text-xs text-faint mt-1.5 flex items-center gap-3 flex-wrap">
                         <span title={item.reporter_discord_id}>
-                          Reporter: {item.reporter_display_name || item.reporter_username || item.reporter_discord_id}
+                          Reporter: {nameOrId(item.reporter_display_name, item.reporter_username, item.reporter_discord_id)}
                         </span>
                         <span>{parseServerDate(item.created_at)?.toLocaleString() ?? ''}</span>
                         {item.ipdb_url && (

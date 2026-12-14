@@ -156,6 +156,40 @@ describe('GlobalGameDetail — per-player history drill-in (v2.157.0)', () => {
     await waitFor(() => expect(screen.queryByTestId('player-history')).not.toBeInTheDocument());
   });
 
+  it('dates a score and a comment by the reader\'s own day (D22)', async () => {
+    // 02:30 UTC on the 4th is still the 3rd in New York. The server's times carry no zone.
+    const at = '2026-09-04 02:30:00';
+    const originalTz = process.env.TZ;
+    process.env.TZ = 'America/New_York';
+    try {
+      const rest = mockFetch();
+      const json = (body: unknown) => Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+      vi.stubGlobal('fetch', ((url: string, init?: RequestInit) => {
+        if (url.includes('/players/')) return json({ player: null, scores: [hist('a1', 500, at, false)] });
+        if (url.startsWith('/api/global/scoreboard/')) {
+          return json({
+            game: { id: 'g1', name: 'Attack from Mars' }, categories: [{ category: 'simulation', score_count: 1 }],
+            category: 'simulation', data: [{ ...entry('Alice', 900, 1, 'd-Alice'), submitted_at: at }], total: 1, hasMore: false,
+          });
+        }
+        if (url.startsWith('/api/global/games/g1/comments')) {
+          return json([{ id: 1, discord_user_id: 'd-Bob', display_name: 'Bob', type: 'comment', body: 'Good one', created_at: at }]);
+        }
+        return rest(url, init);
+      }) as unknown as typeof fetch);
+      renderDetail();
+
+      fireEvent.click(await screen.findByText('Alice'));
+      await within(await screen.findByTestId('player-history')).findByText('500');
+      await screen.findByText('Good one');
+      // The board row, the drill-in row and the comment.
+      expect(screen.getAllByText(/Sep 3, 2026/)).toHaveLength(3);
+      expect(screen.queryByText(/Sep 4, 2026/)).not.toBeInTheDocument();
+    } finally {
+      if (originalTz === undefined) delete process.env.TZ; else process.env.TZ = originalTz;
+    }
+  });
+
   it('shows only one player at a time', async () => {
     mockFetch();
     renderDetail();

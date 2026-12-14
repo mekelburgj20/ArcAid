@@ -25,7 +25,7 @@ import ScoreHistoryChart from '../components/ScoreHistoryChart';
 import { resolveProvenance } from '../lib/provenanceDisplay';
 import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
 import BoardCategoryTabs from '../components/BoardCategoryTabs';
-import { formatScore } from '../lib/format';
+import { formatScore, parseServerDate } from '../lib/format';
 import { getPortal } from '../lib/portal';
 import { toCatalogueUrl } from '../lib/catalogueImage';
 import { useMyRooms } from '../hooks/useMyRooms';
@@ -145,11 +145,7 @@ interface GlobalComment {
 const HISTORY_LABEL = { all: 'All scores', year: 'Scores this year', month: 'Scores this month' } as const;
 
 function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-  } catch {
-    return iso;
-  }
+  return parseServerDate(iso)?.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) ?? iso;
 }
 
 // v2.50.0 (A2): toCatalogueUrl now comes from lib/catalogueImage.ts (shared
