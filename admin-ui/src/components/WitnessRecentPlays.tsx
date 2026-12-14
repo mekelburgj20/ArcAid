@@ -192,7 +192,7 @@ export default function WitnessRecentPlays({ playerToken }: { playerToken: strin
                                     <MidnightChip midnight={midnightLabel(play.midnight)} testId="play-midnight" />
                                     {play.signedBy && (
                                         <ChipDetail
-                                            className={`${PLAY_CHIP} bg-neon-cyan/10 text-neon-cyan`}
+                                            className={`${PLAY_CHIP} bg-neon-cyan/10 text-chip-cyan`}
                                             testId="play-signed"
                                             heading="Launcher-signed"
                                             detail={signedTitleFor(play.signedBy)}

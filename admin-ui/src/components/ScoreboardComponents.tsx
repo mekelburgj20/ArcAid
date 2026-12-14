@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo, type ReactNode } from 'react';
+import { useContext, useEffect, useState, useRef, useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, Plus, Minus, Camera, Upload, ChevronRight } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark, type WitnessVerdict } from './WitnessBadge';
@@ -20,6 +20,7 @@ import { formatScore, parseServerDate } from '../lib/format';
 import { getTournamentColorHex } from '../lib/tournamentColors';
 import { resolveAvatarUrl } from '../lib/avatar';
 import { roomFetch } from '../lib/roomFetch';
+import { ThemePolarityContext } from '../lib/themePolarity';
 import { CARD_TITLE, cardTitleMinHeight } from '../hooks/useLevelCardTitles';
 
 // --- Shared interfaces ---
@@ -338,14 +339,15 @@ export function PlayerAvatar({ username, discordUserId, avatarHash, avatarUrl, s
     );
   }
 
-  // Colored-letter fallback (real Discord user with no avatar yet).
+  // Colored-letter fallback (real Discord user with no avatar yet). The letter
+  // is the page colour: every accent clears 4.5:1 on it in every theme.
   const colorIndex = hashString(username) % AVATAR_COLORS.length;
   const bgColor = AVATAR_COLORS[colorIndex];
   const letter = (username[0] || '?').toUpperCase();
 
   return (
     <div
-      className={`rounded-full flex-shrink-0 flex items-center justify-center text-white font-bold ${bgColor}`}
+      className={`rounded-full flex-shrink-0 flex items-center justify-center text-deep font-bold ${bgColor}`}
       style={{ width: size, height: size, fontSize: size * 0.45 }}
     >
       {letter}
@@ -497,6 +499,9 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
   // Use the logo as the primary "icon" image for compact/wheel/sidebar, falling back to bgImage
   const iconImage = styleHeaderUrl || bgImage;
   const isFill = bgFill === 'fill';
+  // Artwork under a black scrim: under a light theme the card is a dark-token
+  // island (`.sb-on-art` in index.css). A dark theme's own ink already reads there.
+  const artIsland = useContext(ThemePolarityContext) === 'light' && isFill;
 
   // Background sizing CSS
   const bgSizeStyle = (url: string) => ({
@@ -544,7 +549,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
 
   return (
     <div
-      className={`relative border-2 ${borderColor} rounded-lg ${headerStyle === 'wheel' ? 'overflow-visible' : 'overflow-hidden'} flex flex-col h-full`}
+      className={`relative border-2 ${borderColor} rounded-lg ${headerStyle === 'wheel' ? 'overflow-visible' : 'overflow-hidden'} flex flex-col h-full${artIsland ? ' sb-theme-scope sb-on-art bg-surface' : ''}`}
       style={{
         ...(globalStyles?.enabled && globalStyles.cssBox ? { borderColor: globalStyles.cssBox } : {}),
         ...(globalStyles?.enabled && globalStyles.bgColor ? { backgroundColor: globalStyles.bgColor } : {}),
@@ -579,7 +584,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                 <GameInfoPopup externalUrl={lb.externalUrl} notes={lb.notes} roomId={roomId} gameName={lb.gameName} globalGameId={lb.globalGameId} size={13} />
               </h3>
             )}
-            {chipLabel && <p className={`text-[11px] uppercase tracking-wider mt-0.5 ${isFill ? 'text-white/60' : 'text-muted'}`}>{chipLabel}</p>}
+            {chipLabel && <p className={`text-xs uppercase tracking-wider mt-0.5 ${isFill ? 'text-white/60' : 'text-muted'}`}>{chipLabel}</p>}
           </div>
           {lb.gameStatus === 'COMPLETED' && <span title="Completed" className="flex-shrink-0"><Lock size={18} strokeWidth={2.5} className="text-neon-amber" /></span>}
           {onSubmitScore && (
@@ -616,7 +621,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                   <GameInfoPopup externalUrl={lb.externalUrl} notes={lb.notes} roomId={roomId} gameName={lb.gameName} globalGameId={lb.globalGameId} size={13} />
                 </h3>
               )}
-              {chipLabel && <p className={`text-[11px] uppercase tracking-wider mt-0.5 ${isFill ? 'text-white/60' : 'text-muted'}`}>{chipLabel}</p>}
+              {chipLabel && <p className={`text-xs uppercase tracking-wider mt-0.5 ${isFill ? 'text-white/60' : 'text-muted'}`}>{chipLabel}</p>}
               {lb.gameStatus === 'COMPLETED' && <span title="Completed" className="absolute right-3 top-1"><Lock size={18} strokeWidth={2.5} className="text-neon-amber" /></span>}
               {onSubmitScore && (
                 <span className="absolute left-3 top-1"><Upload size={14} className="text-faint group-hover:text-neon-cyan transition-colors" /></span>
@@ -653,7 +658,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                 <GameInfoPopup externalUrl={lb.externalUrl} notes={lb.notes} roomId={roomId} gameName={lb.gameName} globalGameId={lb.globalGameId} size={13} />
               </h3>
             )}
-            {chipLabel && <p className={`text-[11px] uppercase tracking-wider mt-0.5 ${isFill ? 'text-white/60' : 'text-muted'}`}>{chipLabel}</p>}
+            {chipLabel && <p className={`text-xs uppercase tracking-wider mt-0.5 ${isFill ? 'text-white/60' : 'text-muted'}`}>{chipLabel}</p>}
           </div>
           {/* Status icons */}
           <div className="flex items-center gap-1.5 pr-3 flex-shrink-0">
@@ -679,7 +684,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
             {onSubmitScore && (
               <span className="absolute left-3 top-3"><Upload size={14} className="text-faint group-hover:text-neon-cyan transition-colors" /></span>
             )}
-            {chipLabel && <p className={`text-[11px] uppercase tracking-wider mt-0.5 ${isFill ? 'text-white/60' : 'text-muted'}`}>{chipLabel}</p>}
+            {chipLabel && <p className={`text-xs uppercase tracking-wider mt-0.5 ${isFill ? 'text-white/60' : 'text-muted'}`}>{chipLabel}</p>}
           </div>
 
           {/* Background image area — only shown in non-fill mode (fill mode uses the full card) */}
@@ -775,8 +780,8 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                           <PlayerAvatar username={playerName(entry)} discordUserId={entry.discord_user_id} avatarHash={entry.avatar_hash} avatarUrl={entry.avatar_url} size={20} />
                           <FitRowName className={`max-w-[10rem] sb-row-name ${isViewerRow ? 'text-neon-cyan font-medium' : isFill ? 'text-white' : ''}`} style={{ fontSize: '0.8125rem', ...scoreTextCSS }}>{playerName(entry)}</FitRowName>
                           {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
-                          <WitnessFlagMark witness={entry.witness} size={12} onDark={isFill} />
-                          {entry.verified && <VerifiedMark size={12} onDark={isFill} />}
+                          <WitnessFlagMark witness={entry.witness} size={12} />
+                          {entry.verified && <VerifiedMark size={12} />}
                         </div>
                         <span
                           className={`font-display font-bold mt-0.5 sb-row-score ${scoreColor}`}
@@ -816,8 +821,8 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                           <PlayerAvatar username={playerName(entry)} discordUserId={entry.discord_user_id} avatarHash={entry.avatar_hash} avatarUrl={entry.avatar_url} size={20} />
                           <FitRowName origin="left" className={`max-w-[55%] sb-row-name ${isViewerRow ? 'text-neon-cyan font-medium' : isFill ? 'text-white' : ''}`} style={{ fontSize: '0.8125rem', ...scoreTextCSS }}>{playerName(entry)}</FitRowName>
                           {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
-                          <WitnessFlagMark witness={entry.witness} size={12} onDark={isFill} />
-                          {entry.verified && <VerifiedMark size={12} onDark={isFill} />}
+                          <WitnessFlagMark witness={entry.witness} size={12} />
+                          {entry.verified && <VerifiedMark size={12} />}
                         </div>
                         <div className="flex items-center gap-1.5">
                           <span
@@ -949,7 +954,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
             </Link>
           </CardEventLink>
           {countdown && (
-            <span className={`text-[11px] ${isFill ? 'text-white/50' : 'text-muted'} ml-auto`} style={scoreTextCSS} title="Time until next rotation">
+            <span className={`text-xs ${isFill ? 'text-white/50' : 'text-muted'} ml-auto`} style={scoreTextCSS} title="Time until next rotation">
               {countdown}
             </span>
           )}
@@ -1092,6 +1097,9 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
   // (owner call — those are chrome-less/dense layouts, not image cards).
   const effectiveRankBgId = (group.bg_style_id && group.bg_has_bg !== 0) ? group.bg_style_id : null;
   const rankBgUrl = effectiveRankBgId ? `/api/styles/images/backgrounds/${effectiveRankBgId}.png` : null;
+  // The same island as GameCard's, for the two treatments that paint the image.
+  const onArt = useContext(ThemePolarityContext) === 'light' && rankBgUrl && (rankingsStyle === 'match' || rankingsStyle === 'plaque')
+    ? ' sb-theme-scope sb-on-art' : '';
 
   const rankColor = (rank: number) =>
     rank === 1 ? 'text-neon-amber' : rank === 2 ? 'text-neon-cyan' : rank === 3 ? 'text-neon-green' : 'text-faint';
@@ -1176,7 +1184,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
       return outerWrap(
         // S21 — scoreboard-card-slot: forces width:100% at <=640px so this
         // ranking card matches the full-width mobile game cards.
-        <div className="scoreboard-card-slot" style={{
+        <div className={`scoreboard-card-slot${onArt}`} style={{
           width: gameCardW,
           maxWidth: '100%',
           position: 'relative',
@@ -1495,7 +1503,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
     return (
       <div style={{ position: 'relative', paddingTop: 42, marginTop: qrTopPad, maxWidth: '100%' }}>
         <link rel="stylesheet" href={showcaseTheme.googleFontsUrl} />
-        <div className="scoreboard-card-slot" style={{
+        <div className={`scoreboard-card-slot${onArt}`} style={{
           width: 380,
           maxWidth: '100%',
           position: 'relative',
@@ -1552,7 +1560,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
   if (scoreboardStyle === 'minimal') {
     return (
       <div style={{ position: 'relative', marginTop: qrTopPad || undefined, maxWidth: '100%' }}>
-        <div className="scoreboard-card-slot" style={{
+        <div className={`scoreboard-card-slot${onArt}`} style={{
           width: 380,
           maxWidth: '100%',
           position: 'relative',
@@ -1600,7 +1608,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
       {/* D4: theme-derived gradient replaces the flat `bg-surface` fill; border
           color is set inline (overriding the `border-border` utility class)
           so the accent tint carries through here too. */}
-      <div className="relative border-2 rounded-lg overflow-hidden flex flex-col flex-1" style={{ borderColor: RANKING_CARD_GRADIENT_BORDER }}>
+      <div className={`relative border-2 rounded-lg overflow-hidden flex flex-col flex-1${onArt}`} style={{ borderColor: RANKING_CARD_GRADIENT_BORDER }}>
         <div className="absolute inset-0" style={{ background: RANKING_CARD_GRADIENT_BG }} />
         {/* v2.9x — background image + darkening overlay, matching
             BannerCard.tsx's cardBgFill treatment (bg-black/50). */}

@@ -514,7 +514,7 @@ const PaletteRow = function PaletteRow({
                 onClick={e => { e.stopPropagation(); onSubmit(); }}
                 className={`shrink-0 rounded-[4px] px-3.5 py-1.5 text-[11px] font-bold transition ${
                     selected
-                        ? 'bg-neon-cyan text-deep hover:brightness-110'
+                        ? 'bg-neon-cyan text-deep hover:brightness-(--sb-chip-hover)'
                         : 'border border-neon-cyan/40 text-neon-cyan hover:bg-neon-cyan/10'
                 }`}
             >

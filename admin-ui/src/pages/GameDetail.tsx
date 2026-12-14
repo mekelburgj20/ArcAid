@@ -1441,7 +1441,7 @@ export default function GameDetail() {
                     <div key={`${displayRank}-${entry.iscored_username.toLowerCase()}`}>
                       <div
                         ref={isHighlighted ? highlightRowRef : undefined}
-                        className={`flex items-center justify-between px-5 py-3 border-b border-border/20 last:border-0 ${
+                        className={`flex flex-wrap sm:flex-nowrap items-center justify-between px-5 py-3 border-b border-border/20 last:border-0 ${
                           displayRank === 1 ? 'bg-neon-amber/8' : ''
                         } ${hasMultiple ? 'cursor-pointer hover:bg-raised/50 transition-colors' : ''} ${isHighlighted ? 'ring-2 ring-inset ring-neon-cyan/60 bg-neon-cyan/5' : ''}`}
                         onClick={hasMultiple ? () => togglePlayerHistory(entry.iscored_username) : undefined}
@@ -1459,7 +1459,9 @@ export default function GameDetail() {
                           }
                         } : undefined}
                       >
-                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                        {/* basis-auto on a phone: a name with chips that does not
+                            fit beside the score sends the score to the next line. */}
+                        <div className="flex items-center gap-3 min-w-0 grow basis-auto sm:basis-0">
                           <span className={`font-display font-bold w-8 text-center flex-shrink-0 ${
                             displayRank === 1 ? 'text-neon-amber text-lg' :
                             displayRank === 2 ? 'text-neon-cyan' :
@@ -1518,7 +1520,7 @@ export default function GameDetail() {
                             })()}
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 flex-shrink-0 pl-2">
+                        <div className="flex items-center gap-2 flex-shrink-0 ml-auto pl-2">
                           <span className={`font-display font-bold flex-shrink-0 ${
                             displayRank === 1 ? 'text-neon-amber text-lg' : 'text-primary'
                           }`}>
@@ -1858,16 +1860,18 @@ export default function GameDetail() {
                           when a 12+ digit score lands. */}
                       <div className="flex items-center justify-between gap-3 px-5 py-2 border-b border-border/50 text-[10px] text-faint uppercase tracking-wider">
                         <span className="min-w-0 truncate">Player</span>
-                        <div className="flex items-center gap-3 sm:gap-6 flex-shrink-0">
+                        <div className="flex items-center gap-2 sm:gap-6 flex-shrink-0">
                           <span>Source</span>
                           <span className="min-w-[6rem] text-right">Score</span>
-                          <span className="w-20 text-right">Date</span>
+                          <span className="w-16 sm:w-20 text-right">Date</span>
                         </div>
                       </div>
+                      {/* On a phone the name has its own line: beside the
+                          chip, the score and the date it had no room left. */}
                       {gameHistory.map(h => (
-                        <div key={h.id} className="flex items-center justify-between gap-3 px-5 py-2.5 border-b border-border/20 last:border-0 text-sm">
+                        <div key={h.id} className="flex flex-col gap-1 sm:flex-row sm:items-center justify-between sm:gap-3 px-5 py-2.5 border-b border-border/20 last:border-0 text-sm">
                           <span className="font-medium truncate min-w-0">{h.display_name || h.iscored_username}</span>
-                          <div className="flex items-center gap-3 sm:gap-6 flex-shrink-0">
+                          <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-x-2 gap-y-1 sm:gap-6 flex-shrink-0">
                             <SourceChip source={h.source} />
                             <span
                               className="font-display font-bold min-w-[6rem] text-right flex-shrink-0 whitespace-nowrap tabular-nums"
@@ -1875,7 +1879,7 @@ export default function GameDetail() {
                             >
                               {formatScore(h.score)}
                             </span>
-                            <span className="text-faint text-xs w-20 text-right flex-shrink-0">{parseServerDate(h.created_at)?.toLocaleDateString() ?? ''}</span>
+                            <span className="text-faint text-xs w-16 sm:w-20 text-right flex-shrink-0">{parseServerDate(h.created_at)?.toLocaleDateString() ?? ''}</span>
                           </div>
                         </div>
                       ))}
@@ -2437,7 +2441,7 @@ function ScoreHistoryRow({ h, canDelete, onDelete, witness, quit, midnight, sign
         <SignedChip signed={signed ?? null} />
         {isVerified && <VerifiedMark size={13} on={parseServerDate(h.verified_at)?.toLocaleDateString()} />}
         {h.photo_url && (
-          <a href={h.photo_url} target="_blank" rel="noopener noreferrer" className="text-[10px] text-neon-cyan/70 hover:text-neon-cyan no-underline" title="View proof">
+          <a href={h.photo_url} target="_blank" rel="noopener noreferrer" className="text-xs text-neon-cyan/70 hover:text-neon-cyan no-underline" title="View proof">
             proof
           </a>
         )}

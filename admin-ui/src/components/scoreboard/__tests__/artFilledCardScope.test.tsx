@@ -6,7 +6,9 @@ import MinimalCard from '../MinimalCard';
 import ArcadeCard from '../ArcadeCard';
 import ShowcaseCard from '../ShowcaseCard';
 import { SHOWCASE_THEMES, DEFAULT_SHOWCASE_THEME } from '../../../lib/scoreboardThemes';
-import type { GameLeaderboard, RankedEntry } from '../../ScoreboardComponents';
+import ScoreboardSurface from '../ScoreboardSurface';
+import { GameCard, type GameLeaderboard, type RankedEntry } from '../../ScoreboardComponents';
+import { ThemePolarityContext } from '../../../lib/themePolarity';
 import { stubResizeObserver } from '../../../test/stubResizeObserver';
 
 stubResizeObserver();
@@ -155,5 +157,51 @@ describe('ShowcaseCard — same root contract, fixed palette', () => {
     const el = showcaseRoot(container);
     expect(el.classList.contains('sb-theme-scope')).toBe(false);
     expect(el.classList.contains('sb-on-art')).toBe(false);
+  });
+});
+
+/**
+ * The classic card (a room with no SCOREBOARD_STYLE) is the island under a
+ * light theme only: a dark theme keeps its own accents on it.
+ */
+describe('GameCard: the classic card filled with its artwork', () => {
+  const root = (c: HTMLElement) => c.querySelector('.border-2')!;
+  const isIsland = (c: HTMLElement) => ['sb-theme-scope', 'sb-on-art'].every(k => root(c).classList.contains(k));
+  const card = (polarity: 'light' | 'dark', bgFill: string, headerStyle = 'banner') => render(
+    <MemoryRouter>
+      <ThemePolarityContext.Provider value={polarity}>
+        <GameCard lb={makeLb()} slug="test-room" maxScores={10} bgFill={bgFill} headerStyle={headerStyle} />
+      </ThemePolarityContext.Provider>
+    </MemoryRouter>,
+  ).container;
+
+  it.each(['banner', 'compact', 'wheel', 'sidebar'])('is the island under a light theme (%s header)', (headerStyle) => {
+    expect(isIsland(card('light', 'fill', headerStyle))).toBe(true);
+  });
+
+  it('is left alone under a dark theme, and without the fill', () => {
+    for (const el of [card('dark', 'fill'), card('light', 'off')]) {
+      expect(root(el)).not.toHaveClass('sb-theme-scope');
+      expect(root(el)).not.toHaveClass('sb-on-art');
+    }
+  });
+
+  it.each([
+    ['dark', 'sb-theme-scope theme-paper', true],
+    ['light', 'sb-theme-scope theme-retro', false],
+    ['light', 'sb-theme-scope', false],
+    ['light', undefined, true],
+  ] as const)('on a %s page, a board scoped to "%s" follows the board', (page, themeClass, island) => {
+    const { container } = render(
+      <MemoryRouter>
+        <ThemePolarityContext.Provider value={page}>
+          <ScoreboardSurface
+            embedded themeClass={themeClass} config={{ SCOREBOARD_CARD_LAYOUT: 'fullart' }}
+            roomName="Room" slug="test-room" leaderboards={[makeLb()]} rankingGroups={[]}
+          />
+        </ThemePolarityContext.Provider>
+      </MemoryRouter>,
+    );
+    expect(isIsland(container)).toBe(island);
   });
 });

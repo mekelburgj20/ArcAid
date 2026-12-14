@@ -291,7 +291,7 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
                                                 </td>
                                                 <td className={`py-1.5 pr-2 ${r.status === 'scored' ? 'text-neon-cyan' : r.status === 'void' ? 'text-faint' : r.status === 'counted' || r.status === 'practice' ? 'text-muted' : 'text-neon-magenta'}`}>
                                                     {ATTEMPT_STATUS_LABEL[r.status] ?? r.status}
-                                                    {r.late && r.status !== 'void' && r.status !== 'unreported' && <span className="block text-[10px] text-faint">reported late</span>}
+                                                    {r.late && r.status !== 'void' && r.status !== 'unreported' && <span className="block text-xs text-faint">reported late</span>}
                                                 </td>
                                                 <td className="py-1.5 pr-2 text-muted whitespace-nowrap">{formatWhen(new Date(r.startedTs * 1000).toISOString())}</td>
                                                 <td className="py-1.5 pr-2 text-right font-display text-primary whitespace-nowrap">{r.score != null ? formatScore(r.score) : '—'}</td>
@@ -336,8 +336,8 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
                                                     </div>
                                                     {confirming === r.id && (
                                                         <div className="mt-1 text-left space-y-1" data-testid={`attempt-void-confirm-${r.id}`}>
-                                                            <p className="text-[11px] text-muted">Give this scored attempt back?</p>
-                                                            <label className="flex items-center gap-1.5 text-[11px] text-primary">
+                                                            <p className="text-xs text-muted">Give this scored attempt back?</p>
+                                                            <label className="flex items-center gap-1.5 text-xs text-primary">
                                                                 <input type="checkbox" checked={alsoDelete}
                                                                     onChange={e => setAlsoDelete(e.target.checked)} />
                                                                 Also delete its score
@@ -561,10 +561,10 @@ function VerdictChip({ verdict, midnight = false }: { verdict: EvidenceRow['verd
     const pass = verdict === 'pass';
     const Icon = pass ? ShieldCheck : ShieldAlert;
     return (
-        <span className={`inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded font-display tracking-wide whitespace-nowrap ${
+        <span className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded font-display tracking-wide whitespace-nowrap ${
             pass ? 'bg-emerald-500/10 text-witness' : 'bg-amber-500/10 text-flagged'
         }`} data-testid={`evidence-verdict-${verdict}`}>
-            <Icon size={10} aria-hidden="true" /> {pass ? 'Pass' : 'Flagged'}
+            <Icon size={12} aria-hidden="true" /> {pass ? 'Pass' : 'Flagged'}
         </span>
     );
 }
@@ -804,7 +804,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                             <div key={g.gameId} className="grid grid-cols-1 md:grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,0.8fr)] gap-2 items-center p-2 rounded border border-border/60" data-testid={`integrity-game-${g.gameId}`}>
                                                 <div className="min-w-0">
                                                     <div className="text-sm text-primary truncate">{g.name}</div>
-                                                    <div className="text-[10px] text-faint font-display uppercase tracking-wide">{g.status}</div>
+                                                    <div className="text-xs text-faint font-display uppercase tracking-wide">{g.status}</div>
                                                 </div>
                                                 <div>
                                                     <select
@@ -823,8 +823,8 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                             <option value={g.requiredVpsTableId}>{g.requiredVpsTableId} (not in the catalogue list)</option>
                                                         )}
                                                     </select>
-                                                    {linked && list === null && <p className="text-[10px] text-faint mt-0.5">Catalogue tables could not be loaded.</p>}
-                                                    {linked && list && list.length === 0 && <p className="text-[10px] text-faint mt-0.5">No tables imported for this game yet.</p>}
+                                                    {linked && list === null && <p className="text-xs text-faint mt-0.5">Catalogue tables could not be loaded.</p>}
+                                                    {linked && list && list.length === 0 && <p className="text-xs text-faint mt-0.5">No tables imported for this game yet.</p>}
                                                 </div>
                                                 <input
                                                     type="text"
@@ -881,13 +881,13 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                     <tr key={row.id} className="border-t border-border/60 align-top" data-testid={`evidence-row-${row.id}`}>
                                                         <td className="py-1.5 pr-2 whitespace-nowrap text-muted" title={row.playedAt}>
                                                             {formatWhen(row.playedAt)}
-                                                            <span className="block text-[10px] text-faint">{relativeTimeFrom(row.playedAt)}</span>
+                                                            <span className="block text-xs text-faint">{relativeTimeFrom(row.playedAt)}</span>
                                                         </td>
                                                         {/* v2.167.0 — the resolved name, never the raw id (feedback: no raw user ids). */}
                                                         <td className="py-1.5 pr-2 text-primary break-words">{row.playerLabel || 'Unknown player'}</td>
                                                         <td className="py-1.5 pr-2 text-primary">
                                                             {row.tableName}
-                                                            {row.rom && <span className="block text-[10px] text-faint font-mono">{row.rom}</span>}
+                                                            {row.rom && <span className="block text-xs text-faint font-mono">{row.rom}</span>}
                                                         </td>
                                                         <td className="py-1.5 pr-2 text-right font-display text-primary whitespace-nowrap">{formatScore(row.score)}</td>
                                                         <td className="py-1.5 pr-2">
@@ -908,7 +908,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                                 </span>
                                                             )}
                                                             {row.quit === true && (
-                                                                <span className="block mt-1 text-[11px] text-muted" data-testid={`evidence-quit-${row.id}`}>
+                                                                <span className="block mt-1 text-xs text-muted" data-testid={`evidence-quit-${row.id}`}>
                                                                     {row.quitBall != null ? `Quit on ball ${row.quitBall}` : 'Quit'}
                                                                 </span>
                                                             )}
@@ -928,7 +928,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                             )}
                                                             {row.signatureOk === false && (
                                                                 <span
-                                                                    className="block mt-1 text-[11px] text-muted"
+                                                                    className="block mt-1 text-xs text-muted"
                                                                     data-testid={`evidence-signature-failed-${row.id}`}
                                                                     title={row.signatureReason === SIGNED_RECORD_OTHER_GAME
                                                                         ? 'The launcher signs one record per sitting, for its last game. This score still counts; it is just not badged.'
@@ -940,7 +940,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                                 </span>
                                                             )}
                                                             {row.reasons.length > 0 && (
-                                                                <ul className="mt-1 space-y-0.5 text-[11px] text-flagged/90">
+                                                                <ul className="mt-1 space-y-0.5 text-xs text-flagged/90">
                                                                     {row.reasons.map(r => <li key={r}>{r}</li>)}
                                                                 </ul>
                                                             )}
