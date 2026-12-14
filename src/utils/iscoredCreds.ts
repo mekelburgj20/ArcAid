@@ -198,6 +198,24 @@ export async function iscoredLocksOnComplete(
 }
 
 /**
+ * Whether another game that is live or still to come uses this iScored entry
+ * (F15). Every `deleteGame` caller checks it: one entry can carry two
+ * tournaments' games, and a delete would take the other one's scores too.
+ */
+export async function iscoredEntryInUse(iscoredId: string | null | undefined, gameId: string): Promise<boolean> {
+    if (!iscoredId) return false;
+    const { getDatabase } = await import('../database/database.js');
+    const db = await getDatabase();
+    return !!(await db.get(
+        `SELECT 1 FROM games WHERE iscored_id = ? AND id != ? AND status IN ('ACTIVE', 'QUEUED', 'SCHEDULED') LIMIT 1`,
+        iscoredId, gameId,
+    ));
+}
+
+/** What an admin reads when a delete is skipped or refused for that reason. */
+export const ISCORED_ENTRY_IN_USE_MESSAGE = 'Another game in Arcaid still uses this iScored entry, so it was left on iScored.';
+
+/**
  * The 409 body every admin route returns when a delete is refused by the
  * kill-switch. One constant so the message an admin sees is identical
  * wherever the refusal happens.

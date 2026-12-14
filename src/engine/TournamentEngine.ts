@@ -10,7 +10,7 @@ import { sendChannelMessage, sendChannelEmbed, getTournamentColor, resolveUserMe
 import { IScoredClient } from './IScoredClient.js';
 import { IScoredSessionRegistry } from './IScoredSessionRegistry.js';
 import { createIScoredGame } from './iscoredGameCreate.js';
-import { IScoredCreds, iscoredDeletesAllowed, iscoredLocksOnComplete } from '../utils/iscoredCreds.js';
+import { IScoredCreds, iscoredDeletesAllowed, iscoredEntryInUse, iscoredLocksOnComplete } from '../utils/iscoredCreds.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { PickAwardGate } from '../services/PickAwardGate.js';
 import { emitGameRotated, emitPickerAssigned } from '../api/websocket.js';
@@ -746,12 +746,8 @@ export class TournamentEngine {
         let finalSyncedScores: number | undefined;
 
         if (row.iscored_id) {
-            const otherActive = await db.get(
-                `SELECT id FROM games WHERE iscored_id = ? AND status = 'ACTIVE' AND id != ?`,
-                row.iscored_id, gameId,
-            );
-            if (otherActive) {
-                logInfo(`Skipping iScored delete — another active game shares iscored_id ${row.iscored_id}`);
+            if (await iscoredEntryInUse(row.iscored_id, gameId)) {
+                logInfo(`Skipping iScored delete — another live or queued game shares iscored_id ${row.iscored_id}`);
                 iscoredStatus = 'shared';
             } else {
                 // Capture pending scores even on a "wrong game" delete — the
@@ -3001,6 +2997,12 @@ export class TournamentEngine {
         const deleteAll = async (client: IScoredClient): Promise<void> => {
             for (const game of remote) {
                 try {
+                    // The other game's own cleanup deletes the entry later (F15).
+                    if (await iscoredEntryInUse(game.iscored_id, game.id)) {
+                        logInfo(`   -> Kept on iScored: ${game.name} (${game.iscored_id}), another live or queued game uses it. Archiving locally.`);
+                        archivable.add(game.id);
+                        continue;
+                    }
                     const deleted = await client.deleteGame(game.iscored_id, game.name);
                     if (deleted) {
                         logInfo(`   -> Deleted from iScored: ${game.name}`);

@@ -210,11 +210,14 @@ export async function unpinGameFromScoreboard(opts: {
         // Per-room delete kill-switch (ISCORED_ALLOW_DELETE=false). Checked
         // before creds/session so a refusal never logs in to iScored. The local
         // unpin still proceeds below; only the remote delete is skipped.
-        const { iscoredDeletesAllowed } = await import('../utils/iscoredCreds.js');
+        const { iscoredDeletesAllowed, iscoredEntryInUse } = await import('../utils/iscoredCreds.js');
         const deletesAllowed = await iscoredDeletesAllowed(opts.roomId);
-        const creds = deletesAllowed ? await getIScoredCredsForRoom(opts.roomId) : null;
+        const inUse = await iscoredEntryInUse(row.iscored_id, opts.gameId);
+        const creds = deletesAllowed && !inUse ? await getIScoredCredsForRoom(opts.roomId) : null;
         if (!deletesAllowed) {
             logWarn(`Unpin: iScored deletes disabled for room ${opts.roomId} — "${row.name}" (${row.iscored_id}) stays on iScored; local pin removed anyway.`);
+        } else if (inUse) {
+            logInfo(`Unpin: "${row.name}" (${row.iscored_id}) stays on iScored, another live or queued game uses it; local pin removed.`);
         } else if (creds) {
             try {
                 const deleted = await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {

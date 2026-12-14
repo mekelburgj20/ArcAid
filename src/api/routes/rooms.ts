@@ -9,7 +9,7 @@ import type { TokenPayload } from '../auth.js';
 import { validate } from '../validate.js';
 import { DELETED_USER_SENTINEL, isProviderUserId, isDiscordUserId } from '../../utils/identityProvider.js';
 import { DELETED_PLAYER_LABEL } from '../../services/PlayerProfileResolver.js';
-import { iscoredDeletesAllowed, iscoredLocksOnComplete, ISCORED_DELETES_DISABLED_MESSAGE, type IScoredCreds } from '../../utils/iscoredCreds.js';
+import { iscoredDeletesAllowed, iscoredEntryInUse, iscoredLocksOnComplete, ISCORED_DELETES_DISABLED_MESSAGE, ISCORED_ENTRY_IN_USE_MESSAGE, type IScoredCreds } from '../../utils/iscoredCreds.js';
 import { nextRotationIso } from '../../utils/cronUtils.js';
 import { roomTimezone, resolveTimezone, isValidTimeZone, ROOM_TIMEZONE_KEY } from '../../utils/roomTimezone.js';
 import { UI_FLOOR_KEY, isFloorChoice, roomFloorSetting } from '../../utils/floorSetting.js';
@@ -9545,10 +9545,13 @@ router.delete('/:roomId/admin/game-states/:gameId', requireAuth, requireRoomAcce
         // the local work, reporting `iscoredStatus: 'skipped'` — a 409 here would
         // leave the admin unable to clean up their own local row.
         const deletesAllowed = await iscoredDeletesAllowed(roomId);
-        let iscoredStatus: 'deleted' | 'failed' | 'skipped' | 'not-requested' = 'not-requested';
+        let iscoredStatus: 'deleted' | 'failed' | 'shared' | 'skipped' | 'not-requested' = 'not-requested';
         if (parsed.deleteFromIScored && game.iscored_id && !deletesAllowed) {
             iscoredStatus = 'skipped';
             logWarn(`iScored deletes disabled for room ${roomId} — "${game.name}" (${game.iscored_id}) left on iScored; removing local row only.`);
+        } else if (parsed.deleteFromIScored && await iscoredEntryInUse(game.iscored_id, gameId)) {
+            iscoredStatus = 'shared';
+            logInfo(`"${game.name}" (${game.iscored_id}) left on iScored, another live or queued game uses it; removing local row only.`);
         } else if (parsed.deleteFromIScored && game.iscored_id) {
             const { getIScoredCredsForRoom } = await import('../../utils/iscoredCreds.js');
             const creds = await getIScoredCredsForRoom(roomId);
@@ -9620,6 +9623,7 @@ router.delete('/:roomId/admin/game-states/:gameId', requireAuth, requireRoomAcce
             success: true,
             iscoredStatus,
             ...(iscoredStatus === 'skipped' ? { message: ISCORED_DELETES_DISABLED_MESSAGE } : {}),
+            ...(iscoredStatus === 'shared' ? { message: ISCORED_ENTRY_IN_USE_MESSAGE } : {}),
         });
     } catch (error: any) {
         if (error.name === 'ZodError') return res.status(400).json({ error: 'Invalid request', details: error.errors });
@@ -9764,10 +9768,13 @@ router.delete('/:roomId/admin/games/:gameId', requireAuth, requireRoomAccess('ro
         // effect, reported as `iscoredStatus: 'skipped'`; the local removal that
         // the admin actually asked for still happens.
         const deletesAllowed = await iscoredDeletesAllowed(roomId);
-        let iscoredStatus: 'deleted' | 'failed' | 'skipped' | 'not-requested' = 'not-requested';
+        let iscoredStatus: 'deleted' | 'failed' | 'shared' | 'skipped' | 'not-requested' = 'not-requested';
         if (game.iscored_id && !deletesAllowed) {
             iscoredStatus = 'skipped';
             logWarn(`iScored deletes disabled for room ${roomId} — "${game.name}" (${game.iscored_id}) left on iScored; removing local game row only.`);
+        } else if (await iscoredEntryInUse(game.iscored_id, gameId)) {
+            iscoredStatus = 'shared';
+            logInfo(`"${game.name}" (${game.iscored_id}) left on iScored, another live or queued game uses it; removing local game row only.`);
         } else if (game.iscored_id) {
             const { getIScoredCredsForRoom } = await import('../../utils/iscoredCreds.js');
             const creds = await getIScoredCredsForRoom(roomId);
@@ -9845,6 +9852,7 @@ router.delete('/:roomId/admin/games/:gameId', requireAuth, requireRoomAccess('ro
             success: true,
             iscoredStatus,
             ...(iscoredStatus === 'skipped' ? { message: ISCORED_DELETES_DISABLED_MESSAGE } : {}),
+            ...(iscoredStatus === 'shared' ? { message: ISCORED_ENTRY_IN_USE_MESSAGE } : {}),
         });
     } catch (error: any) {
         logError('API Error (DELETE admin/games/:gameId):', error);
@@ -9934,6 +9942,9 @@ router.post('/:roomId/admin/game-states/:gameId/sync-iscored', requireAuth, requ
         // reversible or additive and stays allowed.
         if (parsed.action === 'delete' && !(await iscoredDeletesAllowed(roomId))) {
             return res.status(409).json({ error: ISCORED_DELETES_DISABLED_MESSAGE });
+        }
+        if (parsed.action === 'delete' && await iscoredEntryInUse(game.iscored_id, gameId)) {
+            return res.status(409).json({ error: ISCORED_ENTRY_IN_USE_MESSAGE });
         }
 
         // ── 'recreate' — repair a game whose iScored entry vanished (v2.123.2).
