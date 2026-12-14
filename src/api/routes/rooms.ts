@@ -107,6 +107,7 @@ import { ScoreProvenanceService } from '../../services/ScoreProvenanceService.js
 import { AuditService } from '../../services/AuditService.js';
 import { IdentityLinkService } from '../../services/IdentityLinkService.js';
 import { ActivityLogService, fmtScore } from '../../services/ActivityLogService.js';
+import { isAutoScoreSource } from '../../services/AutoScoreSuppressionService.js';
 import { activityRequestContext } from '../../utils/activityRequestContext.js';
 import { AtGamesJoinService } from '../../services/AtGamesJoinService.js';
 import { describeChanges, diffSettings, diffTournament, tournamentSnapshotForDiff, ROOM_TOGGLES_DEFAULT_ON } from '../../utils/activityDiff.js';
@@ -6721,7 +6722,6 @@ router.delete('/:roomId/games/:id', requireAuth, requireRoomAccess('roomId'), as
 
         const { TournamentEngine } = await import('../../engine/TournamentEngine.js');
         const engine = TournamentEngine.getInstance();
-        const { RoomEventService } = await import('../../services/RoomEventService.js');
 
         // Default behavior on an ACTIVE game: block with 409 and the blocker
         // list. The FE confirm modal re-submits with deactivateActive:true.
@@ -6737,11 +6737,7 @@ router.delete('/:roomId/games/:id', requireAuth, requireRoomAccess('roomId'), as
         // nothing to orphan — iscored_id stays non-NULL for cleanup policies.
         if (game.status === 'ACTIVE' && deactivateActive) {
             const deactivateResult = await engine.deactivateGame(gameId);
-            await RoomEventService.log(roomId, 'game_deactivated', {
-                gameName: deactivateResult.gameName,
-                tournamentName: deactivateResult.tournamentName,
-                iscoredStatus: deactivateResult.iscoredStatus,
-            });
+            // The one activity row for this (it mirrors into the activity log, B50).
             await RotationAuditService.log({
                 gameRoomId: roomId,
                 tournamentId: game.tournament_id ?? null,
@@ -6774,12 +6770,7 @@ router.delete('/:roomId/games/:id', requireAuth, requireRoomAccess('roomId'), as
         // Otherwise (COMPLETED / QUEUED / pinned-inactive): destructive removal
         // with ADR 0005 orphan-then-delete (handled inside deleteGameCompletely).
         const result = await engine.deleteGameCompletely(gameId);
-        await RoomEventService.log(roomId, 'game_deleted', {
-            gameName: result.gameName,
-            tournamentName: result.tournamentName,
-            iscoredStatus: result.iscoredStatus,
-            scoresOrphaned: result.scoresOrphaned,
-        });
+        // The one activity row for this, as above.
         await RotationAuditService.log({
             gameRoomId: roomId,
             tournamentId: game.tournament_id ?? null,
@@ -8209,12 +8200,12 @@ router.post('/:roomId/admin/bans/:banId/lift', requireAuth, requireRoomAccess('r
             action: 'room.unban',
             target_type: 'user',
             target_id: ban.discord_user_id,
-            details: JSON.stringify({ roomId, banId, restoredCount: result.restoredCount }),
+            details: JSON.stringify({ roomId, banId, restoredCount: result.restoredCount, stillHiddenCount: result.stillHiddenCount }),
             ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
             correlation_id: req.correlationId || '',
         });
 
-        res.json({ success: true, restoredCount: result.restoredCount });
+        res.json({ success: true, restoredCount: result.restoredCount, stillHiddenCount: result.stillHiddenCount });
     } catch (error) {
         logError('API Error (POST rooms/:roomId/admin/bans/:banId/lift):', error);
         res.status(500).json({ error: 'Internal Server Error' });
@@ -8684,13 +8675,13 @@ router.delete('/:roomId/admin/games/:gameId/submissions/:submissionId', requireA
         // sweep is about to remove gets its play-scoped tombstone FIRST, or
         // the cabinet's next replay / the next AtGames pull re-creates it.
         // Same predicate as the DELETE below.
-        const autoRows = await db.all(
+        const cardRows = await db.all(
             `SELECT source, submitted_by_user_id, discord_user_id, game_name, score, created_at, game_room_id
              FROM score_history
-             WHERE ${onThisCard}
-               AND source IN ('vpx', 'atgames')`,
+             WHERE ${onThisCard}`,
             ...onThisCardParams
         );
+        const autoRows = cardRows.filter((r: any) => isAutoScoreSource(r.source));
         if (autoRows.length > 0) {
             const { ScoreHistoryService } = await import('../../services/ScoreHistoryService.js');
             const wipeActor = req.user!.discordId || req.user!.username || 'admin';
@@ -8719,10 +8710,15 @@ router.delete('/:roomId/admin/games/:gameId/submissions/:submissionId', requireA
 
         // Tombstone for the sync poller. Without this, the next iScored poll
         // (~30s) re-creates the score because iScored still holds the player's
-        // best. submission.score IS that best (submissions tracks
-        // best-per-player-per-game). We MAX against any existing suppression
-        // so repeat admin deletions never lower the threshold.
-        await db.run(
+        // best. We MAX against any existing suppression so repeat admin
+        // deletions never lower the threshold. An auto-posted score was never on
+        // iScored, so it is not that best (ADR 0024); `submission.score` counts
+        // when no such row explains it.
+        const iscoredBest = Math.max(
+            ...cardRows.filter((r: any) => !isAutoScoreSource(r.source)).map((r: any) => r.score),
+            ...(autoRows.some((r: any) => r.score === submission.score) ? [] : [submission.score]),
+        );
+        if (Number.isFinite(iscoredBest)) await db.run(
             `INSERT INTO deleted_score_suppressions
                 (game_id, iscored_username_lower, suppressed_score, deleted_at, deleted_by_user_id)
              VALUES (?, LOWER(?), ?, datetime('now'), ?)
@@ -8730,7 +8726,7 @@ router.delete('/:roomId/admin/games/:gameId/submissions/:submissionId', requireA
                 suppressed_score = MAX(suppressed_score, excluded.suppressed_score),
                 deleted_at = datetime('now'),
                 deleted_by_user_id = excluded.deleted_by_user_id`,
-            gameId, submission.iscored_username, submission.score,
+            gameId, submission.iscored_username, iscoredBest,
             req.user!.discordId || req.user!.username || 'admin'
         );
 
@@ -9421,18 +9417,11 @@ router.patch('/:roomId/admin/game-states/:gameId/status', requireAuth, requireRo
         const { LeaderboardService } = await import('../../services/LeaderboardService.js');
         await LeaderboardService.invalidate(gameId);
 
-        // Log activity
-        const { RoomEventService } = await import('../../services/RoomEventService.js');
-        await RoomEventService.log(roomId, 'game_state_change', {
-            gameName: game.name,
-            oldStatus,
-            newStatus: parsed.status,
-            syncedIScored: parsed.syncIScored && !!game.iscored_id,
-        });
-
         // A forced status change is a rotation decision when it puts a game on
-        // or takes it off the board. Other transitions (COMPLETED → ARCHIVED,
-        // → QUEUED) are bookkeeping and stay out of the decision trail.
+        // or takes it off the board; that row mirrors into the activity log.
+        // Other transitions (COMPLETED → ARCHIVED, → QUEUED) are bookkeeping,
+        // stay out of the decision trail and get an activity row of their own.
+        const syncedIScored = parsed.syncIScored && !!game.iscored_id;
         if (parsed.status === 'ACTIVE' && oldStatus !== 'ACTIVE') {
             await RotationAuditService.log({
                 gameRoomId: roomId,
@@ -9443,7 +9432,7 @@ router.patch('/:roomId/admin/game-states/:gameId/status', requireAuth, requireRo
                 source: 'admin_manual',
                 gameId,
                 gameName: game.name,
-                details: { route: 'force_status', previousStatus: oldStatus },
+                details: { route: 'force_status', previousStatus: oldStatus, syncedIScored },
             });
         } else if (parsed.status === 'COMPLETED' && oldStatus === 'ACTIVE') {
             await RotationAuditService.log({
@@ -9454,7 +9443,12 @@ router.patch('/:roomId/admin/game-states/:gameId/status', requireAuth, requireRo
                 actor: adminActor(req),
                 gameId,
                 gameName: game.name,
-                details: { trigger: 'admin', route: 'force_status', previousStatus: oldStatus },
+                details: { trigger: 'admin', route: 'force_status', previousStatus: oldStatus, syncedIScored },
+            });
+        } else {
+            const { RoomEventService } = await import('../../services/RoomEventService.js');
+            await RoomEventService.log(roomId, 'game_state_change', {
+                gameName: game.name, oldStatus, newStatus: parsed.status, syncedIScored,
             });
         }
 
@@ -9486,8 +9480,7 @@ router.patch('/:roomId/admin/game-states/:gameId/clear-picker', requireAuth, req
             gameId
         );
 
-        const { RoomEventService } = await import('../../services/RoomEventService.js');
-        await RoomEventService.log(roomId, 'picker_cleared', { gameName: game.name });
+        // The one activity row for this (it mirrors into the activity log, B50).
         await RotationAuditService.log({
             gameRoomId: roomId,
             tournamentId: game.tournament_id ?? null,

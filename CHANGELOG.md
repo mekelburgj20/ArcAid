@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.324.6] - 2026-12-14 - When a ban runs out
+
+### Fixed
+- **A player's scores and comments come back when a timed ban runs out** (B50), not only when somebody lifts the ban. They stay hidden while another ban is in force. Bans that ran out before this release are ended within a minute of it.
+- **The ban forms say what happens to the player's scores and comments**, and that a ban does not remove scores from the Global Scoreboard.
+- **Deleting or deactivating a game, forcing its status and clearing its picker each show once in Activity** (B50), with the admin's name.
+
+### Internal
+- "Wipe player from game" writes no iScored tombstone for Witness and AtGames scores (ADR 0024). Migration 265 records what a ban did and when it ran out.
+
 ## [2.324.5] - 2026-12-14 - Score fixes
 
 ### Fixed

@@ -487,6 +487,7 @@ export function buildActivityDetail(
         case 'admin': {
             add('Tournament', row.tournament_name);
             add('Game', row.game_name);
+            addTime('Ban ended', d.banEndedAt);
             const changes = changesList(d.changes);
             if (changes && changes.length > 0) {
                 // G16: a channel setting's before/after read as channel names.

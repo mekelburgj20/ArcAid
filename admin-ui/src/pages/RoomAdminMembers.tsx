@@ -12,6 +12,7 @@ import { getPortal } from '../lib/portal';
 import { api } from '../lib/api';
 import { parseServerDate, relativeTimeFrom } from '../lib/format';
 import { nameOrPlayer } from '../lib/nameOrId';
+import { BAN_DELETE_TEXT, BAN_HIDE_TEXT, banLiftedText, type LiftResult } from '../lib/banText';
 
 /**
  * Room-admin Members page (v2.49.1, docs/contracts/members-admin-move-contract.md).
@@ -221,15 +222,10 @@ export default function RoomAdminMembers() {
     if (!roomId || !unbanTarget) return;
     setUnbanning(true);
     try {
-      const result = await api.post<{ success: boolean; restoredCount: number }>(
+      const result = await api.post<LiftResult>(
         `/rooms/${roomId}/admin/bans/${unbanTarget.id}/lift`, {}
       );
-      toast(
-        result.restoredCount > 0
-          ? `Ban lifted — ${result.restoredCount} hidden row${result.restoredCount === 1 ? '' : 's'} restored`
-          : 'Ban lifted',
-        'success'
-      );
+      toast(banLiftedText(result), 'success');
       setUnbanTarget(null);
       refresh();
     } catch (err) {
@@ -364,7 +360,7 @@ export default function RoomAdminMembers() {
                 />
                 <span>
                   <span className="text-primary">Hide their existing content</span>
-                  <span className="block text-xs text-faint">Removed from public view; restored automatically if this ban is lifted.</span>
+                  <span className="block text-xs text-faint">{BAN_HIDE_TEXT}</span>
                 </span>
               </label>
               <label className="flex items-start gap-2 text-sm cursor-pointer">
@@ -377,7 +373,7 @@ export default function RoomAdminMembers() {
                 />
                 <span>
                   <span className="text-primary">Delete</span>
-                  <span className="block text-xs text-faint">Permanently removed; NOT restored if this ban is lifted.</span>
+                  <span className="block text-xs text-faint">{BAN_DELETE_TEXT}</span>
                 </span>
               </label>
               <label className="flex items-start gap-2 text-sm cursor-pointer">
@@ -407,7 +403,7 @@ export default function RoomAdminMembers() {
       {unbanTarget && (
         <ConfirmModal
           title="Lift this ban?"
-          message={`${bannedName(unbanTarget)} will be able to re-join this room. This does not restore their prior membership automatically.`}
+          message={`${bannedName(unbanTarget)} will be able to re-join this room. Scores and comments the ban hid are shown again, unless another ban is still active. Their membership does not come back by itself.`}
           confirmLabel={unbanning ? 'Lifting...' : 'Lift ban'}
           onConfirm={handleUnban}
           onCancel={() => setUnbanTarget(null)}

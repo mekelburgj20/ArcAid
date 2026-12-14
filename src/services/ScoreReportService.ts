@@ -1,9 +1,11 @@
 import crypto from 'crypto';
 import { getDatabase } from '../database/database.js';
 import { GlobalScoreService } from './GlobalScoreService.js';
-import { BanService } from './BanService.js';
+import { BanService, BAN_IN_FORCE_SQL } from './BanService.js';
 import { BanNotificationService } from './BanNotificationService.js';
 import { isAutoScoreSource } from './AutoScoreSuppressionService.js';
+import { ActivityLogService } from './ActivityLogService.js';
+import { IdentityLinkService } from './IdentityLinkService.js';
 import { isDiscordUserId } from '../utils/identityProvider.js';
 import { deleteScorePhotoFiles } from '../utils/scorePhotoCleanup.js';
 import { visibleCommentSql } from '../utils/commentVisibility.js';
@@ -14,7 +16,7 @@ export type ReportResolution = 'dismissed' | 'deleted' | 'banned';
 
 /**
  * Ban → content cascade (ROADMAP "Player Self-Service + Moderation" §C).
- * Chosen per ban-create call: 'hide' (default, soft — reversible on lift),
+ * Chosen per ban-create call: 'hide' (default, soft — comes back when the ban ends),
  * 'delete' (hard — NOT reversible), 'leave' (no action).
  */
 export type BanContentAction = 'hide' | 'delete' | 'leave';
@@ -76,6 +78,10 @@ export interface UserBan {
     lifted_by: string | null;
     /** v2.49.0 — room-tier bans. NULL = global ban (pre-v2.49 shape). */
     game_room_id: string | null;
+    /** B50 — NULL = a ban from before it was recorded. */
+    content_action: BanContentAction | null;
+    /** B50 — set once, when a timed ban was ended by the clock (never with `lifted_at`). */
+    ran_out_at: string | null;
 }
 
 /** v2.49.0 (room-bans contract, Workstream 2) — `UserBan` plus resolved
@@ -363,9 +369,9 @@ export class ScoreReportService {
             ? new Date(now.getTime() + durationDays * 24 * 60 * 60 * 1000).toISOString()
             : null;
         await db.run(
-            `INSERT INTO user_bans (id, discord_user_id, reason, banned_by, expires_at, game_room_id)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-            id, discordUserId, reason || null, bannedBy, expiresAt, gameRoomId ?? null
+            `INSERT INTO user_bans (id, discord_user_id, reason, banned_by, expires_at, game_room_id, content_action)
+             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            id, discordUserId, reason || null, bannedBy, expiresAt, gameRoomId ?? null, contentAction
         );
         // v2.47.0 (S22 follow-ups Workstream 1; L2 hardening) — drop
         // BanService's cache so per-submit enforcement takes effect
@@ -407,47 +413,104 @@ export class ScoreReportService {
      * reversibility, so restoring it on lift is the whole point of choosing
      * 'hide' over 'delete' in the first place. Rows the cascade DELETED are
      * never restored (gone for good) — `restoredCount` only ever counts the
-     * hidden rows that came back.
+     * hidden rows that came back, `stillHiddenCount` those another ban holds.
      */
-    static async lift(banId: string, liftedBy: string): Promise<{ lifted: boolean; restoredCount: number }> {
+    static async lift(banId: string, liftedBy: string): Promise<{ lifted: boolean; restoredCount: number; stillHiddenCount: number }> {
         const db = await getDatabase();
-        const ban = await db.get<{ discord_user_id: string }>(
-            'SELECT discord_user_id FROM user_bans WHERE id = ?', banId
-        );
+        const ban = await this.getBanById(banId);
         const result = await db.run(
             `UPDATE user_bans
              SET lifted_at = datetime('now'), lifted_by = ?
-             WHERE id = ? AND lifted_at IS NULL`,
+             WHERE id = ? AND lifted_at IS NULL AND ran_out_at IS NULL`,
             liftedBy, banId
         );
         const changed = (result.changes ?? 0) > 0;
         // v2.47.0 (S22 follow-ups Workstream 1; L2 hardening) — same
         // cache-freshness rationale as `ban()`: an unban must also take
         // effect immediately, across every linked-alias cache key.
-        if (changed && ban?.discord_user_id) BanService.clearCache();
-        if (!changed) return { lifted: false, restoredCount: 0 };
+        if (!ban || !changed) return { lifted: false, restoredCount: 0, stillHiddenCount: 0 };
+        BanService.clearCache();
 
-        let restoredCount = 0;
+        let content = { restoredCount: 0, stillHiddenCount: 0 };
         try {
-            restoredCount = await this.restoreBanContentActions(banId);
+            content = await this.restoreBanContentActions(ban);
         } catch (err) {
             logError(`ScoreReportService.lift: content restore failed for ban ${banId} (non-fatal — ban still lifted):`, err);
         }
-        return { lifted: true, restoredCount };
+        return { lifted: true, ...content };
     }
 
-    /** Tables the content cascade can touch, and which "hidden" column each
-     *  uses. Allowlist — `table_name` is only ever written by our own
-     *  cascade code below, but names are still validated against this map
+    /**
+     * B50 — ends every timed ban whose time has passed as a lift would: what it
+     * hid comes back. Per minute (`Scheduler`). The content first, the mark
+     * second, so one cut off by a restart is finished by the next run, and only
+     * the run that set the mark writes the activity row. Returns how many ended.
+     */
+    static async endRunOutBans(): Promise<number> {
+        const db = await getDatabase();
+        const due = await db.all<UserBan[]>(
+            `SELECT * FROM user_bans
+             WHERE lifted_at IS NULL AND ran_out_at IS NULL AND datetime(expires_at) <= datetime('now')
+             ORDER BY expires_at`);
+        let ended = 0, restored = 0, stillHidden = 0;
+        for (const ban of due) {
+            try {
+                const content = await this.restoreBanContentActions(ban);
+                const marked = await db.run(
+                    `UPDATE user_bans SET ran_out_at = datetime('now') WHERE id = ? AND lifted_at IS NULL AND ran_out_at IS NULL`, ban.id);
+                if (marked.changes !== 1) continue;
+                ended++;
+                restored += content.restoredCount;
+                stillHidden += content.stillHiddenCount;
+                const what = content.restoredCount > 0
+                    ? `; their hidden scores and comments are shown again${content.stillHiddenCount > 0 ? ', except those another ban hides' : ''}`
+                    : content.stillHiddenCount > 0 ? '; their hidden scores and comments stay hidden, another ban is in force' : '';
+                await ActivityLogService.record({
+                    roomId: ban.game_room_id,
+                    category: 'admin',
+                    eventType: 'ban_ran_out',
+                    userId: await IdentityLinkService.resolveCanonical(ban.discord_user_id),
+                    summary: `${ban.game_room_id ? 'Room ban' : 'Ban from all of Arcaid'} ran out${what}`,
+                    details: { banId: ban.id, banEndedAt: ban.expires_at, ...content },
+                });
+            } catch (err) {
+                logError(`ScoreReportService.endRunOutBans: ban ${ban.id} failed, the next run tries again:`, err);
+            }
+        }
+        if (ended > 0) {
+            logInfo(`Bans that ran out: ${ended} ended, ${restored} hidden rows shown again, ${stillHidden} kept hidden by another ban.`);
+        }
+        return ended;
+    }
+
+    /** Tables the content cascade can touch: which "hidden" column each uses,
+     *  whose row it is and in which room. Allowlist — `table_name` is only
+     *  ever written by our own cascade code below, but names are still validated against this map
      *  before being interpolated into SQL (table names can't be bound
      *  parameters). */
-    private static readonly HIDEABLE_TABLES: Record<string, 'orphaned_at' | 'hidden_at'> = {
-        submissions: 'orphaned_at',
-        community_scores: 'orphaned_at',
-        score_history: 'orphaned_at',
-        game_comments: 'hidden_at',
-        global_game_comments: 'hidden_at',
+    private static readonly HIDEABLE_TABLES: Record<string, { hidden: 'orphaned_at' | 'hidden_at'; owner: string; room: string }> = {
+        submissions: { hidden: 'orphaned_at', owner: 'submitted_by_user_id', room: 'submitted_from_room_id' },
+        community_scores: { hidden: 'orphaned_at', owner: 'submitted_by_user_id', room: 'game_room_id' },
+        score_history: { hidden: 'orphaned_at', owner: 'submitted_by_user_id', room: 'game_room_id' },
+        game_comments: { hidden: 'hidden_at', owner: 'user_id', room: 'game_room_id' },
+        global_game_comments: { hidden: 'hidden_at', owner: 'discord_user_id', room: 'NULL' },
     };
+
+    /** SQL: the rows a cascade takes. A deleting ban also takes what an earlier ban only hid (B50). */
+    private static takesSql(table: string, action: BanContentAction, shown: string): string {
+        return action === 'hide' ? shown : `(${shown} OR EXISTS (SELECT 1 FROM ban_content_actions a
+            WHERE a.action = 'hide' AND a.table_name = '${table}' AND a.row_id = CAST(${table}.id AS TEXT)))`;
+    }
+
+    /** A row a deleting ban took: no earlier ban has anything to give back. */
+    private static async recordDeleted(banId: string, table: string, rowId: string | number): Promise<void> {
+        const db = await getDatabase();
+        await db.run(`DELETE FROM ban_content_actions WHERE action = 'hide' AND table_name = ? AND row_id = ?`, table, String(rowId));
+        await db.run(
+            `INSERT INTO ban_content_actions (ban_id, table_name, row_id, action) VALUES (?, ?, ?, 'delete')`,
+            banId, table, String(rowId),
+        );
+    }
 
     /**
      * Ban → content cascade (ROADMAP §C). Hides/deletes/leaves-alone every
@@ -485,7 +548,7 @@ export class ScoreReportService {
             const rows = await db.all<Array<Record<string, unknown>>>(
                 `SELECT * FROM ${table}
                  WHERE submitted_by_user_id IN (${placeholders})
-                   AND orphaned_at IS NULL
+                   AND ${this.takesSql(table, action, 'orphaned_at IS NULL')}
                    ${roomClause}`,
                 ...params,
             );
@@ -533,10 +596,7 @@ export class ScoreReportService {
                         deleteScorePhotoFiles([row.photo_url as string | null]);
                     }
                     await db.run(`DELETE FROM ${table} WHERE id = ?`, rowId);
-                    await db.run(
-                        `INSERT INTO ban_content_actions (ban_id, table_name, row_id, action) VALUES (?, ?, ?, 'delete')`,
-                        banId, table, String(rowId),
-                    );
+                    await this.recordDeleted(banId, table, rowId);
                 }
                 if (cardId) touchedCards.add(cardId);
             }
@@ -595,7 +655,7 @@ export class ScoreReportService {
     ): Promise<void> {
         // A comment its author already deleted has nothing to hide (a lift would
         // count it as restored); a 'delete' still takes it.
-        const shownOnly = action === 'hide' ? visibleCommentSql() : 'hidden_at IS NULL';
+        const shownOnly = this.takesSql(table, action, action === 'hide' ? visibleCommentSql() : 'hidden_at IS NULL');
         const rows = await db.all<Array<{ id: number }>>(
             `SELECT id FROM ${table} WHERE ${userColumn} IN (${placeholders}) AND ${shownOnly} ${extraClause}`,
             ...params,
@@ -609,52 +669,64 @@ export class ScoreReportService {
                 );
             } else {
                 await db.run(`DELETE FROM ${table} WHERE id = ?`, row.id);
-                await db.run(
-                    `INSERT INTO ban_content_actions (ban_id, table_name, row_id, action) VALUES (?, ?, ?, 'delete')`,
-                    banId, table, String(row.id),
-                );
+                await this.recordDeleted(banId, table, row.id);
             }
         }
     }
 
     /**
-     * Restore every row a lifted ban's cascade HID. 'delete' actions are
+     * Restore every row an ended ban's cascade HID. 'delete' actions are
      * never touched — not restorable by design (the row is gone). Rows are
      * restored via the SAME allowlisted column map the cascade used to hide
      * them, so a hide on `game_comments` clears `hidden_at` and a hide on
      * `score_history` clears `orphaned_at`, etc.
+     *
+     * B50 — a row another ban in force also hides stays hidden: that ban, which
+     * recorded only what was still visible when it was placed, takes it over and
+     * gives it back when it ends. Each row's record goes with the row, so a run
+     * cut off half way is safe to repeat.
      */
-    private static async restoreBanContentActions(banId: string): Promise<number> {
+    private static async restoreBanContentActions(
+        ban: Pick<UserBan, 'id' | 'discord_user_id'>,
+    ): Promise<{ restoredCount: number; stillHiddenCount: number }> {
         const db = await getDatabase();
-        const rows = await db.all<Array<{ table_name: string; row_id: string }>>(
-            `SELECT table_name, row_id FROM ban_content_actions WHERE ban_id = ? AND action = 'hide'`,
-            banId,
+        const actions = await db.all<Array<{ id: number; table_name: string; row_id: string }>>(
+            `SELECT id, table_name, row_id FROM ban_content_actions WHERE ban_id = ? AND action = 'hide'`,
+            ban.id,
         );
-        let restored = 0;
+        const logins = actions.length > 0 ? await BanService.expandIdentityCandidates(ban.discord_user_id) : [];
+        let restoredCount = 0, stillHiddenCount = 0;
         const touchedCards = new Set<string>();
-        for (const row of rows) {
-            const column = this.HIDEABLE_TABLES[row.table_name];
-            if (!column) continue; // defensive — should never happen, allowlist is closed
-            const result = await db.run(
-                `UPDATE ${row.table_name} SET ${column} = NULL WHERE id = ?`,
-                row.row_id,
-            );
-            if ((result.changes ?? 0) === 0) continue;
-            restored++;
-            if (row.table_name !== 'submissions' && row.table_name !== 'score_history') continue;
-            const score = await db.get<{ id: string | number; game_id: string | null }>(
-                `SELECT id, game_id FROM ${row.table_name} WHERE id = ?`, row.row_id);
-            const cardId = score && await this.cardOf(row.table_name, score);
-            if (cardId) touchedCards.add(cardId);
+        for (const action of actions) {
+            const table = this.HIDEABLE_TABLES[action.table_name];
+            if (!table) continue; // defensive — should never happen, allowlist is closed
+            const row = await db.get<{ id: string | number; game_id?: string | null; owner: string | null; room: string | null }>(
+                `SELECT *, ${table.owner} AS owner, ${table.room} AS room FROM ${action.table_name} WHERE id = ?`, action.row_id);
+            if (row) {
+                const other = await db.get<{ id: string }>(
+                    `SELECT id FROM user_bans
+                     WHERE id <> ? AND discord_user_id IN (?, ${logins.map(() => '?').join(', ')})
+                       AND ${BAN_IN_FORCE_SQL}
+                       AND (game_room_id IS NULL OR game_room_id = ?)
+                       AND content_action IS NOT 'leave'
+                     LIMIT 1`,
+                    ban.id, row.owner, ...logins, row.room);
+                if (other) {
+                    await db.run('UPDATE ban_content_actions SET ban_id = ? WHERE id = ?', other.id, action.id);
+                    stillHiddenCount++;
+                    continue;
+                }
+                await db.run(`UPDATE ${action.table_name} SET ${table.hidden} = NULL WHERE id = ?`, action.row_id);
+                restoredCount++;
+                if (action.table_name === 'submissions' || action.table_name === 'score_history') {
+                    const cardId = await this.cardOf(action.table_name, row);
+                    if (cardId) touchedCards.add(cardId);
+                }
+            }
+            await db.run('DELETE FROM ban_content_actions WHERE id = ?', action.id);
         }
-        // The tracking rows have served their purpose (row is restored) —
-        // remove them so a hypothetical future ban on the same identity
-        // can't misinterpret them as belonging to ITS cascade. 'delete'
-        // action rows for this ban are untouched — they stay forever as the
-        // non-restorable audit trail.
-        await db.run(`DELETE FROM ban_content_actions WHERE ban_id = ? AND action = 'hide'`, banId);
         await this.refreshCards(touchedCards);
-        return restored;
+        return { restoredCount, stillHiddenCount };
     }
 
     /**
