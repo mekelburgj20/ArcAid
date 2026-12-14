@@ -9,7 +9,8 @@ import { getTournamentColor } from '../../utils/discord.js';
 import { passesplatformRules, parsePlatformsList, parseTournamentRules, hasAnyPlatformRules } from '../../utils/platformRules.js';
 import { catalogueTypeMatchesTournamentMode } from '../../utils/tournamentMode.js';
 import { catalogueSnapshot, matchTyped } from '../autocompleteSnapshot.js';
-import { resolveGuildReadScope, buildGuildScopedRoomSqlFilter } from '../../utils/discordRoomFilter.js';
+import { resolveGuildReadScope } from '../../utils/discordRoomFilter.js';
+import { tournamentChoices, chosenTournament, resolveTournamentOption } from '../tournamentChoice.js';
 
 export const activategame: Command = {
     data: new SlashCommandBuilder()
@@ -42,35 +43,14 @@ export const activategame: Command = {
             await interaction.respond([]);
             return;
         }
-        const { sql: scopeFilter, params: scopeParams } = buildGuildScopedRoomSqlFilter('t.game_room_id', scope);
-
-        const db = await getDatabase();
 
         if (focusedOption.name === 'tournament') {
-            const rows = await db.all(
-                `SELECT t.name FROM tournaments t WHERE t.is_active = 1 ${scopeFilter}`,
-                ...scopeParams,
-            );
-            const filtered = rows
-                .map(r => r.name)
-                .filter((name: string) => name.toLowerCase().includes(focusedOption.value.toLowerCase()))
-                .slice(0, 25);
-            await interaction.respond(filtered.map((name: string) => ({ name, value: name })));
+            await interaction.respond(await tournamentChoices(scope, focusedOption.value));
         } else if (focusedOption.name === 'game_name') {
             // Filter by tournament mode, same as /pick-game's autocomplete
             // (catalogueTypeMatchesTournamentMode bridges tournament.mode
             // against global_games.type — see src/utils/tournamentMode.ts).
-            const selectedTournamentName = interaction.options.getString('tournament');
-            let tournamentMode: string | null = null;
-            if (selectedTournamentName) {
-                const tournamentRow = await db.get(
-                    `SELECT t.mode FROM tournaments t WHERE t.name = ? COLLATE NOCASE ${scopeFilter}`,
-                    selectedTournamentName, ...scopeParams,
-                );
-                if (tournamentRow) {
-                    tournamentMode = tournamentRow.mode;
-                }
-            }
+            const tournamentMode = (await chosenTournament(scope, interaction.options.getString('tournament')))?.mode ?? null;
 
             // A shared name fits when any of its games does.
             const filtered = matchTyped(await catalogueSnapshot(), focusedOption.value)
@@ -81,27 +61,25 @@ export const activategame: Command = {
     },
 
     async execute(interaction: ChatInputCommandInteraction) {
+        // E28: before the defer, so this reply is private even where the room
+        // made the command's replies public.
+        const picked = await resolveTournamentOption(interaction);
+        if (!picked.tournament) {
+            await interaction.reply({ content: picked.message, ephemeral: true });
+            return;
+        }
+        const tournament = picked.tournament;
+        const tournamentName = tournament.name;
+
         await interaction.deferReply();
 
-        const tournamentName = interaction.options.getString('tournament', true);
         const gameName = interaction.options.getString('game_name', true);
 
         try {
             const db = await getDatabase();
-            const tournament = await db.get('SELECT id, type, mode, platform_rules, game_room_id FROM tournaments WHERE name = ? COLLATE NOCASE', tournamentName);
 
-            if (!tournament) {
-                await interaction.editReply(`Could not find a tournament named '${tournamentName}'.`);
-                return;
-            }
-
-            // S22 Phase 2 (v2.44.0, M1 fix) — tournament name resolution is
-            // NOT guild-scoped (autocomplete lists ALL active tournaments), so
-            // the guild-level suspension gate (DiscordClient.ts) can't catch a
-            // same-named tournament belonging to a DIFFERENT, suspended room.
-            // Drift-audit fix: also rejects when the resolved room is
-            // Discord-disabled/approval-gated or linked to a DIFFERENT guild
-            // than the one this interaction came from — see discordWriteTarget.ts.
+            // Drift-audit fix — every Discord write re-checks its room
+            // (suspended, Discord off, another server's); see discordWriteTarget.ts.
             if (tournament.game_room_id) {
                 const { validateDiscordWriteTarget, DISCORD_WRITE_NOT_A_MEMBER_MESSAGE } = await import('../../utils/discordWriteTarget.js');
                 const targetCheck = await validateDiscordWriteTarget(tournament.game_room_id, interaction.guildId, interaction.user?.id);

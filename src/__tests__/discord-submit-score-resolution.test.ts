@@ -38,6 +38,14 @@ function makeSubmit(strings: Record<string, string>, opts: {
     const displayName = opts.displayName ?? `Player ${userId.slice(-3)}`;
     const replies: string[] = [];
     const collectors: Record<string, (arg: unknown) => Promise<void>> = {};
+    /** Edits aimed at the rating message, kept apart from the score reply's. */
+    const ratingEdits: string[] = [];
+    const ratingMessage = {
+        id: 'rating-message',
+        createMessageComponentCollector: () => ({
+            on: (event: string, fn: (arg: unknown) => Promise<void>) => { collectors[event] = fn; },
+        }),
+    };
     const interaction = {
         user: { id: userId, tag: `${displayName}#0`, displayName },
         guildId: opts.guildId ?? GUILD,
@@ -51,15 +59,14 @@ function makeSubmit(strings: Record<string, string>, opts: {
         },
         deferReply: async () => {},
         reply: async (p: { content: string }) => { replies.push(p.content); },
-        editReply: async (p: string | { content: string }) => { replies.push(typeof p === 'string' ? p : p.content); },
-        followUp: async () => ({
-            createMessageComponentCollector: () => ({
-                on: (event: string, fn: (arg: unknown) => Promise<void>) => { collectors[event] = fn; },
-            }),
-        }),
+        editReply: async (p: string | { content: string; message?: unknown }) => {
+            if (typeof p !== 'string' && p.message === ratingMessage) ratingEdits.push(p.content);
+            else replies.push(typeof p === 'string' ? p : p.content);
+        },
+        followUp: async () => ratingMessage,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
     } as any;
-    return { interaction, replies, userId, collectors };
+    return { interaction, replies, userId, collectors, ratingEdits };
 }
 
 async function submit(strings: Record<string, string>, opts: Parameters<typeof makeSubmit>[1] = {}) {
@@ -287,6 +294,64 @@ describe('/submit-score: which game the score lands on', () => {
         });
         const db = await getDatabase();
         expect(await db.all('SELECT game_room_id, body FROM game_comments')).toEqual([{ game_room_id: mine, body: 'Aim for the ship' }]);
+    });
+});
+
+describe('/submit-score: the cooldown is for scores, and an unused rating leaves the reply alone (E28)', () => {
+    const at = (ms: number) => vi.setSystemTime(Date.UTC(2026, 11, 13, 12) + ms);
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); at(0); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    it('an ambiguous name is put right a few seconds later; the score then costs the full 30 seconds', async () => {
+        const f = await seedTwins();
+        const userId = nextUser();
+        expect((await submit({ game: GAME }, { userId })).reply).toContain('was not submitted');
+        // Still a short wait, so the command cannot be hammered.
+        at(2_000);
+        expect((await submit({ game: GAME }, { userId })).reply).toBe('Please wait 3s before submitting another score.');
+        at(5_000);
+        const choice = `${SUBMIT_CHOICE_PREFIX}${f.dailyGame}`;
+        expect((await submit({ game: choice }, { userId })).reply).toContain('Successfully submitted');
+        at(15_000);
+        expect((await submit({ game: choice }, { userId })).reply).toContain('Please wait 20s');
+    });
+
+    it.each([
+        ['an unknown name', { game: 'Nope' }, {}, 'Could not find'],
+        ['a score of zero', { game: GAME }, { score: 0 }, 'positive number'],
+        ['a device missing', { game: GAME }, {}, 'Which device'],
+        ['an engine that does not fit', { game: GAME, engine: 'zzz' }, {}, ''],
+        ['a server with no room', { game: GAME }, { guildId: '3000000000000000009' }, "isn't linked"],
+    ] as const)('%s writes nothing and gives the wait back', async (_what, strings, opts, says) => {
+        const roomId = await linkedRoom('retry');
+        const db = await getDatabase();
+        await db.run(`INSERT INTO global_games (id, name, type, platforms, status) VALUES ('br', ?, 'pinball', '["vpx"]', 'approved')`, GAME);
+        await createTestGame(await createTestTournament(roomId), { name: GAME });
+        const userId = nextUser();
+        expect((await submit(strings, { userId, ...opts })).reply).toContain(says);
+        expect(await counts()).toEqual(NOTHING);
+        at(5_000);
+        expect((await submit({ game: GAME, engine: 'vpx', device: 'pc' }, { userId })).reply).toContain('Successfully submitted');
+    });
+
+    it('a try that failed after the photo was fetched keeps the wait', async () => {
+        const f = await seedTwins();
+        const userId = nextUser();
+        const choice = `${SUBMIT_CHOICE_PREFIX}${f.dailyGame}`;
+        vi.stubGlobal('fetch', async () => { throw new Error('cdn down'); });
+        expect((await submit({ game: choice }, { userId })).reply).toContain('An error occurred');
+        at(6_000);
+        expect((await submit({ game: choice }, { userId })).reply).toContain('Please wait 24s');
+    });
+
+    it('when nobody rates, only the rating message changes', async () => {
+        const f = await seedTwins();
+        const ctx = await submit({ game: `${SUBMIT_CHOICE_PREFIX}${f.dailyGame}` });
+        const before = [...ctx.replies];
+        await ctx.collectors.end!(new Map());
+        expect(ctx.replies).toEqual(before);
+        expect(ctx.reply).toContain('#1');
+        expect(ctx.ratingEdits).toHaveLength(1);
     });
 });
 

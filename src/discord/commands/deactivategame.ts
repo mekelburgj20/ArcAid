@@ -73,7 +73,7 @@ export const deactivategame: Command = {
             );
             if (gameRow?.game_room_id) {
                 const { validateDiscordWriteTarget, DISCORD_WRITE_NOT_A_MEMBER_MESSAGE } = await import('../../utils/discordWriteTarget.js');
-                const targetCheck = await validateDiscordWriteTarget(gameRow.game_room_id, interaction.guildId);
+                const targetCheck = await validateDiscordWriteTarget(gameRow.game_room_id, interaction.guildId, interaction.user.id);
                 if (!targetCheck.allowed) {
                     await interaction.editReply(
                         targetCheck.denial === 'suspended'

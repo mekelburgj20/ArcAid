@@ -53,7 +53,7 @@ export interface DiscordWriteTargetResult {
 export async function validateDiscordWriteTarget(
     roomId: string | null | undefined,
     invokingGuildId: string | null | undefined,
-    userId?: string | null,
+    userId: string | null | undefined,
 ): Promise<DiscordWriteTargetResult> {
     if (!roomId) return { allowed: true };
 
