@@ -4272,6 +4272,15 @@ async function doInitDatabase(): Promise<Database> {
             const { witnessRecordsFollowLink } = await import('./migrations/witnessRecordsFollowLink.js');
             await witnessRecordsFollowLink(db);
         } },
+        // B50: `content_action` = what the ban did with the player's scores and
+        // comments (NULL = from before this, unknown). `ran_out_at` = when a timed
+        // ban was ended by the clock (`ScoreReportService.endRunOutBans`).
+        { name: '265_ban_run_out', handler: async (db) => {
+            const cols = new Set((await db.all<Array<{ name: string }>>(`PRAGMA table_info(user_bans)`)).map(c => c.name));
+            for (const col of ['content_action', 'ran_out_at']) {
+                if (!cols.has(col)) await db.exec(`ALTER TABLE user_bans ADD COLUMN ${col} TEXT`);
+            }
+        } },
     ];
 
     for (const migration of migrations) {

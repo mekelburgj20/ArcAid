@@ -9,6 +9,7 @@ import LoadingState from '../components/LoadingState';
 import { useToast } from '../components/Toast';
 import { parseServerDate, relativeTimeFrom } from '../lib/format';
 import { nameOrId } from '../lib/nameOrId';
+import { BAN_DELETE_TEXT, BAN_HIDE_TEXT, banLiftedText, type LiftResult } from '../lib/banText';
 
 /**
  * S22 content moderation — super-admin Reports queue.
@@ -448,13 +449,8 @@ export default function Reports() {
   const handleLiftBan = async (ban: BanRow) => {
     setActingOn(ban.id);
     try {
-      const result = await api.post<{ success: boolean; restoredCount: number }>(`/admin/bans/${ban.id}/lift`, {});
-      toast(
-        result.restoredCount > 0
-          ? `Ban lifted — ${result.restoredCount} hidden row${result.restoredCount === 1 ? '' : 's'} restored`
-          : 'Ban lifted',
-        'success'
-      );
+      const result = await api.post<LiftResult>(`/admin/bans/${ban.id}/lift`, {});
+      toast(banLiftedText(result), 'success');
       await refresh();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to lift ban', 'error');
@@ -567,7 +563,7 @@ export default function Reports() {
                 </div>
               </div>
               <div>
-                <label className="text-xs text-faint block mb-1">Their existing scores &amp; comments</label>
+                <label className="text-xs text-faint block mb-1">Their existing scores in rooms, and their comments. Scores on the Global Scoreboard stay there.</label>
                 <div className="space-y-1.5">
                   <label className="flex items-start gap-2 text-sm cursor-pointer">
                     <input
@@ -579,7 +575,7 @@ export default function Reports() {
                     />
                     <span>
                       <span className="text-primary">Hide their existing content</span>
-                      <span className="block text-xs text-faint">Removed from public view; restored automatically if this ban is lifted.</span>
+                      <span className="block text-xs text-faint">{BAN_HIDE_TEXT}</span>
                     </span>
                   </label>
                   <label className="flex items-start gap-2 text-sm cursor-pointer">
@@ -592,7 +588,7 @@ export default function Reports() {
                     />
                     <span>
                       <span className="text-primary">Delete</span>
-                      <span className="block text-xs text-faint">Permanently removed; NOT restored if this ban is lifted.</span>
+                      <span className="block text-xs text-faint">{BAN_DELETE_TEXT}</span>
                     </span>
                   </label>
                   <label className="flex items-start gap-2 text-sm cursor-pointer">
@@ -1018,7 +1014,8 @@ export default function Reports() {
           >
             <h3 className="font-display text-lg font-bold text-primary mb-2">Ban this player?</h3>
             <p className="text-muted mb-4 text-sm">
-              Bans the player and soft-deletes the reported score. Leave duration blank for a permanent ban.
+              Bans the player and deletes the reported score. Their other scores and comments in rooms are hidden until
+              the ban ends. Leave duration blank for a permanent ban.
             </p>
             <label className="block text-xs text-faint mb-1">Duration (days, optional)</label>
             <input
@@ -1125,7 +1122,8 @@ export default function Reports() {
           >
             <h3 className="font-display text-lg font-bold text-primary mb-2">Ban this identity?</h3>
             <p className="text-muted mb-4 text-sm">
-              Blocks future logins for this identity (and any linked identity). Leave duration blank for a permanent ban.
+              Blocks future logins for this identity (and any linked identity), and hides their scores in rooms and
+              their comments until the ban ends. Leave duration blank for a permanent ban.
             </p>
             <label className="block text-xs text-faint mb-1">Duration (days, optional)</label>
             <input
@@ -1157,7 +1155,7 @@ export default function Reports() {
       {confirmTarget?.kind === 'lift-ban' && (
         <ConfirmModal
           title="Lift this ban?"
-          message={`Restores login access for ${confirmTarget.ban.discord_user_id}.`}
+          message={`Ends the ban on ${confirmTarget.ban.discord_user_display_name || confirmTarget.ban.discord_user_username || 'this player'} now. Scores and comments it hid are shown again, unless another ban is still active.`}
           confirmLabel="Lift Ban"
           onConfirm={() => handleLiftBan(confirmTarget.ban)}
           onCancel={() => setConfirmTarget(null)}

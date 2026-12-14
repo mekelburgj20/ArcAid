@@ -242,15 +242,14 @@ export class ActivityLogService {
         const store = activityRequestContext.getStore();
         if (store) {
             store.wrote = true;
-            if (entry.category === 'admin' && !entry.actorUserId) {
-                const actor = store.actor();
-                if (actor) {
-                    entry = {
-                        ...entry,
-                        actorUserId: actor.userId,
-                        details: actor.name ? { ...(entry.details ?? {}), actorName: actor.name } : entry.details,
-                    };
-                }
+            const actor = store.actor();
+            // A password admin has no account, so a rotation row holds their login name as its actor.
+            if (actor && ((entry.category === 'admin' && !entry.actorUserId) || (actor.name && actor.name === entry.actorUserId))) {
+                entry = {
+                    ...entry,
+                    actorUserId: actor.userId,
+                    details: actor.name ? { ...(entry.details ?? {}), actorName: actor.name } : entry.details,
+                };
             }
         }
         return trackBackground(ActivityLogService.write(entry).catch((err) => {

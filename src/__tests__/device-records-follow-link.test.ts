@@ -388,9 +388,8 @@ describe('migration 264: people who linked before', () => {
         expect(await all(`SELECT checked_in_at AS at FROM tournament_participants WHERE tournament_id = ? AND user_id = ?`, b.tournamentId, ME)).toEqual([{ at: 'mine' }]);
     });
 
-    it('is the last migration recorded on a fresh database', async () => {
-        const rows = await all('SELECT name FROM schema_migrations ORDER BY id DESC LIMIT 1');
-        expect(rows[0].name).toBe('264_witness_records_follow_link');
+    it('is recorded on a fresh database', async () => {
+        expect(await all(`SELECT name FROM schema_migrations WHERE name = '264_witness_records_follow_link'`)).toHaveLength(1);
     });
 });
 
