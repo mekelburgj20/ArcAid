@@ -242,6 +242,27 @@ describe('GET /api/rooms/:roomId/score-counts — gameNames param', () => {
         expect(res.status).toBe(200);
         expect(res.body.counts['Solo Freeplay']['jack']).toBe(2);
     });
+
+    it('(d3) gameName takes one whole name, commas and all, and may be repeated (B45)', async () => {
+        const app = await createTestApp();
+        const roomId = await createTestRoom();
+        const comma = 'The Good, the Bad and the Ugly';
+        for (const gameName of [comma, 'Plain Game']) {
+            for (const score of [5, 6]) {
+                await insertScoreHistoryRow({ gameRoomId: roomId, gameName, iscoredUsername: 'Jack', score });
+            }
+        }
+
+        const one = await request(app)
+            .get(`/api/rooms/${roomId}/score-counts?gameName=${encodeURIComponent(comma)}`);
+        expect(one.status).toBe(200);
+        expect(one.body.counts).toEqual({ [comma]: { jack: 2 } });
+
+        // Beside the older comma-separated parameter, which an old page still sends.
+        const both = await request(app).get(`/api/rooms/${roomId}/score-counts`
+            + `?gameName=${encodeURIComponent(comma)}&gameName=Nothing&gameNames=${encodeURIComponent('Plain Game')}`);
+        expect(both.body.counts).toEqual({ [comma]: { jack: 2 }, Nothing: {}, 'Plain Game': { jack: 2 } });
+    });
 });
 
 describe('Orphaned score_history rows excluded from stats', () => {

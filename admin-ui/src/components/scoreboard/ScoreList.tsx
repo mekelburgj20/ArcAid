@@ -1,5 +1,5 @@
-import { Plus, Minus, BadgeCheck, ChevronRight } from 'lucide-react';
-import { WitnessFlagMark } from '../WitnessBadge';
+import { Plus, Minus, ChevronRight } from 'lucide-react';
+import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { RankedEntry } from '../ScoreboardComponents';
 import { PlayerAvatar, playerName } from '../ScoreboardComponents';
 import FitRowName from './FitRowName';
@@ -164,15 +164,7 @@ export default function ScoreList({
               {/* Verified checkmark */}
               {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
               <WitnessFlagMark witness={entry.witness} size={12} />
-              {entry.verified && (
-                <span
-                  style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--color-neon-green, #00ff88)', flexShrink: 0 }}
-                  title="Verified by an admin"
-                  aria-label="Verified score"
-                >
-                  <BadgeCheck size={12} />
-                </span>
-              )}
+              {entry.verified && <VerifiedMark size={12} />}
 
               {/* Score */}
               <span

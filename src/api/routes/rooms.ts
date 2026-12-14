@@ -2621,10 +2621,12 @@ router.get('/:roomId/stats/game/:name/player/:identifier', async (req, res) => {
 // renders up to ~50 cards per page and each used to call the single-game route below
 // on mount, brushing the per-IP rate limiter (v2.18.1 incident, see CHANGELOG).
 // GET /:roomId/score-counts?gameIds=id1,id2,...  ->  { counts: { [gameId]: { [player]: count } } }
-// GET /:roomId/score-counts?gameNames=name1,name2,...  ->  { counts: { [gameName]: { [player]: count } } }
-// (both may be supplied together; response keys are the raw gameIds/gameNames the caller
-// sent, merged into one map). gameNames covers cards whose id is a catalogue id rather
+// GET /:roomId/score-counts?gameName=name1&gameName=name2  ->  { counts: { [gameName]: { [player]: count } } }
+// (both may be supplied together; response keys are the raw ids/names the caller
+// sent, merged into one map). gameName covers cards whose id is a catalogue id rather
 // than a games-table id (non-active games) — the caller falls back to name-keyed lookup.
+// One whole name each, so a name may hold a comma (B45). The older `gameNames=name1,name2`
+// stays for one release: a page the service worker still holds sends it.
 // Registered before the single-game route below for readability; the two paths don't
 // actually shadow each other (Express matches on path segments, not query strings, and
 // this route has no trailing /:gameId segment), so ordering isn't load-bearing here.
@@ -2636,12 +2638,14 @@ router.get('/:roomId/score-counts', async (req, res) => {
             rawGameIds.split(',').map(id => id.trim()).filter(id => id.length > 0)
         )).slice(0, 100);
         const rawGameNames = typeof req.query.gameNames === 'string' ? req.query.gameNames : '';
-        const gameNames = Array.from(new Set(
-            rawGameNames.split(',').map(name => name.trim()).filter(name => name.length > 0)
-        )).slice(0, 100);
+        const wholeNames = [req.query.gameName].flat().filter((n): n is string => typeof n === 'string' && n.length > 0);
+        const gameNames = Array.from(new Set([
+            ...wholeNames,
+            ...rawGameNames.split(',').map(name => name.trim()).filter(name => name.length > 0),
+        ])).slice(0, 100);
 
         if (gameIds.length === 0 && gameNames.length === 0) {
-            return res.status(400).json({ error: 'gameIds and/or gameNames query parameter is required (comma-separated)' });
+            return res.status(400).json({ error: 'gameIds and/or gameName query parameter is required' });
         }
 
         const db = await getDatabase();

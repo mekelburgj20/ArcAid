@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useMemo, type ReactNode, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
-import { Lock, Plus, Minus, Camera, Upload, BadgeCheck, ChevronRight } from 'lucide-react';
-import { WitnessFlagMark, type WitnessVerdict } from './WitnessBadge';
+import { Lock, Plus, Minus, Camera, Upload, ChevronRight } from 'lucide-react';
+import { WitnessFlagMark, VerifiedMark, type WitnessVerdict } from './WitnessBadge';
 import QRCode from 'qrcode';
 import ScorePhotoModal from './ScorePhotoModal';
 import GameInfoPopup from './scoreboard/GameInfoPopup';
@@ -781,11 +781,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                           <FitRowName className={`max-w-[10rem] sb-row-name ${isViewerRow ? 'text-neon-cyan font-medium' : isFill ? 'text-white' : ''}`} style={{ fontSize: '0.8125rem', ...scoreTextCSS }}>{playerName(entry)}</FitRowName>
                           {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
                           <WitnessFlagMark witness={entry.witness} size={12} />
-                          {entry.verified && (
-                            <span className="inline-flex items-center text-neon-green flex-shrink-0" title="Verified by an admin" aria-label="Verified score">
-                              <BadgeCheck size={12} />
-                            </span>
-                          )}
+                          {entry.verified && <VerifiedMark size={12} />}
                         </div>
                         <span
                           className={`font-display font-bold mt-0.5 sb-row-score ${scoreColor}`}
@@ -826,11 +822,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                           <FitRowName origin="left" className={`max-w-[55%] sb-row-name ${isViewerRow ? 'text-neon-cyan font-medium' : isFill ? 'text-white' : ''}`} style={{ fontSize: '0.8125rem', ...scoreTextCSS }}>{playerName(entry)}</FitRowName>
                           {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
                           <WitnessFlagMark witness={entry.witness} size={12} />
-                          {entry.verified && (
-                            <span className="inline-flex items-center text-neon-green flex-shrink-0" title="Verified by an admin" aria-label="Verified score">
-                              <BadgeCheck size={12} />
-                            </span>
-                          )}
+                          {entry.verified && <VerifiedMark size={12} />}
                         </div>
                         <div className="flex items-center gap-1.5">
                           <span

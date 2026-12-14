@@ -116,6 +116,9 @@ describe('WitnessRecentPlays', () => {
             .toEqual(['Signed record covers a different game of this sitting']);
         expect(chips[0].textContent).toBe('Launcher-signed');
         expect(chips[0].getAttribute('title')).toMatch(/Legends Unchained launcher signed/);
+        // B45: a press says it too, for a screen with no hover.
+        fireEvent.click(screen.getByRole('button', { name: 'Launcher-signed' }));
+        expect(await screen.findByTestId('chip-detail-text')).toHaveTextContent('Legends Unchained launcher signed');
     });
 
     it('says so when there is nothing yet, and when the list cannot be read', async () => {

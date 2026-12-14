@@ -32,7 +32,7 @@ import { canDeleteRow, deleteConfirmText, deleteScoreHistory } from '../lib/scor
 import { canCorrectRow, correctScoreHistory } from '../lib/scoreCorrect';
 import CorrectScoreModal from '../components/CorrectScoreModal';
 import EntryNotice from '../components/EntryNotice';
-import { WitnessBadge, NOT_COUNTED_LABEL, NOT_COUNTED_TITLE, type WitnessVerdict } from '../components/WitnessBadge';
+import { WitnessBadge, VerifiedMark, NOT_COUNTED_LABEL, NOT_COUNTED_TITLE, type WitnessVerdict } from '../components/WitnessBadge';
 import { formatScore, scoreTitle, parseServerDate } from '../lib/format';
 import { Search, Trophy, TrendingUp, Target, Medal, Plus, Minus, Lightbulb, MessageCircle, Trash2, ChevronDown, ChevronUp, History, Download, Play, BookOpen, ExternalLink, Flag, BadgeCheck, Share2, Pencil } from 'lucide-react';
 import { SourceChip } from '../components/SourceChip';
@@ -439,7 +439,7 @@ export default function GameDetail() {
             setLeaderboard(card);
             // Score counts keyed by name (fallback cards have no games-table
             // id to key the id-based score-counts endpoint on).
-            roomFetch(`/api/rooms/${rid}/score-counts?gameNames=${encodeURIComponent(gameName)}`)
+            roomFetch(`/api/rooms/${rid}/score-counts?gameName=${encodeURIComponent(gameName)}`)
               .then(r => r.ok ? r.json() : null)
               .then((data: { counts?: Record<string, Record<string, number>> } | null) => {
                 if (data?.counts?.[gameName]) setScoreCounts(data.counts[gameName]);
@@ -2471,15 +2471,7 @@ function ScoreHistoryRow({ h, canDelete, onDelete, witness, quit, midnight, sign
         <QuitChip quit={quit ?? null} />
         <MidnightChip midnight={midnight ?? null} />
         <SignedChip signed={signed ?? null} />
-        {isVerified && (
-          <span
-            className="inline-flex items-center text-neon-green"
-            title={`Verified by an admin${h.verified_at ? ` on ${parseServerDate(h.verified_at)?.toLocaleDateString() ?? ''}` : ''}`}
-            aria-label="Verified score"
-          >
-            <BadgeCheck size={13} />
-          </span>
-        )}
+        {isVerified && <VerifiedMark size={13} on={parseServerDate(h.verified_at)?.toLocaleDateString()} />}
         {h.photo_url && (
           <a href={h.photo_url} target="_blank" rel="noopener noreferrer" className="text-[10px] text-neon-cyan/70 hover:text-neon-cyan no-underline" title="View proof">
             proof

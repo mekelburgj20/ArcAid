@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { GameStatsScopeService } from './GameStatsScopeService.js';
 import { normalizeImageUrl, RankedEntry } from './LeaderboardService.js';
 import { UNKNOWN } from '../utils/scoreProvenance.js';
 import { resolveProfiles } from './PlayerProfileResolver.js';
@@ -341,7 +342,8 @@ export class RoomScoresService {
      * per-game Style button writes here via `StyleCatalogueService.
      * assignImageToGame`) → `game_room_game_library` (per-room library-wide
      * style overlay, written via `assignImageToLibrary`) → `global_games`
-     * (approved catalogue match) → `style_catalogue` (has_background/
+     * (the approved row the room's game is linked to, else the only one of
+     * its name) → `style_catalogue` (has_background/
      * has_header flags). The `games`-row overlay takes precedence over the
      * library overlay — same doctrine as `LeaderboardService.
      * getActiveLeaderboards`, which is the Tournaments tab's card source and
@@ -363,7 +365,7 @@ export class RoomScoresService {
 
         const roomLibRows = await db.all(`
             SELECT game_name, catalogue_style_id, logo_style_id, bg_style_id, style_header_disabled,
-                   bg_zoom, bg_pos_x, bg_pos_y, global_game_id
+                   bg_zoom, bg_pos_x, bg_pos_y
             FROM game_room_game_library
             WHERE game_room_id = ? AND LOWER(game_name) IN (${placeholders})
         `, roomId, ...lowerNames);
@@ -376,20 +378,33 @@ export class RoomScoresService {
         // with status 'ACTIVE' and tournament_id NULL — see gameCreation.ts).
         const gamesRows = await db.all(`
             SELECT name, catalogue_style_id, logo_style_id, bg_style_id, style_header_disabled,
-                   bg_zoom, bg_pos_x, bg_pos_y, global_game_id
+                   bg_zoom, bg_pos_x, bg_pos_y
             FROM games
             WHERE game_room_id = ? AND status = 'ACTIVE' AND LOWER(name) IN (${placeholders})
         `, roomId, ...lowerNames);
         const gamesRowByName = new Map<string, any>();
         for (const g of gamesRows) gamesRowByName.set((g.name as string).toLowerCase(), g);
 
+        // B45: the game page's own rule for which catalogue game this is (the
+        // room's links). A name counts only when one approved row holds it, so
+        // two games that share a name never lend each other their art or id.
+        const linkByName = new Map<string, string>();
+        for (const name of gameNames) {
+            const id = await GameStatsScopeService.linkedCatalogueGame(roomId, name);
+            if (id) linkByName.set(name.toLowerCase(), id);
+        }
+        const links = [...new Set(linkByName.values())];
         const catalogueRows = await db.all(`
-            SELECT id, name, local_image_path, wheel_image_path, image_url, display_name
+            SELECT id, LOWER(name) as name_key, local_image_path, wheel_image_path, image_url, display_name
             FROM global_games
-            WHERE status = 'approved' AND LOWER(name) IN (${placeholders})
-        `, ...lowerNames);
-        const catalogueByName = new Map<string, any>();
-        for (const c of catalogueRows) catalogueByName.set((c.name as string).toLowerCase(), c);
+            WHERE status = 'approved' AND (LOWER(name) IN (${placeholders}) OR id IN (${links.map(() => '?').join(',')}))
+        `, ...lowerNames, ...links);
+        const catalogueFor = (name: string) => {
+            const link = linkByName.get(name);
+            if (link) return catalogueRows.find(c => c.id === link);
+            const named = catalogueRows.filter(c => c.name_key === name);
+            return named.length === 1 ? named[0] : undefined;
+        };
 
         const styleIds = new Set<string>();
         for (const name of lowerNames) {
@@ -416,7 +431,7 @@ export class RoomScoresService {
         for (const name of lowerNames) {
             const roomLib = roomLibByName.get(name);
             const gamesRow = gamesRowByName.get(name);
-            const catalogueGame = catalogueByName.get(name);
+            const catalogueGame = catalogueFor(name);
 
             // `games`-row overlay wins whenever it carries ANY style
             // assignment; otherwise fall back to the library overlay.
@@ -443,7 +458,7 @@ export class RoomScoresService {
                 catHasHeader = styleById.get(catalogueStyleId).has_header;
             }
 
-            const globalGameId = gamesRow?.global_game_id || roomLib?.global_game_id || catalogueGame?.id || null;
+            const globalGameId = catalogueGame?.id ?? null;
             const imageUrl = normalizeImageUrl(
                 catalogueGame?.local_image_path || catalogueGame?.wheel_image_path || catalogueGame?.image_url || null
             );
