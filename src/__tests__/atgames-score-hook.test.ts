@@ -420,3 +420,53 @@ describe('A44 — an AtGames name is never matched to a person', () => {
         expect(await getRoomTableStandings(roomId, AFM.name)).toMatchObject([{ key: BOB.discordId, mappedUserId: BOB.discordId }]);
     });
 });
+
+describe('A44 — a player who renames on AtGames', () => {
+    const RENAMED = (p: Player): Player => ({ account: p.account, name: `${p.name} II` });
+
+    async function rows() {
+        return (await getDatabase()).all<Array<{ score: number }>>(
+            `SELECT score FROM score_history WHERE source = 'atgames' ORDER BY id`,
+        );
+    }
+
+    it.each([['linked', WYO], ['unlinked', ANN]])('%s: the stored score is not written again, in a preview either', async (_, player) => {
+        plays = [{ player, score: 5_000 }];
+        await pull();
+
+        plays = [{ player: RENAMED(player), score: 5_000 }];
+        const hook = hookSpy();
+        expect((await pull({ dryRun: true })).duplicates).toBe(1);
+        expect((await pull()).duplicates).toBe(1);
+        expect(await rows()).toHaveLength(1);
+        expect(hook).not.toHaveBeenCalled();
+
+        // A better score under the new name is a new score.
+        plays = [{ player: RENAMED(player), score: 6_000 }];
+        expect((await pull()).ingested).toBe(1);
+        expect((await rows()).map(r => r.score)).toEqual([5_000, 6_000]);
+    });
+
+    it('a score stored before the account was linked is recognised after the link and the rename', async () => {
+        plays = [{ player: ANN, score: 5_000 }];
+        await pull();
+        await (await getDatabase()).run(
+            `INSERT INTO user_identity_links (provider_user_id, canonical_user_id) VALUES (?, ?)`,
+            `atgames:${ANN.account}`, '300000000000000013',
+        );
+        plays = [{ player: RENAMED(ANN), score: 5_000 }];
+        expect((await pull()).duplicates).toBe(1);
+    });
+
+    it('a stored score that carries no account is still recognised by its name', async () => {
+        plays = [{ player: ANN, score: 5_000 }];
+        await pull();
+        await (await getDatabase()).run(`UPDATE score_history SET discord_user_id = 'SYSTEM'`);
+        expect((await pull()).duplicates).toBe(1);
+    });
+
+    it('the same score by another account is another score', async () => {
+        plays = [{ player: ANN, score: 5_000 }, { player: WYO, score: 5_000 }, { player: BOB, score: 5_000 }];
+        expect((await pull()).ingested).toBe(3);
+    });
+});
