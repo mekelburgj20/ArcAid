@@ -164,7 +164,7 @@ describe('Picks page — next-win disposition control', () => {
     expect(within(line).queryByText(/<@/)).not.toBeInTheDocument();
   });
 
-  it('GET prefill: an unresolvable id (not in roster) keeps the raw <@id> rendering', async () => {
+  it('GET prefill: an id nobody can name (not in roster) reads as neutral words (D27)', async () => {
     signIn();
     stubFetch('disp_prefill_unknown_room', {
       disposition: { disposition: 'nominate', nomineeDiscordId: '999999999999999999' },
@@ -173,7 +173,8 @@ describe('Picks page — next-win disposition control', () => {
 
     const label = await screen.findByText(/Currently set to hand off to/);
     const line = label.closest('p')!;
-    expect(within(line).getByText('<@999999999999999999>')).toBeInTheDocument();
+    expect(within(line).getByText('A player')).toBeInTheDocument();
+    expect(line.textContent).not.toContain('999999999999999999');
   });
 
   it('forfeit: click issues a PUT with { disposition: "forfeit" }', async () => {

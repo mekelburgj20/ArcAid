@@ -162,7 +162,7 @@ export default function Privacy() {
             from past administrative actions) and any moderation or ban records needed to prevent abuse.
             Two more are kept for a short time and do not name you: for up to two days, a scrambled code
             that stops logins from before the deletion, and for up to nine days, the times a player who is
-            gone was playing on a shared cabinet, so their late scores are not given to someone else.
+            gone was playing on a cabinet, so their late scores are not given to someone else.
           </p>
         </section>
 

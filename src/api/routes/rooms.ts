@@ -1483,7 +1483,10 @@ router.get('/:roomId/tournaments/:tournamentId/pick-disposition', requireDiscord
 
         const { PickDispositionService } = await import('../../services/PickDispositionService.js');
         const disposition = await PickDispositionService.get(tournamentId, discordId);
-        res.json({ disposition: disposition ? { disposition: disposition.disposition, nomineeDiscordId: disposition.nominee_discord_id } : null });
+        const nomineeId = disposition?.nominee_discord_id ?? null;
+        const { resolveUserLabels } = await import('../../services/PlayerProfileResolver.js');
+        const nomineeDisplayName = nomineeId ? (await resolveUserLabels([nomineeId]))[nomineeId] : undefined;
+        res.json({ disposition: disposition ? { disposition: disposition.disposition, nomineeDiscordId: nomineeId, ...(nomineeDisplayName ? { nomineeDisplayName } : {}) } : null });
     } catch (error) {
         logError('API Error (GET rooms/:roomId/tournaments/:tournamentId/pick-disposition):', error);
         res.status(500).json({ error: 'Internal Server Error' });

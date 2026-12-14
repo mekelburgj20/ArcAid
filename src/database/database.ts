@@ -4239,6 +4239,12 @@ async function doInitDatabase(): Promise<Database> {
             login_hash TEXT PRIMARY KEY,
             cutoff_ms INTEGER NOT NULL
         )` },
+        // D27: when a device was paired by an account other than the one before it
+        // (NULL = never). No game from before it is the new account's.
+        { name: '258_witness_devices_taken_over', handler: async (db) => {
+            const { witnessTakenOver } = await import('./migrations/witnessTakenOver.js');
+            await witnessTakenOver(db);
+        } },
     ];
 
     for (const migration of migrations) {

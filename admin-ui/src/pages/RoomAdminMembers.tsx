@@ -11,6 +11,7 @@ import { useRoom } from '../contexts/RoomContext';
 import { getPortal } from '../lib/portal';
 import { api } from '../lib/api';
 import { parseServerDate, relativeTimeFrom } from '../lib/format';
+import { nameOrPlayer } from '../lib/nameOrId';
 
 /**
  * Room-admin Members page (v2.49.1, docs/contracts/members-admin-move-contract.md).
@@ -64,6 +65,8 @@ function formatDate(iso: string): string {
 }
 
 const formatRelative = relativeTimeFrom;
+
+const bannedName = (b: RoomBanRow) => nameOrPlayer(b.discord_user_display_name || b.discord_user_username, b.discord_user_id);
 
 function MemberRow({
   slug, mode, entry, canBan, onBan,
@@ -176,7 +179,7 @@ export default function RoomAdminMembers() {
       api.get<RoomBanRow[]>(`/rooms/${roomId}/admin/bans`).catch(() => []),
     ])
       .then(([m, policy, admins, banRows]) => {
-        setMembers(m || []);
+        setMembers((m || []).map(e => ({ ...e, displayName: nameOrPlayer(e.displayName, e.userId) })));
         setMode(policy === 'approval' ? 'approval' : 'open');
         setRoomAdminIds(new Set((admins.discordAdmins || []).map(a => a.discord_user_id)));
         setBans(banRows || []);
@@ -289,8 +292,8 @@ export default function RoomAdminMembers() {
             {activeBans.map(b => (
               <div key={b.id} className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border/20 last:border-0">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-primary truncate" title={b.discord_user_id}>
-                    {b.discord_user_display_name || b.discord_user_username || b.discord_user_id}
+                  <p className="text-sm font-medium text-primary truncate">
+                    {bannedName(b)}
                   </p>
                   <p className="text-xs text-faint truncate mt-0.5">
                     Banned {formatRelative(b.banned_at)}
@@ -404,7 +407,7 @@ export default function RoomAdminMembers() {
       {unbanTarget && (
         <ConfirmModal
           title="Lift this ban?"
-          message={`${unbanTarget.discord_user_display_name || unbanTarget.discord_user_username || unbanTarget.discord_user_id} will be able to re-join this room. This does not restore their prior membership automatically.`}
+          message={`${bannedName(unbanTarget)} will be able to re-join this room. This does not restore their prior membership automatically.`}
           confirmLabel={unbanning ? 'Lifting...' : 'Lift ban'}
           onConfirm={handleUnban}
           onCancel={() => setUnbanTarget(null)}
