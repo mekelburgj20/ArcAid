@@ -39,7 +39,44 @@ export interface LobbyFeedQueryOptions {
     viewerUserId?: string;
 }
 
+/** Feed lines that announce one score (`LobbyFeedGenerator`). */
+const SCORE_LINES = new Set(['score_posted', 'new_high_score', 'rank_change', 'friend_score']);
+
+/** The score a feed line can be about: who played it and the number. */
+export interface AnnouncedScore {
+    submitted_by_user_id: string | null;
+    discord_user_id?: string | null;
+    iscored_username: string;
+    score: number;
+}
+
+const announcedKeys = (s: AnnouncedScore): string[] =>
+    [s.submitted_by_user_id, s.discord_user_id, `name:${(s.iscored_username ?? '').toLowerCase()}`]
+        .filter(Boolean).map(who => `${who}|${s.score}`);
+
 export class LobbyFeedService {
+    /**
+     * The lines on one table that announce a score in `gone` and none in `kept`
+     * (B22, B47). Never an admin's post; a line that cannot be read stays.
+     */
+    static async linesAnnouncing(
+        gameRoomId: string, gameName: string, gone: AnnouncedScore[], kept: AnnouncedScore[],
+    ): Promise<number[]> {
+        const db = await getDatabase();
+        const lines = await db.all<Array<{ id: number; type: string; player_id: string | null; metadata: string | null }>>(
+            `SELECT id, type, player_id, metadata FROM lobby_feed_events
+             WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) AND source <> 'admin'`, gameRoomId, gameName);
+        const goneKeys = new Set(gone.flatMap(announcedKeys));
+        const keptKeys = new Set(kept.flatMap(announcedKeys));
+        return lines.filter(line => {
+            if (!SCORE_LINES.has(line.type)) return false;
+            let meta: { score?: number; username?: string } = {};
+            try { meta = JSON.parse(line.metadata || '{}') ?? {}; } catch { /* an unreadable line stays */ }
+            const key = `${line.player_id ?? `name:${(meta.username ?? '').toLowerCase()}`}|${meta.score}`;
+            return goneKeys.has(key) && !keptKeys.has(key);
+        }).map(line => line.id);
+    }
+
     /**
      * Insert a feed event. Also emits via WebSocket if available.
      */

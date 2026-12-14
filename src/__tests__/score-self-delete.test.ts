@@ -163,14 +163,14 @@ describe('B1 — community-source cascade', () => {
         expect(submission?.score).toBe(8_000);
     });
 
-    it('leaves BOTH community_scores rows alone when the match is ambiguous', async () => {
+    it('two identical community_scores rows: takes exactly one', async () => {
         const roomId = await createTestRoom('b1-ambiguous');
         await CommunityScoreService.submitScore(roomId, 'Congo', 'Cy', 700, 'disc-cy');
 
         const db = await getDatabase();
         // A second community_scores row identical on every match column. Only
         // one score_history row exists (its insert-time dedup collapsed them),
-        // so there is no way to tell which twin is being deleted.
+        // so the two are interchangeable and no kept score needs either (B47).
         const dupe = await db.get('SELECT * FROM community_scores WHERE game_room_id = ?', roomId);
         await db.run(
             `INSERT INTO community_scores (game_name, game_room_id, iscored_username, discord_user_id, score,
@@ -185,10 +185,8 @@ describe('B1 — community-source cascade', () => {
             await ScoreHistoryService.getDeletableRow(row.id) as any, 'disc-cy',
         );
 
-        // score_history row is gone (that IS the delete the caller asked for),
-        // but nothing was guessed at in community_scores.
         expect(await db.all('SELECT id FROM score_history WHERE id = ?', row.id)).toHaveLength(0);
-        expect(await db.all('SELECT id FROM community_scores WHERE game_room_id = ?', roomId)).toHaveLength(2);
+        expect(await db.all('SELECT id FROM community_scores WHERE game_room_id = ?', roomId)).toHaveLength(1);
     });
 
     it('keeps a tournament best in submissions when a lower community score is deleted', async () => {
@@ -260,7 +258,7 @@ describe('B2 — global fan-out cleanup', () => {
         expect(after.deleted_by).toBe('disc-ada');
     });
 
-    it('skips when two global rows match — never guesses at the second candidate', async () => {
+    it('two identical global rows: takes exactly one', async () => {
         const roomId = await createTestRoom('b2-ambiguous');
         const tId = await createTestTournament(roomId);
         const gameId = await createTestGame(tId, { name: 'Whirlwind' });
@@ -284,7 +282,7 @@ describe('B2 — global fan-out cleanup', () => {
 
         const rows = await db.all('SELECT deleted_at FROM global_scores WHERE origin_game_room_id = ?', roomId);
         expect(rows).toHaveLength(2);
-        expect(rows.every((r: any) => r.deleted_at == null)).toBe(true);
+        expect(rows.filter((r: any) => r.deleted_at == null)).toHaveLength(1);
     });
 
     it('skips entirely for an unattributed row — a guest score has no global twin', async () => {

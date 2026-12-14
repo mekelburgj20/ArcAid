@@ -19,6 +19,7 @@ import CardAttemptStart from './CardAttemptStart';
 import CardPlayTable from './CardPlayTable';
 import CardAtGamesJoin from './CardAtGamesJoin';
 import CardAttemptsLeft from './CardAttemptsLeft';
+import { CARD_TITLE, cardTitleMinHeight } from '../../hooks/useLevelCardTitles';
 
 interface ShowcaseCardProps {
   lb: GameLeaderboard;
@@ -121,17 +122,12 @@ export default function ShowcaseCard({
   const isChipPodium = theme.podiumVariant === 'chip';
   const isHoloPodium = theme.podiumVariant === 'holo-steps';
 
-  // D1 (v2.34.0) — reserve a fixed two-line title box so a wrapping title
+  // D1 (v2.34.0) — reserve two title lines (a longer title wraps on, never
+  // cut short) so one that wraps once
   // doesn't push the meta row / podium down vs sibling cards in the same
   // row. Uses the SAME default the title's fontSize style falls back to.
   const effectiveTitleFontSize = titleFontSize || 18;
   const titleBoxMinHeight = effectiveTitleFontSize * 1.2 * 2;
-  const titleClampStyle: React.CSSProperties = {
-    display: '-webkit-box',
-    WebkitBoxOrient: 'vertical',
-    WebkitLineClamp: 2,
-    overflow: 'hidden',
-  };
 
   // Minimum height: podium (~180px) + remaining score rows (~32px each)
   const minListRows = Math.max(0, minScores - 3);
@@ -245,6 +241,7 @@ export default function ShowcaseCard({
                 to={titleLinkTo}
                 onClick={titleLinkOnClick}
                 data-tour="game-card-title"
+                {...CARD_TITLE}
                 className={getTitleStyleClass(gameTitleStyle)}
                 style={{
                   fontSize: titleFontSize || 18,
@@ -256,20 +253,19 @@ export default function ShowcaseCard({
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  flexWrap: 'wrap',
                   gap: 4,
                   overflowWrap: 'break-word',
                   wordBreak: 'break-word',
                   textAlign: 'center',
                   textDecoration: 'none',
-                  minHeight: titleBoxMinHeight,
+                  minHeight: cardTitleMinHeight(titleBoxMinHeight),
                 }}
               >
-                <span style={titleClampStyle}>{displayName}</span>
+                <span>{displayName}</span>
                 <GameInfoPopup externalUrl={lb.externalUrl} notes={lb.notes} roomId={roomId} gameName={lb.gameName} globalGameId={lb.globalGameId} size={13} />
               </Link>
             ) : (
-              <h2 className={getTitleStyleClass(gameTitleStyle)} style={{
+              <h2 {...CARD_TITLE} className={getTitleStyleClass(gameTitleStyle)} style={{
                 fontSize: titleFontSize || 18,
                 fontWeight: 700 as const,
                 ...(gameTitleStyle === 'default' ? { color: theme.titleColor, textShadow: theme.titleTextShadow } : {}),
@@ -279,14 +275,13 @@ export default function ShowcaseCard({
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                flexWrap: 'wrap',
                 gap: 4,
                 overflowWrap: 'break-word',
                 wordBreak: 'break-word',
-                minHeight: titleBoxMinHeight,
+                minHeight: cardTitleMinHeight(titleBoxMinHeight),
                 textAlign: 'center',
               }}>
-                <span style={titleClampStyle}>{displayName}</span>
+                <span>{displayName}</span>
                 <GameInfoPopup externalUrl={lb.externalUrl} notes={lb.notes} roomId={roomId} gameName={lb.gameName} globalGameId={lb.globalGameId} size={13} />
               </h2>
             )}

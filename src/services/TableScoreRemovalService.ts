@@ -2,7 +2,8 @@ import { createHash } from 'crypto';
 import { getDatabase } from '../database/database.js';
 import { logError, logInfo } from '../utils/logger.js';
 import { deleteScorePhotoFiles } from '../utils/scorePhotoCleanup.js';
-import { gameRunWindowSql } from '../utils/gameRunWindow.js';
+import { scoreOfGameSql } from '../utils/gameRunWindow.js';
+import { LobbyFeedService } from './LobbyFeedService.js';
 import { ScoreHistoryService, type DeletableScoreRow } from './ScoreHistoryService.js';
 
 /**
@@ -13,7 +14,7 @@ import { ScoreHistoryService, type DeletableScoreRow } from './ScoreHistoryServi
  * WHICH SCORES (the rule is also one line in `scores-identity.md`):
  * - Remove game: the rows stamped with this game, plus the unstamped rows
  *   (web scores carry no game id) of this name from ITS tournament and ITS run
- *   of the table (`gameRunWindowSql`), unless they name another catalogue game.
+ *   of the table, unless they name another catalogue game (`scoreOfGameSql`).
  * - A name-only table (no game in the room has the name): every row of the
  *   name that belongs to no game.
  * Everything else of the name stays and is counted as `kept`: other
@@ -79,9 +80,6 @@ interface Plan {
     clearsName: boolean;
 }
 
-/** Lobby lines that announce one score (`LobbyFeedGenerator`). */
-const SCORE_LINES = new Set(['score_posted', 'new_high_score', 'rank_change', 'friend_score']);
-
 const running = new Set<string>();
 
 const lower = (s: string | null | undefined) => (s ?? '').toLowerCase();
@@ -124,16 +122,7 @@ export class TableScoreRemovalService {
             sh.discord_user_id, sh.global_game_id, st.name AS tournament_name`;
         const all = game
             ? await db.all<Row[]>(
-                `SELECT ${columns}, CASE WHEN sh.game_id = g.id OR (
-                        sh.game_id IS NULL
-                        AND sh.submitted_during_tournament_id = g.tournament_id
-                        AND (sh.global_game_id IS NULL OR g.global_game_id IS NULL OR sh.global_game_id = g.global_game_id)
-                        AND ${gameRunWindowSql('sh', 'g')}
-                        -- A run with no start date cannot be told from another run.
-                        AND (g.start_date IS NOT NULL OR NOT EXISTS (
-                            SELECT 1 FROM games other WHERE other.tournament_id = g.tournament_id
-                              AND LOWER(other.name) = LOWER(g.name) AND other.id <> g.id))
-                    ) THEN 1 ELSE 0 END AS mine
+                `SELECT ${columns}, CASE WHEN ${scoreOfGameSql('sh', 'g')} THEN 1 ELSE 0 END AS mine
                  FROM games g
                  JOIN score_history sh ON sh.game_room_id = ? AND sh.orphaned_at IS NULL
                     AND (sh.game_id = g.id OR LOWER(sh.game_name) = LOWER(g.name))
@@ -144,7 +133,7 @@ export class TableScoreRemovalService {
                  FROM score_history sh LEFT JOIN tournaments st ON st.id = sh.submitted_during_tournament_id
                  WHERE sh.game_room_id = ? AND sh.orphaned_at IS NULL AND LOWER(sh.game_name) = LOWER(?)
                  ORDER BY sh.id`, roomId, name);
-        // `deleteEvent` finds the game of an unstamped row by name; say which one it is.
+        // Every one of them is this game's, or no game's: `deleteEvent` need not look.
         const rows = all.filter(r => r.mine).map(r => ({ ...r, game_id: game?.id ?? null }));
         const kept = all.filter(r => !r.mine);
         if (!game && rows.length === 0) return null;
@@ -161,11 +150,12 @@ export class TableScoreRemovalService {
             : null;
         const keepGlobal = new Set<number>();
         const globalIds = new Set<string>();
+        const leaving = rows.map(r => r.id);
         for (const r of rows) {
             const link = r.global_game_id ?? gameLink;
             // With no catalogue game known, a match could be another table's copy.
             if (!link || keptPlays.get(playKey(r))?.some(k => k === null || k === link)) { keepGlobal.add(r.id); continue; }
-            const id = await ScoreHistoryService.findFannedOutGlobalScoreId(r);
+            const id = await ScoreHistoryService.findDeletableGlobalCopyId(r, { leaving, taken: globalIds });
             if (id) globalIds.add(id);
         }
 
@@ -190,22 +180,11 @@ export class TableScoreRemovalService {
                  WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) AND orphaned_at IS NULL ORDER BY id`, roomId, name)).map(r => r.id)
             : [];
 
-        const feed = await db.all<Array<{ id: number; type: string; source: string; player_id: string | null; metadata: string | null }>>(
-            `SELECT id, type, source, player_id, metadata FROM lobby_feed_events
-             WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?)`, roomId, name);
-        const lineKeys = (r: Row) => [r.submitted_by_user_id, r.discord_user_id, `name:${lower(r.iscored_username)}`]
-            .filter(Boolean).map(who => `${who}|${r.score}`);
-        const goneLines = new Set(rows.flatMap(lineKeys));
-        const keptLines = new Set(kept.flatMap(lineKeys));
-        const feedIds = feed.filter(line => {
-            if (line.source === 'admin') return false;
-            if (clearsName) return true;
-            if (!SCORE_LINES.has(line.type)) return false;
-            let meta: { score?: number; username?: string } = {};
-            try { meta = JSON.parse(line.metadata || '{}'); } catch { /* an unreadable line stays */ }
-            const key = `${line.player_id ?? `name:${lower(meta.username)}`}|${meta.score}`;
-            return goneLines.has(key) && !keptLines.has(key);
-        }).map(l => l.id);
+        const feedIds = clearsName
+            ? (await db.all<Array<{ id: number }>>(
+                `SELECT id FROM lobby_feed_events
+                 WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) AND source <> 'admin'`, roomId, name)).map(l => l.id)
+            : await LobbyFeedService.linesAnnouncing(roomId, name, rows, kept);
 
         const catalogueIds = [...new Set(rows.map(r => r.global_game_id).filter(Boolean))] as string[];
         const sharedBy = catalogueIds.length > 1

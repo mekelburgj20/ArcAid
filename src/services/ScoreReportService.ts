@@ -3,6 +3,7 @@ import { getDatabase } from '../database/database.js';
 import { GlobalScoreService } from './GlobalScoreService.js';
 import { BanService } from './BanService.js';
 import { BanNotificationService } from './BanNotificationService.js';
+import { isAutoScoreSource } from './AutoScoreSuppressionService.js';
 import { isDiscordUserId } from '../utils/identityProvider.js';
 import { deleteScorePhotoFiles } from '../utils/scorePhotoCleanup.js';
 import { visibleCommentSql } from '../utils/commentVisibility.js';
@@ -492,6 +493,7 @@ export class ScoreReportService {
             const touchedGames = new Map<string, string>(); // gameId -> roomId
             for (const row of rows) {
                 const rowId = row.id as string | number;
+                let cardId = row.game_id as string | null;
                 if (action === 'hide') {
                     await db.run(`UPDATE ${table} SET orphaned_at = datetime('now') WHERE id = ?`, rowId);
                     await db.run(
@@ -510,8 +512,13 @@ export class ScoreReportService {
                             row as unknown as Parameters<typeof ScoreHistoryService.recordAutoSuppressionForRow>[0],
                             banId,
                         );
+                        // A web score names no game (B47). An auto-posted one never
+                        // came from iScored, so its card needs no tombstone.
+                        if (!cardId && !isAutoScoreSource(row.source as string)) {
+                            cardId = await ScoreHistoryService.ownGameId({ id: row.id as number, game_id: null });
+                        }
                     }
-                    if (table === 'score_history' && row.game_id) {
+                    if (table === 'score_history' && cardId) {
                         // Tombstone so the iScored sync poller doesn't
                         // re-import this score on its next tick — same
                         // pattern as ScoreHistoryService.deleteEvent /
@@ -524,7 +531,7 @@ export class ScoreReportService {
                                 suppressed_score = MAX(suppressed_score, excluded.suppressed_score),
                                 deleted_at = datetime('now'),
                                 deleted_by_user_id = excluded.deleted_by_user_id`,
-                            row.game_id, row.iscored_username, row.score, banId,
+                            cardId, row.iscored_username, row.score, banId,
                         );
                     }
                     if (typeof row.photo_url === 'string' || row.photo_url === null) {
@@ -536,9 +543,9 @@ export class ScoreReportService {
                         banId, table, String(rowId),
                     );
                 }
-                if (row.game_id) {
+                if (cardId) {
                     const roomForRow = gameRoomId ?? (row[roomColumn] as string | null);
-                    if (roomForRow) touchedGames.set(row.game_id as string, roomForRow);
+                    if (roomForRow) touchedGames.set(cardId, roomForRow);
                 }
             }
 

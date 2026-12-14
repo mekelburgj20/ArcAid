@@ -20,6 +20,7 @@ import { deriveCardProps, deriveScoreboardConfig, getCardWidth, qrEdgeMetrics } 
 import { compareByRank } from '../../lib/searchRank';
 import type { LoadPhase } from '../../lib/loadRetry';
 import LoadFailedNotice from '../LoadFailedNotice';
+import { useLevelCardTitles } from '../../hooks/useLevelCardTitles';
 
 export interface LeaderboardWithViewer extends GameLeaderboard {
   viewerEntry?: RankedEntry | null;
@@ -400,6 +401,8 @@ export default function ScoreboardSurface({
 
   // Measure header height so bg image can start below it
   const headerRef = useRef<HTMLDivElement>(null);
+  const boardRef = useRef<HTMLDivElement>(null);
+  useLevelCardTitles(boardRef);
   const [headerHeight, setHeaderHeight] = useState(0);
   useEffect(() => {
     const el = headerRef.current;
@@ -709,6 +712,7 @@ export default function ScoreboardSurface({
 
       {/* Scrollable content — zoom applied here so it doesn't break the flex height chain */}
       <div
+        ref={boardRef}
         className={embedded
           ? 'scoreboard-page-zoom'
           : 'flex-1 min-h-0 overflow-y-auto overflow-x-hidden scoreboard-page-zoom'}

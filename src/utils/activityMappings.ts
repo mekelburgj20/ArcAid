@@ -53,7 +53,10 @@ export function mapRotationEvent(e: {
         placeholder_created: 'Pick placeholder created',
         placeholder_deleted: 'Pick placeholder removed',
         game_deactivated: `${game} closed`,
-        game_deleted: `${game} deleted${typeof e.details?.scoresDeleted === 'string' ? ` with ${e.details.scoresDeleted}` : ''}`,
+        // Remove game says whether the scores went; a Game States delete says neither.
+        game_deleted: e.details?.route === 'remove_from_leaderboard' && e.details.scoresRetained === true
+            ? `${game} removed, its scores kept`
+            : `${game} deleted${typeof e.details?.scoresDeleted === 'string' ? ` with ${e.details.scoresDeleted}` : ''}`,
         cleanup_action: 'Cleanup ran',
         timeout_pivot: 'A pick window expired; the rotation moved on',
     };

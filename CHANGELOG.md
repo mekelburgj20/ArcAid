@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.322.2] - 2026-12-13 - Deleting one score touches only that score
+
+### Fixed
+- **Deleting one score could change another tournament's board** when the same table was in two tournaments, or came round twice (B47). Only the score's own card changes now, and "Delete" on a player in Manage Scores removes their scores on that card only.
+- **A deleted score could stay on the Global Scoreboard, or take the wrong copy with it** (B47), when the same score was there twice. One copy goes with it, and never one that a score you kept still needs.
+- **A deleted score's line stayed in the Lobby** (B47).
+- **A photo was removed while another score still showed it** (B47).
+- **Long game titles were cut short on score cards** (B47). They wrap in full in every card style, and the scores in a row stay level.
+
+### Internal
+- `scoreOnCardSql` in `gameRunWindow.ts` is the one rule for which card a score is on; `ScoreHistoryService.ownGameId` uses it. Never look a score's game up by name.
+- Removing a game writes one activity row instead of two.
+
 ## [2.322.1] - 2026-12-13 - Late cabinet games and names
 
 ### Fixed
