@@ -28,6 +28,7 @@ import { AtGamesEventSyncService, ATGAMES_ANNOUNCE_MAX_AGE_MS } from '../service
 import { LobbyFeedGenerator } from '../services/LobbyFeedGenerator.js';
 import { DiscordScorePostService } from '../services/DiscordScorePostService.js';
 import { NotificationService } from '../services/NotificationService.js';
+import { getRoomTableStandings } from '../services/RoomTableStandings.js';
 import { BanService } from '../services/BanService.js';
 import { ATGAMES_AUTO_PULL_BACKOFF_MS } from '../engine/EventScheduler.js';
 import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
@@ -312,5 +313,110 @@ describe('A44 — what a pull keeps quiet', () => {
         ];
         expect((await pull()).ingested).toBe(3);
         expect(hook.mock.calls.map(c => c[0].username)).toEqual([ANN.name]);
+    });
+});
+
+describe('A44 — an AtGames name is never matched to a person', () => {
+    /** Nobody's account, but its AtGames name is Bob's iScored name. */
+    const NAMESAKE = { account: 21, name: BOB.name };
+
+    /** A score Bob posted himself, through Arcaid. */
+    async function bobTypes(score: number) {
+        const row = await (await getDatabase()).run(
+            `INSERT INTO score_history (game_name, game_room_id, iscored_username, discord_user_id, score, source, submitted_by_user_id)
+             VALUES (?, ?, ?, ?, ?, 'community', ?)`,
+            AFM.name, roomId, BOB.name, BOB.discordId, score, BOB.discordId,
+        );
+        return row.lastID as number;
+    }
+
+    it("passing the namesake's #1 sends Bob no DM", async () => {
+        await pullTheBacklog(NAMESAKE, 1_000);
+
+        plays = [...plays, { player: WYO, score: 5_000 }];
+        await pull();
+
+        expect(sentDMs).toEqual([]);
+        expect(await post.mock.calls[0]![0].resolvePreviousTopName!()).toBe(NAMESAKE.name);
+    });
+
+    it('the namesake passing Bob is another player passing Bob', async () => {
+        await pullTheBacklog(ANN, 100);
+        await bobTypes(1_000);
+
+        plays = [...plays, { player: NAMESAKE, score: 5_000 }];
+        await pull();
+
+        expect(post.mock.calls[0]![0]).toMatchObject({ rank: 1, total: 3, isNewRoomTop: true });
+        expect(sentDMs.map(d => d.userId)).toEqual([BOB.discordId]);
+    });
+
+    it('Bob passing the namesake takes #1 from somebody else', async () => {
+        await pullTheBacklog(NAMESAKE, 1_000);
+        const historyId = await bobTypes(5_000);
+        await LobbyFeedGenerator.onScoreSubmitted({
+            gameRoomId: roomId, gameName: AFM.name, username: BOB.name, score: 5_000,
+            discordUserId: BOB.discordId, source: 'community', historyId,
+        });
+        await drainBackgroundTasks();
+
+        expect(post.mock.calls[0]![0]).toMatchObject({ rank: 1, total: 2, isNewRoomTop: true });
+        expect(post.mock.calls[0]![0].resolvePreviousTopName).toBeDefined();
+        expect(sentDMs).toEqual([]);
+    });
+
+    it("a linked account with Bob's name is the account it is linked to", async () => {
+        const CAT = '300000000000000022';
+        const db = await getDatabase();
+        await db.run(
+            `INSERT INTO user_identity_links (provider_user_id, canonical_user_id) VALUES (?, ?)`,
+            `atgames:${NAMESAKE.account}`, CAT,
+        );
+        await db.run(
+            `INSERT INTO user_preferences (discord_user_id, notification_prefs) VALUES (?, ?)`,
+            CAT, JSON.stringify({ rankDethroned: true }),
+        );
+        await pullTheBacklog(NAMESAKE, 1_000);
+
+        plays = [...plays, { player: WYO, score: 5_000 }];
+        await pull();
+
+        expect(sentDMs.map(d => d.userId)).toEqual([CAT]);
+    });
+
+    it('a score stored before its account was linked belongs to the linked account', async () => {
+        await pullTheBacklog(ANN, 1_000);
+        await (await getDatabase()).run(
+            `INSERT INTO user_identity_links (provider_user_id, canonical_user_id) VALUES (?, ?)`,
+            `atgames:${ANN.account}`, '300000000000000013',
+        );
+        const standings = await getRoomTableStandings(roomId, AFM.name);
+        expect(standings).toMatchObject([{ key: '300000000000000013', mappedUserId: '300000000000000013' }]);
+    });
+
+    it("the namesake earns nothing in Bob's name", async () => {
+        const db = await getDatabase();
+        for (let i = 0; i < 12; i++) {
+            await db.run(
+                `INSERT INTO community_scores (game_name, game_room_id, iscored_username, discord_user_id, score) VALUES (?, ?, ?, ?, ?)`,
+                `Table ${i}`, roomId, BOB.name, BOB.discordId, 10,
+            );
+        }
+        await pullTheBacklog(ANN, 100);
+        plays = [...plays, { player: NAMESAKE, score: 5_000 }];
+        await pull();
+
+        expect(await db.all('SELECT * FROM player_achievements')).toEqual([]);
+        expect(await feed('player_milestone')).toEqual([]);
+        expect(await feed('new_high_score')).toHaveLength(1);
+    });
+
+    it('an unclaimed iScored score still counts as the person who owns the name', async () => {
+        await (await getDatabase()).run(
+            `INSERT INTO score_history (game_name, game_room_id, iscored_username, discord_user_id, score, source)
+             VALUES (?, ?, ?, ?, 1000, 'sync')`,
+            AFM.name, roomId, BOB.name.toUpperCase(), `iscored:${BOB.name}`,
+        );
+        expect(await getRoomTableStandings(roomId, AFM.name)).toMatchObject([{ key: BOB.discordId, mappedUserId: BOB.discordId }]);
     });
 });

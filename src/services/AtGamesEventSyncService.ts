@@ -769,6 +769,7 @@ export class AtGamesEventSyncService {
                     score: Number(row.score),
                     // Never the synthetic `atgames:<id>`: an unlinked account is its AtGames name.
                     ...(canonicalUserId ? { discordUserId: canonicalUserId } : {}),
+                    atgamesAccount: row.account,
                     source: 'atgames',
                     historyId,
                     tournamentId,
