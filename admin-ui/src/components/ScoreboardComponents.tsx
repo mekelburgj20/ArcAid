@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo, type ReactNode, type CSSProperties } from 'react';
+import { useEffect, useState, useRef, useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, Plus, Minus, Camera, Upload, ChevronRight } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark, type WitnessVerdict } from './WitnessBadge';
@@ -20,6 +20,7 @@ import { formatScore, parseServerDate } from '../lib/format';
 import { getTournamentColorHex } from '../lib/tournamentColors';
 import { resolveAvatarUrl } from '../lib/avatar';
 import { roomFetch } from '../lib/roomFetch';
+import { CARD_TITLE, cardTitleMinHeight } from '../hooks/useLevelCardTitles';
 
 // --- Shared interfaces ---
 
@@ -524,19 +525,11 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
   const titleEnhanceClass = gameTitleEnhance ? 'bg-black/50 px-2 py-0.5 rounded inline-block' : '';
   const titleBacklitClass = gameTitleStyle === 'backlit' ? 'bg-black/40 px-2 py-0.5 rounded inline-block' : '';
 
-  // No-ellipsis rule (repo-wide): titles wrap instead of truncating. Mirrors
-  // BannerCard/ShowcaseCard's titleClampStyle — 2-line clamp (no "...") with a
-  // reserved min-height so short-title cards in the same grid row don't jump
-  // when a sibling wraps. Font size is fixed at 0.875rem (14px) in every
-  // GameCard header variant, so the box height is a constant here (those two
-  // cards compute it from a variable titleFontSize prop GameCard doesn't have).
-  const titleBoxMinHeight = 14 * 1.2 * 2;
-  const titleClampStyle: CSSProperties = {
-    display: '-webkit-box',
-    WebkitBoxOrient: 'vertical',
-    WebkitLineClamp: 2,
-    overflow: 'hidden',
-  };
+  // No-ellipsis rule (repo-wide): a title wraps to as many lines as it needs.
+  // Two lines are reserved, as on BannerCard/ShowcaseCard, so short-title cards
+  // in the same grid row line up with one that wraps once. The font size is
+  // 0.875rem (14px) in every GameCard header variant, at `leading-tight` (1.25).
+  const titleBoxMinHeight = 14 * 1.25 * 2;
 
   // Score entry style: glass uses panels, other styles use text effects with no panel
   const useGlassScores = scoreStyle === 'glass';
@@ -581,8 +574,8 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
           </div>
           <div className="min-w-0 flex-1">
             {(
-              <h3 className={`font-display font-bold leading-tight ${isFill ? 'text-white' : ''} ${titleEnhanceClass} ${titleBacklitClass} flex items-center gap-1`} style={{ fontSize: '0.875rem', overflowWrap: 'break-word', wordBreak: 'break-word', minHeight: titleBoxMinHeight, ...titleStyleCSS, ...(globalStyles?.enabled && globalStyles.cssTitle ? { color: globalStyles.cssTitle } : {}) }}>
-                <span style={titleClampStyle}>{displayText}</span>
+              <h3 {...CARD_TITLE} className={`font-display font-bold leading-tight ${isFill ? 'text-white' : ''} ${titleEnhanceClass} ${titleBacklitClass} flex items-center gap-1`} style={{ fontSize: '0.875rem', overflowWrap: 'break-word', wordBreak: 'break-word', minHeight: cardTitleMinHeight(titleBoxMinHeight), ...titleStyleCSS, ...(globalStyles?.enabled && globalStyles.cssTitle ? { color: globalStyles.cssTitle } : {}) }}>
+                <span>{displayText}</span>
                 <GameInfoPopup externalUrl={lb.externalUrl} notes={lb.notes} roomId={roomId} gameName={lb.gameName} globalGameId={lb.globalGameId} size={13} />
               </h3>
             )}
@@ -615,10 +608,11 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
             <div className="w-full text-center px-4 pb-2 pt-1 relative">
               {(
                 <h3
+                  {...CARD_TITLE}
                   className={`font-display font-bold leading-tight ${titleEnhanceClass} ${titleBacklitClass} flex items-center justify-center gap-1`}
-                  style={{ fontSize: '0.875rem', overflowWrap: 'break-word', wordBreak: 'break-word', minHeight: titleBoxMinHeight, ...titleStyleCSS, ...(globalStyles?.enabled && globalStyles.cssTitle ? { color: globalStyles.cssTitle } : {}) }}
+                  style={{ fontSize: '0.875rem', overflowWrap: 'break-word', wordBreak: 'break-word', minHeight: cardTitleMinHeight(titleBoxMinHeight), ...titleStyleCSS, ...(globalStyles?.enabled && globalStyles.cssTitle ? { color: globalStyles.cssTitle } : {}) }}
                 >
-                  <span style={titleClampStyle}>{displayText}</span>
+                  <span>{displayText}</span>
                   <GameInfoPopup externalUrl={lb.externalUrl} notes={lb.notes} roomId={roomId} gameName={lb.gameName} globalGameId={lb.globalGameId} size={13} />
                 </h3>
               )}
@@ -651,10 +645,11 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
           <div className="flex-1 min-w-0 px-4 py-3 flex flex-col justify-center">
             {(
               <h3
+                {...CARD_TITLE}
                 className={`font-display font-bold leading-tight ${titleEnhanceClass} ${titleBacklitClass} flex items-center gap-1`}
-                style={{ fontSize: '0.875rem', overflowWrap: 'break-word', wordBreak: 'break-word', minHeight: titleBoxMinHeight, ...titleStyleCSS, ...(globalStyles?.enabled && globalStyles.cssTitle ? { color: globalStyles.cssTitle } : {}) }}
+                style={{ fontSize: '0.875rem', overflowWrap: 'break-word', wordBreak: 'break-word', minHeight: cardTitleMinHeight(titleBoxMinHeight), ...titleStyleCSS, ...(globalStyles?.enabled && globalStyles.cssTitle ? { color: globalStyles.cssTitle } : {}) }}
               >
-                <span style={titleClampStyle}>{displayText}</span>
+                <span>{displayText}</span>
                 <GameInfoPopup externalUrl={lb.externalUrl} notes={lb.notes} roomId={roomId} gameName={lb.gameName} globalGameId={lb.globalGameId} size={13} />
               </h3>
             )}
@@ -675,8 +670,8 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
             onClick={onSubmitScore ? () => onSubmitScore(lb) : undefined}
           >
             {(
-              <h3 className={`font-display font-bold leading-tight px-5 ${isFill ? 'text-white' : ''} ${titleEnhanceClass} ${titleBacklitClass} flex items-center justify-center gap-1`} style={{ fontSize: '0.875rem', overflowWrap: 'break-word', wordBreak: 'break-word', minHeight: titleBoxMinHeight, ...titleStyleCSS, ...(globalStyles?.enabled && globalStyles.cssTitle ? { color: globalStyles.cssTitle } : {}) }}>
-                <span style={titleClampStyle}>{displayText}</span>
+              <h3 {...CARD_TITLE} className={`font-display font-bold leading-tight px-5 ${isFill ? 'text-white' : ''} ${titleEnhanceClass} ${titleBacklitClass} flex items-center justify-center gap-1`} style={{ fontSize: '0.875rem', overflowWrap: 'break-word', wordBreak: 'break-word', minHeight: cardTitleMinHeight(titleBoxMinHeight), ...titleStyleCSS, ...(globalStyles?.enabled && globalStyles.cssTitle ? { color: globalStyles.cssTitle } : {}) }}>
+                <span>{displayText}</span>
                 <GameInfoPopup externalUrl={lb.externalUrl} notes={lb.notes} roomId={roomId} gameName={lb.gameName} globalGameId={lb.globalGameId} size={13} />
               </h3>
             )}
