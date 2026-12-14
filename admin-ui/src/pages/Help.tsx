@@ -862,7 +862,7 @@ export default function Help() {
             <li>Enter a <strong>Name</strong> and optional <strong>Description</strong></li>
             <li>Choose a <strong>Ranking Method</strong> (see table below)</li>
             <li>Set <strong>Best N Games</strong> &mdash; Only the top N scores count toward the ranking (default: 25)</li>
-            <li>Set <strong>Minimum Games</strong> &mdash; Player must have played at least this many games to qualify (default: 1)</li>
+            <li>Set <strong>Minimum Games</strong> &mdash; For Average Rank only: a player must have played at least this many games to qualify (default: 1)</li>
             <li>Select which <strong>Tournaments</strong> to include (check the boxes)</li>
             <li>Click <strong>Save</strong></li>
           </ol>
@@ -882,7 +882,7 @@ export default function Help() {
                 </tr>
                 <tr>
                   <Td><strong className="text-neon-amber">Best Game (PAPA)</strong></Td>
-                  <Td>PAPA-style points: 100, 90, 85, 84, 83, 82... Final score is the sum of the player's best N games.</Td>
+                  <Td>PAPA-style points, also called Herb format: 100, 90, 85, 84, 83, 82... Final score is the sum of the player's best N games. The points are the same as iScored's Best Game (PAPA).</Td>
                 </tr>
                 <tr>
                   <Td><strong className="text-neon-magenta">Countdown</strong></Td>

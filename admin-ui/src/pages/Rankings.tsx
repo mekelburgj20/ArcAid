@@ -58,7 +58,7 @@ const RANK_METHODS: Record<RankMethod, { label: string; description: string }> =
   },
   best_game_papa: {
     label: 'Best Game (PAPA)',
-    description: 'Awards points based on rank (1st: 100, 2nd: 90, 3rd: 85, then each subsequent place is 1 point less). Best N games count toward total.',
+    description: 'Awards points based on rank (1st: 100, 2nd: 90, 3rd: 85, then each subsequent place is 1 point less). Best N games count toward total. Also called Herb format; the same points as iScored.',
   },
   best_game_linear: {
     label: 'Countdown',
@@ -410,7 +410,7 @@ export default function Rankings() {
                 <p className="text-xs text-muted mt-1">
                   {formMethod === 'average_rank'
                     ? 'Players must have played at least this many games to be included in the rankings.'
-                    : 'Minimum games a player must have played to qualify.'}
+                    : 'Only Average Rank uses this.'}
                 </p>
               </div>
             </div>

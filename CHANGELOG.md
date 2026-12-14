@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.323.1] - 2026-12-13 - Herb format, by name
+
+### Changed
+- **Best Game (PAPA) now says it is the Herb format** (B2.1): the same points as iScored, 100, 90, 85, then one less per place. It has been in Rankings all along.
+- **"Minimum Games" on a ranking group says that only Average Rank uses it.** The page said it counted for every method; it never did.
+
 ## [2.323.0] - 2026-12-13 - You've been passed
 
 ### Added
