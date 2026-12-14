@@ -6,6 +6,8 @@ import { foldCataloguePlatforms } from '../utils/scoreProvenance.js';
 import { nameRankSqlCase, nameRankSqlParams } from '../utils/searchRank.js';
 import { isReadmeEraWizardRow, isRetiredWizardExternalUrl, readmeEraFeatureCarry } from '../utils/wizardLegacy.js';
 import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
+import { ARTWORK_NOT_EDITED_SQL, editedFields, releaseFields, type ReleasableField } from '../utils/catalogueEdits.js';
+import { modeForCatalogueType } from '../utils/catalogueType.js';
 import { CatalogueRecordService, recordKeysOf, type SourceRecordKey } from './CatalogueRecordService.js';
 import { CatalogueReviewService, startsProvisional } from './CatalogueReviewService.js';
 
@@ -415,8 +417,8 @@ function stampFieldSources(
     if (opts.isInsert) {
         out['name'] = src;
         out['type'] = src;
-    } else if (opts.presenceBased && 'name' in input) {
-        out['name'] = src;
+    } else if (opts.presenceBased) {
+        for (const k of ['name', 'type'] as const) if (k in input) out[k] = src;
     }
     for (const k of STAMPABLE_SCALARS) if (wrote(k)) out[k] = src;
     for (const k of STAMPABLE_ARRAYS) {
@@ -734,8 +736,14 @@ export class GlobalGameService {
         // legacy "Locomotion Remake" spelling collides with plain "Locomotion".
         if (!existing && input.atgames_id) existing = await this.findByExternalId('atgames', input.atgames_id);
 
-        // 2. Cross-type guard
-        if (existing && existing.type !== inputType) {
+        // 2. Cross-type guard: pinball never lands on a video or arcade game,
+        //    or the other way round. Arcade and video games pass (C20.2.2):
+        //    the same source id is the same game, and the review queue merges
+        //    the two kinds. So does a type a super admin set: refusing that
+        //    row would add the game again under its old type on every import.
+        if (existing && existing.type !== inputType
+            && modeForCatalogueType(existing.type) !== modeForCatalogueType(inputType)
+            && !editedFields(existing.field_sources).has('type')) {
             logWarn(
                 `dedup: external ID match but type differs (existing=${existing.type}, input=${inputType}, name="${input.name}"). Refusing to merge across types.`
             );
@@ -1070,13 +1078,19 @@ export class GlobalGameService {
             const asSupplied = input;
             if (input.fill_only) input = blanksOnly(input, existing);
 
+            // C20.2.2: what a super admin set on this game stays as they set
+            // it, a blank included. `existing` is a whole row, stamps and all.
+            const edited = editedFields(existing.field_sources);
+            if (edited.has('platforms')) input = { ...input, platforms: [] };
+            if (edited.has('artwork')) input = { ...input, image_url: null, local_image_path: null, wheel_image_path: null };
+
             // C19 (v2.258.0): a fill-only source (the Wizard) writes a maker
             // or year only where the row has none. Locals, not a rewritten
             // `input`: the identity-collision retry below re-runs the dedup
             // walk with the caller's values.
-            const writeManufacturer = input.maker_year_fill_only && existing.manufacturer?.trim()
+            const writeManufacturer = edited.has('manufacturer') || (input.maker_year_fill_only && existing.manufacturer?.trim())
                 ? null : (input.manufacturer ?? null);
-            const writeYear = input.maker_year_fill_only && existing.year != null
+            const writeYear = edited.has('year') || (input.maker_year_fill_only && existing.year != null)
                 ? null : (input.year ?? null);
 
             // Update: merge platforms, fill missing fields
@@ -1266,23 +1280,27 @@ export class GlobalGameService {
                 // C23.8: the index carries the VPS id too (migration 243).
                 const newVps = input.vps_id ?? existing.vps_id ?? '';
                 const colliding = await db.get(
-                    `SELECT id FROM global_games
+                    `SELECT id, field_sources FROM global_games
                      WHERE LOWER(name) = LOWER(?)
                        AND type = ?
                        AND LOWER(COALESCE(manufacturer, '')) = LOWER(?)
                        AND COALESCE(year, 0) = ?
                        AND COALESCE(vps_id, '') = ?
                        AND id != ?`,
-                    newName, inputType, newMfg, newYear, newVps, existing.id,
-                ) as { id: string } | undefined;
+                    newName, existing.type, newMfg, newYear, newVps, existing.id,
+                ) as { id: string; field_sources: string | null } | undefined;
 
                 if (!colliding) throw e;
 
+                // C20.2.2: a merge keeps the target's own values, so the row
+                // a super admin edited is the one that stays.
+                const keepExisting = edited.size > 0 && editedFields(colliding.field_sources).size === 0;
+                const [targetId, sourceId] = keepExisting ? [existing.id, colliding.id] : [colliding.id, existing.id];
                 logInfo(
                     `upsert: identity collision on "${newName}" (${newMfg}, ${newYear}). ` +
-                    `Merging ${existing.id} -> ${colliding.id} and retrying.`
+                    `Merging ${sourceId} -> ${targetId} and retrying.`
                 );
-                await GlobalGameService.merge(colliding.id, existing.id);
+                await GlobalGameService.merge(targetId, sourceId);
                 return await GlobalGameService.upsertRow(asSupplied);
             }
         }
@@ -1381,7 +1399,8 @@ export class GlobalGameService {
         const row = await db.get<{ manufacturer: string | null; field_sources: string | null }>(
             'SELECT manufacturer, field_sources FROM global_games WHERE id = ?', id,
         );
-        if (!row || (row.manufacturer || '').trim()) return false;
+        // A maker a super admin cleared stays cleared (C20.2.2).
+        if (!row || (row.manufacturer || '').trim() || editedFields(row.field_sources).has('manufacturer')) return false;
 
         try {
             const result = await db.run(
@@ -1424,7 +1443,8 @@ export class GlobalGameService {
             `UPDATE global_games
                 SET image_url = ?,
                     field_sources = json_set(COALESCE(field_sources, '{}'), '$.artwork', ?)
-              WHERE id = ? AND image_url IS NULL AND local_image_path IS NULL AND wheel_image_path IS NULL`,
+              WHERE id = ? AND image_url IS NULL AND local_image_path IS NULL AND wheel_image_path IS NULL
+                AND ${ARTWORK_NOT_EDITED_SQL}`,
             imageUrl, sourceLabel, id,
         );
         return (result.changes ?? 0) > 0;
@@ -1598,9 +1618,16 @@ export class GlobalGameService {
     }
 
     /**
-     * Updates a game's fields.
+     * Updates a game's fields. A changed field is stamped `source`
+     * (`manual` unless said; the edit page's `super_admin` is the one imports
+     * respect, `utils/catalogueEdits.ts`). `release` takes that stamp off a
+     * field this call does not change, so imports may write it again.
      */
-    static async update(id: string, fields: Partial<GlobalGameInput>): Promise<boolean> {
+    static async update(
+        id: string,
+        fields: Partial<GlobalGameInput>,
+        opts: { source?: string; release?: readonly ReleasableField[] } = {},
+    ): Promise<boolean> {
         const db = await getDatabase();
         // Fold the admin PUT the same way an import is folded, so an edit form
         // rendering legacy ids (or a stale tab) upgrades the row instead of
@@ -1684,14 +1711,14 @@ export class GlobalGameService {
             }
         }
 
-        if (sets.length === 0) return false;
+        if (sets.length === 0 && !opts.release?.length) return false;
 
         // v2.25.0: admin/manual edits stamp 'manual' — but only on fields whose
         // value actually CHANGES. A full-object PUT (standard edit-form shape)
         // must not wipe upstream attribution on fields the admin never touched;
         // an explicit clear (null over a value) IS a change, still stamped.
         const current = await db.get<Record<string, unknown> & { field_sources: string | null }>(
-            `SELECT field_sources, name, display_name, manufacturer, year, subtype, players,
+            `SELECT field_sources, name, type, display_name, manufacturer, year, subtype, players,
                     description, platforms, themes, designers,
                     image_url, local_image_path, wheel_image_path, dedup_aliases
                FROM global_games WHERE id = ?`,
@@ -1722,7 +1749,7 @@ export class GlobalGameService {
         }
         const changed: Partial<GlobalGameInput> = {};
         if (current) {
-            const scalarKeys = ['name', 'display_name', 'manufacturer', 'year', 'subtype', 'players', 'description',
+            const scalarKeys = ['name', 'type', 'display_name', 'manufacturer', 'year', 'subtype', 'players', 'description',
                 'image_url', 'local_image_path', 'wheel_image_path'] as const;
             for (const k of scalarKeys) {
                 if (k in fields && ((fields as Record<string, unknown>)[k] ?? null) !== (current[k] ?? null)) {
@@ -1737,7 +1764,10 @@ export class GlobalGameService {
             }
         }
         sets.push('field_sources = ?');
-        params.push(stampFieldSources(current?.field_sources, changed, { presenceBased: true }));
+        params.push(stampFieldSources(
+            releaseFields(current?.field_sources, opts.release ?? []), changed,
+            { presenceBased: true, sourceLabel: opts.source ?? null },
+        ));
         params.push(id);
 
         const result = await db.run(
@@ -1778,7 +1808,7 @@ export class GlobalGameService {
 
         params.push(externalId);
         const result = await db.run(
-            `UPDATE global_games SET ${sets.join(', ')} WHERE ${col} = ?`,
+            `UPDATE global_games SET ${sets.join(', ')} WHERE ${col} = ? AND ${ARTWORK_NOT_EDITED_SQL}`,
             ...params
         );
         return (result.changes ?? 0) > 0;
@@ -1826,7 +1856,7 @@ export class GlobalGameService {
 
         params.push(externalUrl);
         const result = await db.run(
-            `UPDATE global_games SET ${sets.join(', ')} WHERE external_url = ?`,
+            `UPDATE global_games SET ${sets.join(', ')} WHERE external_url = ? AND ${ARTWORK_NOT_EDITED_SQL}`,
             ...params
         );
         return (result.changes ?? 0) > 0;
@@ -2015,7 +2045,12 @@ export class GlobalGameService {
                         const bx: string[] = JSON.parse(b || '[]');
                         return JSON.stringify([...new Set([...ax, ...bx])]);
                     };
-                    updates.push('platforms = ?');     updateParams.push(unionStrings(target.platforms, source.platforms));
+                    // C20.2.2: platforms and a picture a super admin set on the
+                    // survivor (or took off it) stay as they are.
+                    const kept = editedFields(target.field_sources);
+                    if (!kept.has('platforms')) {
+                        updates.push('platforms = ?'); updateParams.push(unionStrings(target.platforms, source.platforms));
+                    }
                     updates.push('themes = ?');       updateParams.push(unionStrings(target.themes, source.themes));
                     updates.push('designers = ?');    updateParams.push(unionStrings(target.designers, source.designers));
                     updates.push('table_authors = ?'); updateParams.push(unionStrings(target.table_authors, source.table_authors));
@@ -2132,9 +2167,9 @@ export class GlobalGameService {
                     // display_name, manufacturer, year, subtype, players)
                     // intentionally excluded; target keeps its identity.
                     if (!target.description && source.description) { updates.push('description = ?'); updateParams.push(source.description); }
-                    if (!target.image_url && source.image_url && !isRetiredWizardExternalUrl(source.image_url)) { updates.push('image_url = ?'); updateParams.push(source.image_url); }
-                    if (!target.local_image_path && source.local_image_path) { updates.push('local_image_path = ?'); updateParams.push(source.local_image_path); }
-                    if (!target.wheel_image_path && source.wheel_image_path) { updates.push('wheel_image_path = ?'); updateParams.push(source.wheel_image_path); }
+                    if (!kept.has('artwork') && !target.image_url && source.image_url && !isRetiredWizardExternalUrl(source.image_url)) { updates.push('image_url = ?'); updateParams.push(source.image_url); }
+                    if (!kept.has('artwork') && !target.local_image_path && source.local_image_path) { updates.push('local_image_path = ?'); updateParams.push(source.local_image_path); }
+                    if (!kept.has('artwork') && !target.wheel_image_path && source.wheel_image_path) { updates.push('wheel_image_path = ?'); updateParams.push(source.wheel_image_path); }
                     if (target.source_rating == null && source.source_rating != null) { updates.push('source_rating = ?'); updateParams.push(source.source_rating); }
                     if (!target.source_updated_at && source.source_updated_at) { updates.push('source_updated_at = ?'); updateParams.push(source.source_updated_at); }
 

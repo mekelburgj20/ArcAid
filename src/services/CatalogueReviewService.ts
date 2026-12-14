@@ -3,6 +3,7 @@ import { logInfo, logWarn } from '../utils/logger.js';
 import { modeForCatalogueType } from '../utils/catalogueType.js';
 import { NO_TITLE_MATCH, rankTitle, titleContainsSql, titleLikes, titleTokens } from '../utils/titleMatch.js';
 import { CatalogueRecordService, recordKeysOf, type SourceRecordKey } from './CatalogueRecordService.js';
+import { CatalogueSameNameService, type SameNameGame } from './CatalogueSameNameService.js';
 import { GlobalGameService, type GlobalGame } from './GlobalGameService.js';
 
 /**
@@ -85,6 +86,8 @@ export interface ReviewItem {
     wheel_image_path: string | null;
     /** The room that typed it in; null for an import's game. */
     added_by_room: { name: string; slug: string } | null;
+    /** Games of this name on the other side of the pinball line, which `candidates` never holds. A note (C20.2.2). */
+    same_name: SameNameGame[];
 }
 
 const MAX_PER_BATCH = 100;
@@ -128,7 +131,8 @@ export class CatalogueReviewService {
               ORDER BY g.provisional_since, g.name`,
         );
         const items: ReviewItem[] = [];
-        for (const r of rows) {
+        const sameNames = await CatalogueSameNameService.forGames(rows);
+        for (const [i, r] of rows.entries()) {
             const records = (await CatalogueRecordService.forGame(r.id))
                 .map(x => ({ source: x.source, key: x.source_key, name: x.name }));
             // No ids or source key in the query, so the walk is by name alone
@@ -156,6 +160,7 @@ export class CatalogueReviewService {
                 type: r.type, platforms: platformList(r.platforms),
                 image_url: r.image_url, local_image_path: r.local_image_path, wheel_image_path: r.wheel_image_path,
                 added_by_room: r.room_name && r.room_slug ? { name: r.room_name, slug: r.room_slug } : null,
+                same_name: sameNames[i]!.filter(g => modeForCatalogueType(g.type) !== modeForCatalogueType(r.type)),
             });
         }
         return { items };
