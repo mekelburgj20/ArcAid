@@ -1,6 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { logWarn } from '../utils/logger.js';
 import { parsePlatformsList, parseTournamentRules, variantQualifies } from '../utils/platformRules.js';
+import { settleRoomRatings } from '../utils/ratingTarget.js';
 import { RoomGameTagsService } from './RoomGameTagsService.js';
 
 /**
@@ -253,6 +254,9 @@ export interface PickedCatalogueGame {
  *
  * Never throws: an unlinked game still resolves by name and rules.
  *
+ * Ratings the room collected under the name before it had a link go with it
+ * (`settleRoomRatings`, C23.4.2), also when the row came with its link.
+ *
  * `chosen.globalGameId` (A51.2, v2.307.0): the exact row a pick named (the
  * Picks page, a Discord choice for a shared name). The pick path has already
  * checked it against the tournament; it is stored when it is an approved row
@@ -264,10 +268,16 @@ export async function rememberCatalogueEntry(
 ): Promise<void> {
     try {
         const db = await getDatabase();
-        const game = await db.get<{ name: string; tournament_id: string | null; game_room_id: string | null; global_game_id: string | null }>(
-            'SELECT name, tournament_id, game_room_id, global_game_id FROM games WHERE id = ?', gameRowId,
+        const game = await db.get<{ name: string; tournament_id: string | null; game_room_id: string | null; global_game_id: string | null; room: string | null }>(
+            `SELECT g.name, g.tournament_id, g.game_room_id, g.global_game_id, COALESCE(g.game_room_id, t.game_room_id) AS room
+               FROM games g LEFT JOIN tournaments t ON t.id = g.tournament_id WHERE g.id = ?`, gameRowId,
         );
-        if (!game || game.global_game_id || game.name === NO_GAME_YET) return;
+        if (!game || game.name === NO_GAME_YET) return;
+        const linked = () => settleRoomRatings(db, { roomId: game.room, gameName: game.name });
+        if (game.global_game_id) {
+            await linked();
+            return;
+        }
         if (chosen?.globalGameId) {
             const res = await db.run(
                 `UPDATE games SET global_game_id = ?
@@ -277,7 +287,10 @@ export async function rememberCatalogueEntry(
                                    AND LOWER(TRIM(gg.name)) = LOWER(TRIM(games.name)))`,
                 chosen.globalGameId, gameRowId, chosen.globalGameId,
             );
-            if ((res?.changes ?? 0) === 1) return;
+            if ((res?.changes ?? 0) === 1) {
+                await linked();
+                return;
+            }
         }
         // C23.4: the chain the Global fan-out uses, so the link names the row
         // a score of this game would have gone to anyway.
@@ -292,6 +305,7 @@ export async function rememberCatalogueEntry(
             'UPDATE games SET global_game_id = ? WHERE id = ? AND global_game_id IS NULL',
             link.id, gameRowId,
         );
+        await linked();
     } catch (error) {
         logWarn(`rememberCatalogueEntry failed for game ${gameRowId} (it still resolves by name):`, error);
     }

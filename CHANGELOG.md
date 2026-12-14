@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.321.0] - 2026-12-13 - Ratings follow the right game, and you can say which game a room's table is
+
+### Added
+- **Say which catalogue game a room's game is when two or more share its name** (C23.4.3): Global Catalogue -> Catalogue health -> "Live room games whose name more than one row holds". Each choice shows its picture, maker, year, authors and platforms. A wrong choice can be changed there too. Super admins only.
+  - The room's unlinked games of that name, the game their scores count under in Stats, and the room's ratings all follow the choice. Scores already played are not sent to the Global Scoreboard; later ones are.
+
+### Changed
+- **A rating given in a room belongs to the game that table is linked to** (C23.4.2, migration 254), not to whatever game has its name. Two games called Domino each keep their own stars on the Picks page, in the Game Library and from Discord.
+- **Ratings a room had kept to itself move to the right game once it is known.** If a player rated it in both places, the newer rating stays.
+
+### Fixed
+- **Saving an event again could clear a round's link when two games share its name** (C23.4.3).
+
 ## [2.320.1] - 2026-12-13 - True ranks on free-play tables, and deleting an account reaches its Google login
 
 ### Fixed

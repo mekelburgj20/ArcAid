@@ -507,19 +507,27 @@ export default function GameLibrary() {
     }
   };
 
+  // C23.4.2 - by catalogue id: two games of one name are two rows here, each
+  // with its own rating, and rating one never rates the other.
   const fetchRatings = async () => {
     try {
-      const data = await api.get<{ ratings: Record<string, { avg_rating: number; rating_count: number }>; userRatings: Record<string, number> }>(`${prefix}/ratings`);
-      setCommunityRatings(data.ratings);
-      setUserRatings(data.userRatings);
+      const data = await api.get<{ games: Record<string, { avg_rating: number; rating_count: number }>; userGames: Record<string, number> }>(`${prefix}/ratings`);
+      setCommunityRatings(data.games ?? {});
+      setUserRatings(data.userGames ?? {});
     } catch {}
   };
 
-  const handleRate = async (gameName: string, rating: number) => {
+  // The room's page of a name two games share is one of them, so either badge goes to its own game's page.
+  const sharedNames = useMemo(() => {
+    const seen = new Set<string>();
+    return new Set(games.map(g => g.name.toLowerCase()).filter(n => seen.has(n) || !seen.add(n)));
+  }, [games]);
+
+  const handleRate = async (gameId: string, rating: number) => {
     try {
-      const info = await api.post<{ avg_rating: number; rating_count: number; user_rating: number | null }>(`${prefix}/ratings/${encodeURIComponent(gameName)}`, { rating });
-      setCommunityRatings(prev => ({ ...prev, [gameName]: { avg_rating: info.avg_rating, rating_count: info.rating_count } }));
-      setUserRatings(prev => ({ ...prev, [gameName]: rating }));
+      const info = await api.post<{ avg_rating: number; rating_count: number; user_rating: number | null }>(`/global/games/${encodeURIComponent(gameId)}/rating`, { rating });
+      setCommunityRatings(prev => ({ ...prev, [gameId]: { avg_rating: info.avg_rating, rating_count: info.rating_count } }));
+      setUserRatings(prev => ({ ...prev, [gameId]: rating }));
     } catch (err) {
       // v2.86.0 — ratings now require a Discord/Google-linked identity
       // (requireDiscordUser). A password/local-admin token has no discordId
@@ -928,8 +936,8 @@ export default function GameLibrary() {
           if (cmp === 0) cmp = cmpStr(a.name, b.name);
           break;
         case 'rating': {
-          const ra = communityRatings[a.name]?.avg_rating ?? 0;
-          const rb = communityRatings[b.name]?.avg_rating ?? 0;
+          const ra = communityRatings[a.id ?? '']?.avg_rating ?? 0;
+          const rb = communityRatings[b.id ?? '']?.avg_rating ?? 0;
           cmp = ra - rb;
           if (cmp === 0) cmp = cmpStr(a.name, b.name);
           break;
@@ -1476,17 +1484,18 @@ export default function GameLibrary() {
                       </td>
                       {room && (
                         <td className="px-4 py-3">
-                          {(() => {
-                            const cr = communityRatings[g.name];
-                            const ur = userRatings[g.name] || 0;
+                          {g.id && (() => {
+                            const gameId = g.id;
+                            const cr = communityRatings[gameId];
+                            const ur = userRatings[gameId] || 0;
                             return (
                               <div className="flex items-center gap-1.5">
-                                <StarRating rating={ur} onRate={(r) => handleRate(g.name, r)} />
+                                <StarRating rating={ur} onRate={(r) => handleRate(gameId, r)} />
                                 {cr && cr.rating_count > 0 && (
                                   <RatingBadge
                                     avg={cr.avg_rating}
                                     count={cr.rating_count}
-                                    to={`/${room.roomSlug}/games/${encodeURIComponent(g.name)}#ratings`}
+                                    to={sharedNames.has(g.name.toLowerCase()) ? `/games/${gameId}#ratings` : `/${room.roomSlug}/games/${encodeURIComponent(g.name)}#ratings`}
                                   />
                                 )}
                               </div>

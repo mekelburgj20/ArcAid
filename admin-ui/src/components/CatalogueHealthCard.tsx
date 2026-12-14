@@ -2,16 +2,19 @@ import { useState } from 'react';
 import { api } from '../lib/api';
 import NeonCard from './NeonCard';
 import NeonButton from './NeonButton';
+import RoomGameLinkChooser from './RoomGameLinkChooser';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { CHECK_TEXT, type HealthCheckKey, type HealthReport, type HealthRow } from '../lib/catalogueHealth';
 
 /**
  * C23.1 (ADR 0053 decision 7) — Super Admin -> Global Catalogue -> Catalogue health.
  *
- * Read-only. Each line is one way the catalogue falls short of "one row per real
+ * Each line is one way the catalogue falls short of "one row per real
  * game, anchored on a source id", with how many rows it holds now and how that
  * compares with the last nightly snapshot. The nightly pass (after the catalogue
  * syncs) stores the counts and alerts the operator when one of them rose.
+ * Read-only, but for the room games of a shared name (C23.4.3): there a person
+ * says which catalogue game each one is (`RoomGameLinkChooser`).
  */
 
 function makerYear(r: { manufacturer: string | null; year: number | null }): string {
@@ -97,16 +100,17 @@ export default function CatalogueHealthCard() {
           {report.checks.map(c => {
             const text = CHECK_TEXT[c.key];
             const isOpen = open.has(c.key);
+            const nothingInIt = c.count === 0 && !c.linked?.length;
             return (
               <li key={c.key} className="rounded border border-border bg-raised/40 p-3">
                 <button
                   type="button"
                   onClick={() => toggle(c.key)}
                   aria-expanded={isOpen}
-                  disabled={c.count === 0}
+                  disabled={nothingInIt}
                   className="w-full text-left flex items-start gap-2 disabled:cursor-default"
                 >
-                  {c.count > 0
+                  {!nothingInIt
                     ? (isOpen ? <ChevronDown size={16} className="mt-0.5 shrink-0" /> : <ChevronRight size={16} className="mt-0.5 shrink-0" />)
                     : <span className="w-4 shrink-0" />}
                   <span className="flex-1 min-w-0">
@@ -125,7 +129,10 @@ export default function CatalogueHealthCard() {
                     {c.items.length < c.count && (
                       <p className="text-xs text-faint mb-1">The first {c.items.length} of {c.count}.</p>
                     )}
-                    <ul className="space-y-1.5">
+                    {c.key === 'room_games_tied' && (
+                      <RoomGameLinkChooser tied={c.items} linked={c.linked ?? []} onChanged={load} />
+                    )}
+                    {c.key !== 'room_games_tied' && <ul className="space-y-1.5">
                       {c.items.map((item, i) => (
                         <li key={item.label ?? item.rows[0]?.id ?? i} className="text-sm">
                           {item.label && item.rows.length > 1 && (
@@ -144,7 +151,7 @@ export default function CatalogueHealthCard() {
                           ))}
                         </li>
                       ))}
-                    </ul>
+                    </ul>}
                   </div>
                 )}
               </li>
