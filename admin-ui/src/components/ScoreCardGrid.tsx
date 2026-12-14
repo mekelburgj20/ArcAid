@@ -1,9 +1,11 @@
+import { useRef } from 'react';
 import { Plus } from 'lucide-react';
 import CardRouter from './scoreboard/CardRouter';
 import { GameCard } from './ScoreboardComponents';
 import type { GameLeaderboard, RankedEntry } from './ScoreboardComponents';
 import { deriveScoreboardConfig, deriveCardProps, getCardWidth } from '../lib/scoreboardConfig';
 import { LOAD_MORE_LABEL } from '../lib/scoresCopy';
+import { useLevelCardTitles } from '../hooks/useLevelCardTitles';
 
 /**
  * Presentational card grid extracted from the legacy GamesTabView (verbatim
@@ -57,6 +59,8 @@ export default function ScoreCardGrid({
   onOpenQuickView,
   renderUnderCard,
 }: ScoreCardGridProps) {
+  const gridRef = useRef<HTMLDivElement>(null);
+  useLevelCardTitles(gridRef);
   const useNewCards = !!config.SCOREBOARD_STYLE;
   const newConfig = deriveScoreboardConfig(config, roomName);
   const legacyProps = deriveCardProps(config, roomName);
@@ -94,6 +98,7 @@ export default function ScoreCardGrid({
   return (
     <>
       <div
+        ref={gridRef}
         className="grid"
         style={{
           gap: cardGap,

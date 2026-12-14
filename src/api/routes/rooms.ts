@@ -79,6 +79,7 @@ import {
     type TournamentRules, type QualificationVariant,
 } from '../../utils/platformRules.js';
 import { deleteScorePhotoFiles } from '../../utils/scorePhotoCleanup.js';
+import { scoreOnCardSql } from '../../utils/gameRunWindow.js';
 import {
     checkPickQueueEligibility, pollPickedRefusal, pollPickedStatusLine, findActiveTwin, getPlayerQueue, queueGameOnBehalf,
     PICK_QUEUE_MAX, compactQueue, cooldownDaysFromLastPlayed, cooldownDaysRemaining,
@@ -614,14 +615,14 @@ router.get('/:roomId/leaderboard/:gameId/submissions', async (req, res) => {
         // `ScoreHistoryService`. No match (legacy rows that predate
         // score_history) → NULL → the FE simply shows no pencil.
         //
-        // Joined by (room, name) rather than `game_id` because that column is
-        // a transient pointer — NULL on every modern web submission (v2.75.1
-        // doctrine, see `resolveGameIdForRow`).
+        // `scoreOnCardSql`, not `game_id`: that column is a transient pointer,
+        // NULL on every modern web submission (v2.75.1 doctrine), and a name
+        // alone would open another tournament's score.
         const submissions = await db.all(`
             SELECT s.id, s.iscored_username, s.score, s.timestamp, s.photo_url,
                    (SELECT sh.id FROM score_history sh
                      WHERE sh.game_room_id = COALESCE(g.game_room_id, t.game_room_id)
-                       AND LOWER(sh.game_name) = LOWER(g.name)
+                       AND ${scoreOnCardSql('sh', 'g')}
                        AND LOWER(sh.iscored_username) = LOWER(s.iscored_username)
                        AND sh.score = s.score
                        AND sh.orphaned_at IS NULL
@@ -631,7 +632,7 @@ router.get('/:roomId/leaderboard/:gameId/submissions', async (req, res) => {
                    -- offered on a machine-reported (Witness) score.
                    (SELECT sh.source FROM score_history sh
                      WHERE sh.game_room_id = COALESCE(g.game_room_id, t.game_room_id)
-                       AND LOWER(sh.game_name) = LOWER(g.name)
+                       AND ${scoreOnCardSql('sh', 'g')}
                        AND LOWER(sh.iscored_username) = LOWER(s.iscored_username)
                        AND sh.score = s.score
                        AND sh.orphaned_at IS NULL
@@ -8663,7 +8664,7 @@ router.post('/:roomId/admin/styles/upload', requireAuth, requireRoomAccess('room
 });
 
 // Wipe a player's record on a game (admin). Removes the submissions row and
-// every matching score_history row so the tournament leaderboard recompute
+// every score_history row on THIS card (`scoreOnCardSql`) so the tournament leaderboard recompute
 // (which reads score_history filtered by submitted_during_tournament_id since
 // v2.1.0) actually reflects the deletion. Works on tournament games AND
 // pin-to-scoreboard games (tournament_id IS NULL — ADR 0005).
@@ -8694,17 +8695,21 @@ router.delete('/:roomId/admin/games/:gameId/submissions/:submissionId', requireA
         );
         if (!submission) return res.status(404).json({ error: 'Submission not found' });
 
+        // B47: this player's scores on this card only. Their scores of the same
+        // table in another tournament, another run or free play stay.
+        const onThisCard = `game_room_id = ? AND LOWER(iscored_username) = LOWER(?)
+               AND EXISTS (SELECT 1 FROM games g WHERE g.id = ? AND ${scoreOnCardSql('score_history', 'g')})`;
+        const onThisCardParams = [roomId, submission.iscored_username, gameId];
+
         // S12: collect the score-photo files referenced by the rows we're about
         // to delete (the submissions row + the score_history sweep) so they can
         // be unlinked from disk after the rows are gone. Predicate mirrors the
         // score_history DELETE below so no per-attempt photo is missed.
         const photoRows = await db.all(
             `SELECT photo_url FROM score_history
-             WHERE game_room_id = ?
-               AND LOWER(iscored_username) = LOWER(?)
-               AND (game_id = ? OR (game_id IS NULL AND LOWER(game_name) = LOWER(?)))
+             WHERE ${onThisCard}
                AND photo_url LIKE '/api/score-photos/%'`,
-            roomId, submission.iscored_username, gameId, game.name
+            ...onThisCardParams
         );
         const photoUrls: Array<string | null | undefined> = [
             submission.photo_url,
@@ -8718,11 +8723,9 @@ router.delete('/:roomId/admin/games/:gameId/submissions/:submissionId', requireA
         const autoRows = await db.all(
             `SELECT source, submitted_by_user_id, discord_user_id, game_name, score, created_at, game_room_id
              FROM score_history
-             WHERE game_room_id = ?
-               AND LOWER(iscored_username) = LOWER(?)
-               AND (game_id = ? OR (game_id IS NULL AND LOWER(game_name) = LOWER(?)))
+             WHERE ${onThisCard}
                AND source IN ('vpx', 'atgames')`,
-            roomId, submission.iscored_username, gameId, game.name
+            ...onThisCardParams
         );
         if (autoRows.length > 0) {
             const { ScoreHistoryService } = await import('../../services/ScoreHistoryService.js');
@@ -8737,19 +8740,18 @@ router.delete('/:roomId/admin/games/:gameId/submissions/:submissionId', requireA
         // score_history) puts the score right back on next render.
         await db.run('DELETE FROM submissions WHERE id = ?', submissionId);
         const historyDelete = await db.run(
-            `DELETE FROM score_history
-             WHERE game_room_id = ?
-               AND LOWER(iscored_username) = LOWER(?)
-               AND (game_id = ? OR (game_id IS NULL AND LOWER(game_name) = LOWER(?)))`,
-            roomId, submission.iscored_username, gameId, game.name
+            `DELETE FROM score_history WHERE ${onThisCard}`,
+            ...onThisCardParams
         );
 
         // S12: unlink the collected photo files now that their score rows are
         // gone (best-effort, never throws). A surviving community_scores row
         // could still reference the same file, but wiping the player's scores
         // is meant to drop their evidence too and a missing image degrades
-        // gracefully.
-        const photosDeleted = deleteScorePhotoFiles(photoUrls);
+        // gracefully. A photo another board's score still shows stays.
+        const stillShown = new Set((await db.all<Array<{ photo_url: string }>>(
+            'SELECT DISTINCT photo_url FROM score_history WHERE game_room_id = ? AND photo_url IS NOT NULL', roomId)).map(r => r.photo_url));
+        const photosDeleted = deleteScorePhotoFiles(photoUrls.filter(url => !url || !stillShown.has(url)));
 
         // Tombstone for the sync poller. Without this, the next iScored poll
         // (~30s) re-creates the score because iScored still holds the player's
@@ -9854,15 +9856,7 @@ router.delete('/:roomId/admin/games/:gameId', requireAuth, requireRoomAccess('ro
         const { LeaderboardService } = await import('../../services/LeaderboardService.js');
         await LeaderboardService.invalidate(gameId);
 
-        // With its scores gone too, the rotation row below is the one activity row.
-        const { RoomEventService } = await import('../../services/RoomEventService.js');
-        if (!removed) await RoomEventService.log(roomId, 'game_removed', {
-            gameName: game.name,
-            status: game.status,
-            hadIScored: !!game.iscored_id,
-            iscoredStatus,
-            scoresRetained: true,
-        });
+        // The one activity row for this (it mirrors into the activity log).
         await RotationAuditService.log({
             gameRoomId: roomId,
             tournamentId: game.tournament_id ?? null,
