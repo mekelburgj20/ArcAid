@@ -63,7 +63,7 @@ export interface PlatformRules {
 }
 
 export interface CleanupRule {
-  mode: 'immediate' | 'retain' | 'scheduled';
+  mode: 'immediate' | 'retain' | 'scheduled' | 'never';
   count?: number;
   cron?: string;
   timezone?: string;
@@ -602,16 +602,23 @@ function CleanupRuleEditor({ value, onChange, roomTimezone = DEFAULT_TIMEZONE }:
         value={value.mode}
         onChange={e => {
           const mode = e.target.value as CleanupRule['mode'];
-          if (mode === 'immediate') onChange({ mode: 'immediate' });
+          if (mode === 'immediate' || mode === 'never') onChange({ mode });
           else if (mode === 'retain') onChange({ mode: 'retain', count: value.count ?? 0 });
           else onChange({ mode: 'scheduled', cron: value.cron ?? '0 22 * * 3', timezone: value.timezone });
         }}
+        aria-label="Completed Game Cleanup"
         className={selectClass}
       >
         <option value="immediate">Hide immediately on rotation</option>
         <option value="retain">Keep last N visible</option>
         <option value="scheduled">Hide on a schedule</option>
+        <option value="never">Never delete from iScored</option>
       </select>
+      {value.mode === 'never' && (
+        <p className="text-sm text-muted">
+          Finished games leave the Arcaid board when the round ends and stay on iScored for good. Use this when the iScored board is shared.
+        </p>
+      )}
       {value.mode === 'retain' && (
         <div className="flex items-center gap-3">
           <span className="text-sm text-muted whitespace-nowrap">Keep visible:</span>
@@ -1357,7 +1364,7 @@ export default function TournamentFormFields({ state, set, platforms, roomId, lo
           </div>
           <div className="mb-4">
             <label className="block text-xs font-display uppercase tracking-wider text-muted mb-2">
-              Completed Game Cleanup <InfoTip text="Controls when finished games are hidden on iScored. 'Immediate' hides on rotation. 'Keep last N' retains recent games. 'Scheduled' hides all completed games on a cron schedule (e.g. weekly)." />
+              Completed Game Cleanup <InfoTip text="When finished games leave the Arcaid board: as soon as the round ends, after a number of newer ones, or at set times (e.g. weekly). They are deleted from iScored at the same moment, unless you choose 'Never delete from iScored'." />
             </label>
             <CleanupRuleEditor value={state.cleanupRule} onChange={r => set('cleanupRule', r)} roomTimezone={roomTimezone} />
           </div>

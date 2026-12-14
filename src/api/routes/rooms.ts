@@ -9,7 +9,7 @@ import type { TokenPayload } from '../auth.js';
 import { validate } from '../validate.js';
 import { DELETED_USER_SENTINEL, isProviderUserId, isDiscordUserId } from '../../utils/identityProvider.js';
 import { DELETED_PLAYER_LABEL } from '../../services/PlayerProfileResolver.js';
-import { iscoredDeletesAllowed, ISCORED_DELETES_DISABLED_MESSAGE, type IScoredCreds } from '../../utils/iscoredCreds.js';
+import { iscoredDeletesAllowed, iscoredLocksOnComplete, ISCORED_DELETES_DISABLED_MESSAGE, type IScoredCreds } from '../../utils/iscoredCreds.js';
 import { nextRotationIso } from '../../utils/cronUtils.js';
 import { roomTimezone, resolveTimezone, isValidTimeZone, ROOM_TIMEZONE_KEY } from '../../utils/roomTimezone.js';
 import { UI_FLOOR_KEY, isFloorChoice, roomFloorSetting } from '../../utils/floorSetting.js';
@@ -6650,7 +6650,7 @@ router.get('/:roomId/games/retained-completed', requireAuth, requireRoomAccess('
             let rule: { mode?: string; count?: number } = { mode: 'retain', count: 0 };
             try { rule = JSON.parse(t.cleanup_rule || '{}'); } catch {}
 
-            if (rule.mode === 'immediate' || (rule.mode === 'retain' && (rule.count || 0) === 0)) continue;
+            if (rule.mode === 'immediate' || rule.mode === 'never' || (rule.mode === 'retain' && (rule.count || 0) === 0)) continue;
 
             // Hard cap on scheduled mode so a long-running tournament with
             // years of history doesn't dump everything into the admin table.
@@ -9392,7 +9392,8 @@ router.patch('/:roomId/admin/game-states/:gameId/status', requireAuth, requireRo
         if (parsed.syncIScored && game.iscored_id) {
             const { getIScoredCredsForRoom } = await import('../../utils/iscoredCreds.js');
             const creds = await getIScoredCredsForRoom(roomId);
-            if (creds) {
+            const leaveOpen = parsed.status === 'COMPLETED' && !(await iscoredLocksOnComplete(roomId));
+            if (creds && !leaveOpen) {
                 try {
                     const { IScoredSessionRegistry } = await import('../../engine/IScoredSessionRegistry.js');
                     await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
@@ -9949,6 +9950,7 @@ router.post('/:roomId/admin/game-states/:gameId/sync-iscored', requireAuth, requ
         // ONE session so a cron fire can't interleave a dropdown-state flip.
         if (parsed.action === 'recreate') {
             const { IScoredSessionRegistry } = await import('../../engine/IScoredSessionRegistry.js');
+            const { createIScoredGame } = await import('../../engine/iscoredGameCreate.js');
             const oldId: string | null = game.iscored_id ?? null;
 
             type RecreateOutcome =
@@ -9974,9 +9976,13 @@ router.post('/:roomId/admin/game-states/:gameId/sync-iscored', requireAuth, requ
                 }
 
                 // Canonical 3-call create shape (same as activation and pin).
-                const newId = await client.createGame(game.name, game.style_id || undefined);
                 // Pinned rows carry no tournament type — they take the pin default tag.
                 const tag: string | null = game.tournament_id ? (game.tournament_type || null) : PIN_DEFAULT_ISCORED_TAG;
+                // A repair always gets a fresh entry; a first create (no id yet)
+                // may pick up the one a failed create left behind.
+                const newId = await createIScoredGame(client, {
+                    roomId, name: game.name, styleId: game.style_id || undefined, tag, gameId, alwaysNew: !!oldId,
+                });
                 if (tag) {
                     try {
                         await client.setGameTags(newId, tag);
@@ -10040,6 +10046,7 @@ router.post('/:roomId/admin/game-states/:gameId/sync-iscored', requireAuth, requ
         }
 
         const { IScoredSessionRegistry } = await import('../../engine/IScoredSessionRegistry.js');
+        const { createIScoredGame } = await import('../../engine/iscoredGameCreate.js');
         await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
             switch (parsed.action) {
                 case 'lock':
@@ -10064,7 +10071,9 @@ router.post('/:roomId/admin/game-states/:gameId/sync-iscored', requireAuth, requ
                 }
                 case 'create': {
                     const styleId = game.style_id || undefined;
-                    const newId = await client.createGame(game.name, styleId);
+                    const newId = await createIScoredGame(client, {
+                        roomId, name: game.name, styleId, tag: game.tournament_type, gameId,
+                    });
                     await db.run('UPDATE games SET iscored_id = ? WHERE id = ?', newId, gameId);
                     break;
                 }

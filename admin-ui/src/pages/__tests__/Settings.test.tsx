@@ -509,6 +509,29 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       expect(button.className).not.toMatch(/bg-neon-cyan/);
     });
 
+    // F1 — on unless the room stored 'false' (`iscoredLocksOnComplete`).
+    it('finished games lock on iScored by default, and turning it off saves false', async () => {
+      const fetchMock = stubFetch({ ISCORED_ENABLED: 'true' });
+      renderSettings();
+      await waitForLoaded();
+
+      const iscoredCard = screen.getByRole('heading', { name: 'iScored' }).parentElement as HTMLElement;
+      const label = 'Lock finished games on iScored';
+      expect(within(iscoredCard).getByText(label)).toBeInTheDocument();
+      const button = within(controlFor(label)).getByRole('button');
+      expect(button.className).toMatch(/bg-neon-cyan/);
+      fireEvent.click(button);
+      fireEvent.click(screen.getByRole('button', { name: /Save All Changes/ }));
+      await waitFor(() => expect(lastSavePayload(fetchMock)?.ISCORED_LOCK_ON_COMPLETE).toBe('false'));
+    });
+
+    it('a room with iScored off does not show it', async () => {
+      stubFetch({ ISCORED_ENABLED: 'false' });
+      renderSettings();
+      await waitForLoaded();
+      expect(screen.queryByText('Lock finished games on iScored')).not.toBeInTheDocument();
+    });
+
     it('clicking Remove clears the masked field to empty string (server deletes the row on save)', async () => {
       const fetchMock = stubFetch({
         ISCORED_ENABLED: 'true',

@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { logError, logInfo, logWarn } from '../utils/logger.js';
 import { catalogueLinkFor } from '../services/CatalogueEntryResolver.js';
 import { IScoredSessionRegistry } from './IScoredSessionRegistry.js';
+import { createIScoredGame } from './iscoredGameCreate.js';
 import { getIScoredCredsForRoom } from '../utils/iscoredCreds.js';
 import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 import { isCatalogueType } from '../utils/catalogueType.js';
@@ -163,7 +164,10 @@ export async function pinGameToScoreboard(opts: PinGameOptions): Promise<PinGame
 
     try {
         const iscoredId = await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
-            const id = await client.createGame(opts.gameName, styleId ?? undefined);
+            const id = await createIScoredGame(client, {
+                roomId: opts.roomId, name: opts.gameName, styleId: styleId ?? undefined,
+                tag: opts.iScoredTags?.join(','), gameId,
+            });
             if (opts.iScoredTags && opts.iScoredTags.length > 0) {
                 try { await client.setGameTags(id, opts.iScoredTags.join(',')); } catch (tagErr) {
                     logWarn(`Pin: tag set failed for ${id} — pin kept, tags skipped`, tagErr);

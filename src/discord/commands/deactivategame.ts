@@ -109,10 +109,12 @@ export const deactivategame: Command = {
 
             logInfo(`Admin ${interaction.user.tag} deactivated ${result.gameName} from ${result.tournamentName}`);
             const captured = result.finalSyncedScores ?? 0;
-            const capturedSuffix = captured > 0 ? ` Captured ${captured} late score${captured === 1 ? '' : 's'} from iScored before lock.` : '';
+            const capturedSuffix = captured > 0 ? ` Captured ${captured} late score${captured === 1 ? '' : 's'} from iScored.` : '';
             let iScoredLine: string;
             if (result.iscoredStatus === 'locked') {
                 iScoredLine = 'Locked on iScored (game stays visible, no new submissions).';
+            } else if (result.iscoredStatus === 'open') {
+                iScoredLine = 'Left open on iScored, as this room is set up to do.';
             } else if (result.iscoredStatus === 'shared') {
                 iScoredLine = 'iScored game left unlocked (still active in another tournament).';
             } else if (result.iscoredStatus === 'failed') {

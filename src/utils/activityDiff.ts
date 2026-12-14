@@ -61,6 +61,7 @@ export const SETTING_LABELS: Record<string, string> = {
     // iScored / AtGames
     ISCORED_ENABLED: 'iScored integration',
     ISCORED_ALLOW_DELETE: 'Allow Arcaid to delete games on iScored',
+    ISCORED_LOCK_ON_COMPLETE: 'Lock finished games on iScored',
     ISCORED_USERNAME: 'iScored username',
     ISCORED_PASSWORD: 'iScored password',
     ISCORED_PUBLIC_URL: 'iScored public URL',
@@ -144,7 +145,7 @@ function clip(v: string): string {
  * when unset. Locked to the page by `activity-toggle-defaults-parity.test.ts`.
  */
 export const ROOM_TOGGLES_DEFAULT_ON: ReadonlySet<string> = new Set([
-    'KIOSK_ENABLED', 'KIOSK_AUTO_SCROLL', 'ISCORED_ALLOW_DELETE',
+    'KIOSK_ENABLED', 'KIOSK_AUTO_SCROLL', 'ISCORED_ALLOW_DELETE', 'ISCORED_LOCK_ON_COMPLETE',
     'ATGAMES_ENABLED', 'ISCORED_ENABLED', 'DISCORD_ENABLED', 'DISCORD_MENTIONS_ENABLED',
     'GLOBAL_SCOREBOARD_ENABLED', 'ROOM_LISTED',
     'SCOREBOARD_CARD_BG_FILL', 'SCOREBOARD_GAME_HEADER_ENABLED',

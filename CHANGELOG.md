@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.325.0] - 2026-12-14 - Rooms that share an iScored board
+
+### Added
+- **A cleanup choice that never deletes from iScored** (F1), in a tournament's settings: "Never delete from iScored". Finished games leave the Arcaid board and stay on iScored.
+- **"Lock finished games on iScored" in Room Settings** (F1), on by default. Turned off, a finished game stays open there, and what is played afterwards does not change the finished round.
+
+### Fixed
+- **Creating a game no longer leaves two entries on iScored** (F1) when an earlier try worked but was reported as failed. Arcaid uses the open, empty entry it made itself, and never one made by hand or by another group.
+- **`/activate-game` on a table that is already live** says so before it creates anything on iScored (F1).
+
+### Internal
+- Every iScored create goes through `createIScoredGame`. Migration 266 records the entries Arcaid made; older ones count as not ours.
+
 ## [2.324.6] - 2026-12-14 - When a ban runs out
 
 ### Fixed

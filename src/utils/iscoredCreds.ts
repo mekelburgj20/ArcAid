@@ -184,6 +184,20 @@ export async function iscoredDeletesAllowed(
 }
 
 /**
+ * Whether a finished game is locked on iScored (`ISCORED_LOCK_ON_COMPLETE`,
+ * F1). On unless the room stored the literal `'false'`. Off is for a board
+ * shared with a group that keeps playing finished tables; what is played there
+ * after the finish is never synced back (`ScoreSyncPoller`).
+ */
+export async function iscoredLocksOnComplete(
+    gameRoomId: string | null | undefined,
+): Promise<boolean> {
+    if (!gameRoomId) return true;
+    const { GameRoomSettingsService } = await import('../services/GameRoomSettingsService.js');
+    return (await GameRoomSettingsService.get(gameRoomId, 'ISCORED_LOCK_ON_COMPLETE')) !== 'false';
+}
+
+/**
  * The 409 body every admin route returns when a delete is refused by the
  * kill-switch. One constant so the message an admin sees is identical
  * wherever the refusal happens.
