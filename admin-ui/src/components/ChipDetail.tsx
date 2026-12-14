@@ -18,10 +18,12 @@ import Button from './parts/Button';
  * dialog mounts only while open: a board has many chips and each part would
  * otherwise carry its own dialog.
  */
-export default function ChipDetail({ className, testId, heading, detail, label = 'Details', children }: {
+export default function ChipDetail({ className, testId, ariaLabel, heading, detail, label = 'Details', children }: {
     /** The chip's own classes (colour, size, padding): the look stays the caller's. */
     className: string;
     testId?: string;
+    /** For a chip that is only an icon: what it says to a screen reader. */
+    ariaLabel?: string;
     /** The pop-up's title: the chip's own words. */
     heading: string;
     /** The text to show; an array draws a list (the reasons for a flag). */
@@ -39,6 +41,7 @@ export default function ChipDetail({ className, testId, heading, detail, label =
                 type="button"
                 className={`${className} cursor-pointer text-left hover:brightness-125`}
                 data-testid={testId}
+                aria-label={ariaLabel}
                 title={hover}
                 aria-haspopup="dialog"
                 onClick={() => setOpen(true)}

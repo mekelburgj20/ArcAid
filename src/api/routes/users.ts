@@ -196,7 +196,7 @@ router.post('/me/identity/claims', requireAuth, requireDiscordUser, requireNotBa
 router.delete('/me/identity/aliases/:name', requireAuth, requireDiscordUser, requireNotBanned, async (req, res) => {
     try {
         const discordId = req.user!.discordId!;
-        const name = decodeURIComponent(req.params.name as string);
+        const name = req.params.name as string;
         const { IdentityClaimService } = await import('../../services/IdentityClaimService.js');
         const removed = await IdentityClaimService.releaseAlias(discordId, name);
         if (!removed) return res.status(404).json({ error: 'You do not hold that iScored name.' });

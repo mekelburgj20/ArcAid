@@ -33,6 +33,14 @@ export interface QuitLabelSpec {
 const QUIT_TITLE =
   'The player quit this game before game over (reported by the Witness: a desktop quit, or a cabinet game abandoned by a hold-Start restart). It still counts and, in Limited attempts, still used its attempt.';
 
+/**
+ * The same chip on "Where your plays went" (B43). Not `QUIT_TITLE`: that list
+ * also holds plays that counted nowhere, for reasons of their own, and practice
+ * plays that used no attempt.
+ */
+export const QUIT_PLAY_TITLE =
+  'This game was quit before game over (reported by the Witness: a desktop quit, or a cabinet game abandoned by a hold-Start restart). Quitting on its own never stops a score from counting.';
+
 /** `null` when the row has no quit entry — an absence of badge, never a badge of absence. */
 export function quitLabelFor(
   quits: QuitMap | null | undefined,

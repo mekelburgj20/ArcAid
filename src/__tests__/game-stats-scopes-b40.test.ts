@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { setupTestDb, createTestRoom } from './helpers.js';
 import { getDatabase } from '../database/database.js';
 import { signToken } from '../api/auth.js';
@@ -377,5 +379,61 @@ describe('scope/my-rooms', () => {
             const { body } = await read(one, 'my-rooms', BOB);
             expect(body).toEqual({ linked: true, globalGameId: link, rooms: [], boards: [] });
         });
+    });
+});
+
+/** B43 — the game page's own links, and names Express has already decoded. */
+describe('the room game page', () => {
+    const PCT = '100% Pinball';
+    const linkOf = (roomId: string, game = GAME) =>
+        request(app).get(`/api/rooms/${roomId}/games/${encodeURIComponent(game)}/catalogue-game`);
+
+    it('names the game it is linked to, the one the Global scope reads', async () => {
+        const room = await createTestRoom('link', 'Link');
+        await catalogueGame();
+        const link = await catalogueGame();
+        await roomGame(room, link);
+        const { body } = await linkOf(room);
+        expect(body).toEqual({ globalGameId: link });
+        expect((await read(room, 'global')).body.globalGameId).toBe(link);
+    });
+
+    it('names none when there is no link, however well a catalogue name fits', async () => {
+        const room = await createTestRoom('nolink', 'No Link');
+        await catalogueGame();
+        await roomGame(room, null);
+        expect((await linkOf(room)).body).toEqual({ globalGameId: null });
+        expect((await read(room, 'global')).body.linked).toBe(false);
+    });
+
+    it('opens a game whose name holds a percent sign on every public read', async () => {
+        const room = await createTestRoom('pct', 'Percent');
+        const link = await catalogueGame(PCT);
+        await roomGame(room, link, PCT);
+        await score({ roomId: room, link, name: 'ana', score: 900, userId: ANA, game: PCT });
+        const base = `/api/rooms/${room}`;
+        const name = encodeURIComponent(PCT);
+        const get = (url: string) => request(app).get(base + url).set('Authorization', `Bearer ${token(ANA)}`);
+
+        for (const url of [
+            `/stats/game/${name}/players`, `/stats/game/${name}/ladder`, `/stats/game/${name}/me`,
+            `/stats/game/${name}/scope/global`,
+            `/score-history/${name}`, `/score-history/${name}/player/${encodeURIComponent('50% off')}`,
+            `/community-scores/${name}`, `/community-scores/${name}/leaders`,
+            `/games/${name}/comments`, `/ratings/${name}`, `/games/${name}/catalogue-game`,
+        ]) expect([url, (await get(url)).status]).toEqual([url, 200]);
+        // 404 = no tournament stats, and no such player: the routes' own answers. Both were a 500.
+        expect((await get(`/stats/game/${name}`)).status).toBe(404);
+        expect((await get(`/stats/game/${name}/player/${encodeURIComponent('50% off')}`)).status).toBe(404);
+
+        expect((await get(`/stats/game/${name}/players`)).body).toHaveLength(1);
+        expect((await linkOf(room, PCT)).body).toEqual({ globalGameId: link });
+    });
+
+    it('no route decodes a param a second time', () => {
+        const dir = path.join(process.cwd(), 'src/api/routes');
+        const twice = fs.readdirSync(dir).filter(f => f.endsWith('.ts'))
+            .filter(f => /decodeURIComponent\(\s*\(?\s*req\.params/.test(fs.readFileSync(path.join(dir, f), 'utf8')));
+        expect(twice).toEqual([]);
     });
 });
