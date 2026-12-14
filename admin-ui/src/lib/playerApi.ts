@@ -1,4 +1,5 @@
 import { ApiError } from './api';
+import { noteRefusal } from './playerRefused';
 
 /**
  * HTTP client for PLAYER-authenticated calls (v2.137.1).
@@ -53,7 +54,7 @@ async function playerRequest<T>(
     if (token) headers['Authorization'] = `Bearer ${token}`;
     if (init?.body && typeof init.body === 'string') headers['Content-Type'] = 'application/json';
 
-    const res = await fetch(`/api${path}`, { ...init, headers, signal });
+    const res = noteRefusal(await fetch(`/api${path}`, { ...init, headers, signal }), token);
 
     if (!res.ok) {
         const body = await res.json().catch(() => ({ error: 'Request failed' }));

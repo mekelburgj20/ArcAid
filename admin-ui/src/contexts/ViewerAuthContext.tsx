@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
+import { PLAYER_REFUSED_EVENT } from '../lib/playerRefused';
 
 interface DiscordUser {
   discordId: string;
@@ -144,12 +145,22 @@ export function ViewerAuthProvider({ children }: { children: ReactNode }) {
       setPlayerToken(session.playerToken);
       setDiscordUser(session.discordUser);
     };
+    // The server refused this page's token. When another tab signed in or out
+    // since, this one follows; the refresh below handles the token we still hold.
+    const onRefused = (e: Event) => {
+      if (localStorage.getItem(PLAYER_TOKEN_KEY) !== (e as CustomEvent<string>).detail) handler();
+    };
     window.addEventListener('arcaid_player_login', handler);
-    return () => window.removeEventListener('arcaid_player_login', handler);
+    window.addEventListener(PLAYER_REFUSED_EVENT, onRefused);
+    return () => {
+      window.removeEventListener('arcaid_player_login', handler);
+      window.removeEventListener(PLAYER_REFUSED_EVENT, onRefused);
+    };
   }, []);
 
   // Auto-refresh: on mount if expired, then every 60s before expiry
   useEffect(() => {
+    let refusedAt = 0;
     const refresh = async () => {
       const result = await tryRefreshPlayerToken();
       if (result) {
@@ -174,9 +185,22 @@ export function ViewerAuthProvider({ children }: { children: ReactNode }) {
       const expiresIn = (payload.exp as number) * 1000 - Date.now();
       if (expiresIn < 5 * 60 * 1000) refresh();
     };
+    // A token refused before its time (D24: its account was deleted) ends like an
+    // expired one. Once a minute at most: several reads are refused together, and a
+    // refresh token works only once.
+    const onRefused = (e: Event) => {
+      if (localStorage.getItem(PLAYER_TOKEN_KEY) !== (e as CustomEvent<string>).detail) return;
+      if (Date.now() - refusedAt < 60_000) return;
+      refusedAt = Date.now();
+      refresh();
+    };
     checkAndRefresh();
     const interval = setInterval(checkAndRefresh, 60_000);
-    return () => clearInterval(interval);
+    window.addEventListener(PLAYER_REFUSED_EVENT, onRefused);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener(PLAYER_REFUSED_EVENT, onRefused);
+    };
   }, []);
 
   const loginWithDiscord = useCallback(async (returnSlug: string, returnPath?: string) => {

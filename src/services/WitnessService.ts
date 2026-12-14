@@ -5,6 +5,7 @@ import { tournamentFinishedSql } from '../utils/openCard.js';
 import { cabinetText } from '../utils/witnessCabinetText.js';
 import { ActivityLogService } from './ActivityLogService.js';
 import { HEARTBEAT_STALE_SEC } from './EventLobbyService.js';
+import { PLAYER_GONE_TEXT } from './WitnessPlaySessionService.js';
 
 /** W29 — a device target in words, for the audit row (ids, not names: the log outlives renames). */
 function targetLabel(t: { roomId: string | null; tournamentId: string | null; globalOnly: boolean; nowhere: boolean }): string {
@@ -778,18 +779,17 @@ export class WitnessService {
         // W131.2 (ADR 0045) - the observation is filed under the PLAY's player.
         // The verify join matches by device as well (a session is a fact about
         // the cabinet), so this only decides whose history it reads as.
-        const device = {
-            ...auth,
-            canonical_user_id: (await WitnessService.attribute(deviceId, auth, {
-                slot: input.player, startedTs: input.launchTs, clockOffset: input.clockOffset,
-            })).userId,
-        };
+        const attribution = await WitnessService.attribute(deviceId, auth, {
+            slot: input.player, startedTs: input.launchTs, clockOffset: input.clockOffset,
+        });
+        const device = { ...auth, canonical_user_id: attribution.userId };
 
         // W136 (ADR 0048) - a table opened while its player sends scores nowhere
         // leaves no session and no activity rows. Judged on the LAUNCH, so the
         // exit report of the same session always gets the same answer.
         const { WitnessNowhereService, playStartOnServer } = await import('./WitnessNowhereService.js');
-        if (await WitnessNowhereService.isOn(
+        // D24 - nor does one opened by somebody whose account is deleted since.
+        if (attribution.kind === 'gone' || await WitnessNowhereService.isOn(
             deviceId, device.canonical_user_id, playStartOnServer(input.launchTs, input.clockOffset),
         )) {
             await WitnessService.touchDevice(deviceId);
@@ -1005,6 +1005,12 @@ export class WitnessService {
             startedTs: input.startedTs, clockOffset: input.clockOffset,
         });
         const device = { ...auth, canonical_user_id: attribution.userId };
+        // D24 - somebody who deleted their account since: nobody's score now, and
+        // never the score of whoever else is on the device. Not filed anywhere.
+        if (attribution.kind === 'gone') {
+            await WitnessService.touchDevice(deviceId);
+            return { status: 'no_match', reason: PLAYER_GONE_TEXT, deviceType: device.device_type };
+        }
 
         // What the ingest takes, minus where the device sends. W140 keeps it
         // whole for a private play, so a later post has everything.
@@ -1148,12 +1154,14 @@ export class WitnessService {
         }
         // W131.2 (ADR 0045) - the START is the play's player's; a resend of the
         // same key keeps the player it was first credited to.
-        const device = {
-            ...auth,
-            canonical_user_id: (await WitnessService.attribute(deviceId, auth, {
-                slot: input.player, attemptKey: key, startedTs, clockOffset: input.clockOffset,
-            })).userId,
-        };
+        const attribution = await WitnessService.attribute(deviceId, auth, {
+            slot: input.player, attemptKey: key, startedTs, clockOffset: input.clockOffset,
+        });
+        const device = { ...auth, canonical_user_id: attribution.userId };
+        if (attribution.kind === 'gone') { // D24, as for the score
+            await WitnessService.touchDevice(deviceId);
+            return { status: 'no_match', ...empty, reason: PLAYER_GONE_TEXT };
+        }
 
         // W136 (ADR 0048) - the same test as the score call, so a game start and
         // its score cannot disagree. Not a new wire status.

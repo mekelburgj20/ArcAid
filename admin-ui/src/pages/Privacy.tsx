@@ -160,6 +160,9 @@ export default function Privacy() {
             A few records are kept even after deletion for legitimate reasons, and we disclose them here
             so you know they exist: security audit logs (which may include a Discord ID and IP address
             from past administrative actions) and any moderation or ban records needed to prevent abuse.
+            Two more are kept for a short time and do not name you: for up to two days, a scrambled code
+            that stops logins from before the deletion, and for up to nine days, the times a player who is
+            gone was playing on a shared cabinet, so their late scores are not given to someone else.
           </p>
         </section>
 

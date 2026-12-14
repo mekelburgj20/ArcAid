@@ -3,6 +3,7 @@ import NeonButton from './NeonButton';
 import { LOBBY_STATUS_META, lobbyCopyFor, lobbyDeviceWord, type LobbyDeviceType, type LobbyStatus } from '../lib/lobbyStatus';
 import { api } from '../lib/api';
 import { roundStatusLabel, formatRelative } from '../lib/eventDisplay';
+import { nameOrPlayer } from '../lib/nameOrId';
 import { eventPagePath } from '../lib/tournamentLinks';
 import type { EventRoundRow, Tournament } from '../lib/tournamentFormPayload';
 
@@ -300,7 +301,7 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
         for (const m of members) byId.set(m.userId, m);
         for (const p of participants) {
             if (!byId.has(p.user_id)) {
-                byId.set(p.user_id, { userId: p.user_id, displayName: p.display_name || p.user_id });
+                byId.set(p.user_id, { userId: p.user_id, displayName: nameOrPlayer(p.display_name, p.user_id) });
             }
         }
         return [...byId.values()];
@@ -412,14 +413,7 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                     {!loading && participants.length === 0 && <p className="text-sm text-faint">Nobody has checked in yet.</p>}
                     {participants.map(p => (
                         <div key={p.user_id} className="flex items-center gap-2 text-sm py-1">
-                            {/* Name when we have one, id when we do not — an
-                                unresolved id is still the only handle the admin
-                                can act on, so it is never hidden entirely. */}
-                            <span className="flex-1 truncate">
-                                {p.display_name
-                                    ? <span className="text-primary">{p.display_name}</span>
-                                    : <span className="font-mono text-xs text-muted">{p.user_id}</span>}
-                            </span>
+                            <span className="flex-1 truncate text-primary">{nameOrPlayer(p.display_name, p.user_id)}</span>
                             {p.witness && (
                                 <span
                                     className={`inline-flex items-center gap-1.5 text-xs ${LOBBY_STATUS_META[p.witness.status].text}`}
