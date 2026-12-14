@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.325.1] - 2026-12-14 - Keep an iScored entry that another game still uses
+
+### Fixed
+- **Deleting a finished game could take a live game's scores off iScored** (F15), when two Arcaid games shared one iScored entry. Cleanup, Unpin, both admin removals and the Game States delete now leave the entry there while another live, queued or scheduled game uses it.
+
 ## [2.325.0] - 2026-12-14 - Rooms that share an iScored board
 
 ### Added

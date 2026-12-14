@@ -47,6 +47,7 @@ Loads when you touch the iScored clients, sync poller, tournament engine/cleanup
 - **`ISCORED_ALLOW_DELETE='false'` in `game_room_settings` means NO code path may `deleteGame` on iScored for that room.** `iscoredDeletesAllowed(roomId)` in `src/utils/iscoredCreds.ts` is checked BEFORE any session is acquired, at all seven `deleteGame` call sites: cleanup archives locally only; deleteGameCompletely/unpin/admin removes report `iscoredStatus:'skipped'`; sync-iscored `delete` + Reconcile POST return 409. (v2.120.0)
 - **Lock/hide/create/submit/reorder are unaffected.**
 - **Cleanup rule `never`** is the same per tournament: `runCleanup` archives locally and deletes nothing, whatever rule its caller passes, and Reconcile keeps those games.
+- **An entry another ACTIVE, QUEUED or SCHEDULED game uses is never deleted (F15):** every `deleteGame` caller checks `iscoredEntryInUse(iscoredId, gameId)` too. Cleanup archives locally, the removals report `iscoredStatus:'shared'`, the Game States `delete` action returns 409.
 - **Any new `deleteGame` caller must check it** (and add the snapshot hook). It exists because rooms can bridge to an iScored board they don't own (rtx_pinball -> the RTX group's `RTX_Pinball` room, 2026-08-20); their historical boards must survive Arcaid's cleanup rules.
 
 ## Deactivate vs. Delete
