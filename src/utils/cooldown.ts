@@ -26,6 +26,17 @@ export function checkCooldown(userId: string, command: string, cooldownSeconds: 
     return 0;
 }
 
+/**
+ * Cuts short the wait `checkCooldown` just registered: the next use is allowed
+ * `keepSeconds` after that one instead of `cooldownSeconds`. For a command that
+ * ended up doing nothing (E28).
+ */
+export function shortenCooldown(userId: string, command: string, cooldownSeconds: number, keepSeconds: number): void {
+    const key = `${userId}:${command}`;
+    const lastUsed = cooldowns.get(key);
+    if (lastUsed) cooldowns.set(key, lastUsed - (cooldownSeconds - keepSeconds) * 1000);
+}
+
 // Periodically clean up expired entries to prevent memory leaks
 setInterval(() => {
     const now = Date.now();

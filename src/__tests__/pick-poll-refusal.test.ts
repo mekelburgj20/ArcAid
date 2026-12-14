@@ -4,6 +4,7 @@ import request from 'supertest';
 import { setupTestDb, createTestRoom, createTestTournament } from './helpers.js';
 import { getDatabase } from '../database/database.js';
 import { signToken } from '../api/auth.js';
+import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { pollPickedRefusal } from '../services/PickQueueService.js';
 import { pickgame } from '../discord/commands/pickgame.js';
 
@@ -63,7 +64,8 @@ describe('/pick-game on a poll-picked tournament', () => {
     beforeEach(async () => { await setupTestDb(); });
 
     it('replies with the refusal and writes nothing', async () => {
-        const { tid } = await pollTournament('poll-discord', 1);
+        const { roomId, tid } = await pollTournament('poll-discord', 1);
+        await GameRoomSettingsService.set(roomId, 'DISCORD_GUILD_ID', 'g1');
         const replies: unknown[] = [];
         const interaction = {
             user: { id: '222222222222222222' },

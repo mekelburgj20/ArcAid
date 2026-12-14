@@ -61,8 +61,55 @@ describe('catalogue link ownership', () => {
             table_download_urls: [{ format: 'wizard', url: 'https://x/w' }],
         });
         expect(await read()).toMatchObject({
-            table_download_urls: '[{"format":"wizard","url":"https://x/w"}]',
+            table_download_urls: '[{"format":"wizard","url":"https://x/w"},{"format":"vpx","url":"https://x/1"}]',
             tutorial_urls: links.tutorial_urls, rules_urls: links.rules_urls,
+        });
+    });
+
+    describe('a row the Wizard imported (C22)', () => {
+        const game = { name: 'Future World', manufacturer: 'Zaccaria', year: 1978, vps_id: 'v1' };
+        const wizard = (urls: string[]) => GlobalGameService.upsert({
+            ...game, imported_from: 'wizard', maker_year_fill_only: true, platforms: ['vpx'], image_url: 'https://x/wizard.png',
+            table_download_urls: urls.map(url => ({ format: 'wizard', url })),
+        });
+        const vps = () => GlobalGameService.upsert({
+            ...game, imported_from: 'vps', platforms: ['vpx', 'fp'], image_url: 'https://x/vps.png',
+            table_download_urls: [{ format: 'vpx', url: 'https://x/1' }, { format: 'fp', url: 'https://x/2' }], tutorial_urls: [], rules_urls: [],
+        });
+        const downloads = async () => JSON.parse((await read()).table_download_urls ?? '[]').map((d: { url: string }) => d.url);
+
+        it('keeps the links VPS added, and a second night changes nothing', async () => {
+            await row({ imported_from: 'wizard', table_download_urls: '[{"format":"wizard","url":"https://x/w"}]' });
+            await vps();
+            await wizard(['https://x/w']);
+            expect(await downloads()).toEqual(['https://x/w', 'https://x/1', 'https://x/2']);
+            const first = await read();
+            await vps();
+            expect(await downloads()).toEqual(['https://x/w', 'https://x/1', 'https://x/2']);
+            await wizard(['https://x/w']);
+            expect(await read()).toEqual(first);
+        });
+
+        it('drops its own link when the Wizard moves or drops it, and only that one', async () => {
+            await row({ imported_from: 'wizard', table_download_urls: '[{"format":"wizard","url":"https://x/w"}]' });
+            await vps();
+            await wizard(['https://x/w-renamed']);
+            expect(await downloads()).toEqual(['https://x/w-renamed', 'https://x/1', 'https://x/2']);
+            await wizard([]);
+            expect(await downloads()).toEqual(['https://x/1', 'https://x/2']);
+        });
+
+        it('leaves what a super admin set on the game alone', async () => {
+            await row({ imported_from: 'wizard', table_download_urls: '[{"format":"wizard","url":"https://x/w"}]' });
+            await GlobalGameService.update('a', { manufacturer: null, year: 1979, platforms: ['fp'], image_url: 'https://x/mine.png' }, { source: 'super_admin' });
+            const before = await read();
+            await vps();
+            await wizard(['https://x/w']);
+            const after = await read();
+            for (const f of ['name', 'manufacturer', 'year', 'type', 'platforms', 'image_url']) expect(after[f], f).toEqual(before[f]);
+            expect(after.platforms).toBe('["fp"]');
+            expect(after.manufacturer).toBeNull();
+            expect(await downloads()).toEqual(['https://x/w', 'https://x/1', 'https://x/2']);
         });
     });
 
