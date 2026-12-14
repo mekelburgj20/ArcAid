@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Globe, AlertTriangle, XCircle, Trash2, RefreshCw, ArrowRightLeft, EyeOff } from 'lucide-react';
 import { formatScore, scoreTitle } from '../lib/format';
-import { SIGNED_OTHER_GAME_TEXT, signedTitleFor } from '../lib/integrityBadge';
+import { QUIT_PLAY_TITLE, SIGNED_OTHER_GAME_TEXT, signedTitleFor } from '../lib/integrityBadge';
 import { midnightLabel } from '../lib/midnight';
+import ChipDetail from './ChipDetail';
 import { MidnightChip } from './IntegrityChip';
 import WitnessPrivatePlay from './WitnessPrivatePlay';
 import StandingsAppealStatus from './StandingsAppealStatus';
@@ -168,15 +169,22 @@ export default function WitnessRecentPlays({ playerToken }: { playerToken: strin
                 <ul className="divide-y divide-border border border-border rounded">
                     {shown.map(play => {
                         const why = reasonLines(play);
+                        const quitText = play.quitBall != null ? `Quit on ball ${play.quitBall}` : 'Quit';
                         return (
                             <li key={play.key} className="px-3 py-2">
                                 <div className="flex flex-wrap items-baseline gap-x-2">
                                     <span className="text-sm font-medium">{play.tableName}</span>
                                     <span className="text-sm tabular-nums" title={scoreTitle(play.score)}>{formatScore(play.score)}</span>
                                     {play.quit === true && (
-                                        <span className="text-xs px-1.5 py-0.5 rounded bg-raised text-muted" data-testid="play-quit">
-                                            {play.quitBall != null ? `Quit on ball ${play.quitBall}` : 'Quit'}
-                                        </span>
+                                        <ChipDetail
+                                            className="relative text-xs px-1.5 py-0.5 rounded bg-raised text-muted before:absolute before:-inset-1 before:content-['']"
+                                            testId="play-quit"
+                                            heading={quitText}
+                                            detail={QUIT_PLAY_TITLE}
+                                            label="How it ended"
+                                        >
+                                            {quitText}
+                                        </ChipDetail>
                                     )}
                                     <MidnightChip midnight={midnightLabel(play.midnight)} testId="play-midnight" />
                                     {play.signedBy && (

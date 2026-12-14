@@ -2402,7 +2402,7 @@ router.get('/:roomId/stats/players', async (req, res) => {
 router.get('/:roomId/stats/player/:identifier', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
-        const identifier = decodeURIComponent(req.params.identifier as string);
+        const identifier = req.params.identifier as string;
         const roomId = req.params.roomId as string;
         const isProviderId = isProviderUserId(identifier);
         const stats = isProviderId
@@ -2462,7 +2462,7 @@ router.get('/:roomId/stats/games-activity', async (req, res) => {
 router.get('/:roomId/stats/enhanced/player/:identifier', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
-        const identifier = decodeURIComponent(req.params.identifier as string);
+        const identifier = req.params.identifier as string;
         const roomId = req.params.roomId as string;
         const isProviderId = isProviderUserId(identifier);
         const stats = isProviderId
@@ -2504,7 +2504,7 @@ router.get('/:roomId/stats/game/:name/players', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
         const { EventResultService } = await import('../../services/EventResultService.js');
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         const roomId = req.params.roomId as string;
         // v2.192.0 (W52): same rule as the stats route below - a score an event
         // under 'prevent' does not count never heads the Top Players list.
@@ -2524,7 +2524,7 @@ router.get('/:roomId/stats/game/:name/ladder', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
         const { EventResultService } = await import('../../services/EventResultService.js');
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         const roomId = req.params.roomId as string;
         const prevented = await EventResultService.preventedHistoryIds(roomId, gameName);
         res.json(await StatsService.getGameScoreLadder(gameName, roomId, prevented));
@@ -2541,7 +2541,7 @@ router.get('/:roomId/stats/game/:name/me', requireDiscordUser, async (req, res) 
     try {
         const { StatsService } = await import('../../services/StatsService.js');
         const { EventResultService } = await import('../../services/EventResultService.js');
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         const roomId = req.params.roomId as string;
         const prevented = await EventResultService.preventedHistoryIds(roomId, gameName);
         const stats = await StatsService.getViewerGameStats(gameName, roomId, req.user!.discordId!, prevented);
@@ -2585,12 +2585,26 @@ router.get('/:roomId/stats/game/:name/scope/my-rooms', requireDiscordUser, async
     }
 });
 
+// B43 — which catalogue game this room's game IS, for the game page's links. The
+// Stats tab's Global scope uses the same rule (links only, never a name search),
+// so the page and the tab cannot open two different games. Null = no link.
+router.get('/:roomId/games/:gameName/catalogue-game', async (req, res) => {
+    try {
+        const { GameStatsScopeService } = await import('../../services/GameStatsScopeService.js');
+        const globalGameId = await GameStatsScopeService.linkedCatalogueGame(req.params.roomId as string, req.params.gameName as string);
+        res.json({ globalGameId });
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/games/:gameName/catalogue-game):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 // Per-game player stats
 router.get('/:roomId/stats/game/:name/player/:identifier', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
-        const gameName = decodeURIComponent(req.params.name as string);
-        const identifier = decodeURIComponent(req.params.identifier as string);
+        const gameName = req.params.name as string;
+        const identifier = req.params.identifier as string;
         const roomId = req.params.roomId as string;
         const stats = await StatsService.getPlayerGameStats(identifier, gameName, roomId);
         if (!stats) return res.status(404).json({ error: 'No stats found for this player and game' });
@@ -2729,8 +2743,8 @@ router.get('/:roomId/score-counts/:gameId', async (req, res) => {
 router.get('/:roomId/score-history/:gameName/player/:identifier', async (req, res) => {
     try {
         const { ScoreHistoryService } = await import('../../services/ScoreHistoryService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
-        const identifier = decodeURIComponent(req.params.identifier as string);
+        const gameName = req.params.gameName as string;
+        const identifier = req.params.identifier as string;
         const roomId = req.params.roomId as string;
         const history = await ScoreHistoryService.getPlayerGameHistory(roomId, gameName, identifier);
         res.json(history);
@@ -2744,7 +2758,7 @@ router.get('/:roomId/score-history/:gameName/player/:identifier', async (req, re
 router.get('/:roomId/score-history/:gameName', async (req, res) => {
     try {
         const { ScoreHistoryService } = await import('../../services/ScoreHistoryService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const history = await ScoreHistoryService.getGameHistory(roomId, gameName);
         res.json(history);
@@ -3173,7 +3187,7 @@ router.get('/:roomId/stats/game/:name', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
         const { EventResultService } = await import('../../services/EventResultService.js');
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         const roomId = req.params.roomId as string;
         // v2.190.0 (W22): a score an event under 'prevent' does not count (the
         // witness saw it start before the round opened) never heads the page.
@@ -3202,7 +3216,7 @@ router.get('/:roomId/community-scores/recent', async (req, res) => {
 router.get('/:roomId/community-scores/:gameName', async (req, res) => {
     try {
         const { CommunityScoreService } = await import('../../services/CommunityScoreService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const leaderboard = await CommunityScoreService.getGameLeaderboard(roomId, gameName);
         res.json(leaderboard);
@@ -3219,7 +3233,7 @@ router.get('/:roomId/community-scores/:gameName/leaders', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
         const { EventResultService } = await import('../../services/EventResultService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const limit = Math.min(parseInt(req.query.limit as string) || 5, 20);
         const prevented = await EventResultService.preventedHistoryIds(roomId, gameName);
@@ -3236,7 +3250,7 @@ router.post('/:roomId/community-scores/:gameName', writeLimiter, requireDiscordU
         const validationResult = validate(CommunityScoreSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
         const { CommunityScoreService } = await import('../../services/CommunityScoreService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const { score, photo_url } = validationResult.data;
 
@@ -3366,7 +3380,7 @@ router.post('/:roomId/submit-score/:gameName', writeLimiter, requireDiscordUser,
         const validationResult = validate(ScoreSubmissionSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
         const roomId = req.params.roomId as string;
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const { score } = validationResult.data;
         // v2.137.0 — an explicit choice wins; the account preference fills in
         // when the request says nothing (older clients, and anything without a
@@ -4095,7 +4109,7 @@ router.put('/:roomId/lobby/config', requireAuth, requireRoomAccess('roomId'), re
 router.get('/:roomId/games/:gameName/comments', optionalDiscordUser, async (req, res) => {
     try {
         const { CommentService } = await import('../../services/CommentService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const type = req.query.type as 'comment' | 'tip' | undefined;
         const comments = await CommentService.getComments(roomId, gameName, type);
@@ -4134,7 +4148,7 @@ router.post('/:roomId/games/:gameName/comments', guestContentLimiter, requireDis
         const validationResult = validate(GameCommentSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
         const { CommentService } = await import('../../services/CommentService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const userId = req.user!.discordId!;
         const { display_name, type, body } = validationResult.data;
@@ -4359,7 +4373,7 @@ router.delete('/:roomId/games/:globalGameId/tags/:tag', requireAuth, requireRoom
     try {
         const roomId = req.params.roomId as string;
         const globalGameId = req.params.globalGameId as string;
-        const tag = decodeURIComponent(req.params.tag as string);
+        const tag = req.params.tag as string;
         await RoomGameTagsService.removeTag(roomId, globalGameId, tag);
         res.json({ success: true, tags: await RoomGameTagsService.getTagsForGame(roomId, globalGameId) });
     } catch (error) {
@@ -5026,7 +5040,7 @@ router.get('/:roomId/ratings/by-user/:userId', async (req, res) => {
 router.get('/:roomId/ratings/:gameName', optionalDiscordUser, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const userId = req.user?.discordId || (req.headers['x-user-id'] as string) || '';
         const info = await RatingService.getGameRating(roomId, gameName, userId || undefined);
         res.json(info);
@@ -5042,7 +5056,7 @@ router.get('/:roomId/ratings/:gameName', optionalDiscordUser, async (req, res) =
 router.post('/:roomId/ratings/:gameName', guestContentLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const userId = req.user!.discordId!;
         const rating = Number(req.body?.rating);
         if (!rating || rating < 1 || rating > 5) return res.status(400).json({ error: 'Rating must be 1-5' });
@@ -6958,7 +6972,7 @@ router.patch('/:roomId/admin/games/:gameId/notes', requireAuth, requireRoomAcces
 // Get default catalogue style for a game in room's library
 router.get('/:roomId/game_library/:name/style', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
     try {
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         const style = await GameLibraryService.getRoomGameStyle(req.params.roomId as string, gameName);
         res.json({
             catalogueStyleId: style?.catalogue_style_id || null,
@@ -6976,7 +6990,7 @@ router.get('/:roomId/game_library/:name/style', requireAuth, requireRoomAccess('
 // Set default catalogue style for a game in room's library
 router.put('/:roomId/game_library/:name/style', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
     try {
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         const validationResult = validate(AssignStyleSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
 
@@ -6995,7 +7009,7 @@ router.put('/:roomId/game_library/:name/style', requireAuth, requireRoomAccess('
 // Clear default catalogue style for a game in room's library
 router.delete('/:roomId/game_library/:name/style', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
     try {
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         await GameLibraryService.setRoomGameStyle(req.params.roomId as string, gameName, null, false);
         res.json({ success: true });
     } catch (error) {
@@ -7796,7 +7810,7 @@ router.get('/:roomId/identity/claims/me', requireDiscordUser, async (req, res) =
 router.delete('/:roomId/identity/aliases/:name', requireDiscordUser, requireNotBanned, async (req, res) => {
     try {
         const userId = req.user!.discordId!;
-        const name = decodeURIComponent(req.params.name as string);
+        const name = req.params.name as string;
         const { IdentityClaimService } = await import('../../services/IdentityClaimService.js');
         const removed = await IdentityClaimService.releaseAlias(userId, name);
         if (!removed) return res.status(404).json({ error: 'You do not hold that iScored name.' });
@@ -8497,7 +8511,7 @@ router.put('/:roomId/game_library/:name/framing', requireAuth, requireRoomAccess
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
         const { bgZoom, bgPosX, bgPosY } = validationResult.data;
         const roomId = req.params.roomId as string;
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
 
         const { StyleCatalogueService } = await import('../../services/StyleCatalogueService.js');
         await StyleCatalogueService.setLibraryFramingOnly(roomId, gameName, { bgZoom, bgPosX, bgPosY });
@@ -8515,7 +8529,7 @@ router.put('/:roomId/game_library/:name/image', requireAuth, requireRoomAccess('
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
         const { styleId, imageType, bgZoom, bgPosX, bgPosY } = validationResult.data;
         const roomId = req.params.roomId as string;
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
 
         const { StyleCatalogueService } = await import('../../services/StyleCatalogueService.js');
         const result = await StyleCatalogueService.assignImageToLibrary(roomId, gameName, styleId, imageType);
@@ -8811,7 +8825,7 @@ router.delete('/:roomId/admin/games/:gameId/suppressions/:username', requireAuth
     try {
         const roomId = req.params.roomId as string;
         const gameId = req.params.gameId as string;
-        const username = decodeURIComponent(req.params.username as string);
+        const username = req.params.username as string;
         const db = await getDatabase();
 
         const game = await db.get(
