@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import MemberAdminPicker, { type PickableMember } from '../MemberAdminPicker';
 import { PlayerAvatar } from '../ScoreboardComponents';
 import { useToast } from '../Toast';
+import { nameOrPlayer } from '../../lib/nameOrId';
 import type { DispositionKind } from './types';
 
 /**
@@ -13,7 +14,7 @@ import type { DispositionKind } from './types';
  * field never follows the player to another tournament.
  */
 
-interface Disposition { disposition: DispositionKind; nomineeDiscordId: string | null }
+interface Disposition { disposition: DispositionKind; nomineeDiscordId: string | null; nomineeDisplayName?: string | null }
 
 /** `GET /:roomId/guild-members/search` result row (nominee typeahead, v2.99.0). */
 interface NomineeSuggestion {
@@ -76,7 +77,7 @@ export default function IfIWinPanel({ roomId, playerToken, tournamentId, viewerD
         const list: Array<Record<string, unknown>> = Array.isArray(data) ? data : [];
         setRoomMembers(list.map((m): PickableMember => ({
           userId: String(m.userId),
-          displayName: (m.displayName as string | null) ?? (m.username as string | null) ?? null,
+          displayName: nameOrPlayer((m.displayName ?? m.username) as string | null, String(m.userId)),
           username: (m.username as string | null) ?? null,
           avatarHash: (m.avatarHash as string | null) ?? null,
           avatarUrl: (m.avatarUrl as string | null) ?? null,
@@ -92,16 +93,14 @@ export default function IfIWinPanel({ roomId, playerToken, tournamentId, viewerD
     return roomMembers.filter(m => /^\d{5,25}$/.test(m.userId) && m.userId !== viewerDiscordId);
   }, [roomMembers, viewerDiscordId]);
 
-  // Names the server resolved this session (`nomineeDisplayName` on the PUT),
-  // so a guild member who is not a room member renders by name.
+  // Names the server resolved (`nomineeDisplayName`, on the GET and the PUT),
+  // so a guild member who is not a room member renders by name, never by id (D27).
   const [resolvedNominees, setResolvedNominees] = useState<Record<string, string>>({});
-  const resolveNominee = (id: string | null): PickableMember | null => {
-    if (!id) return null;
-    const fromRoster = roomMembers?.find(m => m.userId === id) ?? null;
-    if (fromRoster) return fromRoster;
-    const name = resolvedNominees[id];
-    return name ? { userId: id, displayName: name, avatarHash: null, avatarUrl: null } : null;
-  };
+  const resolveNominee = (id: string): PickableMember =>
+    roomMembers?.find(m => m.userId === id) ?? {
+      userId: id, avatarHash: null, avatarUrl: null,
+      displayName: nameOrPlayer(resolvedNominees[id] ?? disposition?.nomineeDisplayName, id),
+    };
 
   // An existing 'nominate' choice needs the roster to show a name.
   useEffect(() => {
@@ -198,7 +197,7 @@ export default function IfIWinPanel({ roomId, playerToken, tournamentId, viewerD
     setNomineeInput('');
     setDebouncedNomineeQuery('');
     // The PUT answer carries no name for a numeric id: keep this one so the
-    // "Currently set to hand off to" line shows a name, not <@id>.
+    // "Currently set to hand off to" line shows it.
     setResolvedNominees(prev => ({ ...prev, [suggestion.discordUserId]: suggestion.displayName }));
     saveDisposition({ disposition: 'nominate', nomineeDiscordId: suggestion.discordUserId });
   };
@@ -233,24 +232,21 @@ export default function IfIWinPanel({ roomId, playerToken, tournamentId, viewerD
         </button>
       </div>
       {kind === 'nominate' && !showNomineeInput && (() => {
-        const resolved = resolveNominee(disposition!.nomineeDiscordId);
+        const resolved = resolveNominee(disposition!.nomineeDiscordId ?? '');
+        const name = resolved.displayName ?? '';
         return (
           <p className="pk-line mt-2 flex items-center flex-wrap gap-1.5">
             <span>Currently set to hand off to</span>
-            {resolved ? (
-              <span className="inline-flex items-center gap-1.5">
-                <PlayerAvatar
-                  username={resolved.displayName || resolved.username || resolved.userId}
-                  discordUserId={resolved.userId}
-                  avatarHash={resolved.avatarHash}
-                  avatarUrl={resolved.avatarUrl}
-                  size={16}
-                />
-                <span className="text-primary font-medium">{resolved.displayName || resolved.username || resolved.userId}</span>
-              </span>
-            ) : (
-              <span className="text-primary font-medium">&lt;@{disposition!.nomineeDiscordId}&gt;</span>
-            )}
+            <span className="inline-flex items-center gap-1.5">
+              <PlayerAvatar
+                username={name}
+                discordUserId={resolved.userId}
+                avatarHash={resolved.avatarHash}
+                avatarUrl={resolved.avatarUrl}
+                size={16}
+              />
+              <span className="text-primary font-medium">{name}</span>
+            </span>
             <span>.</span>
           </p>
         );

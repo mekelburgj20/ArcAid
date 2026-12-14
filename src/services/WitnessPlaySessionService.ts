@@ -13,10 +13,16 @@
  *  4. Otherwise the session open when the report arrived (`fallback`, shown
  *     as such on the plays list).
  *
- * Ahead of all that (D24): a game that started while somebody who has since
- * deleted their account was playing is nobody's (`gone`), and is not filed. Their
- * sessions stay for `GONE_KEEP_DAYS` under a `DELETED-<token>` that names nobody;
- * without them a cabinet's late re-send would become someone else's score.
+ * A game can arrive a week late, so whoever it names may have left since. With
+ * a `clock_offset` to place the game by, it never goes to somebody else (D27):
+ *
+ *  - Somebody who LEFT the device keeps it when the server wrote down that they
+ *    were playing (the slot, the game's own start, a session).
+ *  - It is nobody's (`gone`, not filed) when their account is deleted (D24; their
+ *    sessions stay for `GONE_KEEP_DAYS` under a `DELETED-<token>` that names
+ *    nobody), when they only played by default (`VIA_DEFAULT`: since when was
+ *    never written down), or when it began before another account paired the
+ *    device (`witness_devices.taken_over_at`).
  *
  * With no session open the device's DEFAULT player plays. The corrected time
  * is used for attribution only: verdicts, check-in tiers and attempt windows
@@ -36,18 +42,39 @@ export type AttributionKind = 'only' | 'device' | 'attempt' | 'session' | 'fallb
 
 /** What a device is told about a game whose player has deleted their account. */
 export const PLAYER_GONE_TEXT = 'the player of this game deleted their account, so it was not posted';
+/** ...about a game from before another account paired the device (D27). */
+export const BEFORE_PAIRING_TEXT = 'this game started before the device was paired to this account, so it was not posted';
+/** ...about a game of somebody who left, when the records do not say for certain whose (D27). */
+export const PLAYER_UNSURE_TEXT = 'the player of this game may have left this device, so it was not posted';
 
-/** How long a deleted player's sessions stay, naming nobody (D24): the seven days a device re-sends, and one to spare. */
+/**
+ * The seven days a device re-sends, and one to spare: how long a deleted player's
+ * sessions stay, naming nobody (D24), and how long after leaving a play is still theirs.
+ */
 export const GONE_KEEP_DAYS = 8;
-/** `started_via` of the time a deleted DEFAULT player played without choosing. It gives way to every real session. */
+/** `started_via` of the time a DEFAULT player who went played without choosing. It gives way to every real session. */
 export const VIA_DEFAULT = 'default';
+/** Writes that time down, before their place ends. Params: who the row names, device, player. */
+export const DEFAULT_TIME_SQL = `
+    INSERT INTO witness_play_sessions (device_id, canonical_user_id, started_at, ended_at, started_via)
+    SELECT device_id, ?, MAX(added_at, datetime('now', '-${GONE_KEEP_DAYS} days')), datetime('now'), '${VIA_DEFAULT}'
+      FROM witness_device_players WHERE device_id = ? AND canonical_user_id = ? AND removed_at IS NULL`;
+/** A game this much older than the new pairing still counts: the offset is whole seconds, measured once per boot. */
+const PAIRING_GRACE_SEC = 60;
 
 export interface PlayAttribution {
-    /** Canonical id of the player the play is credited to; the deletion's marker when `gone`. */
+    /** Canonical id of the player the play is credited to; a `DELETED` marker, nobody's id, when `gone`. */
     userId: string;
     kind: AttributionKind;
     /** The `witness_play_sessions` row that decided it, when one did. */
     sessionId: number | null;
+    /** `gone` only: what the device is told. */
+    reason?: string;
+}
+
+/** A play that is nobody's. */
+function nobodys(reason: string, marker: string = DELETED_USER_SENTINEL): PlayAttribution {
+    return { userId: marker, kind: 'gone', sessionId: null, reason };
 }
 
 /** A clock offset larger than this is not a clock, it is garbage (10 days). */
@@ -90,6 +117,7 @@ export interface PlayingAs {
 }
 
 interface ActivePlayer { canonical_user_id: string; slot: string; role: string }
+interface PastPlayer { canonical_user_id: string; slot: string; left_ts: number }
 
 export class WitnessPlaySessionService {
     private static async activePlayers(db: Db, deviceId: string): Promise<ActivePlayer[]> {
@@ -147,31 +175,45 @@ export class WitnessPlaySessionService {
             const players = await WitnessPlaySessionService.activePlayers(db, deviceId);
             const fallbackUser = await WitnessPlaySessionService.defaultPlayer(deviceId, db);
             if (!fallbackUser) return null;
-            const on = new Set(players.map(p => p.canonical_user_id));
+            const only: PlayAttribution = { userId: players[0]?.canonical_user_id ?? fallbackUser, kind: 'only', sessionId: null };
             const at = hints.clockOffset != null && hints.startedTs != null && Number.isFinite(hints.startedTs)
                 ? Math.floor(hints.startedTs) + hints.clockOffset : null;
-            const gone = at == null ? null : await WitnessPlaySessionService.gonePlayerAt(db, deviceId, at, on, hints);
-            if (gone) return { userId: gone, kind: 'gone', sessionId: null };
-            if (players.length <= 1) {
-                return { userId: players[0]?.canonical_user_id ?? fallbackUser, kind: 'only', sessionId: null };
-            }
+
+            const takenOver = at == null ? null : await WitnessPlaySessionService.takenOverTs(db, deviceId);
+            if (at != null && takenOver != null && at < takenOver - PAIRING_GRACE_SEC) return nobodys(BEFORE_PAIRING_TEXT);
+            const past = at == null ? [] : await WitnessPlaySessionService.pastPlayers(db, deviceId, at);
+            if (players.length <= 1 && past.length === 0) return only;
+
+            /** The play as `userId`'s, or nobody's when they have gone. Null = never on the device, or left before the game. */
+            const creditTo = (userId: string | undefined, kind: AttributionKind, sessionId: number | null = null): PlayAttribution | null => {
+                if (!userId) return null;
+                if (players.some(p => p.canonical_user_id === userId)) return players.length <= 1 ? only : { userId, kind, sessionId };
+                const left = past.find(p => p.canonical_user_id === userId);
+                if (!left) return null;
+                if (isDeletedUserId(userId)) return nobodys(PLAYER_GONE_TEXT, userId);
+                if (takenOver != null && left.left_ts <= takenOver) return nobodys(BEFORE_PAIRING_TEXT);
+                if (left.left_ts < Date.now() / 1000 - GONE_KEEP_DAYS * 86_400) return nobodys(PLAYER_UNSURE_TEXT);
+                return { userId, kind, sessionId };
+            };
 
             if (hints.slot) {
-                const bySlot = players.find(p => p.slot === hints.slot);
-                if (bySlot) return { userId: bySlot.canonical_user_id, kind: 'device', sessionId: null };
+                const bySlot = [...players, ...past].find(p => p.slot === hints.slot);
+                const credited = creditTo(bySlot?.canonical_user_id, 'device');
+                if (credited) return credited;
             }
 
             if (hints.attemptKey) {
-                const starter = await WitnessPlaySessionService.starterOf(db, deviceId, hints.attemptKey);
-                if (starter && on.has(starter)) return { userId: starter, kind: 'attempt', sessionId: null };
+                const credited = creditTo(await WitnessPlaySessionService.starterOf(db, deviceId, hints.attemptKey), 'attempt');
+                if (credited) return credited;
             }
 
             if (at != null) {
                 const session = await WitnessPlaySessionService.sessionAt(db, deviceId, at);
-                if (session && on.has(session.canonical_user_id)) {
-                    return { userId: session.canonical_user_id, kind: 'session', sessionId: session.id };
+                const byDefault: PlayAttribution = players.length <= 1 ? only : { userId: fallbackUser, kind: 'session', sessionId: null };
+                if (session?.started_via === VIA_DEFAULT && !isDeletedUserId(session.canonical_user_id)) {
+                    return session.canonical_user_id === fallbackUser ? byDefault : nobodys(PLAYER_UNSURE_TEXT);
                 }
-                return { userId: fallbackUser, kind: 'session', sessionId: null };
+                return creditTo(session?.canonical_user_id, 'session', session?.id) ?? byDefault;
             }
 
             const open = await WitnessPlaySessionService.openSession(deviceId, db);
@@ -186,51 +228,41 @@ export class WitnessPlaySessionService {
     }
 
     /** Who a game start was credited to, by its key. */
-    private static async starterOf(db: Db, deviceId: string, attemptKey: string): Promise<string | null> {
+    private static async starterOf(db: Db, deviceId: string, attemptKey: string): Promise<string | undefined> {
         return (await db.get<{ canonical_user_id: string }>(
             `SELECT canonical_user_id FROM attempts WHERE device_id = ? AND attempt_key = ? ORDER BY id LIMIT 1`,
             deviceId, attemptKey,
-        ))?.canonical_user_id ?? null;
+        ))?.canonical_user_id;
     }
 
     /** The session open at a moment on the server's clock. */
-    private static async sessionAt(db: Db, deviceId: string, at: number): Promise<{ id: number; canonical_user_id: string } | null> {
-        return await db.get<{ id: number; canonical_user_id: string }>(
-            `SELECT id, canonical_user_id FROM witness_play_sessions
+    private static async sessionAt(
+        db: Db, deviceId: string, at: number,
+    ): Promise<{ id: number; canonical_user_id: string; started_via: string } | undefined> {
+        return db.get<{ id: number; canonical_user_id: string; started_via: string }>(
+            `SELECT id, canonical_user_id, started_via FROM witness_play_sessions
               WHERE device_id = ?
                 AND CAST(strftime('%s', started_at) AS INTEGER) <= ?
                 AND (ended_at IS NULL OR CAST(strftime('%s', ended_at) AS INTEGER) > ?)
               ORDER BY started_via = '${VIA_DEFAULT}', started_at DESC, id DESC LIMIT 1`,
             deviceId, at, at,
-        ) ?? null;
+        );
     }
 
-    /**
-     * D24 - the marker of a deleted player who was playing at `at`, by the order
-     * of `resolve`: the slot the device sent, the game's own start, the session.
-     * Null on a device nobody has been deleted from (one lookup), and whenever
-     * one of those names somebody who is still there.
-     */
-    private static async gonePlayerAt(
-        db: Db, deviceId: string, at: number, on: Set<string>, hints: { slot?: string | null; attemptKey?: string | null },
-    ): Promise<string | null> {
-        const gone = await db.all<Array<{ canonical_user_id: string; slot: string; left_ts: number }>>(
+    /** Who was on the device at `at` and has left it since, deleted accounts (D24) included. */
+    private static async pastPlayers(db: Db, deviceId: string, at: number): Promise<PastPlayer[]> {
+        return db.all<PastPlayer[]>(
             `SELECT canonical_user_id, slot, CAST(strftime('%s', removed_at) AS INTEGER) AS left_ts FROM witness_device_players
-              WHERE device_id = ? AND canonical_user_id LIKE '${DELETED_USER_SENTINEL}-%'`,
-            deviceId,
+              WHERE device_id = ? AND CAST(strftime('%s', removed_at) AS INTEGER) >= ? AND canonical_user_id NOT LIKE 'iscored:%'`,
+            deviceId, at,
         );
-        if (gone.length === 0) return null;
-        if (hints.slot) {
-            const bySlot = gone.find(g => g.slot === hints.slot);
-            if (bySlot && at <= bySlot.left_ts) return bySlot.canonical_user_id;
-            if (await WitnessPlaySessionService.userForSlot(deviceId, hints.slot)) return null;
-        }
-        if (hints.attemptKey) {
-            const starter = await WitnessPlaySessionService.starterOf(db, deviceId, hints.attemptKey);
-            if (starter && on.has(starter)) return null;
-        }
-        const session = await WitnessPlaySessionService.sessionAt(db, deviceId, at);
-        return session && isDeletedUserId(session.canonical_user_id) ? session.canonical_user_id : null;
+    }
+
+    /** When the device was paired by an account other than the one before it; null when it never was. */
+    private static async takenOverTs(db: Db, deviceId: string): Promise<number | null> {
+        return (await db.get<{ ts: number | null }>(
+            `SELECT CAST(strftime('%s', taken_over_at) AS INTEGER) AS ts FROM witness_devices WHERE atgames_unique_id = ?`, deviceId,
+        ))?.ts ?? null;
     }
 
     /** Drop the places and sessions of deleted players once no device can re-send a game that old. Daily. */
@@ -305,6 +337,12 @@ export class WitnessPlaySessionService {
             }
         }
         return (await WitnessPlaySessionService.playingAs(input.deviceId))!;
+    }
+
+    /** The default player is about to leave: keep when they were playing without choosing. Anyone else: nothing. */
+    static async keepDefaultTime(deviceId: string, leavingId: string | null, db: Db): Promise<void> {
+        const current = await WitnessPlaySessionService.defaultPlayer(deviceId, db);
+        if (current && (leavingId === null || leavingId === current)) await db.run(DEFAULT_TIME_SQL, current, deviceId, current);
     }
 
     /** End the open session of someone leaving the device (their plays stop being theirs). */

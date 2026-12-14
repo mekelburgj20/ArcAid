@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.322.1] - 2026-12-13 - Late cabinet games and names
+
+### Fixed
+- **A late game never goes to somebody else** (D27, migration 258). A cabinet can send a game up to a week after it was played.
+  - On a shared cabinet, a late game of someone who has left goes to them when the records say they were playing, and to nobody when they don't. It used to go to the default player.
+  - A cabinet paired by another account no longer posts the previous owner's games for the new one.
+- **Names instead of account ids** in the pick reminder, `/pick-game forfeit`, `/view-stats`, "If I win here", Join Requests, Members, the ban list and Stats.
+- **Expired logins are removed every day.** They used to pile up.
+
 ## [2.322.0] - 2026-12-13 - Remove a game together with its scores
 
 ### Added

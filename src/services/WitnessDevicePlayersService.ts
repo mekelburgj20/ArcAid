@@ -167,6 +167,8 @@ export class WitnessDevicePlayersService {
     /** Called by `WitnessService.revokeDevice`: unpairing ends every place on the device and every invite. */
     static async onUnpaired(deviceId: string): Promise<void> {
         const db = await getDatabase();
+        const { WitnessPlaySessionService } = await import('./WitnessPlaySessionService.js');
+        await WitnessPlaySessionService.keepDefaultTime(deviceId, null, db);
         await db.run(
             `UPDATE witness_device_players SET removed_at = datetime('now')
               WHERE device_id = ? AND removed_at IS NULL`,
@@ -174,7 +176,6 @@ export class WitnessDevicePlayersService {
         );
         await db.run(`DELETE FROM witness_device_invites WHERE device_id = ? AND consumed_at IS NULL`, deviceId);
         await db.run(`UPDATE witness_devices SET default_player = NULL WHERE atgames_unique_id = ?`, deviceId);
-        const { WitnessPlaySessionService } = await import('./WitnessPlaySessionService.js');
         await WitnessPlaySessionService.endAllSessions(deviceId);
     }
 
@@ -300,7 +301,8 @@ export class WitnessDevicePlayersService {
      * Take someone off a device. A person may always leave; an owner may
      * remove a PLAYER (never another owner). The last owner cannot leave.
      * Leaving ends that person's open session and their default-player spot,
-     * so nothing more is credited to someone no longer on the device.
+     * so no game that starts later is credited to them. One that started
+     * before and arrives late still is (`WitnessPlaySessionService.resolve`, D27).
      */
     static async removePlayer(actorId: string, deviceId: string, targetId: string): Promise<void> {
         const db = await getDatabase();
@@ -320,6 +322,8 @@ export class WitnessDevicePlayersService {
             throw new WitnessPlayerError('LAST_OWNER', 'You are the only owner. Make someone else an owner first, or unpair the device.');
         }
 
+        const { WitnessPlaySessionService } = await import('./WitnessPlaySessionService.js');
+        await WitnessPlaySessionService.keepDefaultTime(deviceId, targetId, db);
         await db.run(
             `UPDATE witness_device_players SET removed_at = datetime('now')
               WHERE device_id = ? AND canonical_user_id = ? AND removed_at IS NULL`,
@@ -329,7 +333,6 @@ export class WitnessDevicePlayersService {
             `UPDATE witness_devices SET default_player = NULL WHERE atgames_unique_id = ? AND default_player = ?`,
             deviceId, targetId,
         );
-        const { WitnessPlaySessionService } = await import('./WitnessPlaySessionService.js');
         await WitnessPlaySessionService.endSessionsOf(deviceId, targetId, db);
         logInfo(`Witness: ${targetId} ${self ? 'left' : `removed by ${actorId} from`} device ${deviceId}`);
         void WitnessDevicePlayersService.recordActivity(deviceId, {

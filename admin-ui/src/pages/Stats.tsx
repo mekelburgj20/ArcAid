@@ -6,6 +6,7 @@ import NeonButton from '../components/NeonButton';
 import DataTable from '../components/DataTable';
 import ScoreDisplay from '../components/ScoreDisplay';
 import LoadingState from '../components/LoadingState';
+import { nameOrPlayer } from '../lib/nameOrId';
 
 interface PlayerSummary {
   discord_user_id: string;
@@ -87,7 +88,7 @@ export default function Stats() {
           onClick={() => viewPlayer(item.discord_user_id)}
           className="text-neon-cyan hover:underline bg-transparent border-none cursor-pointer font-medium"
         >
-          {item.display_name || item.iscored_username || item.discord_user_id}
+          {nameOrPlayer(item.display_name || item.iscored_username, item.discord_user_id)}
         </button>
       ),
     },
