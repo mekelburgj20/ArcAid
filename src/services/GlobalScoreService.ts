@@ -8,6 +8,7 @@ import { BanService } from './BanService.js';
 import { ActivityLogService, fmtScore } from './ActivityLogService.js';
 import { logInfo, logError, logWarn } from '../utils/logger.js';
 import { UNKNOWN } from '../utils/scoreProvenance.js';
+import { isAutoScoreSource } from './AutoScoreSuppressionService.js';
 
 export interface GlobalScoreInput {
     globalGameId: string;
@@ -468,14 +469,16 @@ export class GlobalScoreService {
             if (!globalGameId) return null;
 
             // Dedup: if a row already exists for this player+game+score+room origin,
-            // don't create a second one. The sync poller re-runs frequently and would
-            // otherwise spam duplicates.
+            // don't create a second one. A DELETED row only counts for an auto-posted
+            // score, which is sent again by itself; a player who types a deleted
+            // score again means it (B49).
             const existing = await db.get(
                 `SELECT id FROM global_scores
                  WHERE global_game_id = ?
                    AND origin_game_room_id IS ?
                    AND LOWER(iscored_username) = LOWER(?)
-                   AND score = ?`,
+                   AND score = ?
+                   ${isAutoScoreSource(opts.source) ? '' : 'AND deleted_at IS NULL'}`,
                 globalGameId, opts.gameRoomId, opts.iscoredUsername, opts.score
             );
             if (existing) return null;

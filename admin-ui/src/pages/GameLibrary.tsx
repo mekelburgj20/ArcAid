@@ -583,11 +583,11 @@ export default function GameLibrary() {
         { gameName: pinTarget.name, globalGameId: pinTarget.id, createOnIScored: pinOnIScored },
       );
       if (result.iscoredStatus === 'failed') {
-        toast(`${pinTarget.name} pinned locally (iScored mirror failed — retry from Game States)`, 'success');
+        toast(`${pinTarget.name} pinned, but its iScored board could not be made. Try again from Game States.`, 'success');
       } else if (result.iscoredStatus === 'skipped' && pinOnIScored) {
-        toast(`${pinTarget.name} pinned (iScored skipped — check room credentials)`, 'success');
+        toast(`${pinTarget.name} pinned. No iScored board was made: check the room's iScored sign-in.`, 'success');
       } else {
-        toast(`${pinTarget.name} pinned to leaderboard`, 'success');
+        toast(`${pinTarget.name} pinned. It is listed in Game States.`, 'success');
       }
       setPinTarget(null);
       setPinOnIScored(true);
@@ -1639,8 +1639,9 @@ export default function GameLibrary() {
           <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-sm">
             <h2 className="font-display text-lg font-bold mb-2">Bulk Pin</h2>
             <p className="text-muted text-sm mb-4">
-              Pin <span className="text-primary font-medium">{selectedIds.size}</span> game{selectedIds.size !== 1 ? 's' : ''} to the leaderboard.
-              Games already pinned in this room will be skipped.
+              Pin <span className="text-primary font-medium">{selectedIds.size}</span> game{selectedIds.size !== 1 ? 's' : ''} without a tournament.
+              Pinned games are listed in Game States, not on the Leaderboard. To show a game there, activate it in a
+              tournament. Games already pinned in this room will be skipped.
             </p>
             <label className="flex items-start gap-2 mb-4 cursor-pointer">
               <input
@@ -1695,11 +1696,12 @@ export default function GameLibrary() {
       {pinTarget && (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
           <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-sm">
-            <h2 className="font-display text-lg font-bold mb-2">Pin to Leaderboard</h2>
+            <h2 className="font-display text-lg font-bold mb-2">Pin Game</h2>
             <p className="text-muted text-sm mb-4">
-              Pin <span className="text-primary font-medium">{pinTarget.name}</span> to the leaderboard as a standalone
-              game. It will appear with a "Pinned" chip and stay active until you unpin it. Rankings (max_10 etc.)
-              ignore pinned games.
+              Pin <span className="text-primary font-medium">{pinTarget.name}</span> to this room without a tournament.
+              It does not appear on the Leaderboard: it is listed in Game States, where you can also delete it. Its
+              scores count as free play and show in Room Scores. To put the game on the Leaderboard, activate it in a
+              tournament.
             </p>
             <label className="flex items-start gap-2 mb-4 cursor-pointer">
               <input
@@ -1712,7 +1714,8 @@ export default function GameLibrary() {
               <span className="text-sm text-primary">
                 Also create on iScored
                 <span className="block text-xs text-faint">
-                  Uses the room's iScored credentials. Skipped automatically if iScored isn't configured.
+                  Scores entered in Arcaid are sent to that iScored board; scores entered on iScored do not come back.
+                  Skipped automatically if iScored isn't configured.
                 </span>
               </span>
             </label>

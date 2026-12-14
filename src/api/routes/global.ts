@@ -3249,9 +3249,9 @@ router.post('/submission-drafts/:stateParam/commit', requireDiscordUser, require
             // v2.155.2 — `activeGame` is now the SAME `resolvedGame` computed
             // above, replacing this route's own independent (and unordered)
             // name lookup — the exact gap v2.155.1 left in this path. See
-            // SubmissionGameResolver.ts.
+            // SubmissionGameResolver.ts. B49: a closed card never takes it.
             const db = await getDatabase();
-            const activeGame = resolvedGame;
+            const activeGame = resolvedGame?.status === 'ACTIVE' ? resolvedGame : null;
             if (activeGame) {
                 const submissionId = `${activeGame.id}-${effectiveUsername.toLowerCase()}`;
                 const existing = await db.get('SELECT score FROM submissions WHERE id = ?', submissionId);

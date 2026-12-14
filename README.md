@@ -29,7 +29,7 @@
 - **Kiosk mode** — Auto-refreshing scoreboard display for TV/kiosk use (no nav, configurable refresh interval)
 - **Game merge tool** — Consolidate duplicate games across all tables; auto-merge near-duplicates during import (comma-variant names)
 - **Per-room game tags** — Tag any catalogue game with custom labels (e.g. "WMS") via the per-row Tag button or bulk action bar; tags participate in tournament platform rules so a `Must = [WMS]` tournament admits only games tagged WMS in this room
-- **Library bulk operations** — Multi-select game rows then bulk-tag, bulk-activate (in a tournament), or bulk-pin to scoreboard. Selection persists across pagination
+- **Library bulk operations** — Multi-select game rows then bulk-tag, bulk-activate (in a tournament), or bulk-pin without a tournament. Selection persists across pagination
 - **Smart library search** — Single search box matches across name, manufacturer, year, designers, themes, table authors, aliases, platforms, and room tags. Inline year-range syntax: `2001-2020` or `Williams 2001-2020`
 - **Activity log** — Room Admin → Activity (and an all-rooms super-admin view): 90 days of score outcomes including refusals, Witness/Castcade device activity, admin edits with before/after values, bot failures and tournament events; filter by player, date, tournament, game, type, keyword or "Problems only"; click a row for details; shareable filtered links, CSV export, live updates
 - **Public stats page** — Enhanced player metrics: average finish, top 5%, champion streak
@@ -58,7 +58,7 @@
 - **11 UI themes** — Arcaid (default), Synthwave, Backglass, Forest, Nordic, Graphite, Retro terminal, High contrast, Light, Paper, Speegle (yellow with tiger stripes) — admin theme per-user, public theme per-room
 - **Public pages** — Scoreboard, player profiles, game details, and game availability — no login required
 - **Mobile-responsive** — Full functionality on phones and tablets
-- **Pin to Scoreboard** — Room admins can pin any catalogue game to the room scoreboard without creating a tournament; optional one-step iScored mirroring; pinned games render with a "Pinned" chip and stay active until manually unpinned
+- **Pin a game** — Room admins can keep any catalogue game in the room without a tournament, with an optional iScored board; pinned games are listed in Game States (not on the scoreboard), and their scores are free play
 - **At-rest secret encryption** — `iScored` passwords, OPDB API key, and Twitch client secret stored encrypted (AES-GCM) using a `SECRETS_KEY` from the host environment; allowlist-driven so a typo can't silently land in plaintext
 - **Per-room iScored / Discord configuration** — Each game room connects independently to its own Discord guild and iScored account, or disables either integration; settings live in `game_room_settings`
 - **OPDB / IGDB catalogue imports** — Bulk import pinball machines from OPDB and arcade/console games from IGDB (via Twitch OAuth) directly from the global catalogue page; UI fields for the API keys live in Global Settings → Configuration

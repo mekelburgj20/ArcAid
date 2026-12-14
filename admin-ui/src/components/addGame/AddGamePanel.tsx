@@ -260,12 +260,12 @@ function Ready({ headingRef, roomId, step, onActivate, onPin, onStartOver, onClo
         />
       </ListRows>
       <p className="text-sm text-muted mt-2 mb-4">
-        {OUTCOME_TEXT[step.result.outcome]} The list below shows it. Players see it once you activate it in a tournament or pin it to the scoreboard.
+        {OUTCOME_TEXT[step.result.outcome]} The list below shows it. Activate it in a tournament to put it on the Leaderboard.
         {game.in_review && ' An Arcaid admin looks at it later; you can use it meanwhile.'}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => onActivate(game)}>Activate in a tournament</Button>
-        <Button variant="secondary" onClick={() => onPin(game)}>Pin to the scoreboard</Button>
+        <Button variant="secondary" onClick={() => onPin(game)}>Pin without a tournament</Button>
         <Button variant="secondary" onClick={onStartOver}>Add another game</Button>
         <Button variant="secondary" onClick={onClose}>Close</Button>
       </div>
