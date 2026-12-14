@@ -136,7 +136,7 @@ npm run dev            # Vite dev server with HMR
 | `/join` | Join the room linked to this server. Open rooms join at once; Discord-role rooms check your roles; approval rooms send a request or auto-approve you. |
 | `/list-active` | Show currently active games across all tournaments |
 | `/list-scores` | Leaderboard for active games (optional `@user` filter, pagination) |
-| `/submit-score` | Submit score + photo to iScored (first use claims your name, which a room admin may have to confirm); prompts star rating + comment |
+| `/submit-score` | Submit score + photo to iScored, always under your own player name (first use claims it, which a room admin may have to confirm); prompts star rating + comment |
 | `/ping` | Check bot responsiveness |
 | `/view-stats` | Historical stats for any game (autocomplete) |
 | `/my-stats` | Personal stats card (wins, win%, average, best, recent games) |
