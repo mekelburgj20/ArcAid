@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { COMMENT_STANDS_SQL, visibleCommentSql } from '../utils/commentVisibility.js';
 
 export class CommentService {
     /**
@@ -48,10 +49,10 @@ export class CommentService {
             ? [gameRoomId, gameName, type, limit, offset]
             : [gameRoomId, gameName, limit, offset];
         return db.all(`
-            SELECT id, user_id, display_name, type, body, created_at
+            SELECT id, user_id, display_name, type, body, created_at, edited_at
             FROM game_comments
             WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?)
-              AND hidden_at IS NULL
+              AND ${visibleCommentSql()}
             ${typeFilter}
             ORDER BY created_at DESC
             LIMIT ? OFFSET ?
@@ -59,7 +60,33 @@ export class CommentService {
     }
 
     /**
-     * Delete a comment (author or admin only — caller must verify authorization).
+     * Change a comment's text (author only, never an admin: the caller must
+     * verify it). False when the comment is no longer shown.
+     */
+    static async editComment(commentId: number, body: string): Promise<boolean> {
+        const db = await getDatabase();
+        const result = await db.run(
+            `UPDATE game_comments SET body = ?, edited_at = datetime('now') WHERE id = ? AND ${visibleCommentSql()}`,
+            body, commentId,
+        );
+        return (result.changes ?? 0) > 0;
+    }
+
+    /**
+     * The author's own delete: nobody sees the comment again, the row stays
+     * until its account is deleted (caller must verify authorization).
+     */
+    static async softDeleteComment(commentId: number, deletedBy: string): Promise<void> {
+        const db = await getDatabase();
+        await db.run(
+            `UPDATE game_comments SET deleted_at = datetime('now'), deleted_by = ? WHERE id = ? AND ${COMMENT_STANDS_SQL}`,
+            deletedBy, commentId,
+        );
+    }
+
+    /**
+     * An admin's delete: the row goes for good (caller must verify
+     * authorization). The author's own is `softDeleteComment`.
      */
     static async deleteComment(commentId: number) {
         const db = await getDatabase();
@@ -67,10 +94,11 @@ export class CommentService {
     }
 
     /**
-     * Get a single comment by ID (for authorization checks).
+     * Get a single comment by ID (for authorization checks). One its author
+     * deleted is not found.
      */
     static async getCommentById(commentId: number) {
         const db = await getDatabase();
-        return db.get('SELECT * FROM game_comments WHERE id = ?', commentId);
+        return db.get(`SELECT * FROM game_comments WHERE id = ? AND ${COMMENT_STANDS_SQL}`, commentId);
     }
 }

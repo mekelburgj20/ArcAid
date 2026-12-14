@@ -297,9 +297,14 @@ export class AccountDeletionService {
             // --- DELETE-OUTRIGHT social ---
             await del('friendships',
                 'DELETE FROM friendships WHERE user_id = ? OR friend_user_id = ?', id, id);
-            await del('game_comments', 'DELETE FROM game_comments WHERE user_id = ?', id);
+            // A comment the author soft-deleted (D6) is still theirs: it goes too, and
+            // so do the words a report kept of any of their comments.
+            await anon('comment_reports',
+                `UPDATE comment_reports SET reported_body = NULL, reported_user_id = NULL
+                  WHERE reported_user_id = ? OR comment_id IN (SELECT id FROM game_comments WHERE deleted_by = ?)`, id, id);
+            await del('game_comments', 'DELETE FROM game_comments WHERE user_id = ? OR deleted_by = ?', id, id);
             await del('game_ratings', 'DELETE FROM game_ratings WHERE user_id = ?', id);
-            await del('global_game_comments', 'DELETE FROM global_game_comments WHERE discord_user_id = ?', id);
+            await del('global_game_comments', 'DELETE FROM global_game_comments WHERE discord_user_id = ? OR deleted_by = ?', id, id);
             await del('global_game_ratings', 'DELETE FROM global_game_ratings WHERE discord_user_id = ?', id);
             // W140 - games kept private to this player alone.
             await del('witness_private_plays', 'DELETE FROM witness_private_plays WHERE canonical_user_id = ?', id);

@@ -6,6 +6,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.320.0] - 2026-12-13 - Edit your own comments and tips
+
+### Added
+- **Edit a comment or tip you wrote** (D6), in place, on a room's game page and on the Global game page. An edited one says "edited" and when. Only its author can edit it; admins can still delete, never rewrite.
+
+### Changed
+- **Deleting your own comment hides it from everyone,** and the row goes for good when you delete your account (D6, migration 253). An admin's delete still removes it at once.
+- **A report keeps the words as they were reported,** and tells the moderator if the author has edited or deleted the comment since (D6).
+- **Comments written before login was required are read-only for players** (D6). An admin can still delete them.
+
+### Fixed
+- **The Delete button never appeared on your own comments on the Global game page** (D6).
+- **Pressing the button under a large text box could miss,** because the box shrank as you pressed (D6).
+
 ## [2.319.3] - 2026-12-13 - Discord commands stay in their own server, and Wizard tables keep their download links
 
 ### Fixed

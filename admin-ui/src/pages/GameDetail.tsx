@@ -39,6 +39,7 @@ import { SourceChip } from '../components/SourceChip';
 import ReportProblemModal from '../components/ReportProblemModal';
 import ReportContentModal from '../components/ReportContentModal';
 import ConfirmModal from '../components/ConfirmModal';
+import CommentCard from '../components/CommentCard';
 import ScorePhotoModal from '../components/ScorePhotoModal';
 import { useToast } from '../components/Toast';
 import { attemptsLeft, offBoardAttempts as offBoardAttemptsFor } from '../lib/attemptsLeft';
@@ -148,11 +149,13 @@ interface PlayerGameStats {
 
 interface GameComment {
   id: number;
-  user_id: string;
+  /** The viewer's id on their own rows, null on everyone else's. */
+  user_id: string | null;
   display_name: string;
   type: 'comment' | 'tip';
   body: string;
   created_at: string;
+  edited_at?: string | null;
 }
 
 interface ScoreHistoryEntry {
@@ -521,15 +524,6 @@ export default function GameDetail() {
   const [commentType, setCommentType] = useState<'comment' | 'tip'>('comment');
   const [commentSubmitting, setCommentSubmitting] = useState(false);
 
-  // Anonymous user ID for comment ownership
-  const [userId] = useState(() => {
-    const stored = localStorage.getItem('arcaid-user-id');
-    if (stored) return stored;
-    const id = crypto.randomUUID();
-    localStorage.setItem('arcaid-user-id', id);
-    return id;
-  });
-
   // v2.47.0 (S22 follow-ups Workstream 2) — Flag-a-comment modal target.
   const [flagTarget, setFlagTarget] = useState<GameComment | null>(null);
   /** S23.6 — room-scoped score report; reuses ReportContentModal's endpoint
@@ -694,7 +688,10 @@ export default function GameDetail() {
   // tab returning to the foreground, and a socket that died without saying
   // so. Reuses the page's own "a score changed" refresh so this can never
   // reload a different set of things than the live handlers do. See the hook.
-  useLiveRefresh(() => refreshScoresRef.current(), { enabled: !!roomId && !!name });
+  useLiveRefresh(() => {
+    refreshScoresRef.current();
+    if (activeTab === 'tips' && roomId && name) loadComments(roomId, name);
+  }, { enabled: !!roomId && !!name });
 
   // "About this game" — pull the full catalogue entity once the game's
   // globalGameId resolves. Public endpoint; failures are silent (section
@@ -878,22 +875,10 @@ export default function GameDetail() {
       .catch(() => {});
   };
 
-  // v2.47.0 (S22 follow-ups Workstream 2) — comment ownership check that
-  // covers both the anon localStorage id AND a logged-in Discord identity
-  // (needed now that `loadComments` sends the player token: the server masks
-  // `user_id` to the CALLER's identity, which for a logged-in viewer is
-  // `viewerClaims.discordId`, not the anon `userId`).
-  const isOwnComment = useCallback((c: GameComment) => (
-    c.user_id === userId || (!!viewerClaims?.discordId && c.user_id === viewerClaims.discordId)
-  ), [userId, viewerClaims]);
-
   const loadComments = (rid: string, gameName: string) => {
-    // v2.47.0 (S22 follow-ups Workstream 2) — send the player token when
-    // available, in addition to the anon x-user-id, so a logged-in viewer's
-    // own-comment mask/authorization resolves off their Discord identity too
-    // (the server prefers req.user?.discordId over x-user-id).
-    const authHeaders: Record<string, string> = { 'x-user-id': userId };
-    if (playerToken) authHeaders.Authorization = `Bearer ${playerToken}`;
+    // The player token tells the server whose comments are the viewer's own:
+    // those keep `user_id`, everyone else's come back null.
+    const authHeaders: Record<string, string> = playerToken ? { Authorization: `Bearer ${playerToken}` } : {};
     fetch(`/api/rooms/${rid}/games/${encodeURIComponent(gameName)}/comments?type=tip`, { headers: authHeaders })
       .then(r => r.ok ? r.json() : [])
       .then(setTips)
@@ -911,7 +896,7 @@ export default function GameDetail() {
     if (!trimmedName || !trimmedBody || !roomId || !name) return;
     setCommentSubmitting(true);
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json', 'x-user-id': userId };
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (playerToken) headers.Authorization = `Bearer ${playerToken}`;
       const res = await fetch(`/api/rooms/${roomId}/games/${encodeURIComponent(name)}/comments`, {
         method: 'POST',
@@ -927,17 +912,25 @@ export default function GameDetail() {
     setCommentSubmitting(false);
   };
 
-  const handleDeleteComment = async (commentId: number) => {
-    if (!roomId || !name) return;
-    try {
-      const headers: Record<string, string> = { 'x-user-id': userId };
-      if (playerToken) headers.Authorization = `Bearer ${playerToken}`;
-      await fetch(`/api/rooms/${roomId}/games/${encodeURIComponent(name)}/comments/${commentId}`, {
-        method: 'DELETE',
-        headers,
-      });
-      loadComments(roomId, name);
-    } catch {}
+  const commentCard = (c: GameComment) => {
+    const own = !!viewerClaims?.discordId && c.user_id === viewerClaims.discordId;
+    const tip = c.type === 'tip';
+    return (
+      <CommentCard
+        key={c.id}
+        comment={c}
+        url={`/api/rooms/${roomId}/games/${encodeURIComponent(name!)}/comments/${c.id}`}
+        token={playerToken}
+        own={own}
+        canModerate={canModerateComments}
+        onFlag={viewerClaims?.discordId ? () => setFlagTarget(c) : undefined}
+        onChanged={() => { if (roomId && name) loadComments(roomId, name); }}
+        postedOn={parseServerDate(c.created_at)?.toLocaleDateString() ?? ''}
+        icon={tip ? <Lightbulb size={16} className="text-neon-amber flex-shrink-0 mt-0.5" /> : undefined}
+        metaBelow={tip}
+        className={tip ? 'border-neon-amber/20' : 'border-border'}
+      />
+    );
   };
 
   /** s20: opens the confirm modal; the actual delete runs in
@@ -1988,31 +1981,7 @@ export default function GameDetail() {
                   <Lightbulb size={14} className="text-neon-amber" /> Pro Tips
                 </h2>
                 <div className="space-y-2">
-                  {tips.map(tip => (
-                    <div key={tip.id} className="bg-surface border border-neon-amber/20 rounded-lg px-4 py-3 flex items-start gap-3">
-                      <Lightbulb size={16} className="text-neon-amber flex-shrink-0 mt-0.5" />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm text-primary">{tip.body}</p>
-                        <p className="text-xs text-faint mt-1">
-                          {tip.display_name} &middot; {parseServerDate(tip.created_at)?.toLocaleDateString() ?? ''}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        {/* v2.86.0 — admins (super_admin, or room_admin of
-                            this room) can moderate any tip, not just their own. */}
-                        {(isOwnComment(tip) || canModerateComments) && (
-                          <button onClick={() => handleDeleteComment(tip.id)} className="text-faint hover:text-neon-coral transition-colors">
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                        {!!viewerClaims?.discordId && !isOwnComment(tip) && !canModerateComments && (
-                          <button onClick={() => setFlagTarget(tip)} title="Report this tip" className="text-faint hover:text-neon-magenta transition-colors">
-                            <Flag size={14} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                  {tips.map(tip => commentCard(tip))}
                 </div>
               </div>
             )}
@@ -2024,31 +1993,7 @@ export default function GameDetail() {
               </h2>
               {comments.length > 0 ? (
                 <div className="space-y-2">
-                  {comments.map(comment => (
-                    <div key={comment.id} className="bg-surface border border-border rounded-lg px-4 py-3 flex items-start gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-sm font-medium text-primary">{comment.display_name}</span>
-                          <span className="text-xs text-faint">{parseServerDate(comment.created_at)?.toLocaleDateString() ?? ''}</span>
-                        </div>
-                        <p className="text-sm text-muted">{comment.body}</p>
-                      </div>
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        {/* v2.86.0 — admins (super_admin, or room_admin of
-                            this room) can moderate any comment, not just their own. */}
-                        {(isOwnComment(comment) || canModerateComments) && (
-                          <button onClick={() => handleDeleteComment(comment.id)} className="text-faint hover:text-neon-coral transition-colors">
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                        {!!viewerClaims?.discordId && !isOwnComment(comment) && !canModerateComments && (
-                          <button onClick={() => setFlagTarget(comment)} title="Report this comment" className="text-faint hover:text-neon-magenta transition-colors">
-                            <Flag size={14} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                  {comments.map(comment => commentCard(comment))}
                 </div>
               ) : (
                 <p className="text-muted text-sm text-center py-8">No comments yet. Be the first!</p>

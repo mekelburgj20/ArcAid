@@ -28,10 +28,17 @@ export interface CommentReportRow {
     resolved_at: string | null;
     resolved_by: string | null;
     resolution: string | null;
+    /** D6 - the comment as it read when it was reported; its author may edit or delete it since. */
+    reported_body: string | null;
+    reported_user_id: string | null;
 }
 
 export interface CommentReportEnriched extends CommentReportRow {
+    /** The comment as it reads now; null once it is deleted, by its author or an admin. */
     comment_body: string | null;
+    comment_edited_at: string | null;
+    /** Set when the author deleted it (an admin's delete removes the row). */
+    comment_deleted_at: string | null;
     comment_type: 'comment' | 'tip' | null;
     comment_display_name: string | null;
     comment_user_id: string | null;
@@ -79,9 +86,9 @@ export class CommentReportService {
         const reason = normalizeReason(params.reason);
         try {
             const result = await db.run(
-                `INSERT INTO comment_reports (comment_id, reporter_discord_id, reason)
-                 VALUES (?, ?, ?)`,
-                params.commentId, params.reporterDiscordId, reason,
+                `INSERT INTO comment_reports (comment_id, reporter_discord_id, reason, reported_body, reported_user_id)
+                 VALUES (?, ?, ?, ?, ?)`,
+                params.commentId, params.reporterDiscordId, reason, comment.body, comment.user_id,
             );
             logInfo(`Comment ${params.commentId} reported by ${params.reporterDiscordId}`);
             return { id: result.lastID as number };
@@ -94,6 +101,7 @@ export class CommentReportService {
      * List reports for the super-admin queue, enriched with the comment body
      * + game/room context (LEFT JOINed — a "Remove"-resolved report's comment
      * row is gone, so those columns render null rather than dropping the row).
+     * `reported_body` is the words as reported, whatever became of the comment.
      */
     static async list(opts: {
         status: 'pending' | 'resolved';
@@ -108,9 +116,11 @@ export class CommentReportService {
 
         return db.all<CommentReportEnriched[]>(
             `SELECT r.*,
-                    c.body AS comment_body,
+                    CASE WHEN c.deleted_at IS NULL THEN c.body END AS comment_body,
+                    c.edited_at AS comment_edited_at,
+                    c.deleted_at AS comment_deleted_at,
                     c.type AS comment_type,
-                    c.display_name AS comment_display_name,
+                    COALESCE(c.display_name, ap.display_name, ap.username) AS comment_display_name,
                     c.user_id AS comment_user_id,
                     c.game_name AS game_name,
                     c.game_room_id AS game_room_id,
@@ -122,6 +132,7 @@ export class CommentReportService {
                LEFT JOIN game_comments c ON c.id = r.comment_id
                LEFT JOIN game_rooms gr ON gr.id = c.game_room_id
                LEFT JOIN user_profiles up ON up.discord_user_id = r.reporter_discord_id
+               LEFT JOIN user_profiles ap ON ap.discord_user_id = r.reported_user_id
               WHERE ${statusClause}
               ORDER BY ${order}
               LIMIT ? OFFSET ?`,
