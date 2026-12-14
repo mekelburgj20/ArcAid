@@ -10,6 +10,16 @@ paths:
   - "src/services/GlobalLeaderboardService.ts"
   - "src/services/FriendsService.ts"
   - "src/api/routes/global.ts"
+  - "src/services/PlayerAttributesService.ts"
+  - "src/api/routes/standingsProfile.ts"
+  - "src/utils/boardGroups.ts"
+  - "src/utils/places.ts"
+  - "admin-ui/src/lib/boardGroups.ts"
+  - "admin-ui/src/lib/places.ts"
+  - "admin-ui/src/hooks/useStandingsProfile.ts"
+  - "admin-ui/src/components/StandingsProfileSection.tsx"
+  - "admin-ui/src/components/MoreBoardsDialog.tsx"
+  - "admin-ui/src/components/BoardGroupNote.tsx"
   - "admin-ui/src/lib/boardView.ts"
   - "admin-ui/src/lib/standings.ts"
   - "admin-ui/src/lib/arcaidPointsText.ts"
@@ -34,7 +44,7 @@ paths:
 The design is `docs/global-standings-plan.md` (ADR 0044). Names and the fan-out to Global are in `scores-identity.md`.
 
 ## The server (B32.1)
-- **A filter narrows the list, it never re-scores it.** `window` = `all` | `year` | `month`, `slice` = `everyone` | `friends`, on the card list, one table's board and the player drill-in. Unknown values read as the default; `friends` without a signed-in viewer reads as everyone.
+- **A filter narrows the list, it never re-scores it.** `window` = `all` | `year` | `month`, `slice` = `everyone` | `friends` | a country, state or decade group (below), on the card list, one table's board and the player drill-in. Unknown values read as the default; `friends` without a signed-in viewer reads as everyone.
 - **Everything on screen answers for the same scores.** Pass the one `BoardNarrowing` (`readBoardNarrowing` in `routes/global.ts`) to every `GlobalLeaderboardService` call a response is built from: list, total, hero, categories, top rows, the viewer's rank, neighbours, drill-in. A new figure on these pages needs it too.
 - **No narrowing = the old SQL, unchanged.** `boardSliceSql(alias, undefined)` adds nothing; keep it so.
 - **Window bounds are bare UTC dates** (`boardWindowBounds`). `submitted_at` is stored both as `...T...Z` and as `... ...`; an ISO bound misplaces a midnight row of the second shape.
@@ -46,10 +56,24 @@ The design is `docs/global-standings-plan.md` (ADR 0044). Names and the fan-out 
 - **`friendships` holds ids as they were when Follow was pressed** (a snowflake or `google:<sub>`), and linking accounts does not re-key it. Go through `FriendsService`, which resolves both sides; never read the table with a bare `user_id = ?`. `getFriendCircle` is the slice: the viewer and whoever they follow, as every id each may carry on a row.
 - One way: a board shows who I follow, never who follows me.
 
+## Country, state and birth decade (B32.5, ADR 0044 decision 6)
+- **Personal data, all of it.** `player_attributes` (migration 252) is one row per canonical id. No API sends one player's country, state or decade to another, as a field or beside a name. No log line and **no activity row** for a change: the one deliberate exception to "every new event source writes an activity row". Route errors are fixed words that never repeat what was sent.
+- **The server takes a decade and refuses a year**, with a strict body. The year typed in Account Settings becomes a decade in the browser (`decadeOfYear`) and is dropped.
+- **A board shows only players whose switch for THAT field is on**, the viewer included: somebody with the switch off is told so, with a link. A state's switch says it tells people the country too.
+- **`PlayerAttributesService.playersIn(group)` is read on every request and cached nowhere.** The anonymous scoreboard cache skips a group slice (`scoreboardCacheKey`), and those answers go out `no-store`. That is what takes a player off the next read; a new route that takes `slice` needs both.
+- **`readBoardGroup` is the one reader of a group slice** (`country-US`, `state-US-AL`, `born-1970`). Unknown reads as everyone. A young decade comes back as the youngest group, so no URL can tell who is in which; answers echo the group, never what was asked.
+- **The youngest group starts at the newest decade whose first five birth years are all 18 or over** (`youngestGroupDecade`, UTC year): "Born 2000 or later" until the end of 2032, "Born 2010 or later" from 2033. A group with a board of its own is all adults, and the open group always has five adult years in it. Cutting at the first decade with a possible minor would make 2028's "Born 2010 or later" a minors' board.
+- **The 30-day limit is the server's** (409 `CHANGE_TOO_SOON` with `change_at`). Every value saved starts it, the first one included. Country and state share one clock, except that the first state for a country may be added at any time. Switches and clearing are always allowed; clearing keeps the DATE, not the value, so clear-and-set-again waits. A cleared value turns its switch off.
+- **Linking** (`mergeOnLink`, in `createLink`'s transaction): a value only one account had is kept, the canonical one wins when both did, a state stays only with its own country, a switch stays on only if BOTH accounts had it on, the later clock wins. Account deletion erases the row.
+- **The place lists are data, mirrored** (`src/utils/places.ts` is byte for byte `admin-ui/src/lib/places.ts`; `boardGroups.ts` below its marker; parity test). ISO 3166-1 whole; ISO 3166-2 for 23 countries, one level each. A country with no list has no state field: add a country only with ALL of one level, checked against a source named in the header.
+- One group at a time: a country and a decade are not combined.
+
 ## The pages
+- Who has three chips: Everyone, Friends, and one (`MoreChip`) that opens `MoreBoardsDialog` and carries the name of the board picked there. Never a chip per board: the row has to fit a phone. The dialog lists the viewer's own boards first, then every board with somebody on it (`GET /api/global/board-groups`).
+- Under 5 players a group board says how many it has (`SmallBoardLabel`: "1 of 1").
 - **The choice lives in the URL** (`?slice=` / `?window=`, the API's own names), read and written only through `useBoardView`. Links between boards carry it: `cardDetailHref(id, category, view)`, `withBoardView(params, view)`. The pinned strip and the search palette are all-time, everyone, whatever the board shows, and their links carry nothing.
 - Signed out + Friends: the URL keeps the choice, the board is everyone's with Everyone lit, and the log-in is offered under the chips.
-- `score:new:global` does not say whose account scored, so a Friends board reads itself again (quietly) instead of adding the score up.
+- `score:new:global` does not say whose account scored, so any board but Everyone reads itself again (quietly) instead of adding the score up.
 - **"You're not following anyone yet" is said only when the follow list has been READ and is empty** (`useFollowing().ready`), never when it failed.
 - **`FollowButton` is the only Follow control**, over the one shared list (`lib/followingStore.ts`). It draws nothing for yourself, for an id with no account (`isFollowable`), signed out, or before the list is known.
 - "Months and years run on UTC" stays beside the windows. Never the word "season" here (ADR 0025 owns it).

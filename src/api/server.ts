@@ -23,6 +23,7 @@ import integrityRouter from './routes/integrity.js';
 import recapsRouter from './routes/recaps.js';
 import witnessAdminRouter from './routes/witnessAdmin.js';
 import appealsRouter from './routes/appeals.js';
+import standingsProfileRouter from './routes/standingsProfile.js';
 import entryRouter from './routes/entry.js';
 import usersRouter from './routes/users.js';
 import { activityAdminLog } from './activityAdminMiddleware.js';
@@ -177,6 +178,8 @@ export function startApiServer(port: number = 3001) {
     app.use('/api', witnessAdminRouter);
     // B32.3 (ADR 0044) — appeals against the Arcaid standard: player and super admin.
     app.use('/api', appealsRouter);
+    // B32.5 (ADR 0044) — a player's country, state and birth decade, and the boards they make.
+    app.use('/api', standingsProfileRouter);
     // v2.179.0 (W39, ADR 0033 §6) — tournament entry: roster, invite link, requests.
     app.use('/api', entryRouter);
 
