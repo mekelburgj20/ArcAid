@@ -25,21 +25,21 @@ export function SourceChip({ source }: { source: string | null | undefined }) {
     if (isWitnessedScore({ source })) {
         return (
             <ChipDetail
-                className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-witness"
+                className="inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded bg-emerald-500/10 text-witness"
                 heading="Witnessed"
                 detail="Reported by this player's paired Arcaid Witness device (cabinet or PC), not entered by hand"
                 label="Arcaid Witness"
             >
-                <ShieldCheck size={10} aria-hidden="true" /> AW
+                <ShieldCheck size={12} aria-hidden="true" /> AW
             </ChipDetail>
         );
     }
     if (!source) return null;
     return (
-        <span className={`text-[10px] px-1.5 py-0.5 rounded ${
-            source === 'tournament' ? 'bg-neon-cyan/10 text-neon-cyan' :
-            source === 'sync' ? 'bg-neon-purple/10 text-neon-purple' :
-            'bg-neon-green/10 text-neon-green'
+        <span className={`text-xs px-1.5 py-0.5 rounded ${
+            source === 'tournament' ? 'bg-neon-cyan/10 text-chip-cyan' :
+            source === 'sync' ? 'bg-neon-purple/10 text-chip-purple' :
+            'bg-neon-green/10 text-chip-green'
         }`}>{source}</span>
     );
 }

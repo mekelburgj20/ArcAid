@@ -313,7 +313,7 @@ export default function ShowcaseCard({
                 // / community rows have no tournament context to surface).
                 if (!label) return null;
                 return (
-              <TournamentChipLink to={chipLinkTo} lb={lb}>
+              <TournamentChipLink to={chipLinkTo} lb={lb} onDark>
               <span className="sb-fs-10" style={{
                 padding: '4px 12px',
                 borderRadius: tBadge ? 4 : (theme.badgeBorder ? 4 : 6),

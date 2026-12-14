@@ -82,6 +82,7 @@ import { fetchRoomThemes } from '../lib/roomThemes';
 // the backend). Deliberately NOT re-exported from here: this file is a
 // component module, and re-exports cost it fast refresh.
 import { THEME_IDS, normalizeThemeId, type ThemeId } from '../lib/themeIds';
+import { ThemePolarityContext } from '../lib/themePolarity';
 import {
   STORAGE_FLOOR_KEY, floorPublicSlugKey, readFloorChoice, resolveFloor, roomFloorChoice, type FloorChoice,
 } from '../lib/floor';
@@ -781,7 +782,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       publicFloor: publicFloorState, setPublicFloor,
       floor,
     }}>
-      {children}
+      <ThemePolarityContext.Provider value={THEME_POLARITY[theme]}>{children}</ThemePolarityContext.Provider>
     </ThemeContext.Provider>
   );
 }
