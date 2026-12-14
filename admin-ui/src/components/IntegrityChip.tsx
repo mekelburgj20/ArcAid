@@ -14,7 +14,7 @@ import type { MidnightLabelSpec } from '../lib/midnight';
  * never gate) and the tooltip carries the reasons.
  */
 const BASE =
-    'inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded font-display tracking-wide';
+    'inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded font-display tracking-wide';
 const TONE: Record<IntegrityChipSpec['tone'], string> = {
     pass: 'bg-emerald-500/10 text-witness',
     flagged: 'bg-amber-500/10 text-flagged',
@@ -31,7 +31,7 @@ export default function IntegrityChip({ chip, className = '' }: { chip: Integrit
             detail={chip.reasons ?? chip.title}
             label="Integrity"
         >
-            <Icon size={10} aria-hidden="true" className="shrink-0" />
+            <Icon size={12} aria-hidden="true" className="shrink-0" />
             {chip.label}
         </ChipDetail>
     );
@@ -52,7 +52,7 @@ export function QuitChip({ quit, className = '' }: { quit: QuitLabelSpec | null;
             detail={quit.title}
             label="How it ended"
         >
-            <LogOut size={10} aria-hidden="true" className="shrink-0" />
+            <LogOut size={12} aria-hidden="true" className="shrink-0" />
             {quit.label}
         </ChipDetail>
     );
@@ -98,7 +98,7 @@ export function SignedChip({ signed, className = '' }: { signed: SignedLabelSpec
             detail={signed.title}
             label="Launcher record"
         >
-            <FileCheck size={10} aria-hidden="true" className="shrink-0" />
+            <FileCheck size={12} aria-hidden="true" className="shrink-0" />
             {signed.label}
         </ChipDetail>
     );

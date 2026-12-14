@@ -35,16 +35,16 @@ import {
  */
 
 const ENGINE_CHIP =
-    'text-[10px] px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan font-display tracking-wide';
+    'text-xs px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan font-display tracking-wide';
 const DEVICE_CHIP =
-    'text-[10px] px-1.5 py-0.5 rounded bg-raised text-muted font-display tracking-wide';
+    'text-xs px-1.5 py-0.5 rounded bg-raised text-muted font-display tracking-wide';
 /**
  * The unspecified engine is deliberately styled DOWN, not out: muted rather
  * than accent, so a page of AtGames-era scores doesn't read as a wall of
  * highlighted chips claiming provenance nobody recorded.
  */
 const UNSPECIFIED_CHIP =
-    'text-[10px] px-1.5 py-0.5 rounded bg-raised text-faint font-display tracking-wide';
+    'text-xs px-1.5 py-0.5 rounded bg-raised text-faint font-display tracking-wide';
 
 /**
  * The WITNESSED badge (v2.155.0).
@@ -60,7 +60,7 @@ const UNSPECIFIED_CHIP =
  * nothing rather than an absence-of-badge that could be read as suspicion.
  */
 const WITNESS_CHIP =
-    'inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded '
+    'inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded '
     + 'bg-emerald-500/10 text-witness font-display tracking-wide';
 
 export default function ProvenanceTags({ entry, omitEngine = false, className = '' }: {
@@ -95,7 +95,7 @@ export default function ProvenanceTags({ entry, omitEngine = false, className = 
 
     return (
         <span
-            className={`inline-flex items-center gap-1 flex-shrink-0 ${className}`}
+            className={`inline-flex flex-wrap items-center gap-1 min-w-0 ${className}`}
             title={describeProvenance(engine, device)}
         >
             {!omitEngine && (
@@ -120,7 +120,7 @@ function WitnessedChip() {
             detail="Reported by this player's paired Arcaid Witness device (cabinet or PC), not entered by hand"
             label="Arcaid Witness"
         >
-            <ShieldCheck size={10} aria-hidden="true" />
+            <ShieldCheck size={12} aria-hidden="true" />
             AW
         </ChipDetail>
     );

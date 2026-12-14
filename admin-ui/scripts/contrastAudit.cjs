@@ -443,6 +443,10 @@ function tigerAudit(src) {
  * plain grounds and on the game page's first-place row; the bare check and
  * warning also sit on the score cards' row tints; the `--sb-on-dark-*` pair is
  * judged on the Showcase card, dark under every theme.
+ *
+ * A press on any of them opens its detail, so each is judged again as hovered
+ * (`hover:brightness-(--sb-chip-hover)` in ChipDetail.tsx), with the three
+ * other chips that open one: quit, midnight and launcher-signed.
  */
 const EMERALD_500 = parseColor('oklch(69.6% 0.17 162.48)');
 const AMBER_500 = parseColor('oklch(76.9% 0.188 70.08)');
@@ -454,6 +458,14 @@ const MARKS = [
   ['check', '--color-neon-green', '--sb-on-dark-ok'],
   ['warning', '--color-neon-amber', '--sb-on-dark-warn'],
 ];
+/** The chips judged only as hovered: [label, ink, fill, fill alpha]. */
+const HOVER_CHIPS = [
+  ['quit', '--color-muted', '--color-raised', 1],
+  ['midnight', '--color-neon-purple', '--color-neon-purple', BUTTON_FILL],
+  ['signed', '--color-neon-cyan', '--color-neon-cyan', BUTTON_FILL],
+];
+/** `filter: brightness(k)`: every sRGB channel times k. */
+const brighten = (rgb, k) => rgb && rgb.map((v) => Math.min(1, v * k));
 /** `bg-neon-amber/8`, the first row of the game page's board. */
 const FIRST_ROW_TINT = 0.08;
 const ROW_TINTS = ['gold', 'silver', 'bronze', 'you', 'next'];
@@ -476,18 +488,31 @@ function markAudit(src) {
     };
 
     const firstRow = overlay(color('--color-neon-amber'), surface, FIRST_ROW_TINT);
+    const chipGrounds = Object.entries({ ...grounds, 'first row': firstRow });
+    const hover = parseFloat(tokens['--sb-chip-hover']);
+    const judgeHover = (mark, ink, on, fill, bg, alpha) =>
+      judge(`${mark} hover`, brighten(ink, hover), on, overlay(brighten(fill, hover), bg, alpha));
     for (const [mark, token, fill] of CHIPS) {
-      for (const [on, bg] of Object.entries({ ...grounds, 'first row': firstRow })) {
+      for (const [on, bg] of chipGrounds) {
         judge(mark, color(token), on, overlay(fill, bg, BUTTON_FILL));
+        judgeHover(mark, color(token), on, fill, bg, BUTTON_FILL);
       }
     }
+    for (const [mark, token, fill, alpha] of HOVER_CHIPS) {
+      for (const [on, bg] of chipGrounds) judgeHover(mark, color(token), on, color(fill), bg, alpha);
+    }
     for (const [mark, token, darkToken] of MARKS) {
-      for (const [on, bg] of Object.entries(grounds)) judge(mark, color(token), on, bg);
+      for (const [on, bg] of Object.entries(grounds)) {
+        judge(mark, color(token), on, bg);
+        judge(`${mark} hover`, brighten(color(token), hover), on, bg);
+      }
       for (const tint of ROW_TINTS) {
         const m = /color-mix\(in oklab, var\((--[a-z-]+)\) (\d+)%, transparent\)/.exec(tokens[`--sb-row-${tint}-bg`] || '');
         judge(mark, color(token), `${tint} row`, m && overlay(color(m[1]), surface, Number(m[2]) / 100));
       }
-      judge(mark, color(darkToken), 'Showcase card', overlay(SHOWCASE, grounds.deep, SHOWCASE_ALPHA));
+      const showcase = overlay(SHOWCASE, grounds.deep, SHOWCASE_ALPHA);
+      judge(mark, color(darkToken), 'Showcase card', showcase);
+      judge(`${mark} hover`, brighten(color(darkToken), hover), 'Showcase card', showcase);
     }
   }
   return { rows, failures: rows.filter((r) => r.fail) };
@@ -580,7 +605,7 @@ function main() {
   const marks = markAudit(src);
   console.log('');
   console.log(`Score row marks: the worst ratio of each over its backgrounds (bar ${AA}:1).`);
-  const names = [...new Set(marks.rows.map((r) => r.mark))];
+  const names = [...new Set(marks.rows.map((r) => r.mark))].filter((n) => !n.endsWith(' hover'));
   console.log(`${'theme'.padEnd(18)}  ${names.map((n) => n.padEnd(22)).join('  ')}`);
   for (const theme of new Set(marks.rows.map((r) => r.theme))) {
     const cells = names.map((n) => {
@@ -588,6 +613,11 @@ function main() {
       return `${fmt(worst.ratio)} ${worst.on}${worst.fail ? ' FAIL' : ''}`.padEnd(22);
     });
     console.log(`${theme.padEnd(18)}  ${cells.join('  ')}`);
+  }
+  console.log('The same marks, and the quit, midnight and signed chips, as hovered: the worst of them all.');
+  for (const theme of new Set(marks.rows.map((r) => r.theme))) {
+    const worst = marks.rows.filter((r) => r.theme === theme && r.mark.endsWith(' hover')).reduce((a, b) => (a.ratio <= b.ratio ? a : b));
+    console.log(`${theme.padEnd(18)}  ${fmt(worst.ratio)} ${worst.mark} on ${worst.on}${worst.fail ? ' FAIL' : ''}`);
   }
   console.log(`MARK FAILURES: ${marks.failures.length}`);
 

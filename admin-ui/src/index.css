@@ -117,8 +117,11 @@
      doesn't need — 0.62 white (the hero's value) greys out over bright art. */
   --sb-art-meta-strong: rgba(255, 255, 255, 0.82);
   --sb-card-hover-border: color-mix(in oklab, var(--color-neon-cyan) 60%, transparent);
+  /* A chip that opens its detail (ChipDetail) changes brightness on hover:
+     up on a dark theme, down on a light one, so its ink keeps its contrast. */
+  --sb-chip-hover: 1.25;
   /* The check and warning marks on a card that is dark under every theme
-     (Showcase, a classic card filled with artwork). */
+     (Showcase). */
   --sb-on-dark-ok: var(--color-neon-green);
   --sb-on-dark-warn: var(--color-neon-amber);
   /* Card footer strip + elevation (v2.65.0 declutter).
@@ -408,6 +411,7 @@
   --sb-cat-border: color-mix(in oklab, var(--color-neon-magenta) 38%, transparent);
   --sb-cat-muted-border: rgba(255, 255, 255, 0.28);
   --sb-cat-muted-fg: rgba(255, 255, 255, 0.72);
+  --sb-chip-hover: 1.25;
   --sb-hero-border: color-mix(in oklab, var(--color-neon-cyan) 40%, transparent);
   --sb-hero-champ-bg: color-mix(in oklab, var(--sb-hero-gold) 10%, transparent);
   --sb-hero-champ-border: color-mix(in oklab, var(--sb-hero-gold) 32%, transparent);
@@ -726,6 +730,7 @@
 .theme-speegle {
   --color-medal-silver: oklch(48% 0.025 255);
   --color-medal-bronze: oklch(47% 0.105 52);
+  --sb-chip-hover: 0.85;
   /* The dark default's green and amber: these marks sit on a dark card. */
   --sb-on-dark-ok: oklch(84% 0.17 160);
   --sb-on-dark-warn: oklch(86% 0.15 88);

@@ -84,8 +84,25 @@ describe('score row mark contrast', () => {
     it('keeps every mark at 4.5:1 in every theme', () => {
         const { rows, failures } = markAudit(css);
         expect(new Set(rows.map(r => r.theme)).size).toBe(THEME_IDS.length);
-        expect([...new Set(rows.map(r => r.mark))]).toEqual(['AW chip', 'Flagged chip', 'check', 'warning']);
+        expect([...new Set(rows.map(r => r.mark))]).toEqual([
+            'AW chip', 'AW chip hover', 'Flagged chip', 'Flagged chip hover', 'quit hover', 'midnight hover', 'signed hover',
+            'check', 'check hover', 'warning', 'warning hover',
+        ]);
         expect(failures.map(f => `${f.theme} ${f.mark} on ${f.on}: ${f.ratio.toFixed(2)}`)).toEqual([]);
+    });
+
+    it('would catch a hover that brightens a light theme', () => {
+        const brighter = css.replace('--sb-chip-hover: 0.85;', '--sb-chip-hover: 1.25;');
+        expect(brighter).not.toBe(css);
+        expect(new Set(markAudit(brighter).failures.map(f => f.theme))).toEqual(new Set(['theme-light', 'theme-paper', 'theme-speegle']));
+        // The chips hover by that token, never a fixed amount.
+        expect(readFileSync(resolve(ROOT, 'src/components/ChipDetail.tsx'), 'utf8')).toContain('hover:brightness-(--sb-chip-hover)');
+    });
+
+    it('sets no score row chip under 12 px', () => {
+        for (const file of ['ProvenanceTags', 'SourceChip', 'IntegrityChip', 'IntegrityPanel']) {
+            expect(readFileSync(resolve(ROOT, `src/components/${file}.tsx`), 'utf8'), file).not.toMatch(/text-\[(\d|1[01])px\]/);
+        }
     });
 
     it('leaves no chip on a Tailwind palette ink, which no theme can retune', () => {

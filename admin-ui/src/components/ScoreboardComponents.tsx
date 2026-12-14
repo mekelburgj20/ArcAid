@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useMemo, type ReactNode } from 'react';
+import { useContext, useEffect, useState, useRef, useMemo, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, Plus, Minus, Camera, Upload, ChevronRight } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark, type WitnessVerdict } from './WitnessBadge';
@@ -20,6 +20,7 @@ import { formatScore, parseServerDate } from '../lib/format';
 import { getTournamentColorHex } from '../lib/tournamentColors';
 import { resolveAvatarUrl } from '../lib/avatar';
 import { roomFetch } from '../lib/roomFetch';
+import { ThemePolarityContext } from '../lib/themePolarity';
 import { CARD_TITLE, cardTitleMinHeight } from '../hooks/useLevelCardTitles';
 
 // --- Shared interfaces ---
@@ -497,6 +498,9 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
   // Use the logo as the primary "icon" image for compact/wheel/sidebar, falling back to bgImage
   const iconImage = styleHeaderUrl || bgImage;
   const isFill = bgFill === 'fill';
+  // Artwork under a black scrim: under a light theme the card is a dark-token
+  // island (`.sb-on-art` in index.css). A dark theme's own ink already reads there.
+  const artIsland = useContext(ThemePolarityContext) === 'light' && isFill;
 
   // Background sizing CSS
   const bgSizeStyle = (url: string) => ({
@@ -544,7 +548,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
 
   return (
     <div
-      className={`relative border-2 ${borderColor} rounded-lg ${headerStyle === 'wheel' ? 'overflow-visible' : 'overflow-hidden'} flex flex-col h-full`}
+      className={`relative border-2 ${borderColor} rounded-lg ${headerStyle === 'wheel' ? 'overflow-visible' : 'overflow-hidden'} flex flex-col h-full${artIsland ? ' sb-theme-scope sb-on-art bg-surface' : ''}`}
       style={{
         ...(globalStyles?.enabled && globalStyles.cssBox ? { borderColor: globalStyles.cssBox } : {}),
         ...(globalStyles?.enabled && globalStyles.bgColor ? { backgroundColor: globalStyles.bgColor } : {}),
@@ -775,8 +779,8 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                           <PlayerAvatar username={playerName(entry)} discordUserId={entry.discord_user_id} avatarHash={entry.avatar_hash} avatarUrl={entry.avatar_url} size={20} />
                           <FitRowName className={`max-w-[10rem] sb-row-name ${isViewerRow ? 'text-neon-cyan font-medium' : isFill ? 'text-white' : ''}`} style={{ fontSize: '0.8125rem', ...scoreTextCSS }}>{playerName(entry)}</FitRowName>
                           {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
-                          <WitnessFlagMark witness={entry.witness} size={12} onDark={isFill} />
-                          {entry.verified && <VerifiedMark size={12} onDark={isFill} />}
+                          <WitnessFlagMark witness={entry.witness} size={12} />
+                          {entry.verified && <VerifiedMark size={12} />}
                         </div>
                         <span
                           className={`font-display font-bold mt-0.5 sb-row-score ${scoreColor}`}
@@ -816,8 +820,8 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                           <PlayerAvatar username={playerName(entry)} discordUserId={entry.discord_user_id} avatarHash={entry.avatar_hash} avatarUrl={entry.avatar_url} size={20} />
                           <FitRowName origin="left" className={`max-w-[55%] sb-row-name ${isViewerRow ? 'text-neon-cyan font-medium' : isFill ? 'text-white' : ''}`} style={{ fontSize: '0.8125rem', ...scoreTextCSS }}>{playerName(entry)}</FitRowName>
                           {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
-                          <WitnessFlagMark witness={entry.witness} size={12} onDark={isFill} />
-                          {entry.verified && <VerifiedMark size={12} onDark={isFill} />}
+                          <WitnessFlagMark witness={entry.witness} size={12} />
+                          {entry.verified && <VerifiedMark size={12} />}
                         </div>
                         <div className="flex items-center gap-1.5">
                           <span
