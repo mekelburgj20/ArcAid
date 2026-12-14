@@ -8,7 +8,10 @@ export default defineConfig({
         setupFiles: ['src/__tests__/setup.ts'],
         globalSetup: ['src/__tests__/dbTemplate.ts'],
         testTimeout: 10000,
-        // Run tests sequentially — SQLite in-memory DB is shared per test file
-        fileParallelism: false,
+        // Files run side by side, each in a process of its own: its database is in
+        // memory and its files are in a work folder (`workDir.ts`; a thread cannot
+        // have one). Four is what CI's runner has cores for.
+        pool: 'forks',
+        maxWorkers: 4,
     },
 });

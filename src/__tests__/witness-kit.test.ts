@@ -11,6 +11,7 @@ import { getDatabase } from '../database/database.js';
 import { signToken } from '../api/auth.js';
 import { WitnessReleaseService } from '../services/WitnessReleaseService.js';
 import { WitnessKitService, crc32, KIT_STATIC_FILES } from '../services/WitnessKitService.js';
+import { REPO_ROOT } from './workDir.js';
 
 /**
  * W103 (v2.248.0, ADR 0040 addendum) - the cabinet install kit download.
@@ -27,7 +28,7 @@ import { WitnessKitService, crc32, KIT_STATIC_FILES } from '../services/WitnessK
  */
 
 const USER = '123456789012345678';
-const REPO_KIT = path.join(process.cwd(), 'witness-kit');
+const REPO_KIT = path.join(REPO_ROOT, 'witness-kit');
 
 const playerToken = (discordId: string) =>
     signToken({ role: 'player', gameRoomIds: [], discordId, username: discordId });
@@ -129,7 +130,7 @@ const kitDownload = () => request(app).get('/api/me/witness/kit/download').set(a
 beforeEach(async () => {
     releaseRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aw-kit-releases-'));
     WitnessReleaseService.setRootForTests(releaseRoot);
-    WitnessKitService.setRootForTests(null);
+    WitnessKitService.setRootForTests(REPO_KIT);
     app = await createApp();
 });
 afterEach(() => {

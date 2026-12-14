@@ -5,6 +5,7 @@ import os from 'os';
 import path from 'path';
 import sqlite3 from 'sqlite3';
 import { open } from 'sqlite';
+import { REPO_ROOT } from './workDir.js';
 
 /**
  * X1 — `tools/pre-deploy-snapshot.cjs`, the script `deploy.yml` pipes into the
@@ -17,11 +18,11 @@ import { open } from 'sqlite';
  *   3. A failure exits non-zero and removes nothing.
  */
 
-const SCRIPT = fs.readFileSync(path.join(process.cwd(), 'tools', 'pre-deploy-snapshot.cjs'), 'utf8');
+const SCRIPT = fs.readFileSync(path.join(REPO_ROOT, 'tools', 'pre-deploy-snapshot.cjs'), 'utf8');
 
 function snapshot(env: Record<string, string>) {
     return spawnSync(process.execPath, ['-'], {
-        input: SCRIPT, cwd: process.cwd(), encoding: 'utf8',
+        input: SCRIPT, cwd: REPO_ROOT, encoding: 'utf8',
         env: { ...process.env, ...env },
     });
 }

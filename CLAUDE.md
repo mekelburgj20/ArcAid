@@ -145,6 +145,7 @@ SQLite at `data/arcaid.db` (git-ignored). Schema auto-creates on first run. Migr
 - **Legacy alias URL rewriting:** Express strips the mount path, so `/api/leaderboard`-style aliases must reconstruct the full `/api/rooms/:roomId/...` path.
 - **`req.ip` is the visitor only because of `src/api/clientIp.ts`** (`realClientIp`, mounted before every limiter): Caddy reports a Cloudflare edge address, so the visitor comes from `CF-Connecting-IP`, believed only from Cloudflare's published ranges (the list is in that file). Never read `X-Forwarded-For` by hand, and keep new limiters keyed on `req.ip` (v2.265.1).
 - **Service-worker cache-bust is automatic** (`arcaid-sw-build-id` Vite plugin) — never bump a cache name by hand; never swap an `admin-ui/public/` asset in place, rename it. → `admin-ui.md`
+- **Backend test files run side by side (four processes), each in a temp folder of its own as `process.cwd()`** (`src/__tests__/workDir.ts`): a test reads a repository file through `REPO_ROOT`, starts with `setupTestDb()`, and waits for background work with `drainBackgroundTasks()`, never a fixed sleep.
 - **Under vitest, `IScoredSnapshotService` is inert unless the test calls `setRootForTests`** — otherwise unrelated maintenance tests reach the real iScored API with `.env` creds.
 
 ## Deployment

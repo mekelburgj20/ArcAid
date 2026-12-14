@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import crypto from 'crypto';
 import { setupTestDb, createTestRoom } from './helpers.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 import { getDatabase } from '../database/database.js';
 
 /**
@@ -120,7 +121,8 @@ describe('F13 — ScoreSyncPoller never lowers a submissions score', () => {
         expect(await t.stored()).toEqual({ Krobs: 1216462500 });
         // The lower entry changed nothing, so it is not logged or announced.
         expect(await t.history()).toEqual([1216462500]);
-        await vi.waitFor(() => expect(feed.scores).toEqual([{ username: 'Krobs', score: 1216462500 }]));
+        await drainBackgroundTasks();
+        expect(feed.scores).toEqual([{ username: 'Krobs', score: 1216462500 }]);
     });
 
     it('keeps the higher score when both entries beat the stored one', async () => {
