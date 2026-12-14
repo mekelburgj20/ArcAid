@@ -8,6 +8,7 @@ paths:
   - "src/services/PickAlert*.ts"
   - "src/services/QueueLow*.ts"
   - "src/services/Ranking*.ts"
+  - "src/services/RoomStatsService.ts"
   - "src/services/Dashboard*.ts"
   - "src/services/MaintenanceRun*.ts"
   - "src/services/OpsAlert*.ts"
@@ -86,6 +87,11 @@ Loads when you touch room membership/join policy, the tournament rotation engine
 - **Ranking-group cache watermark** (v2.10.1, ADR 0013): `ranking_groups_cache` self-invalidates via a fingerprint over indexed columns — `(eligible_games_count, score_count, score_sum, MAX(end_date), MAX(start_date))` for the group's tournaments. `RankingService.getRankings` recomputes the watermark on every read; a mismatch with the stored snapshot triggers silent recompute.
 - **No mutation code path needs to call `RankingService.invalidate*()`** for score / game-status changes — the data tells us when it's stale. The manual "Recompute" admin button is a diagnostic escape hatch, not load-bearing. `RankingService.update()` (config changes, not data changes) is the one path that still calls `invalidate()` directly.
 - **Overall places are competition ranks (B30, v2.254.0):** equal totals share the place and the next total skips (1, 2, 3, 3, 5), like the per-game placement since migration 181. `assignCompetitionRanks` runs in `computeRankings` AND on the cached read in `getRankings` (a pre-2.254.0 cache, and a finished season's that is never rewritten, hold row-position ranks). Anything that hands out places reads `rank`, never the array index: the season final post takes `rank <= 3` and `medals[rank - 1]`.
+
+## Room stats (B7)
+- **`GET /:roomId/stats/room`** (`RoomStatsService`, the Stats page's Room tab) counts `games` rows: a run = one ACTIVE / COMPLETED / ARCHIVED row (pins and event rounds included), a table = its catalogue id, else its name. Players and scores come from `score_history` alone. Cached per room for 60 s by the clock (scores, ratings, polls and settings all feed it), player ids only; names resolve after the cache read.
+- **A pick is a run with `games.picker_discord_id`, or one a poll queued** (`season_polls.result_queued_game_id`); auto-pick and an admin's choice are neither. So every path that starts a player's pick keeps the picker on the row: `activateGame` stores `audit.queueOwner`, `activateQueuedIntoSlot` the queue's owner. Migration 267 filled older rows from `rotation_events` (cleared after 180 days).
+- **"This room's" rating** is its members' average in the one ratings store (ADR 0035), one opinion per player, from `MIN_ROOM_RATERS` (2) raters up; a table outside the catalogue uses the room's own store and has no Global rating.
 
 ## Live room messages (B2.2)
 - **"Message the room"** (Room Admin -> Leaderboard): `POST /:roomId/admin/room-message` (200 characters, 4 lines, 5 a minute per room) -> `emitRoomMessage`, plain text, 20 s on every open public page (`RoomMessageToast` in `PublicLayout` and the score page, `RoomMessageBanner` on the kiosk). Kept only as an activity row: never stored for, or re-sent to, a page opened later. A public room page outside `PublicLayout` mounts `RoomMessageToast` itself.

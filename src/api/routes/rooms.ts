@@ -2455,6 +2455,17 @@ router.get('/:roomId/stats/overview', async (req, res) => {
     }
 });
 
+// B7: the Stats page's Room tab. One cached answer, the same for every viewer.
+router.get('/:roomId/stats/room', async (req, res) => {
+    try {
+        const { RoomStatsService } = await import('../../services/RoomStatsService.js');
+        res.json(await RoomStatsService.roomStats(req.params.roomId as string));
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/stats/room):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 // Sprint 7: per-game activity stats for the public Stats page (Games view)
 // v2.9x — same optional type/from/to filters as enhanced/players above.
 router.get('/:roomId/stats/games-activity', async (req, res) => {

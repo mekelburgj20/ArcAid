@@ -122,6 +122,7 @@ All six feed the same dedup/upsert path, so re-running any of them is safe and i
 - **Trophy case** [Player] — Player profile section showing tournament wins, milestone crossings, and room-record moments, with per-type counts and the 10 most recent; deduped so a game only credits one win.
 - **Personal Bests** [Player] — Best score per game with the player's room rank and total competitors, capped at 50 games, on the player profile.
 - **Enhanced public stats** [Player] — Average finish, top-5% frequency, and champion streak surfaced on the public Stats page and player profiles.
+- **Room stats** [Player] — The Stats page's Room tab: the room's records, its most selected tables and who picked them, its highest rated tables beside their Global rating, every table it has played with its number of runs, and each tournament's tables, players and scores.
 - **Staleness challenge** [Player] — Automatic daily lobby-feed callout ("It's been N days since anyone scored on X — beat the record!") when a game has gone quiet past a configurable threshold.
 - **Player quick-view popup** [Player] — Clicking any username opens a lightweight stats preview (games/wins/win%/avg finish/streak, best game, recent scores) without leaving the page, with a link through to the full profile.
 - **Game quick-view popup** [Player] — Clicking a game title opens a lightweight preview (top 10 scores, image, catalogue metadata) with links through to the full game page or the Global leaderboard.
