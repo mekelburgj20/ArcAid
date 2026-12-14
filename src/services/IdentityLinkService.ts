@@ -3,6 +3,7 @@ import { isGoogleUserId, isDiscordUserId } from '../utils/identityProvider.js';
 import { containsBlockedTerm } from '../utils/contentBlocklist.js';
 import { bumpRecapPrefsVersion } from './PreferencesService.js';
 import { PlayerAttributesService } from './PlayerAttributesService.js';
+import { WitnessAccountLinkService } from './WitnessAccountLinkService.js';
 
 /**
  * Google<->Discord canonical-identity linking (v2.36.0).
@@ -34,7 +35,8 @@ export interface IdentityLink {
 
 /**
  * `IN ${LOGINS_OF_SQL}`: every id a person's rows may carry. Two params, both the
- * canonical id. For rows linking does not re-key (a Witness device's players).
+ * canonical id. Linking moves a Witness device's rows (D30); this is for one
+ * written under the login afterwards.
  */
 export const LOGINS_OF_SQL = `(SELECT ? UNION SELECT provider_user_id FROM user_identity_links WHERE canonical_user_id = ?)`;
 
@@ -263,6 +265,9 @@ export class IdentityLinkService {
                 await db.run(`UPDATE OR IGNORE ${table} SET ${column} = ? WHERE ${column} = ?`, discordUserId, googleUserId);
                 await db.run(`DELETE FROM ${table} WHERE ${column} = ?`, googleUserId);
             }
+
+            // --- Witness devices and what they reported (D30).
+            await WitnessAccountLinkService.moveRecords(db, googleUserId, discordUserId);
 
             // --- sessions: plain column, PK is the session id — no conflict
             // possible. Rewriting so the google login's refresh chain (and any

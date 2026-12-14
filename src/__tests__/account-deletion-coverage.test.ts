@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { setupTestDb } from './helpers.js';
+import { ID_LIKE, NOT_A_PERSON, schema, seedEverywhere, whereFound, type Column } from './schemaIds.js';
 import { getDatabase } from '../database/database.js';
 import { AccountDeletionService } from '../services/AccountDeletionService.js';
 
@@ -23,20 +24,6 @@ const KEPT: Record<string, string> = {
     'auto_score_suppressions.owner_key': 'the match key that stops a cabinet re-posting a deleted play (ADR 0024)',
     'user_identity_links.canonical_user_id': 'a ban on one login reaches the other through the link (D22)',
     'user_identity_links.provider_user_id': 'as above',
-};
-
-/** The name matches, but nobody's id is ever stored in it. */
-const NOT_A_PERSON: Record<string, string> = {
-    'attempt_pauses.ended_by': "'player' or 'cap'",
-    'catalogue_records.placed_by': 'which import rule placed the row',
-    'deleted_score_suppressions.iscored_username_lower': 'see WORDS',
-    'global_games.ra_imported_by': 'the importer run',
-    'player_aliases.old_username': 'iScored names, not tied to an account',
-    'player_aliases.new_username': 'as above',
-    'local_admins.username': 'a room password login, not an account',
-    'witness_evidence.signed_by': "the game machine's signing key",
-    'witness_devices.atgames_username': 'see WORDS',
-    'witness_pair_requests.atgames_username': 'see WORDS',
 };
 
 /** A name, somebody's words, or JSON that can hold an id: what account deletion does with it. */
@@ -140,62 +127,10 @@ const WORDS: Record<string, string> = {
     'witness_play_moves.reason': 'why a move failed or ran out, our words',
 };
 
-const ID_LIKE = /user_id|discord_id|_by$|player_id|player_key|owner|actor|picker_discord|nominee|claimant|reporter|canonical|default_player|username|^target_id$/;
 const WORDS_LIKE = /(^|_)(body|notes?|reasons?|display_name|nickname|anonymous_name|player_name|target_name|target_key|player_alias|details|metadata|snapshot|event_result|rankings|players|payload|prefs|summary|title|subtitle|resolution|suggested_value|target_json|photo_url|photo_path|ip_address|email\w*)$|friend_discord_username|atgames_username|iscored_username_lower|^style_profiles.settings$/;
 /** Usernames that are somebody's chosen name, never an id, live in WORDS. */
 const isIdColumn = (key: string) => ID_LIKE.test(key.split('.')[1]!) && !(key in NOT_A_PERSON) && !(key in WORDS);
 const isWordsColumn = (key: string) => WORDS_LIKE.test(key.split('.')[1]!) || WORDS_LIKE.test(key);
-
-interface Column { table: string; name: string; type: string; notnull: number; dflt_value: string | null; pk: number }
-
-async function schema(): Promise<Column[]> {
-    const db = await getDatabase();
-    const tables = await db.all<Array<{ name: string }>>(
-        `SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name`);
-    const out: Column[] = [];
-    for (const { name } of tables) {
-        for (const c of await db.all<Array<Omit<Column, 'table'>>>(`PRAGMA table_info("${name}")`)) out.push({ ...c, table: name });
-    }
-    return out;
-}
-
-/** One row per id-like column, holding `id` there and nothing else of note. */
-async function seedEverywhere(columns: Column[], ids: string[]): Promise<string[]> {
-    const db = await getDatabase();
-    await db.exec('PRAGMA foreign_keys = OFF; PRAGMA ignore_check_constraints = ON;');
-    let n = 0;
-    const seeded: string[] = [];
-    for (const target of columns.filter(c => isIdColumn(`${c.table}.${c.name}`))) {
-        for (const id of ids) {
-            const cols = columns.filter(c => c.table === target.table
-                && (c === target || (c.notnull && c.dflt_value === null) || (c.pk && !/INT/i.test(c.type))));
-            const values = cols.map(c => {
-                n++;
-                if (c === target) return id;
-                return /INT|REAL|NUM/i.test(c.type) ? 900_000 + n : `x${n}`;
-            });
-            await db.run(
-                `INSERT INTO "${target.table}" (${cols.map(c => `"${c.name}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`,
-                ...values);
-        }
-        seeded.push(`${target.table}.${target.name}`);
-    }
-    await db.exec('PRAGMA ignore_check_constraints = OFF; PRAGMA foreign_keys = ON;');
-    return seeded;
-}
-
-/** Every column that still holds any of `ids`, anywhere in its text. */
-async function whereFound(columns: Column[], ids: string[]): Promise<string[]> {
-    const db = await getDatabase();
-    const found: string[] = [];
-    for (const c of columns) {
-        const hit = await db.get(
-            `SELECT 1 FROM "${c.table}" WHERE ${ids.map(() => `instr(LOWER(CAST("${c.name}" AS TEXT)), ?) > 0`).join(' OR ')} LIMIT 1`,
-            ...ids.map(i => i.toLowerCase()));
-        if (hit) found.push(`${c.table}.${c.name}`);
-    }
-    return found;
-}
 
 describe('account deletion covers every column that can name a person (D23)', () => {
     const ME = '424242424242424242';
@@ -213,7 +148,7 @@ describe('account deletion covers every column that can name a person (D23)', ()
         await db.run('INSERT INTO user_identity_links (provider_user_id, canonical_user_id) VALUES (?, ?)', GOOGLE, ME);
         await db.run(`INSERT INTO super_admins (discord_user_id) VALUES ('another-super-admin')`);
         const own = columns.filter(c => c.table !== 'user_identity_links');
-        const seeded = await seedEverywhere(own, [ME, GOOGLE]);
+        const seeded = await seedEverywhere(own, [ME, GOOGLE], isIdColumn);
         // The pattern really finds them (and did not quietly stop matching).
         expect(seeded.length).toBeGreaterThan(120);
         for (const known of ['witness_devices.canonical_user_id', 'attempts.canonical_user_id', 'global_game_pins.discord_user_id', 'score_history.verified_by']) {
@@ -278,7 +213,7 @@ describe('account deletion covers every column that can name a person (D23)', ()
         const db = await getDatabase();
         await db.exec('CREATE TABLE d23_new_thing (id INTEGER PRIMARY KEY, winner_user_id TEXT)');
         columns = await schema();
-        await seedEverywhere(columns.filter(c => c.table === 'd23_new_thing'), [ME]);
+        await seedEverywhere(columns.filter(c => c.table === 'd23_new_thing'), [ME], isIdColumn);
         await AccountDeletionService.anonymizeUser(ME, { actor: 'self' });
         expect(await whereFound(columns, [ME])).toEqual(['d23_new_thing.winner_user_id']);
     });

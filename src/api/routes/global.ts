@@ -4,7 +4,7 @@ import zlib from 'zlib';
 import multer from 'multer';
 import { logError, logInfo } from '../../utils/logger.js';
 import { looksLikeUserId, presentableName } from '../../services/PlayerProfileResolver.js';
-import { requireAuth, requireDiscordUser, requireSuperAdmin, requireNotBanned, requireNotBannedGlobal, optionalDiscordUser, boardScopeGate } from '../middleware.js';
+import { requireAuth, requireDiscordUser, requireLinkedUser, requireSuperAdmin, requireNotBanned, requireNotBannedGlobal, optionalDiscordUser, boardScopeGate } from '../middleware.js';
 import { writeLimiter, globalSubmitLimiter, authLimiter, roomCreateLimiter, raSearchLimiter, raImportLimiter, witnessIngestLimiter, cabinetPairFramesLimiter } from '../rateLimit.js';
 import { parseWitnessEvidence } from '../../utils/sanctionedRules.js';
 import { parsePlayDevice } from '../../services/VpxScoreIngestService.js';
@@ -205,7 +205,7 @@ router.post('/me/scoreboard-preferences', requireDiscordUser, async (req, res) =
 // endpoints just capture what the device reports.
 // ---------------------------------------------------------------------------
 
-router.post('/me/witness/pairing-code', requireDiscordUser, async (req, res) => {
+router.post('/me/witness/pairing-code', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessService } = await import('../../services/WitnessService.js');
         const result = await WitnessService.createPairingCode(req.user!.discordId!);
@@ -221,7 +221,7 @@ router.post('/me/witness/pairing-code', requireDiscordUser, async (req, res) => 
 // sees what is being paired, and approves. The pairing itself happens on the
 // cabinet's next poll (GET /witness/pair/poll below). A request another player
 // approved, or that expired or was used, is a 404 like an unknown one.
-router.get('/me/witness/pair-requests/:code', writeLimiter, requireDiscordUser, async (req, res) => {
+router.get('/me/witness/pair-requests/:code', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const { WitnessService } = await import('../../services/WitnessService.js');
         const request = await WitnessService.getPairRequest(req.user!.discordId!, req.params.code as string);
@@ -234,7 +234,7 @@ router.get('/me/witness/pair-requests/:code', writeLimiter, requireDiscordUser, 
     }
 });
 
-router.post('/me/witness/pair-requests/:code/approve', writeLimiter, requireDiscordUser, async (req, res) => {
+router.post('/me/witness/pair-requests/:code/approve', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const { WitnessService, WitnessPairError } = await import('../../services/WitnessService.js');
         try {
@@ -255,7 +255,7 @@ router.post('/me/witness/pair-requests/:code/approve', writeLimiter, requireDisc
 
 // W103 - the cabinet install kit: the highest STABLE release's ELF plus the
 // tile's three static files, as one zip (WitnessKitService). Never beta/draft.
-router.get('/me/witness/kit', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/kit', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessKitService } = await import('../../services/WitnessKitService.js');
         const kit = await WitnessKitService.current();
@@ -273,7 +273,7 @@ router.get('/me/witness/kit', requireDiscordUser, async (req, res) => {
     }
 });
 
-router.get('/me/witness/kit/download', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/kit/download', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessKitService } = await import('../../services/WitnessKitService.js');
         const kit = await WitnessKitService.current();
@@ -290,7 +290,7 @@ router.get('/me/witness/kit/download', requireDiscordUser, async (req, res) => {
     }
 });
 
-router.get('/me/witness/devices', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/devices', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessService } = await import('../../services/WitnessService.js');
         res.json(await WitnessService.listDevices(req.user!.discordId!));
@@ -301,7 +301,7 @@ router.get('/me/witness/devices', requireDiscordUser, async (req, res) => {
 });
 
 // W27.3 (ADR 0033 §5) — does each of my paired devices send to this room?
-router.get('/me/witness/routing', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/routing', requireLinkedUser, async (req, res) => {
     try {
         const roomId = typeof req.query.roomId === 'string' ? req.query.roomId : '';
         if (!roomId) return res.status(400).json({ error: 'roomId is required' });
@@ -315,7 +315,7 @@ router.get('/me/witness/routing', requireDiscordUser, async (req, res) => {
 
 // W27.2 (ADR 0033 §5) — "Where your plays went": the player's own recent
 // witness plays with where each landed, or why it did not.
-router.get('/me/witness/plays', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/plays', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessEvidenceService } = await import('../../services/WitnessEvidenceService.js');
         const { WitnessPrivatePlayService } = await import('../../services/WitnessPrivatePlayService.js');
@@ -353,7 +353,7 @@ function privatePlayId(req: Request): number {
     return Number.isInteger(id) && id > 0 ? id : 0;
 }
 
-router.get('/me/witness/private-plays/:id/options', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/private-plays/:id/options', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessPrivatePlayService } = await import('../../services/WitnessPrivatePlayService.js');
         res.json(await WitnessPrivatePlayService.options(req.user!.discordId!, privatePlayId(req)));
@@ -363,7 +363,7 @@ router.get('/me/witness/private-plays/:id/options', requireDiscordUser, async (r
 });
 
 /** Body: `{ global: true }`, or `{ gameIds: [...] }` from the options. Never a default: posting is public and final. */
-router.post('/me/witness/private-plays/:id/post', writeLimiter, requireDiscordUser, async (req, res) => {
+router.post('/me/witness/private-plays/:id/post', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const { WitnessPrivatePlayService, WitnessPrivatePlayError } = await import('../../services/WitnessPrivatePlayService.js');
         const body = req.body ?? {};
@@ -393,7 +393,7 @@ router.post('/me/witness/private-plays/:id/post', writeLimiter, requireDiscordUs
     }
 });
 
-router.delete('/me/witness/private-plays/:id', writeLimiter, requireDiscordUser, async (req, res) => {
+router.delete('/me/witness/private-plays/:id', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const { WitnessPrivatePlayService } = await import('../../services/WitnessPrivatePlayService.js');
         await WitnessPrivatePlayService.remove(req.user!.discordId!, privatePlayId(req));
@@ -408,7 +408,7 @@ router.delete('/me/witness/private-plays/:id', writeLimiter, requireDiscordUser,
 // (and optionally one tournament in it). v2.175.0 (W37, ADR 0033). W136 (ADR
 // 0048): `nowhere: true` records nothing from the next game on; a call without
 // it switches recording back on.
-router.patch('/me/witness/devices/:deviceId', requireDiscordUser, async (req, res) => {
+router.patch('/me/witness/devices/:deviceId', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessService, WitnessTargetError } = await import('../../services/WitnessService.js');
         const body = req.body ?? {};
@@ -441,7 +441,7 @@ router.patch('/me/witness/devices/:deviceId', requireDiscordUser, async (req, re
     }
 });
 
-router.delete('/me/witness/devices/:deviceId', requireDiscordUser, async (req, res) => {
+router.delete('/me/witness/devices/:deviceId', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessService } = await import('../../services/WitnessService.js');
         const ok = await WitnessService.revokeDevice(req.user!.discordId!, req.params.deviceId as string);
@@ -456,7 +456,7 @@ router.delete('/me/witness/devices/:deviceId', requireDiscordUser, async (req, r
 // W100 (v2.246.0, ADR 0040) - the player's update switches for one device:
 // `autoUpdate` (install offered builds, default on) and `testBuilds` (the beta
 // channel, default off). An omitted field is left as it is.
-router.patch('/me/witness/devices/:deviceId/updates', requireDiscordUser, async (req, res) => {
+router.patch('/me/witness/devices/:deviceId/updates', requireLinkedUser, async (req, res) => {
     try {
         const body = (req.body && typeof req.body === 'object' && !Array.isArray(req.body)) ? req.body as Record<string, unknown> : {};
         const prefs: { autoUpdate?: boolean; testBuilds?: boolean } = {};
@@ -497,7 +497,7 @@ async function sendPlayerError(res: express.Response, err: unknown, route: strin
     res.status(500).json({ error: 'Internal Server Error' });
 }
 
-router.get('/me/witness/devices/:deviceId/players', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/devices/:deviceId/players', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessDevicePlayersService } = await import('../../services/WitnessDevicePlayersService.js');
         const players = await WitnessDevicePlayersService.listPlayers(req.user!.discordId!, req.params.deviceId as string);
@@ -511,7 +511,7 @@ router.get('/me/witness/devices/:deviceId/players', requireDiscordUser, async (r
     }
 });
 
-router.post('/me/witness/devices/:deviceId/invites', writeLimiter, requireDiscordUser, async (req, res) => {
+router.post('/me/witness/devices/:deviceId/invites', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const { WitnessDevicePlayersService } = await import('../../services/WitnessDevicePlayersService.js');
         const { code, expiresAt } = await WitnessDevicePlayersService.createInvite(req.user!.discordId!, req.params.deviceId as string);
@@ -521,7 +521,7 @@ router.post('/me/witness/devices/:deviceId/invites', writeLimiter, requireDiscor
     }
 });
 
-router.delete('/me/witness/devices/:deviceId/players/:userId', writeLimiter, requireDiscordUser, async (req, res) => {
+router.delete('/me/witness/devices/:deviceId/players/:userId', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const { WitnessDevicePlayersService } = await import('../../services/WitnessDevicePlayersService.js');
         await WitnessDevicePlayersService.removePlayer(
@@ -533,7 +533,7 @@ router.delete('/me/witness/devices/:deviceId/players/:userId', writeLimiter, req
     }
 });
 
-router.patch('/me/witness/devices/:deviceId/players/:userId', writeLimiter, requireDiscordUser, async (req, res) => {
+router.patch('/me/witness/devices/:deviceId/players/:userId', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const role = (req.body ?? {}).role;
         if (role !== 'owner' && role !== 'player') {
@@ -549,7 +549,7 @@ router.patch('/me/witness/devices/:deviceId/players/:userId', writeLimiter, requ
     }
 });
 
-router.get('/me/witness/device-invites/:code', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/device-invites/:code', requireLinkedUser, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
         const { WitnessDevicePlayersService } = await import('../../services/WitnessDevicePlayersService.js');
@@ -575,7 +575,7 @@ async function sendSessionError(res: express.Response, err: unknown, route: stri
     res.status(500).json({ error: 'Internal Server Error' });
 }
 
-router.get('/me/witness/devices/:deviceId/session', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/devices/:deviceId/session', requireLinkedUser, async (req, res) => {
     try {
         const deviceId = req.params.deviceId as string;
         const { WitnessDevicePlayersService } = await import('../../services/WitnessDevicePlayersService.js');
@@ -589,7 +589,7 @@ router.get('/me/witness/devices/:deviceId/session', requireDiscordUser, async (r
     }
 });
 
-router.post('/me/witness/devices/:deviceId/session', writeLimiter, requireDiscordUser, async (req, res) => {
+router.post('/me/witness/devices/:deviceId/session', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const userId = (req.body ?? {}).userId;
         if (typeof userId !== 'string' || !userId) {
@@ -607,7 +607,7 @@ router.post('/me/witness/devices/:deviceId/session', writeLimiter, requireDiscor
 
 // W131.3 (docs/shared-device-plan.md §7) - "Plays on this device": every play
 // on the device since the viewer joined it, whoever it went to, by sitting.
-router.get('/me/witness/devices/:deviceId/plays', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/devices/:deviceId/plays', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessEvidenceService } = await import('../../services/WitnessEvidenceService.js');
         const limit = Number(req.query.limit);
@@ -641,7 +641,7 @@ async function sendMoveError(res: express.Response, err: unknown, route: string)
     res.status(500).json({ error: 'Internal Server Error' });
 }
 
-router.get('/me/witness/moves', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/moves', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessPlayMoveService } = await import('../../services/WitnessPlayMoveService.js');
         res.json(await WitnessPlayMoveService.listForUser(req.user!.discordId!));
@@ -650,7 +650,7 @@ router.get('/me/witness/moves', requireDiscordUser, async (req, res) => {
     }
 });
 
-router.post('/me/witness/devices/:deviceId/moves', writeLimiter, requireDiscordUser, async (req, res) => {
+router.post('/me/witness/devices/:deviceId/moves', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const body = req.body ?? {};
         const plays = Array.isArray(body.plays) ? body.plays.map(Number) : [];
@@ -666,7 +666,7 @@ router.post('/me/witness/devices/:deviceId/moves', writeLimiter, requireDiscordU
 });
 
 for (const action of ['accept', 'decline', 'cancel'] as const) {
-    router.post(`/me/witness/moves/:moveId/${action}`, writeLimiter, requireDiscordUser, async (req, res) => {
+    router.post(`/me/witness/moves/:moveId/${action}`, writeLimiter, requireLinkedUser, async (req, res) => {
         try {
             const moveId = Number(req.params.moveId);
             if (!Number.isInteger(moveId) || moveId <= 0) {
@@ -681,7 +681,7 @@ for (const action of ['accept', 'decline', 'cancel'] as const) {
     });
 }
 
-router.patch('/me/witness/devices/:deviceId/default-player', writeLimiter, requireDiscordUser, async (req, res) => {
+router.patch('/me/witness/devices/:deviceId/default-player', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const userId = (req.body ?? {}).userId;
         if (typeof userId !== 'string' || !userId) {
@@ -695,7 +695,7 @@ router.patch('/me/witness/devices/:deviceId/default-player', writeLimiter, requi
     }
 });
 
-router.post('/me/witness/device-invites/:code/accept', writeLimiter, requireDiscordUser, async (req, res) => {
+router.post('/me/witness/device-invites/:code/accept', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const { WitnessDevicePlayersService } = await import('../../services/WitnessDevicePlayersService.js');
         const { deviceId } = await WitnessDevicePlayersService.acceptInvite(req.user!.discordId!, req.params.code as string);
@@ -722,7 +722,7 @@ async function cabinetPlayerOn(req: Request, res: express.Response): Promise<str
     return null;
 }
 
-router.get('/me/witness-devices/:deviceId/cabinet-screens', requireDiscordUser, async (req, res) => {
+router.get('/me/witness-devices/:deviceId/cabinet-screens', requireLinkedUser, async (req, res) => {
     try {
         const me = await cabinetPlayerOn(req, res);
         if (!me) return;
@@ -738,7 +738,7 @@ router.get('/me/witness-devices/:deviceId/cabinet-screens', requireDiscordUser, 
     }
 });
 
-router.put('/me/witness-devices/:deviceId/cabinet-screens', writeLimiter, requireDiscordUser, async (req, res) => {
+router.put('/me/witness-devices/:deviceId/cabinet-screens', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         // `{ screens: string[], seconds: number }`; unknown screens are dropped
         // and seconds clamped by the parser. An empty list is a valid choice
@@ -764,7 +764,7 @@ router.put('/me/witness-devices/:deviceId/cabinet-screens', writeLimiter, requir
 // The screens the device would show if the caller were playing on it now,
 // each picture as a player-auth URL below. Missing pictures are queued and
 // read `ready: false` until drawn, like the device's manifest.
-router.get('/me/witness-devices/:deviceId/cabinet-frames', requireDiscordUser, async (req, res) => {
+router.get('/me/witness-devices/:deviceId/cabinet-frames', requireLinkedUser, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     try {
         const me = await cabinetPlayerOn(req, res);
@@ -788,7 +788,7 @@ router.get('/me/witness-devices/:deviceId/cabinet-frames', requireDiscordUser, a
     }
 });
 
-router.get('/me/witness-devices/:deviceId/cabinet-frames/:id.jpg', requireDiscordUser, async (req, res) => {
+router.get('/me/witness-devices/:deviceId/cabinet-frames/:id.jpg', requireLinkedUser, async (req, res) => {
     try {
         if (!(await cabinetPlayerOn(req, res))) return;
         await sendCabinetFrame(res, req.params.id as string, 'device', 'GET /api/me/witness-devices/:deviceId/cabinet-frames/:id.jpg');
@@ -831,7 +831,7 @@ async function sendCabinetFrame(
 // CALLER as well as the id, so a request id alone opens nothing.
 // ---------------------------------------------------------------------------
 
-router.post('/me/witness/devices/:deviceId/log-requests', writeLimiter, requireDiscordUser, async (req, res) => {
+router.post('/me/witness/devices/:deviceId/log-requests', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const { WitnessLogService, WitnessLogError } = await import('../../services/WitnessLogService.js');
         const userId = req.user!.discordId!;
@@ -852,7 +852,7 @@ router.post('/me/witness/devices/:deviceId/log-requests', writeLimiter, requireD
     }
 });
 
-router.get('/me/witness/log-requests', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/log-requests', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessLogService } = await import('../../services/WitnessLogService.js');
         res.json({ requests: await WitnessLogService.list(req.user!.discordId!) });
@@ -863,7 +863,7 @@ router.get('/me/witness/log-requests', requireDiscordUser, async (req, res) => {
 });
 
 // The stored tar, streamed through gzip. 404 unless the caller's and `ready`.
-router.get('/me/witness/log-requests/:id/download', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/log-requests/:id/download', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessLogService } = await import('../../services/WitnessLogService.js');
         const file = await WitnessLogService.openDownload(req.user!.discordId!, req.params.id as string);
@@ -886,7 +886,7 @@ router.get('/me/witness/log-requests/:id/download', requireDiscordUser, async (r
 // can read it). Idempotent; 404 unless the caller's and `ready`. The share,
 // its audit row and the operator alert are `WitnessLogService.sendToSupport`,
 // shared with a bundle the cabinet's tile asked for (W105, sent on receipt).
-router.post('/me/witness/log-requests/:id/share', requireDiscordUser, async (req, res) => {
+router.post('/me/witness/log-requests/:id/share', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessLogService } = await import('../../services/WitnessLogService.js');
         const userId = req.user!.discordId!;
@@ -901,7 +901,7 @@ router.post('/me/witness/log-requests/:id/share', requireDiscordUser, async (req
     }
 });
 
-router.delete('/me/witness/log-requests/:id', requireDiscordUser, async (req, res) => {
+router.delete('/me/witness/log-requests/:id', requireLinkedUser, async (req, res) => {
     try {
         const { WitnessLogService } = await import('../../services/WitnessLogService.js');
         const ok = await WitnessLogService.remove(req.user!.discordId!, req.params.id as string);

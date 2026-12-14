@@ -117,13 +117,14 @@ export interface PlayingAs {
     via: 'web' | 'cabinet' | null;
 }
 
-interface ActivePlayer { canonical_user_id: string; slot: string; role: string }
-interface PastPlayer { canonical_user_id: string; slot: string; left_ts: number }
+/** `merged_slots`: those of a login linked since (D30), space separated; a device may still send one. */
+interface ActivePlayer { canonical_user_id: string; slot: string; merged_slots: string | null; role: string }
+interface PastPlayer { canonical_user_id: string; slot: string; merged_slots: string | null; left_ts: number }
 
 export class WitnessPlaySessionService {
     private static async activePlayers(db: Db, deviceId: string): Promise<ActivePlayer[]> {
         return db.all<ActivePlayer[]>(
-            `SELECT canonical_user_id, slot, role FROM witness_device_players
+            `SELECT canonical_user_id, slot, merged_slots, role FROM witness_device_players
               WHERE device_id = ? AND removed_at IS NULL ORDER BY added_at ASC, rowid ASC`,
             deviceId,
         );
@@ -198,7 +199,7 @@ export class WitnessPlaySessionService {
             };
 
             if (hints.slot) {
-                const bySlot = [...players, ...past].find(p => p.slot === hints.slot);
+                const bySlot = [...players, ...past].find(p => p.slot === hints.slot || p.merged_slots?.split(' ').includes(hints.slot!));
                 const credited = creditTo(bySlot?.canonical_user_id, 'device');
                 if (credited) return credited;
             }
@@ -259,7 +260,7 @@ export class WitnessPlaySessionService {
     /** Who was on the device at `at` and has left it since, deleted accounts (D24) included. */
     private static async pastPlayers(db: Db, deviceId: string, at: number): Promise<PastPlayer[]> {
         return db.all<PastPlayer[]>(
-            `SELECT canonical_user_id, slot, CAST(strftime('%s', removed_at) AS INTEGER) AS left_ts FROM witness_device_players
+            `SELECT canonical_user_id, slot, merged_slots, CAST(strftime('%s', removed_at) AS INTEGER) AS left_ts FROM witness_device_players
               WHERE device_id = ? AND CAST(strftime('%s', removed_at) AS INTEGER) >= ? AND canonical_user_id NOT LIKE 'iscored:%'`,
             deviceId, at,
         );
@@ -412,11 +413,8 @@ export class WitnessPlaySessionService {
     /** The person on the device holding this slot, or null. */
     static async userForSlot(deviceId: string, slot: string): Promise<string | null> {
         const db = await getDatabase();
-        const row = await db.get<{ canonical_user_id: string }>(
-            `SELECT canonical_user_id FROM witness_device_players WHERE device_id = ? AND slot = ? AND removed_at IS NULL`,
-            deviceId, slot,
-        );
-        return row?.canonical_user_id ?? null;
+        const players = await WitnessPlaySessionService.activePlayers(db, deviceId);
+        return players.find(p => p.slot === slot || p.merged_slots?.split(' ').includes(slot))?.canonical_user_id ?? null;
     }
 
     /** The people a device may switch between, for the cabinet's picker (labels safe for its naive reader). */
