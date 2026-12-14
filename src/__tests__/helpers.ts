@@ -1,5 +1,23 @@
 import { initDatabase, getDatabase } from '../database/database.js';
 import crypto from 'crypto';
+import { vi } from 'vitest';
+
+/**
+ * For code that paces itself with real sleeps (an importer's rate limit, its
+ * retries). Slept for real they can use up most of a test's ten seconds, so a
+ * busy runner times out. Each long wait is recorded and fires at once; the
+ * returned list is every wait asked for, in ms. Undo with `vi.unstubAllGlobals()`.
+ */
+export function skipLongSleeps(): number[] {
+    const realSetTimeout = globalThis.setTimeout;
+    const sleeps: number[] = [];
+    vi.stubGlobal('setTimeout', (fn: (...a: unknown[]) => void, ms = 0, ...args: unknown[]) => {
+        if (ms < 100) return realSetTimeout(fn, ms, ...args);
+        sleeps.push(ms);
+        return realSetTimeout(fn, 0, ...args);
+    });
+    return sleeps;
+}
 
 /**
  * Initialize a fresh in-memory database with schema.

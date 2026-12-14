@@ -50,6 +50,7 @@ import { ScoreReportService } from '../../services/ScoreReportService.js';
 import { ContentReportService } from '../../services/ContentReportService.js';
 import { CommentReportService } from '../../services/CommentReportService.js';
 import { GlobalScoreService } from '../../services/GlobalScoreService.js';
+import { trackBackground } from '../../utils/backgroundTasks.js';
 
 const router = Router();
 
@@ -1100,35 +1101,35 @@ router.get('/audit-log', async (req, res) => {
 // Frontend polls /admin/catalogue/sync-status to observe progress via sync_logs table.
 
 router.post('/catalogue/sync-vps', async (_req, res) => {
-    void (async () => {
+    void trackBackground((async () => {
         try {
             await VpsImportService.importFromVps();
         } catch (error) {
             logError('Background VPS sync error:', error);
         }
-    })();
+    })());
     res.status(202).json({ success: true, started: true, source: 'vps' });
 });
 
 router.post('/catalogue/sync-wizard', async (_req, res) => {
-    void (async () => {
+    void trackBackground((async () => {
         try {
             await WizardImportService.importFromWizard();
         } catch (error) {
             logError('Background Wizard sync error:', error);
         }
-    })();
+    })());
     res.status(202).json({ success: true, started: true, source: 'wizard' });
 });
 
 router.post('/catalogue/sync-opdb', async (_req, res) => {
-    void (async () => {
+    void trackBackground((async () => {
         try {
             await OPDBImportService.importFromOPDB();
         } catch (error) {
             logError('Background OPDB sync error:', error);
         }
-    })();
+    })());
     res.status(202).json({ success: true, started: true, source: 'opdb' });
 });
 
@@ -1184,13 +1185,13 @@ router.post('/catalogue/sync-igdb', async (req, res) => {
     }
 
     const restart = (req.body as { restart?: boolean } | undefined)?.restart === true;
-    void (async () => {
+    void trackBackground((async () => {
         try {
             await IGDBImportService.importFromIGDB({ restart });
         } catch (error) {
             logError('Background IGDB sync error:', error);
         }
-    })();
+    })());
     res.status(202).json({ success: true, started: true, source: 'igdb', restart });
 });
 
@@ -1231,13 +1232,13 @@ router.post('/catalogue/sync-ra-masterlist', async (_req, res) => {
         });
     }
 
-    void (async () => {
+    void trackBackground((async () => {
         try {
             await RAMasterListService.syncAll();
         } catch (error) {
             logError('Background RA master-list sync error:', error);
         }
-    })();
+    })());
     res.status(202).json({ success: true, started: true, source: RA_SYNC_SOURCE });
 });
 
@@ -1281,14 +1282,14 @@ router.get('/ra-catalogue/status', async (_req, res) => {
  * appdetails endpoint is anonymous.
  */
 router.post('/catalogue/sync-steam-pinball', async (_req, res) => {
-    void (async () => {
+    void trackBackground((async () => {
         try {
             const { SteamPinballImportService } = await import('../../services/SteamPinballImportService.js');
             await SteamPinballImportService.importAll();
         } catch (error) {
             logError('Background Steam Pinball sync error:', error);
         }
-    })();
+    })());
     res.status(202).json({ success: true, started: true, source: 'steam-pinball' });
 });
 
@@ -1301,14 +1302,14 @@ router.post('/catalogue/sync-steam-pinball', async (_req, res) => {
  * click — see `FxVrImportService.applyTags`.
  */
 router.post('/catalogue/sync-fx-vr', async (_req, res) => {
-    void (async () => {
+    void trackBackground((async () => {
         try {
             const { FxVrImportService } = await import('../../services/FxVrImportService.js');
             await FxVrImportService.applyTags();
         } catch (error) {
             logError('Background FX VR sync error:', error);
         }
-    })();
+    })());
     res.status(202).json({ success: true, started: true, source: 'fx-vr' });
 });
 
@@ -1321,14 +1322,14 @@ router.post('/catalogue/sync-fx-vr', async (_req, res) => {
  * for a few-hundred-row sheet.
  */
 router.post('/catalogue/sync-atgames', async (_req, res) => {
-    void (async () => {
+    void trackBackground((async () => {
         try {
             const { AtGamesImportService } = await import('../../services/AtGamesImportService.js');
             await AtGamesImportService.applyTags();
         } catch (error) {
             logError('Background AtGames sync error:', error);
         }
-    })();
+    })());
     res.status(202).json({ success: true, started: true, source: 'atgames' });
 });
 

@@ -130,13 +130,14 @@ const ROW_MARK = "pointer-events-auto relative inline-flex items-center rounded-
  * v2.190.0 (W22) — the scoreboard CARD's mark: a compact warning on a `flagged`
  * score and nothing else. Cards are tight, so a verified or unwitnessed score
  * shows nothing here (the game page carries the full badge). Sized like the
- * cards' verified checkmark it sits beside.
+ * cards' verified checkmark it sits beside. `onDark`: the card under the mark
+ * is dark whatever the page's theme is, so a light theme's dark ink is no good.
  */
-export function WitnessFlagMark({ witness, size = 12 }: { witness?: WitnessVerdict | null; size?: number }) {
+export function WitnessFlagMark({ witness, size = 12, onDark = false }: { witness?: WitnessVerdict | null; size?: number; onDark?: boolean }) {
     if (witness?.status !== 'flagged') return null;
     return (
         <ChipDetail
-            className={`${ROW_MARK} text-neon-amber`}
+            className={`${ROW_MARK} ${onDark ? 'text-[var(--sb-on-dark-warn)]' : 'text-neon-amber'}`}
             testId="witness-flag-mark"
             ariaLabel="Witness flagged: started before the round opened"
             heading="Flagged by the Witness"
@@ -149,14 +150,16 @@ export function WitnessFlagMark({ witness, size = 12 }: { witness?: WitnessVerdi
 }
 
 /** The tick on a score an admin checked by hand, on the cards and the game page (B45). */
-export function VerifiedMark({ size = 12, on }: {
+export function VerifiedMark({ size = 12, on, onDark = false }: {
     size?: number;
+    /** As on `WitnessFlagMark`. */
+    onDark?: boolean;
     /** The day it was verified, where the page has it. */
     on?: string;
 }) {
     return (
         <ChipDetail
-            className={`${ROW_MARK} text-neon-green`}
+            className={`${ROW_MARK} ${onDark ? 'text-[var(--sb-on-dark-ok)]' : 'text-neon-green'}`}
             testId="verified-mark"
             ariaLabel="Verified score"
             heading="Verified score"

@@ -9,6 +9,7 @@ import { getDatabase } from '../database/database.js';
 import { logInfo, logWarn, logError } from '../utils/logger.js';
 import { isWizardFileFeature } from '../utils/wizardLegacy.js';
 import { linkSource, parseLinks, storeLinks } from '../utils/catalogueLinks.js';
+import { trackBackground } from '../utils/backgroundTasks.js';
 
 /**
  * Legends Unchained publishes the Table Manager's catalogue as ONE JSON file on
@@ -669,7 +670,7 @@ export class WizardImportService {
             logInfo(`Wizard Import: metadata pass complete. Starting background image downloads...`);
 
             // Background image download pass — same non-blocking pattern as VPS.
-            void downloadWizardImagesInBackground(tables);
+            void trackBackground(downloadWizardImagesInBackground(tables));
 
             logInfo(`Wizard Import: global catalogue — inserted ${inserted}, updated ${updated}, skipped ${skipped}`);
 

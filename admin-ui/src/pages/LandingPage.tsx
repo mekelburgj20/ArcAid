@@ -5,6 +5,7 @@ import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import { useMyRooms } from '../hooks/useMyRooms';
 import { useRetryingLoad } from '../hooks/useRetryingLoad';
 import { useToast } from '../components/Toast';
+import { leaveRoomConfirm } from '../lib/leaveRoomCopy';
 import ArcaidPage from '../components/parts/ArcaidPage';
 import { ConfirmDialog } from '../components/parts/Dialog';
 import UserMenu from '../components/UserMenu';
@@ -86,7 +87,7 @@ export default function LandingPage() {
   // Signed in, the list waits for your rooms (or it would show yours for a moment); a failing read of them does not hold it up.
   const othersPhase = roomsPhase === 'ready' && signedIn && myPhase === 'loading' ? 'loading' : roomsPhase;
 
-  // Leave room (a card's ⋯ menu): the room page's leave confirm, in the same words (PublicLayout).
+  // Leave room (a card's ⋯ menu): the room page's leave confirm, in the same words (`lib/leaveRoomCopy`).
   const [confirmLeave, setConfirmLeave] = useState<MemberRoom | null>(null);
   const leaveConfirmed = async () => {
     const room = confirmLeave;
@@ -169,10 +170,7 @@ export default function LandingPage() {
           {confirmLeave && (
             <ConfirmDialog
               open
-              tone="pink"
-              title={`Leave ${confirmLeave.name}?`}
-              message="Leaving takes this room off Your rooms and the room switcher; your scores stay on its boards. You can join again any time."
-              confirmLabel="Leave room"
+              {...leaveRoomConfirm(confirmLeave.name)}
               onConfirm={() => { void leaveConfirmed(); }}
               onCancel={() => setConfirmLeave(null)}
             />

@@ -1,12 +1,13 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
-import { setupTestDb } from './helpers.js';
+import { setupTestDb, skipLongSleeps } from './helpers.js';
 import { getDatabase } from '../database/database.js';
 import { IGDBImportService } from '../services/IGDBImportService.js';
 import { SyncLogService } from '../services/SyncLogService.js';
 import { IGDB_PLATFORM_MAP, IGDB_PLATFORM_NAMES, IGDB_TARGET_PLATFORMS } from '../utils/platformMapping.js';
 import { signToken } from '../api/auth.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 
 /**
  * igdb-import-hardening (2026-08).
@@ -65,6 +66,9 @@ function parseNumber(query: string, re: RegExp): number | null {
     const m = query.match(re);
     return m ? Number(m[1]) : null;
 }
+
+/** Every wait the importer asked for, in ms. */
+let sleeps: number[] = [];
 
 function installFetchMock() {
     vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
@@ -175,6 +179,15 @@ function makeCorpus(n: number, startId = 100): StubGame[] {
     }));
 }
 
+/**
+ * A corpus for the tests about paging and counting: only `written` games are on
+ * a platform we know, the rest are paged over, counted as skipped and not stored.
+ * Storing a thousand games is seconds of work those tests do not look at.
+ */
+function makeMostlySkippedCorpus(n: number, written: (id: number) => boolean = () => false): StubGame[] {
+    return makeCorpus(n, 1).map(g => (written(g.id) ? g : { ...g, platforms: [51] }));
+}
+
 describe('IGDB importer hardening', () => {
     beforeEach(async () => {
         await setupTestDb();
@@ -182,9 +195,11 @@ describe('IGDB importer hardening', () => {
         process.env.TWITCH_CLIENT_SECRET = 'test-client-secret';
         resetMock();
         installFetchMock();
+        sleeps = skipLongSleeps();
     });
 
     afterEach(() => {
+        vi.restoreAllMocks();
         vi.unstubAllGlobals();
         delete process.env.TWITCH_CLIENT_ID;
         delete process.env.TWITCH_CLIENT_SECRET;
@@ -213,14 +228,10 @@ describe('IGDB importer hardening', () => {
                 corpus: makeCorpus(1),
                 gamesScript: [{ kind: 'status', status: 429, headers: { 'retry-after': '1' }, body: 'slow down' }],
             });
-            const started = Date.now();
+            // The other end of the jitter range: the backoff alone would wait 500.
+            vi.spyOn(Math, 'random').mockReturnValue(0);
             await igdbFetch('games', 'fields id; where id > 0; limit 500;');
-            const elapsed = Date.now() - started;
-            // Retry-After: 1 means at least a second. The unjittered backoff
-            // for attempt 1 tops out at 1000ms too, so the load-bearing part of
-            // this assertion is the floor: a jittered backoff could have fired
-            // as early as ~500ms, Retry-After cannot.
-            expect(elapsed).toBeGreaterThanOrEqual(950);
+            expect(sleeps).toEqual([1000]);
             expect(mock.calls.games).toBe(2);
         });
 
@@ -366,7 +377,7 @@ describe('IGDB importer hardening', () => {
 
     describe('keyset pagination and checkpointing', () => {
         it('pages by cursor, not offset, and advances past the last id seen', async () => {
-            resetMock({ corpus: makeCorpus(1200, 1), count: 1200 });
+            resetMock({ corpus: makeMostlySkippedCorpus(1200), count: 1200 });
             const result = await IGDBImportService.importFromIGDB();
 
             expect(result.total).toBe(1200);
@@ -383,7 +394,7 @@ describe('IGDB importer hardening', () => {
         });
 
         it('persists a checkpoint after every page', async () => {
-            resetMock({ corpus: makeCorpus(1200, 1), count: 1200 });
+            resetMock({ corpus: makeMostlySkippedCorpus(1200), count: 1200 });
             await IGDBImportService.importFromIGDB();
 
             const db = await getDatabase();
@@ -408,7 +419,7 @@ describe('IGDB importer hardening', () => {
                 fingerprint,
             );
 
-            resetMock({ corpus: makeCorpus(700, 1), count: 700 });
+            resetMock({ corpus: makeMostlySkippedCorpus(700, id => id > 690), count: 700 });
             const result = await IGDBImportService.importFromIGDB();
 
             expect(result.resumed).toBe(true);
@@ -416,7 +427,8 @@ describe('IGDB importer hardening', () => {
             expect(mock.gamesQueries[0]).toMatch(/where id > 500/);
             // Cumulative: 500 carried forward + 200 new.
             expect(result.total).toBe(700);
-            expect(result.imported).toBe(400 + 200);
+            expect(result.imported).toBe(400 + 10);
+            expect(result.skipped).toBe(100 + 190);
         });
 
         it('ignores a checkpoint taken against a different query', async () => {
@@ -475,7 +487,7 @@ describe('IGDB importer hardening', () => {
         it('leaves a thrown run resumable, with its counts intact', async () => {
             // Page 1 lands; every call from page 2 onward is a 429, so the
             // retry budget runs out and the run throws mid-crawl.
-            resetMock({ corpus: makeCorpus(1200, 1), count: 1200, failFromGamesCall: 2 });
+            resetMock({ corpus: makeMostlySkippedCorpus(1200, id => id <= 20), count: 1200, failFromGamesCall: 2 });
 
             await expect(IGDBImportService.importFromIGDB()).rejects.toThrow();
 
@@ -484,13 +496,14 @@ describe('IGDB importer hardening', () => {
             expect(log.status).toBe('error');
             expect(log.last_id).toBe(500);
             expect(log.records_fetched).toBe(500);
-            expect(log.records_imported).toBe(500);
+            expect(log.records_imported).toBe(20);
+            expect(log.records_skipped).toBe(480);
 
             const checkpoint = await SyncLogService.findResumable(
                 'igdb', `platforms = (${IGDB_TARGET_PLATFORMS.join(',')}) & game_type = 0`,
             );
             expect(checkpoint?.lastId).toBe(500);
-            expect(checkpoint?.imported).toBe(500);
+            expect(checkpoint?.imported).toBe(20);
         });
     });
 
@@ -533,7 +546,7 @@ describe('IGDB importer hardening', () => {
         });
 
         it('does not judge a sampled run short', async () => {
-            resetMock({ corpus: makeCorpus(1200, 1), count: 1200 });
+            resetMock({ corpus: makeMostlySkippedCorpus(1200), count: 1200 });
             const result = await IGDBImportService.importFromIGDB({ limit: 500 });
             expect(result.total).toBe(500);
             expect(result.status).toBe('success');
@@ -599,9 +612,11 @@ describe('POST /api/admin/catalogue/sync-igdb — single flight', () => {
         process.env.TWITCH_CLIENT_SECRET = 'test-client-secret';
         resetMock({ corpus: [], count: 0 });
         installFetchMock();
+        sleeps = skipLongSleeps();
     });
 
     afterEach(() => {
+        vi.restoreAllMocks();
         vi.unstubAllGlobals();
         delete process.env.TWITCH_CLIENT_ID;
         delete process.env.TWITCH_CLIENT_SECRET;
@@ -655,15 +670,12 @@ describe('POST /api/admin/catalogue/sync-igdb — single flight', () => {
 
         expect(res.status).toBe(202);
 
-        // The 202 fires a background import. Let it finish against this test's
-        // DB — otherwise it runs on past teardown and logs SQLITE_MISUSE into
-        // whichever test follows.
-        await vi.waitFor(async () => {
-            const row = await db.get(
-                `SELECT status FROM sync_logs WHERE source = 'igdb' AND id != 'dead-1' ORDER BY started_at DESC LIMIT 1`,
-            );
-            expect(row?.status === 'success' || row?.status === 'partial').toBe(true);
-        }, { timeout: 8000, interval: 100 });
+        // The 202 starts the import in the background.
+        await drainBackgroundTasks();
+        const row = await db.get(
+            `SELECT status FROM sync_logs WHERE source = 'igdb' AND id != 'dead-1' ORDER BY started_at DESC LIMIT 1`,
+        );
+        expect(['success', 'partial']).toContain(row?.status);
     });
 
     it('400s with the provider error when the credentials are rejected', async () => {

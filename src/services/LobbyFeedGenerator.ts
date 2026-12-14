@@ -17,8 +17,10 @@ interface ScoreSubmittedParams {
     username: string;
     score: number;
     discordUserId?: string;
-    /** `'vpx'` = an Arcaid Witness play (cabinet or Castcade), W115. */
-    source: 'community' | 'tournament' | 'sync' | 'vpx';
+    /** With source `'atgames'`: the AtGames account, who an unlinked score belongs to. */
+    atgamesAccount?: number;
+    /** `'vpx'` = an Arcaid Witness play (W115); `'atgames'` = pulled from an AtGames private tournament (A44). */
+    source: 'community' | 'tournament' | 'sync' | 'vpx' | 'atgames';
     /**
      * E25: the `score_history` row this score was written as (what
      * `ScoreHistoryService.log` returned). The score is judged against the
@@ -76,9 +78,15 @@ export class LobbyFeedGenerator {
             const standings = await getRoomTableStandings(gameRoomId, gameName, historyId);
             const before = historyId === null ? [] : await getRoomTableStandings(gameRoomId, gameName, historyId - 1);
 
+            // An AtGames name identifies nobody (A44), on either side of the
+            // comparison: those scores are matched by account id alone.
+            const fromAtGames = params.source === 'atgames';
+            const unlinkedAtGames = fromAtGames && !discordUserId;
+            const playerId = unlinkedAtGames ? `atgames:${params.atgamesAccount}` : discordUserId;
             const playerKey = username.toLowerCase();
             const isPlayer = (s: TableStanding) =>
-                s.name.toLowerCase() === playerKey || (!!discordUserId && (s.key === discordUserId || s.mappedUserId === discordUserId));
+                (!fromAtGames && !s.fromAtGames && s.name.toLowerCase() === playerKey)
+                || (!!playerId && (s.key === playerId || s.mappedUserId === playerId));
             const currentRank = standings.findIndex(isPlayer) + 1;
             const previousRank = before.findIndex(isPlayer) + 1; // 0 = was not on the board
             const formattedScore = score.toLocaleString();
@@ -99,8 +107,9 @@ export class LobbyFeedGenerator {
             // S13 — trophy case: room record achievement, independent of the
             // feed toggle (same independence pattern as the dethrone DM below —
             // disabling the cosmetic feed event must never silently lose the
-            // achievement).
-            if (isNewRoomTop) {
+            // achievement). Trophies without an account are found by name, so an
+            // unlinked AtGames score earns none.
+            if (isNewRoomTop && !unlinkedAtGames) {
                 trackBackground(AchievementService.award({
                     gameRoomId,
                     discordUserId,
@@ -164,7 +173,7 @@ export class LobbyFeedGenerator {
                         resolvePreviousTopName: dethroned ? () => standingLabel(dethroned) : undefined,
                         tournamentId: tournamentId ?? null,
                         // E27: one post per player per burst, keyed on who scored.
-                        playerKey: discordUserId ?? playerKey,
+                        playerKey: playerId ?? playerKey,
                     });
                 })().catch(err => logError('Discord score post hook failed:', err)));
             }
@@ -202,8 +211,9 @@ export class LobbyFeedGenerator {
             }
 
             // Check milestones (fire-and-forget, tracked — the inner promise is
-            // RETURNED so the chain settles only when checkAndEmit settles)
-            trackBackground(
+            // RETURNED so the chain settles only when checkAndEmit settles).
+            // Not for AtGames: the counts are by name and hold no AtGames scores.
+            if (!fromAtGames) trackBackground(
                 import('./MilestoneService.js')
                     .then(({ MilestoneService }) => MilestoneService.checkAndEmit(gameRoomId, username, discordUserId))
                     .catch(() => {}),
@@ -297,8 +307,9 @@ export class LobbyFeedGenerator {
             // previous week" with a cheap two-count query (the just-submitted
             // row is already in score_history by the time this runs — see
             // callers). Only fires on the week's first score so a player
-            // scoring repeatedly in one week doesn't spam the feed.
-            {
+            // scoring repeatedly in one week doesn't spam the feed. Without an
+            // account it counts by name, which an AtGames name cannot answer.
+            if (!unlinkedAtGames) {
                 const playerKey = discordUserId || `iscored:${username.toLowerCase()}`;
                 const weekCounts = await db.get<{ this_week: number; prev_week: number }>(`
                     SELECT

@@ -163,8 +163,8 @@ export default function ScoreList({
 
               {/* Verified checkmark */}
               {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
-              <WitnessFlagMark witness={entry.witness} size={12} />
-              {entry.verified && <VerifiedMark size={12} />}
+              <WitnessFlagMark witness={entry.witness} size={12} onDark />
+              {entry.verified && <VerifiedMark size={12} onDark />}
 
               {/* Score */}
               <span

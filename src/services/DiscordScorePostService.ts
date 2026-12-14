@@ -12,6 +12,7 @@ import {
 import { gamePageUrl } from '../utils/publicLinks.js';
 import { logInfo, logError } from '../utils/logger.js';
 import { escapeMd } from '../utils/runRecapText.js';
+import { trackBackground } from '../utils/backgroundTasks.js';
 
 /**
  * Discord posts for top-N scores and dethrones (v2.225.0, E13).
@@ -188,7 +189,7 @@ export class DiscordScorePostService {
                 setTimeout(() => {
                     const final = held.get(holdKey);
                     held.delete(holdKey);
-                    if (final) void this.schedule(final);
+                    if (final) void trackBackground(this.schedule(final));
                 }, HOLD_MS);
                 return;
             }
@@ -206,7 +207,7 @@ export class DiscordScorePostService {
             const sendAt = Math.max(now, nextSlotAt.get(key) ?? 0);
             nextSlotAt.set(key, sendAt + COALESCE_MS);
             if (sendAt > now) {
-                setTimeout(() => { void this.post(params); }, sendAt - now);
+                setTimeout(() => { void trackBackground(this.post(params)); }, sendAt - now);
                 return;
             }
             await this.post(params);

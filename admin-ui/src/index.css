@@ -38,6 +38,11 @@
   --color-neon-coral: oklch(76% 0.148 40);
   --color-neon-blue: oklch(74% 0.13 262);
 
+  /* Ink of the small chips on a score row (AW, Pass / Flagged). Not the two
+     accents above: a chip's ink also has to be read on its own 10% fill. */
+  --color-witness: oklch(76.5% 0.177 163.223);
+  --color-flagged: oklch(82.8% 0.189 84.429);
+
   /* The colour a theme is known by, and the one beside it (v2.263.0, G29).
      `lead` paints the primary button, the active nav item, the active tab
      and the shared parts' default tone; `second` is its partner. Each points
@@ -112,6 +117,10 @@
      doesn't need — 0.62 white (the hero's value) greys out over bright art. */
   --sb-art-meta-strong: rgba(255, 255, 255, 0.82);
   --sb-card-hover-border: color-mix(in oklab, var(--color-neon-cyan) 60%, transparent);
+  /* The check and warning marks on a card that is dark under every theme
+     (Showcase, a classic card filled with artwork). */
+  --sb-on-dark-ok: var(--color-neon-green);
+  --sb-on-dark-warn: var(--color-neon-amber);
   /* Card footer strip + elevation (v2.65.0 declutter).
      The footer is a CONTAINED band, not a hairline rule: on a phone the grid
      stacks to one column and the only thing between a card's Submit button and
@@ -361,6 +370,7 @@
   --color-brand-delta: #ff2e63;
   --color-deep: oklch(19% 0.048 266);
   --color-faint: oklch(68% 0.035 262);
+  --color-flagged: oklch(82.8% 0.189 84.429);
   --color-lead: var(--color-neon-magenta);
   --color-medal-bronze: #cd7f32;
   --color-medal-silver: #c0c0c0;
@@ -376,6 +386,7 @@
   --color-raised: oklch(27.5% 0.056 266);
   --color-second: var(--color-neon-cyan);
   --color-surface: oklch(23% 0.052 266);
+  --color-witness: oklch(76.5% 0.177 163.223);
   --sb-art-btn-bg: rgba(0, 0, 0, 0.55);
   --sb-art-btn-border: rgba(255, 255, 255, 0.15);
   --sb-art-meta: rgba(255, 255, 255, 0.62);
@@ -424,6 +435,8 @@
   --sb-neon-simulation: #35d6e8;
   --sb-neon-unspecified: #97a2b5;
   --sb-neon-video: #00ff88;
+  --sb-on-dark-ok: var(--color-neon-green);
+  --sb-on-dark-warn: var(--color-neon-amber);
   --sb-palette-field-bg: rgba(0, 0, 0, 0.55);
   --sb-palette-row-sel: color-mix(in oklab, var(--color-neon-cyan) 10%, transparent);
   --sb-palette-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
@@ -594,6 +607,8 @@
   --color-neon-purple: oklch(50% 0.2 292);
   --color-neon-coral: oklch(51% 0.18 40);
   --color-neon-blue: oklch(49% 0.138 250);
+  --color-witness: var(--color-neon-green);
+  --color-flagged: var(--color-neon-amber);
   --color-primary: oklch(25% 0.045 262);
   --color-muted: oklch(42% 0.035 258);
   --color-faint: oklch(49% 0.03 258);
@@ -640,6 +655,8 @@
   --color-neon-purple: oklch(46% 0.12 335);
   --color-neon-coral: oklch(48% 0.18 8);
   --color-neon-blue: oklch(46% 0.1 255);
+  --color-witness: var(--color-neon-green);
+  --color-flagged: var(--color-neon-amber);
   --color-primary: oklch(28% 0.028 58);
   --color-muted: oklch(42% 0.032 55);
   --color-faint: oklch(49% 0.03 55);
@@ -666,6 +683,8 @@
   --color-neon-purple: oklch(39% 0.19 295);
   --color-neon-coral: oklch(40% 0.155 32);
   --color-neon-blue: oklch(39% 0.17 258);
+  --color-witness: var(--color-neon-green);
+  --color-flagged: var(--color-neon-amber);
   --color-primary: oklch(32% 0.17 262);
   --color-muted: oklch(37% 0.15 258);
   --color-faint: oklch(37% 0.11 255);
@@ -707,6 +726,9 @@
 .theme-speegle {
   --color-medal-silver: oklch(48% 0.025 255);
   --color-medal-bronze: oklch(47% 0.105 52);
+  /* The dark default's green and amber: these marks sit on a dark card. */
+  --sb-on-dark-ok: oklch(84% 0.17 160);
+  --sb-on-dark-warn: oklch(86% 0.15 88);
 
   /* Art scrims fade toward the light surface, so overlaid text is dark-on-light
      rather than white-on-black-band sitting in a light page. */
@@ -962,6 +984,8 @@
   --color-neon-purple: oklch(82% 0.07 285);
   --color-neon-coral: oklch(82.5% 0.096 22);
   --color-neon-blue: oklch(81% 0.06 249);
+  --color-witness: oklch(82% 0.16 163);
+  --color-flagged: oklch(86.5% 0.16 88);
   --color-primary: #eceff4;
   --color-muted: #d8dee9;
   --color-faint: oklch(80% 0.03 260);

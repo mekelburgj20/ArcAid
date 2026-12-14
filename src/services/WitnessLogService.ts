@@ -5,6 +5,7 @@ import { getDatabase } from '../database/database.js';
 import { logError, logInfo, logWarn } from '../utils/logger.js';
 import { logsSupported } from '../utils/witnessVersion.js';
 import { resolveUserLabels } from './PlayerProfileResolver.js';
+import { trackBackground } from '../utils/backgroundTasks.js';
 
 /**
  * W99 (v2.246.0, ADR 0040) - a cabinet sends its logs when its player asks.
@@ -203,7 +204,7 @@ async function alertSupportOfSharedLog(userId: string, deviceId: string, rawNote
             ...(note ? [`Note: ${note}`] : []),
             'Read it at Super Admin → Witness releases and logs.',
         ];
-        void OpsAlertService.sendOperatorAlert(lines.join('\n'));
+        void trackBackground(OpsAlertService.sendOperatorAlert(lines.join('\n')));
     } catch {
         logError('Witness logs: the support alert was not sent');
     }

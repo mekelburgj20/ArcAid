@@ -1313,14 +1313,14 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
                 // that posted nothing (rtx_pinball Daily Grind, 2026-09-07:
                 // PeteG picked Dr. Dude eleven minutes into his window and
                 // the channel never heard). Fire-and-forget, after the write.
-                engine.announceGameActivated({
+                trackBackground(engine.announceGameActivated({
                     tournamentId,
                     gameName: resolvedName,
                     pickerId: discordId,
                     pickerLabel: req.user!.username,
                     wonGameId: pendingPick.won_game_id ?? null,
                     gameId: activated.id,
-                }).catch(err => logWarn('Failed to announce web pick activation:', err));
+                }).catch(err => logWarn('Failed to announce web pick activation:', err)));
 
                 logInfo(`Web pick (activated): ${req.user!.username} picked ${resolvedName} for ${tournament.name}`);
                 return res.json({ status: 'activated', gameName: resolvedName, tournamentName: tournament.name, ...chosen });
@@ -6474,9 +6474,9 @@ router.post('/:roomId/tournaments/:id/activate-game', requireAuth, requireRoomAc
             // resolveAnnouncementChannelId, which also honours DISCORD_ENABLED
             // and the per-tournament 'none' sentinel that the hand-rolled
             // lookup this replaced had bypassed.
-            engine.announceGameActivated({ tournamentId, gameName, gameId: game.id }).catch(err =>
+            trackBackground(engine.announceGameActivated({ tournamentId, gameName, gameId: game.id }).catch(err =>
                 logWarn('Failed to send activation announcement:', err)
-            );
+            ));
 
             // Builds, links, then reorders the lineup; never throws. A promoted
             // queued row (A47) may already carry a board.
@@ -10032,7 +10032,7 @@ router.post('/:roomId/admin/game-states/:gameId/sync-iscored', requireAuth, requ
 
             // Same fire-and-forget lineup reorder the activate route does.
             const { TournamentEngine } = await import('../../engine/TournamentEngine.js');
-            TournamentEngine.getInstance().reorderIScoredLineup(roomId).catch(() => {});
+            trackBackground(TournamentEngine.getInstance().reorderIScoredLineup(roomId).catch(() => {}));
 
             const { LeaderboardService } = await import('../../services/LeaderboardService.js');
             await LeaderboardService.invalidate(gameId);

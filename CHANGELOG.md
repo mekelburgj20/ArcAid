@@ -6,6 +6,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.326.2] - 2026-12-14 - Readable score marks, reliable tests
+
+### Fixed
+- **The AW badge and the Pass, Flagged, check and warning marks are readable on every theme** (B18). On the light themes they were far too faint. The contrast audit now covers them.
+- **A pinned card's hidden copy can't be reached with the keyboard** while the row is still loading (X7).
+
+### Internal
+- **The unreliable tests are fixed at their causes** (X7): real pauses and disk waits in tests, the every-minute clocks starting inside tests, and background work nobody tracked. `invalidateIdentityCaches` now waits for both cache deletes.
+- The leave-room dialog's words live in `lib/leaveRoomCopy.ts` (G12).
+
+## [2.326.1] - 2026-12-14 - AtGames scores are announced like any other
+
+### Fixed
+- **Scores pulled from an AtGames private tournament get the Discord post, the toast, the lobby line and the "you've been dethroned" message** (A44), by the same rules as other scores. Each pull announces at most one score per table, its best new one. Scores more than 30 minutes old when they arrive are added to the boards quietly.
+- **An AtGames name is never taken for a player who has that name on iScored** (A44) when Arcaid works out who was passed or who took first.
+- **A player who renames on AtGames during an event no longer has their scores written again** (A44).
+- **An automatic pull and a host's "Pull scores" at the same moment no longer write a score twice** (A44).
+
 ## [2.326.0] - 2026-12-14 - Room Stats
 
 ### Added

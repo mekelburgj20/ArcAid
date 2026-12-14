@@ -529,8 +529,8 @@ function outcomeLabel(row: EvidenceRow): string {
 }
 
 const CHECK_TONE: Record<RuleCheck['status'], string> = {
-    pass: 'text-emerald-400',
-    fail: 'text-amber-400',
+    pass: 'text-witness',
+    fail: 'text-flagged',
     skipped: 'text-faint',
 };
 
@@ -562,7 +562,7 @@ function VerdictChip({ verdict, midnight = false }: { verdict: EvidenceRow['verd
     const Icon = pass ? ShieldCheck : ShieldAlert;
     return (
         <span className={`inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded font-display tracking-wide whitespace-nowrap ${
-            pass ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'
+            pass ? 'bg-emerald-500/10 text-witness' : 'bg-amber-500/10 text-flagged'
         }`} data-testid={`evidence-verdict-${verdict}`}>
             <Icon size={10} aria-hidden="true" /> {pass ? 'Pass' : 'Flagged'}
         </span>
@@ -669,7 +669,7 @@ export function EvidenceDetails({ row }: { row: EvidenceFacts }) {
                         {ev.scorePlausibility?.flag && (
                             <p className="flex gap-2 text-xs" data-testid="plausibility-flag">
                                 <span className="w-32 shrink-0" aria-hidden="true" />
-                                <span className="text-amber-400/90">{ev.scorePlausibility.flag}</span>
+                                <span className="text-flagged/90">{ev.scorePlausibility.flag}</span>
                             </p>
                         )}
                     </div>
@@ -940,7 +940,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                                 </span>
                                                             )}
                                                             {row.reasons.length > 0 && (
-                                                                <ul className="mt-1 space-y-0.5 text-[11px] text-amber-400/90">
+                                                                <ul className="mt-1 space-y-0.5 text-[11px] text-flagged/90">
                                                                     {row.reasons.map(r => <li key={r}>{r}</li>)}
                                                                 </ul>
                                                             )}

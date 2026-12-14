@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Pin, Plus, TrendingUp, TrendingDown } from 'lucide-react';
 import GlobalGameCard, { type GlobalGameCardGame } from './GlobalGameCard';
 import { gridColumnsAt, gridGapAt } from '../lib/globalGrid';
@@ -180,9 +180,10 @@ export default function PinnedCarousel({ pins, onSubmit, onAdd, onTogglePin }: P
      * tab order (an aria-hidden subtree containing focusable nodes is itself an
      * a11y defect). Mouse clicks still work — `inert` would kill those too, and
      * a dead card under the cursor is exactly the failure mode the hover-pause
-     * exists to prevent.
+     * exists to prevent. A layout effect, so the copy is never on the page with
+     * its controls still in the tab order.
      */
-    useEffect(() => {
+    useLayoutEffect(() => {
         const el = duplicateRef.current;
         if (!el) return;
         el.querySelectorAll<HTMLElement>('a, button, input, select, textarea, [tabindex]')

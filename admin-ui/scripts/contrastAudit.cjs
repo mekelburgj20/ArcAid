@@ -19,6 +19,10 @@
  * The script exits 1 when anything misses. `src/__tests__/themeContrast.test.ts`
  * runs the same `auditCss` and fails on the same misses.
  *
+ * The marks on a score row (B18: the AW and Pass / Flagged chips, the check and
+ * the warning) have their own check, `markAudit`, on every background they are
+ * drawn on.
+ *
  * The carpet floor (G29, v2.264.0) has its own check, `floorAudit`: for every
  * theme it computes the strongest allowed floor opacity from the palette and
  * fails when the "Carpet floor" block declares a stronger one (see the
@@ -434,6 +438,61 @@ function tigerAudit(src) {
   return { rows, failures: rows.filter((r) => r.fail) };
 }
 
+/**
+ * The marks on a score row (B18). The chips are an ink on a 10% fill, on the
+ * plain grounds and on the game page's first-place row; the bare check and
+ * warning also sit on the score cards' row tints; the `--sb-on-dark-*` pair is
+ * judged on the Showcase card, dark under every theme.
+ */
+const EMERALD_500 = parseColor('oklch(69.6% 0.17 162.48)');
+const AMBER_500 = parseColor('oklch(76.9% 0.188 70.08)');
+const CHIPS = [
+  ['AW chip', '--color-witness', EMERALD_500],
+  ['Flagged chip', '--color-flagged', AMBER_500],
+];
+const MARKS = [
+  ['check', '--color-neon-green', '--sb-on-dark-ok'],
+  ['warning', '--color-neon-amber', '--sb-on-dark-warn'],
+];
+/** `bg-neon-amber/8`, the first row of the game page's board. */
+const FIRST_ROW_TINT = 0.08;
+const ROW_TINTS = ['gold', 'silver', 'bronze', 'you', 'next'];
+/** The glass-deck Showcase card: `rgba(18,18,24,0.9)` (lib/scoreboardThemes.ts). */
+const SHOWCASE = [18 / 255, 18 / 255, 24 / 255];
+const SHOWCASE_ALPHA = 0.9;
+
+function markAudit(src) {
+  const lightAt = src.search(/^\.theme-light,\s*\.theme-paper,\s*\.theme-speegle\s*\{/m);
+  const lightShared = lightAt >= 0 ? readBlock(src, lightAt) : {};
+  const rows = [];
+  for (const theme of parseThemes(src)) {
+    const tokens = theme.scheme === 'light' ? { ...theme.tokens, ...lightShared, ...theme.own } : theme.tokens;
+    const color = (token) => parseColor(resolveValue(tokens, tokens[token]) || '');
+    const surface = color('--color-surface');
+    const grounds = { deep: color('--color-deep'), surface, raised: color('--color-raised') };
+    const judge = (mark, ink, on, bg) => {
+      const ratio = ink && bg ? contrast(ink, bg) : NaN;
+      rows.push({ theme: theme.name, mark, on, ratio, fail: !(ratio >= AA) });
+    };
+
+    const firstRow = overlay(color('--color-neon-amber'), surface, FIRST_ROW_TINT);
+    for (const [mark, token, fill] of CHIPS) {
+      for (const [on, bg] of Object.entries({ ...grounds, 'first row': firstRow })) {
+        judge(mark, color(token), on, overlay(fill, bg, BUTTON_FILL));
+      }
+    }
+    for (const [mark, token, darkToken] of MARKS) {
+      for (const [on, bg] of Object.entries(grounds)) judge(mark, color(token), on, bg);
+      for (const tint of ROW_TINTS) {
+        const m = /color-mix\(in oklab, var\((--[a-z-]+)\) (\d+)%, transparent\)/.exec(tokens[`--sb-row-${tint}-bg`] || '');
+        judge(mark, color(token), `${tint} row`, m && overlay(color(m[1]), surface, Number(m[2]) / 100));
+      }
+      judge(mark, color(darkToken), 'Showcase card', overlay(SHOWCASE, grounds.deep, SHOWCASE_ALPHA));
+    }
+  }
+  return { rows, failures: rows.filter((r) => r.fail) };
+}
+
 // ── report ─────────────────────────────────────────────────────────────────
 
 function fmt(n) {
@@ -518,12 +577,26 @@ function main() {
   if (worstTiger) console.log(`Worst: ${worstTiger.ratio.toFixed(2)}  ${worstTiger.token.replace('--color-', '')}`);
   console.log(`TIGER FAILURES: ${tiger.failures.length}`);
 
-  if (failures.length || floor.failures.length || tiger.failures.length) process.exitCode = 1;
+  const marks = markAudit(src);
+  console.log('');
+  console.log(`Score row marks: the worst ratio of each over its backgrounds (bar ${AA}:1).`);
+  const names = [...new Set(marks.rows.map((r) => r.mark))];
+  console.log(`${'theme'.padEnd(18)}  ${names.map((n) => n.padEnd(22)).join('  ')}`);
+  for (const theme of new Set(marks.rows.map((r) => r.theme))) {
+    const cells = names.map((n) => {
+      const worst = marks.rows.filter((r) => r.theme === theme && r.mark === n).reduce((a, b) => (a.ratio <= b.ratio ? a : b));
+      return `${fmt(worst.ratio)} ${worst.on}${worst.fail ? ' FAIL' : ''}`.padEnd(22);
+    });
+    console.log(`${theme.padEnd(18)}  ${cells.join('  ')}`);
+  }
+  console.log(`MARK FAILURES: ${marks.failures.length}`);
+
+  if (failures.length || floor.failures.length || tiger.failures.length || marks.failures.length) process.exitCode = 1;
 }
 
 if (require.main === module) main();
 
 module.exports = {
-  auditCss, floorAudit, tigerAudit, parseFloorRules, parseThemes, parseColor, contrast, resolveValue,
+  auditCss, floorAudit, tigerAudit, markAudit, parseFloorRules, parseThemes, parseColor, contrast, resolveValue,
   AA, BGS, TEXT, ACCENTS, FLOOR_STEPS, FLOOR_CAP, FLOOR_TEXT,
 };

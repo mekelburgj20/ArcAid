@@ -6,6 +6,14 @@ import type { AtGamesRanking } from './AtGamesPrivateClient.js';
 import { eventEndGraceSec } from './EventSubmissionGate.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
 import { ScoreHistoryService } from './ScoreHistoryService.js';
+import { trackBackground } from '../utils/backgroundTasks.js';
+
+/**
+ * A44 — a play older than this when it arrives is recorded, not announced.
+ * Twice the 15 minutes the event clock waits after a failed read, so one
+ * failed read never silences the scores it delayed.
+ */
+export const ATGAMES_ANNOUNCE_MAX_AGE_MS = 30 * 60_000;
 
 /**
  * P7 — ingests an AtGames private tournament's scores into an Arcaid event.
@@ -47,9 +55,9 @@ import { ScoreHistoryService } from './ScoreHistoryService.js';
  *   Arcaid account would silently attribute one player's score to another.
  * - **Ingest is idempotent.** `ScoreHistoryService.log` dedups on
  *   (room, game row, player, score), so re-running mid-round costs nothing.
- * - **No Global Scoreboard fan-out.** Deliberate, matching `'sync'`: these
- *   scores were never observed by Arcaid and mostly belong to unlinked
- *   accounts. Revisit as a product call, not as an oversight.
+ * - **A linked account's score reaches the Global Scoreboard** unless the
+ *   player opted out (ADR 0023, v2.153.0). An unlinked account's stays on the
+ *   room board: there is nobody to credit.
  */
 
 export interface AtGamesSyncResult {
@@ -98,6 +106,8 @@ interface TournamentRow {
     end_grace_sec: number | null;
     /** v2.167.0 (ADR 0029) — a limited tournament refuses the pull. */
     max_attempts: number | null;
+    /** 0 = the event is over or called off. */
+    is_active: number;
 }
 
 interface RoundRow {
@@ -166,6 +176,9 @@ export function parseAtGamesTimestamp(raw: string | null | undefined): number | 
 }
 
 export class AtGamesEventSyncService {
+    /** The last pull of each tournament still running. */
+    private static pulls = new Map<string, Promise<unknown>>();
+
     /**
      * Pulls the linked AtGames private tournament and writes its in-window
      * scores into this Arcaid tournament's rounds.
@@ -174,16 +187,31 @@ export class AtGamesEventSyncService {
      * `AtGamesAuthError` when AtGames rejects the room's credentials — both are
      * things a room admin can fix, so they must surface rather than be logged
      * and swallowed.
+     *
+     * Pulls of one tournament take turns: the dedup is a read before a write,
+     * so the event clock and a host's click landing together would both write
+     * (and announce) the same play.
      */
     static async syncTournament(
         tournamentId: string,
         opts?: { dryRun?: boolean },
     ): Promise<AtGamesSyncResult> {
-        const dryRun = opts?.dryRun === true;
+        if (opts?.dryRun === true) return this.runSync(tournamentId, true);
+        const before = this.pulls.get(tournamentId) ?? Promise.resolve();
+        const run = before.catch(() => {}).then(() => this.runSync(tournamentId, false));
+        this.pulls.set(tournamentId, run);
+        try {
+            return await run;
+        } finally {
+            if (this.pulls.get(tournamentId) === run) this.pulls.delete(tournamentId);
+        }
+    }
+
+    private static async runSync(tournamentId: string, dryRun: boolean): Promise<AtGamesSyncResult> {
         const db = await getDatabase();
 
         const tournament = await db.get<TournamentRow>(
-            `SELECT id, game_room_id, format, atgames_tournament_id, end_grace_sec, max_attempts
+            `SELECT id, game_room_id, format, atgames_tournament_id, end_grace_sec, max_attempts, is_active
              FROM tournaments WHERE id = ?`,
             tournamentId,
         );
@@ -241,6 +269,38 @@ export class AtGamesEventSyncService {
         const roundsByGameId = await this.mapRoundsToAtGamesIds(rounds);
         const graceMs = eventEndGraceSec(tournament) * 1000;
 
+        // A44 — best play first within a table, so the first new one written is
+        // the one to announce, judged against the board as it was before the pull.
+        const tables = new Map<string, AtGamesRanking[]>();
+        for (const row of rankings) {
+            const table = roundsByGameId.get(row.game_id)?.[0]?.name.toLowerCase() ?? `#${row.game_id}`;
+            tables.set(table, [...(tables.get(table) ?? []), row]);
+        }
+        const ordered = [...tables.values()].flatMap(rows => rows.sort((a, b) => Number(b.score) - Number(a.score)));
+
+        /** The round of the play's table whose window, grace included, holds it. */
+        const roundOf = (row: AtGamesRanking, at: number) => roundsByGameId.get(row.game_id)?.find(r => {
+            const start = r.scheduled_start_at ? Date.parse(r.scheduled_start_at) : NaN;
+            const end = r.scheduled_end_at ? Date.parse(r.scheduled_end_at) : NaN;
+            if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
+            return at >= start && at <= end + graceMs;
+        });
+
+        // The first pull to bring scores in is a catch-up when one of them is
+        // old; a live event's opening scores are not. Asked of the stored rows,
+        // not remembered, so a restart does not change the answer.
+        const hasScores = await db.get(
+            `SELECT 1 FROM score_history WHERE submitted_during_tournament_id = ? AND source = 'atgames' LIMIT 1`,
+            tournamentId,
+        );
+        const announceFrom = Date.now() - ATGAMES_ANNOUNCE_MAX_AGE_MS;
+        const isCatchUp = !hasScores && rankings.some(row => {
+            const at = parseAtGamesTimestamp(row.created_at);
+            return at != null && at < announceFrom && !!roundOf(row, at);
+        });
+        const mayAnnounce = !dryRun && !isCatchUp && tournament.is_active === 1;
+        const announced = new Set<string>();
+
         const result: AtGamesSyncResult = {
             ingested: 0, duplicates: 0, outOfWindow: 0,
             unmatchedGame: 0, unlinkedAccounts: 0, unmatchedGameIds: [], affectedGameIds: [],
@@ -252,7 +312,7 @@ export class AtGamesEventSyncService {
         // many rows from few players.
         const canonicalByAccount = new Map<number, string | null>();
 
-        for (const row of rankings) {
+        for (const row of ordered) {
             const score = typeof row.score === 'number' ? row.score : Number(row.score);
             const at = parseAtGamesTimestamp(row.created_at);
             const record = (
@@ -287,12 +347,7 @@ export class AtGamesEventSyncService {
                 continue;
             }
 
-            const round = candidates.find(r => {
-                const start = r.scheduled_start_at ? Date.parse(r.scheduled_start_at) : NaN;
-                const end = r.scheduled_end_at ? Date.parse(r.scheduled_end_at) : NaN;
-                if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
-                return at >= start && at <= end + graceMs;
-            });
+            const round = roundOf(row, at);
             if (!round) {
                 result.outOfWindow++;
                 record('out_of_window', null, null);
@@ -307,6 +362,7 @@ export class AtGamesEventSyncService {
             const canonical = canonicalByAccount.get(row.account) ?? null;
             if (!canonical) result.unlinkedAccounts++;
 
+            const historyId = dryRun ? null : await this.writeScore(row, round, tournament, canonical, at);
             // A dry run answers the same question the real run does, through
             // the SAME dedup predicate — it just stops short of the INSERT.
             // v2.155.3 — `tournamentId` MUST match what `writeScore` -> `log`
@@ -330,7 +386,14 @@ export class AtGamesEventSyncService {
                     ownerKey: canonical ?? `atgames:${row.account}`,
                     createdAt: toSqliteUtc(at),
                 }))
-                : await this.writeScore(row, round, tournament, canonical, at);
+                : historyId != null;
+
+            const table = round.name.toLowerCase();
+            if (historyId != null && mayAnnounce && at >= announceFrom && !announced.has(table)
+                && await this.isAnnounceable(row, canonical, tournament.game_room_id)) {
+                announced.add(table);
+                this.announce(row, round, tournament.game_room_id, tournament.id, canonical, historyId);
+            }
 
             if (isNew) { result.ingested++; affected.add(round.id); record('ingested', round, canonical); }
             else { result.duplicates++; record('duplicate', round, canonical); }
@@ -343,7 +406,8 @@ export class AtGamesEventSyncService {
         logInfo(
             `AtGames sync${dryRun ? ' (DRY RUN)' : ''}: tournament ${tournamentId} <- AtGames ${tournament.atgames_tournament_id} — ` +
             `${result.ingested} new, ${result.duplicates} already had, ${result.outOfWindow} out of window, ` +
-            `${result.unmatchedGame} with no matching round, ${result.unlinkedAccounts} from unlinked accounts`,
+            `${result.unmatchedGame} with no matching round, ${result.unlinkedAccounts} from unlinked accounts, ` +
+            `${announced.size} announced`,
         );
         if (unmatched.size > 0) {
             logWarn(
@@ -605,7 +669,8 @@ export class AtGamesEventSyncService {
     }
 
     /**
-     * Writes one AtGames score. Returns false when the dedup swallowed it.
+     * Writes one AtGames score. Returns its `score_history` id, or null when
+     * the dedup swallowed it.
      *
      * `device` is always the AtGames cabinet. `engine` is NOT — an AtGames
      * cabinet runs VPX, Zen FX, Zaccaria and AtGames-native tables, so it is
@@ -626,7 +691,7 @@ export class AtGamesEventSyncService {
         tournament: TournamentRow,
         canonicalUserId: string | null,
         atMs: number,
-    ): Promise<boolean> {
+    ): Promise<number | null> {
         const engine = await this.resolveEngine(round.name, round.id, tournament.id);
         const score = typeof row.score === 'number' ? row.score : Number(row.score);
 
@@ -668,7 +733,49 @@ export class AtGamesEventSyncService {
                 source: 'atgames',
             });
         }
-        return id != null;
+        return id;
+    }
+
+    /**
+     * Nobody typed this score, so the gates a typed one passes before it can be
+     * announced are asked here: not banned (everywhere or from this room), and
+     * no blocked term in the name that would be shown.
+     */
+    private static async isAnnounceable(row: AtGamesRanking, canonicalUserId: string | null, roomId: string): Promise<boolean> {
+        try {
+            const { BanService } = await import('./BanService.js');
+            const { UserProfileService } = await import('./UserProfileService.js');
+            const { containsBlockedTerm } = await import('../utils/contentBlocklist.js');
+            const name = (canonicalUserId ? await UserProfileService.getDisplayName(canonicalUserId) : null) ?? row.user_name;
+            if (containsBlockedTerm(name)) return false;
+            return !(await BanService.isIdentityBanned(canonicalUserId ?? `atgames:${row.account}`, roomId)).banned;
+        } catch (err) {
+            logWarn(`AtGames sync: could not check whether a score by account ${row.account} may be announced; not announced:`, err);
+            return false;
+        }
+    }
+
+    /** The one score hook every other source calls (A44): toast, lobby line, dethrone DM, top-N Discord post. */
+    private static announce(
+        row: AtGamesRanking, round: RoundRow, roomId: string, tournamentId: string,
+        canonicalUserId: string | null, historyId: number,
+    ): void {
+        trackBackground(
+            import('./LobbyFeedGenerator.js')
+                .then(({ LobbyFeedGenerator }) => LobbyFeedGenerator.onScoreSubmitted({
+                    gameRoomId: roomId,
+                    gameName: round.name,
+                    username: row.user_name,
+                    score: Number(row.score),
+                    // Never the synthetic `atgames:<id>`: an unlinked account is its AtGames name.
+                    ...(canonicalUserId ? { discordUserId: canonicalUserId } : {}),
+                    atgamesAccount: row.account,
+                    source: 'atgames',
+                    historyId,
+                    tournamentId,
+                }))
+                .catch(() => {}),
+        );
     }
 
     /** The round's catalogue row's engine when it names exactly one, else `'unknown'` (C23.4: its link, never the first row of a tied name). */

@@ -4,6 +4,7 @@ import request from 'supertest';
 import { setupTestDb, createTestRoom, createTestTournament, createTestGame, createTestSubmission } from './helpers.js';
 import { signToken } from '../api/auth.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 import { GameRoomService } from '../services/GameRoomService.js';
 import { RoomAccessService } from '../services/RoomAccessService.js';
 import { discordExcludedRoomIds } from '../utils/discordRoomFilter.js';
@@ -218,18 +219,12 @@ describe('POST /api/admin/rooms/:roomId/suspend + /unsuspend', () => {
         // Actor is the token's `username` (auditMiddleware prefers username
         // over discordId), not the discordId param — see superAdminToken()'s
         // hardcoded 'SuperAdmin' username.
-        // n4 fix (S22 Phase 2 adversarial review) — poll instead of a fixed
-        // sleep to avoid CI flakiness under load; 500ms budget, 25ms steps.
         const db = await getDatabase();
-        let auditRow: unknown = null;
-        const deadline = Date.now() + 500;
-        while (!auditRow && Date.now() < deadline) {
-            auditRow = await db.get(
-                `SELECT * FROM audit_log WHERE actor = ? AND action LIKE '%suspend%'`,
-                'SuperAdmin',
-            );
-            if (!auditRow) await new Promise((r) => setTimeout(r, 25));
-        }
+        await drainBackgroundTasks();
+        const auditRow = await db.get(
+            `SELECT * FROM audit_log WHERE actor = ? AND action LIKE '%suspend%'`,
+            'SuperAdmin',
+        );
         expect(auditRow).toBeTruthy();
     });
 

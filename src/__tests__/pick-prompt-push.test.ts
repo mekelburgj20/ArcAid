@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { setupTestDb, createTestRoom, createTestTournament, createTestGame } from './helpers.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 import { PickAwardGate } from '../services/PickAwardGate.js';
 import {
     pickPromptPushBody,
@@ -109,13 +110,12 @@ async function seedWinningSubmission(gameId: string, discordUserId: string) {
 
 /** The dispatch is fire-and-forget — wait for it rather than assume. */
 async function waitForPushCount(count: number) {
-    await vi.waitFor(() => expect(pushSends.length).toBeGreaterThanOrEqual(count), { timeout: 3000 });
+    await drainBackgroundTasks();
+    expect(pushSends.length).toBeGreaterThanOrEqual(count);
 }
 
 /** For NEGATIVE assertions: let the fire-and-forget chain settle first. */
-async function settle(ms = 500) {
-    await new Promise((r) => setTimeout(r, ms));
-}
+const settle = drainBackgroundTasks;
 
 /** Drive the real rotation into the manual-pick branch. */
 async function runManualPickBranch(slug: string, tournamentName: string) {

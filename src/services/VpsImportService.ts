@@ -7,6 +7,7 @@ import { getDatabase } from '../database/database.js';
 import { normalizeRom } from './GlobalGameRomService.js';
 import fs from 'fs';
 import path from 'path';
+import { trackBackground } from '../utils/backgroundTasks.js';
 
 interface VpsTable {
     id: string;
@@ -509,7 +510,7 @@ export class VpsImportService {
 
             // Background image download pass — parallelized with concurrency limit.
             // This runs after the main import returns so the API responds quickly.
-            void downloadImagesInBackground(cataloguable);
+            void trackBackground(downloadImagesInBackground(cataloguable));
 
             logInfo(`VPS Import: global catalogue — inserted ${inserted}, updated ${updated}, skipped ${skipped}`);
 

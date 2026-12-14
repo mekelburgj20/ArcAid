@@ -369,7 +369,7 @@ export const pickgame: Command = {
 
                 // Reorder iScored lineup in background
                 if (outcome === 'activated') {
-                    engine.reorderIScoredLineup().catch(() => {});
+                    trackBackground(engine.reorderIScoredLineup().catch(() => {}));
 
                     // v2.155.7 — the tournament channel gets the same "Now
                     // Active" embed a web pick posts. When the "Picked!"
@@ -378,7 +378,7 @@ export const pickgame: Command = {
                     // v2.218.0 (E9) — replies are ephemeral unless the room
                     // made /pick-game visible; an ephemeral reply is no
                     // announcement, so the channel must still get the embed.
-                    engine.announceGameActivated({
+                    trackBackground(engine.announceGameActivated({
                         tournamentId: tournament.id,
                         gameName: gameName!,
                         pickerId: userId,
@@ -386,7 +386,7 @@ export const pickgame: Command = {
                         wonGameId: heldPick?.won_game_id ?? null,
                         skipChannelId: interaction.ephemeral ? undefined : interaction.channelId,
                         gameId: activatedGameId,
-                    }).catch(err => logError('Failed to announce /pick-game activation:', err));
+                    }).catch(err => logError('Failed to announce /pick-game activation:', err)));
                 }
 
                 const color = getTournamentColor(tournament.type);
