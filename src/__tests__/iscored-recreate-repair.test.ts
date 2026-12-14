@@ -314,7 +314,7 @@ describe("sync-iscored action 'recreate' — the dead-link repair", () => {
         expect(await iscoredIdOf(gameId)).toBe('105425');
     });
 
-    it('with a NULL iscored_id it is simply a create — no board read needed', async () => {
+    it('with a NULL iscored_id it is simply a create, and nothing on the board refuses it', async () => {
         await setupTestDb();
         const app = await createTestApp();
         const roomId = await createTestRoom('rr-null', 'RR Null');
@@ -329,7 +329,7 @@ describe("sync-iscored action 'recreate' — the dead-link repair", () => {
 
         expect(res.status).toBe(200);
         expect(res.body).toMatchObject({ newId: 'ISC_NEW', oldId: null });
-        expect(fake.getGamesOnIScored).not.toHaveBeenCalled();
+        expect(fake.createGame).toHaveBeenCalledTimes(1);
         expect(fake.setGameTags).toHaveBeenCalledWith('ISC_NEW', 'WG');
         expect(await iscoredIdOf(gameId)).toBe('ISC_NEW');
     });

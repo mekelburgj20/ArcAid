@@ -500,6 +500,10 @@ export default function Help() {
           <p className="text-muted text-sm mt-3">
             These credentials allow Arcaid to automate game creation, locking, and score retrieval on iScored.
           </p>
+          <p className="text-muted text-sm mt-3">
+            If you share the iScored board with another group, turn off <strong>Allow Arcaid to delete games on iScored</strong>.
+            Turn off <strong>Lock finished games on iScored</strong> too if that group keeps playing a table after your round ends.
+          </p>
         </NeonCard>
 
         {/* Integrations */}
@@ -738,11 +742,12 @@ export default function Help() {
           </p>
 
           <SubHeading>Cleanup Rules</SubHeading>
-          <p className="text-muted text-sm mb-2">After a tournament round completes, the finished game on iScored can be handled in three ways:</p>
+          <p className="text-muted text-sm mb-2">After a tournament round ends, the finished game leaves the Arcaid board and is deleted from iScored. You choose when, per tournament:</p>
           <ul className="list-disc list-inside text-sm text-primary space-y-1 mb-4">
-            <li><strong>Immediate Hide</strong> &mdash; Game is hidden on iScored right after completion</li>
-            <li><strong>Retain Last N</strong> &mdash; Keep the last N completed games visible, hide older ones</li>
-            <li><strong>Scheduled</strong> &mdash; Run cleanup on a separate cron schedule</li>
+            <li><strong>Hide immediately on rotation</strong> &mdash; As soon as the round ends</li>
+            <li><strong>Keep last N visible</strong> &mdash; The last N finished games stay, older ones go</li>
+            <li><strong>Hide on a schedule</strong> &mdash; All finished games go at set times, e.g. once a week</li>
+            <li><strong>Never delete from iScored</strong> &mdash; Finished games leave the Arcaid board when the round ends and stay on iScored for good. Use this when the iScored board is shared with another group</li>
           </ul>
 
           <SubHeading>Platform Rules</SubHeading>
@@ -779,11 +784,11 @@ export default function Help() {
             <li><strong>Delete</strong> &mdash; Remove the game entirely (type-to-confirm), right here on this page. Scores and history are kept</li>
           </ul>
           <p className="text-muted text-sm mb-2">
-            <strong className="text-primary">Deactivate</strong> marks the game as COMPLETED and locks it on iScored.
-            The game remains visible on iScored (locked) and in score history. Two options:
+            <strong className="text-primary">Deactivate</strong> ends the game's round. Its scores stay in score history, and the game
+            stays on iScored until cleanup. Two options:
           </p>
           <ul className="list-disc list-inside text-sm text-primary space-y-1 mb-3">
-            <li><strong>Deactivate + Lock on iScored</strong> &mdash; Marks complete in Arcaid and locks the game on iScored</li>
+            <li><strong>Deactivate</strong> &mdash; Marks it complete in Arcaid and locks it on iScored, unless <strong>Lock finished games on iScored</strong> is off in Room Settings</li>
             <li><strong>DB Only</strong> &mdash; Only updates Arcaid's database (does not touch iScored)</li>
           </ul>
           <p className="text-muted text-sm">

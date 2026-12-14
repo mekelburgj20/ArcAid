@@ -28,7 +28,7 @@ export interface ReconcileEntry extends IScoredGameSummary {
 }
 
 export interface ReconcilePlan {
-    /** A local ACTIVE/COMPLETED/QUEUED row exists → Arcaid wants it on iScored. Never delete. */
+    /** A local ACTIVE/COMPLETED/QUEUED row exists, or its tournament's cleanup rule is `never` → Arcaid wants it on iScored. Never delete. */
     keep: ReconcileEntry[];
     /** Only ARCHIVED local rows → Arcaid archived it but iScored kept it. Safe to delete. */
     orphans: ReconcileEntry[];
@@ -47,14 +47,17 @@ const KEEP_STATUSES = new Set(['ACTIVE', 'COMPLETED', 'QUEUED']);
 export async function buildReconcilePlan(iscoredGames: IScoredGameSummary[]): Promise<ReconcilePlan> {
     const db = await getDatabase();
     const localRows = (await db.all(
-        `SELECT iscored_id, name, status FROM games WHERE iscored_id IS NOT NULL`,
-    )) as Array<{ iscored_id: string; name: string; status: string }>;
+        `SELECT g.iscored_id, g.name, g.status, t.cleanup_rule LIKE '%"never"%' AS never_delete
+           FROM games g LEFT JOIN tournaments t ON t.id = g.tournament_id
+          WHERE g.iscored_id IS NOT NULL`,
+    )) as Array<{ iscored_id: string; name: string; status: string; never_delete: number | null }>;
 
-    const byIscoredId = new Map<string, { name: string; statuses: Set<string> }>();
+    const byIscoredId = new Map<string, { name: string; statuses: Set<string>; neverDelete: boolean }>();
     for (const r of localRows) {
         const key = String(r.iscored_id);
-        const entry = byIscoredId.get(key) ?? { name: r.name, statuses: new Set<string>() };
+        const entry = byIscoredId.get(key) ?? { name: r.name, statuses: new Set<string>(), neverDelete: false };
         entry.statuses.add(r.status);
+        if (r.never_delete) entry.neverDelete = true;
         byIscoredId.set(key, entry);
     }
 
@@ -68,7 +71,7 @@ export async function buildReconcilePlan(iscoredGames: IScoredGameSummary[]): Pr
         };
         if (!local) {
             plan.unmanaged.push(entry);
-        } else if ([...local.statuses].some((s) => KEEP_STATUSES.has(s))) {
+        } else if (local.neverDelete || [...local.statuses].some((s) => KEEP_STATUSES.has(s))) {
             plan.keep.push(entry);
         } else {
             plan.orphans.push(entry);

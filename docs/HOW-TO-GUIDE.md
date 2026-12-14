@@ -96,6 +96,8 @@ To get a Channel ID or Role ID: Enable Developer Mode in Discord (User Settings 
 
 These credentials allow Arcaid to automate game creation, locking, and score retrieval on iScored.
 
+If you share the iScored board with another group, turn off **Allow Arcaid to delete games on iScored**. Turn off **Lock finished games on iScored** too if that group keeps playing a table after your round ends.
+
 {Image of iScored settings section}
 
 ### Tournament Defaults
@@ -233,11 +235,12 @@ Fill in the creation form at the top of the page:
 
 ### Cleanup Rules
 
-After a tournament round completes, the finished game on iScored can be handled in three ways:
+After a tournament round ends, the finished game leaves the Arcaid board and is deleted from iScored. You choose when, per tournament:
 
-- **Immediate Hide** — Game is hidden on iScored right after completion
-- **Retain Last N** — Keep the last N completed games visible, hide older ones
-- **Scheduled** — Run cleanup on a separate cron schedule
+- **Hide immediately on rotation** — As soon as the round ends
+- **Keep last N visible** — The last N finished games stay, older ones go
+- **Hide on a schedule** — All finished games go at set times, e.g. once a week
+- **Never delete from iScored** — Finished games leave the Arcaid board when the round ends and stay on iScored for good. Use this when the iScored board is shared with another group
 
 ### Platform Rules
 
@@ -260,7 +263,7 @@ The table below the creation form shows all your tournaments with their name, ta
 Below the tournament list, the **Active Games** section shows all currently running games with their tournament, start date, and iScored link status.
 
 - **Deactivate** — Stop an active game. Two options:
-  - **Deactivate + Lock on iScored** — Marks complete in Arcaid and locks the game on iScored
+  - **Deactivate** — Marks it complete in Arcaid and locks it on iScored, unless **Lock finished games on iScored** is off in Room Settings
   - **DB Only** — Only updates Arcaid's database (doesn't touch iScored)
 
 {Image of Active Games section with the Deactivate modal}
