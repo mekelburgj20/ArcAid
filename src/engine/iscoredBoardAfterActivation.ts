@@ -41,8 +41,11 @@ async function run(req: IScoredBoardRequest): Promise<void> {
     let iscoredId: string;
     try {
         const { IScoredSessionRegistry } = await import('./IScoredSessionRegistry.js');
+        const { createIScoredGame } = await import('./iscoredGameCreate.js');
         iscoredId = await IScoredSessionRegistry.getInstance().withSession(req.creds, async (client) => {
-            const id = await client.createGame(req.gameName, req.styleId);
+            const id = await createIScoredGame(client, {
+                roomId: req.roomId, name: req.gameName, styleId: req.styleId, tag: req.tournamentType, gameId: req.gameId,
+            });
             await client.setGameTags(id, req.tournamentType);
             await client.setGameStatus(id, { locked: false, hidden: false });
             return id;

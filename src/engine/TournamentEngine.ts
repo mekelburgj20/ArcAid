@@ -9,7 +9,8 @@ import { getTerminology } from '../utils/terminology.js';
 import { sendChannelMessage, sendChannelEmbed, getTournamentColor, resolveUserMention, resolveAnnouncementChannelId } from '../utils/discord.js';
 import { IScoredClient } from './IScoredClient.js';
 import { IScoredSessionRegistry } from './IScoredSessionRegistry.js';
-import { IScoredCreds, iscoredDeletesAllowed } from '../utils/iscoredCreds.js';
+import { createIScoredGame } from './iscoredGameCreate.js';
+import { IScoredCreds, iscoredDeletesAllowed, iscoredEntryInUse, iscoredLocksOnComplete } from '../utils/iscoredCreds.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { PickAwardGate } from '../services/PickAwardGate.js';
 import { emitGameRotated, emitPickerAssigned } from '../api/websocket.js';
@@ -242,11 +243,12 @@ export class TournamentEngine {
             if (promoted) return promoted;
         }
 
-        // Insert the new game
+        // `queueOwner` is the player who picked it, kept like a promoted queue row
+        // keeps its own: the room's "Most selected" list counts it (B7).
         await db.run(
-            'INSERT INTO games (id, tournament_id, name, iscored_id, style_id, status, start_date, game_room_id, picked_vps_table_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO games (id, tournament_id, name, iscored_id, style_id, status, start_date, game_room_id, picked_vps_table_id, picker_discord_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             game.id, game.tournamentId, game.name, game.iscoredId, game.styleId, game.status, game.startDate?.toISOString(), tournament?.game_room_id ?? null,
-            opts?.chosen?.vpsTableId ?? null
+            opts?.chosen?.vpsTableId ?? null, audit?.queueOwner ?? null
         );
 
         // A51.2: the link first, so the library defaults below read the
@@ -605,7 +607,8 @@ export class TournamentEngine {
      *   2. `setGameStatus({ locked: true })` on iScored — the game stays
      *      visible there for historical browsing but accepts no new scores.
      *      Skipped (`'shared'`) when another ACTIVE games row shares the
-     *      iscored_id, since locking would block the other tournament.
+     *      iscored_id, since locking would block the other tournament, and
+     *      (`'open'`) when the room leaves finished games open.
      *   3. Mark COMPLETED. **`iscored_id` is intentionally KEPT non-NULL** so
      *      `runCleanup` (cleanup_rule retain/scheduled/immediate) can find
      *      this row later. The duplicate-DM bug that motivated the v2.7.x
@@ -616,7 +619,7 @@ export class TournamentEngine {
     public async deactivateGame(gameId: string, dbOnly: boolean = false): Promise<{
         gameName: string;
         tournamentName: string;
-        iscoredStatus: 'locked' | 'failed' | 'shared' | 'skipped';
+        iscoredStatus: 'locked' | 'open' | 'failed' | 'shared' | 'skipped';
         iscoredError?: string;
         finalSyncedScores?: number;
     }> {
@@ -634,7 +637,7 @@ export class TournamentEngine {
         if (!row) throw new Error('Game not found');
         if (row.status !== 'ACTIVE') throw new Error(`Game is not active (status: ${row.status})`);
 
-        let iscoredStatus: 'locked' | 'failed' | 'shared' | 'skipped' = 'skipped';
+        let iscoredStatus: 'locked' | 'open' | 'failed' | 'shared' | 'skipped' = 'skipped';
         let iscoredError: string | undefined;
         let finalSyncedScores: number | undefined;
 
@@ -663,7 +666,10 @@ export class TournamentEngine {
 
                 const { getIScoredCredsForRoom } = await import('../utils/iscoredCreds.js');
                 const creds = await getIScoredCredsForRoom(row.game_room_id);
-                if (creds) {
+                if (creds && !(await iscoredLocksOnComplete(row.game_room_id))) {
+                    logInfo(`Left open on iScored (room setting): ${row.name} (${row.iscored_id})`);
+                    iscoredStatus = 'open';
+                } else if (creds) {
                     try {
                         await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
                             await client.setGameStatus(row.iscored_id, { locked: true });
@@ -741,20 +747,18 @@ export class TournamentEngine {
         let finalSyncedScores: number | undefined;
 
         if (row.iscored_id) {
-            const otherActive = await db.get(
-                `SELECT id FROM games WHERE iscored_id = ? AND status = 'ACTIVE' AND id != ?`,
-                row.iscored_id, gameId,
-            );
-            if (otherActive) {
-                logInfo(`Skipping iScored delete — another active game shares iscored_id ${row.iscored_id}`);
+            if (await iscoredEntryInUse(row.iscored_id, gameId)) {
+                logInfo(`Skipping iScored delete — another live or queued game shares iscored_id ${row.iscored_id}`);
                 iscoredStatus = 'shared';
             } else {
                 // Capture pending scores even on a "wrong game" delete — the
                 // submitter probably still wants their entry preserved in
-                // personal history.
+                // personal history. Not when the room leaves finished games
+                // open: what came in after the finish is not this round's.
                 try {
-                    finalSyncedScores = await this.finalSyncScoresForGame(row);
-                    if (finalSyncedScores > 0) {
+                    finalSyncedScores = row.status === 'ACTIVE' || await iscoredLocksOnComplete(row.game_room_id)
+                        ? await this.finalSyncScoresForGame(row) : undefined;
+                    if (finalSyncedScores) {
                         logInfo(`Final-synced ${finalSyncedScores} score(s) for ${row.name} before iScored delete`);
                     }
                 } catch (err) {
@@ -1411,7 +1415,10 @@ export class TournamentEngine {
                 if (client && !queuedRow.iscored_id) {
                     try {
                         const styleId = queuedRow.style_id || undefined;
-                        newIscoredId = await client.createGame(queuedRow.name, styleId);
+                        newIscoredId = await createIScoredGame(client, {
+                            roomId: tournamentRow.game_room_id, name: queuedRow.name, styleId,
+                            tag: tournamentRow.type, gameId: queuedRow.id,
+                        });
                         await client.setGameTags(newIscoredId, tournamentRow.type);
                         await client.setGameStatus(newIscoredId, { locked: false, hidden: false });
                     } catch (err) {
@@ -1492,7 +1499,7 @@ export class TournamentEngine {
         // client so cleanup reuses the maintenance session.
         let cleanupRule: CleanupRule = { mode: 'retain', count: 0 };
         try { cleanupRule = JSON.parse(tournamentRow.cleanup_rule || '{}'); } catch {}
-        if (cleanupRule.mode === 'immediate' || cleanupRule.mode === 'retain') {
+        if (cleanupRule.mode === 'immediate' || cleanupRule.mode === 'retain' || cleanupRule.mode === 'never') {
             try {
                 await this.runCleanup(tournamentId, cleanupRule, client, creds);
             } catch (err) {
@@ -1625,6 +1632,8 @@ export class TournamentEngine {
                 );
                 if (otherActive) {
                     logInfo(`   -> Skipping iScored lock — another active game shares iscored_id ${activeGame.iscoredId}`);
+                } else if (!(await iscoredLocksOnComplete(tournamentRow.game_room_id))) {
+                    logInfo(`   -> Left open on iScored (room setting): ${activeGame.name}`);
                 } else {
                     try {
                         await client.setGameStatus(activeGame.iscoredId, { locked: true });
@@ -2085,7 +2094,10 @@ export class TournamentEngine {
                 if (!queuedRow.iscored_id) {
                     try {
                         const styleId = queuedRow.style_id || undefined;
-                        newIscoredId = await client.createGame(queuedRow.name, styleId);
+                        newIscoredId = await createIScoredGame(client, {
+                            roomId: tournamentRow.game_room_id, name: queuedRow.name, styleId,
+                            tag: tournamentRow.type, gameId: queuedRow.id,
+                        });
                         await client.setGameTags(newIscoredId, tournamentRow.type);
                         await client.setGameStatus(newIscoredId, { locked: false, hidden: false });
                         logInfo(`   -> Created on iScored: ${queuedRow.name} (ID: ${newIscoredId})`);
@@ -2782,7 +2794,9 @@ export class TournamentEngine {
         if (client) {
             try {
                 const styleId = pick.style_id || undefined;
-                iscoredId = await client.createGame(pick.name, styleId);
+                iscoredId = await createIScoredGame(client, {
+                    roomId: tournamentRow.game_room_id, name: pick.name, styleId, tag: tournamentRow.type,
+                });
                 await client.setGameTags(iscoredId, tournamentRow.type);
                 await client.setGameStatus(iscoredId, { locked: false, hidden: false });
                 logInfo(`   -> Created on iScored: ${pick.name} (ID: ${iscoredId})`);
@@ -2908,6 +2922,8 @@ export class TournamentEngine {
      * Hides completed games on iScored based on the tournament's cleanup rule.
      * - immediate / retain(0): hide all completed games
      * - retain(N): keep the N most recent completed games visible, hide the rest
+     * - never: hide all of them in Arcaid, delete none from iScored. The stored
+     *   rule wins over a passed one, so no cron or command can get round it.
      */
     public async runCleanup(
         tournamentId: string,
@@ -2917,11 +2933,12 @@ export class TournamentEngine {
     ): Promise<void> {
         const db = await getDatabase();
 
-        if (!rule) {
-            const row = await db.get('SELECT cleanup_rule FROM tournaments WHERE id = ?', tournamentId);
-            try { rule = JSON.parse(row?.cleanup_rule || '{}'); } catch {}
-            if (!rule || !rule.mode) rule = { mode: 'retain', count: 0 };
-        }
+        const tournamentRow = await db.get('SELECT game_room_id, name, cleanup_rule FROM tournaments WHERE id = ?', tournamentId);
+        let stored: CleanupRule | undefined;
+        try { stored = JSON.parse(tournamentRow?.cleanup_rule || '{}'); } catch {}
+        if (stored?.mode === 'never') rule = stored;
+        rule ??= stored;
+        if (!rule?.mode) rule = { mode: 'retain', count: 0 };
 
         const retainCount = rule.mode === 'retain' ? rule.count : 0;
 
@@ -2967,7 +2984,6 @@ export class TournamentEngine {
         // them. When called standalone (runScheduledCleanup or admin), look
         // up creds and acquire a session via the registry — but only when there
         // is something on iScored to delete; a native-only pass never logs in.
-        const tournamentRow = await db.get('SELECT game_room_id, name FROM tournaments WHERE id = ?', tournamentId);
         let creds: IScoredCreds | null = sharedCreds ?? null;
         if (remote.length > 0 && !sharedClient && sharedCreds === undefined) {
             const { getIScoredCredsForRoom } = await import('../utils/iscoredCreds.js');
@@ -2982,6 +2998,12 @@ export class TournamentEngine {
         const deleteAll = async (client: IScoredClient): Promise<void> => {
             for (const game of remote) {
                 try {
+                    // The other game's own cleanup deletes the entry later (F15).
+                    if (await iscoredEntryInUse(game.iscored_id, game.id)) {
+                        logInfo(`   -> Kept on iScored: ${game.name} (${game.iscored_id}), another live or queued game uses it. Archiving locally.`);
+                        archivable.add(game.id);
+                        continue;
+                    }
                     const deleted = await client.deleteGame(game.iscored_id, game.name);
                     if (deleted) {
                         logInfo(`   -> Deleted from iScored: ${game.name}`);
@@ -2995,15 +3017,19 @@ export class TournamentEngine {
             }
         };
 
-        // Per-room delete kill-switch (ISCORED_ALLOW_DELETE=false). When deletes
-        // are refused, cleanup behaves EXACTLY like the iScored-disabled branch
-        // below: the completed games move to the ARCHIVED terminal state locally
-        // and iScored is never touched. Checked before any session is used so a
-        // maintenance-shared client is left alone too. One WARN per run.
-        const deletesAllowed = await iscoredDeletesAllowed(tournamentRow?.game_room_id);
+        // Per-room delete kill-switch (ISCORED_ALLOW_DELETE=false), or the
+        // tournament's own `never` rule. When deletes are refused, cleanup behaves
+        // EXACTLY like the iScored-disabled branch below: the completed games move
+        // to the ARCHIVED terminal state locally and iScored is never touched.
+        // Checked before any session is used so a maintenance-shared client is
+        // left alone too. One WARN per run.
+        const deletesAllowed = rule.mode !== 'never' && await iscoredDeletesAllowed(tournamentRow?.game_room_id);
 
         if (remote.length === 0) {
             // Nothing on iScored to delete — no session, no snapshot, no WARN.
+        } else if (rule.mode === 'never') {
+            logInfo(`Cleanup for tournament ${tournamentId}: its rule never deletes from iScored — archiving locally only (${remote.length} game(s) stay there).`);
+            remote.forEach((g) => archivable.add(g.id));
         } else if (!deletesAllowed) {
             logWarn(`Cleanup for tournament ${tournamentId} (room ${tournamentRow?.game_room_id ?? 'n/a'}): iScored deletes disabled for this room — archiving locally only (${remote.length} game(s) stay on iScored).`);
             remote.forEach((g) => archivable.add(g.id));

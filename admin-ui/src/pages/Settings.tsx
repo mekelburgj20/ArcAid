@@ -367,6 +367,11 @@ const ISCORED_TOGGLES: Record<string, { label: string; description: string; defa
     description: "On (default): finished games are removed from iScored according to each tournament's Cleanup rule, and admins can delete games there. Off: Arcaid never deletes a game from this iScored room — cleanup archives locally only, admin deletes are refused. Locking and lineup order are unaffected. Turn this off when the iScored room is shared or not owned by Arcaid.",
     defaultOn: true,
   },
+  'ISCORED_LOCK_ON_COMPLETE': {
+    label: 'Lock finished games on iScored',
+    description: "On (default): when a round ends, its game is locked on iScored and takes no more scores there. Off: finished games stay open on iScored, so people can keep playing them there. Scores posted after the round ended are not copied to Arcaid.",
+    defaultOn: true,
+  },
 };
 
 // Remaining feature toggles (Discord/iScored/submissions)
@@ -1701,8 +1706,8 @@ export default function Settings() {
                 </div>
               )}
 
-              {/* Inline toggle for iScored — the per-room delete kill-switch.
-                  Lives in this card (not Integrations) because it qualifies
+              {/* Inline toggles for iScored: what Arcaid may delete and lock.
+                  They live in this card (not Integrations) because they qualify
                   the iScored connection itself, not whether the room has one. */}
               {category === 'iScored' && (
                 <div className="pt-3 mt-3 border-t border-border/30 space-y-4">

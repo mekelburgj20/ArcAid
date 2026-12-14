@@ -27,7 +27,8 @@ export interface PlatformRules {
 export type CleanupRule =
     | { mode: 'immediate' }
     | { mode: 'retain'; count: number }
-    | { mode: 'scheduled'; cron: string; timezone?: string };
+    | { mode: 'scheduled'; cron: string; timezone?: string }
+    | { mode: 'never' };  // finished games stay on iScored; Arcaid archives them at rotation
 
 export interface Tournament {
     id: string;

@@ -6,6 +6,32 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.326.0] - 2026-12-14 - Room Stats
+
+### Added
+- **The Stats page's Room tab now tells a room's story** (B7), below its records: totals for tables, runs, players and scores; the tables picked most often and who picked them; the highest rated tables, with this room's rating next to the Global one; every table played and how many times; and each tournament's totals.
+
+### Fixed
+- **A pick that starts at once keeps who picked it** (B7). Before, only the rotation log had it. Migration 267 fills in older picks that are still in that log (it goes back 180 days).
+
+## [2.325.1] - 2026-12-14 - Keep an iScored entry that another game still uses
+
+### Fixed
+- **Deleting a finished game could take a live game's scores off iScored** (F15), when two Arcaid games shared one iScored entry. Cleanup, Unpin, both admin removals and the Game States delete now leave the entry there while another live, queued or scheduled game uses it.
+
+## [2.325.0] - 2026-12-14 - Rooms that share an iScored board
+
+### Added
+- **A cleanup choice that never deletes from iScored** (F1), in a tournament's settings: "Never delete from iScored". Finished games leave the Arcaid board and stay on iScored.
+- **"Lock finished games on iScored" in Room Settings** (F1), on by default. Turned off, a finished game stays open there, and what is played afterwards does not change the finished round.
+
+### Fixed
+- **Creating a game no longer leaves two entries on iScored** (F1) when an earlier try worked but was reported as failed. Arcaid uses the open, empty entry it made itself, and never one made by hand or by another group.
+- **`/activate-game` on a table that is already live** says so before it creates anything on iScored (F1).
+
+### Internal
+- Every iScored create goes through `createIScoredGame`. Migration 266 records the entries Arcaid made; older ones count as not ours.
+
 ## [2.324.6] - 2026-12-14 - When a ban runs out
 
 ### Fixed

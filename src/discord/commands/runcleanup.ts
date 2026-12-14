@@ -91,7 +91,7 @@ export const runcleanup: Command = {
                     );
                     const deleted = (before?.count || 0) - (after?.count || 0);
                     totalDeleted += deleted;
-                    results.push(`**${t.name}** (${rule.mode}${scheduled ? ', forced' : ''}): ${deleted} game(s) cleaned up`);
+                    results.push(`**${t.name}** (${rule.mode}${scheduled ? ', forced' : ''}): ${deleted} game(s) ${rule.mode === 'never' ? 'archived, kept on iScored' : 'cleaned up'}`);
                 } catch (err) {
                     logError(`Cleanup failed for ${t.name}:`, err);
                     results.push(`**${t.name}**: Error — check logs`);

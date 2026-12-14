@@ -1,5 +1,6 @@
 import { logInfo, logError, logWarn, logDebug } from '../utils/logger.js';
 import { IScoredApiClient } from './IScoredApiClient.js';
+import { iscoredLocksOnComplete } from '../utils/iscoredCreds.js';
 import { IScoredNotificationGate } from './IScoredNotificationGate.js';
 import { getDatabase } from '../database/database.js';
 import { normalizeSubmitterUserId } from '../services/SubmissionContextService.js';
@@ -386,7 +387,7 @@ export class ScoreSyncPoller {
             //
             // v2.167.0 (ADR 0029): `t.max_attempts` rides along so the poll
             // loop can skip a tournament that limits attempts.
-            `SELECT g.id, g.tournament_id, g.name, t.game_room_id,
+            `SELECT g.id, g.tournament_id, g.name, g.status, t.game_room_id,
                     t.iscored_default_platform AS platform, t.max_attempts
              FROM games g
              JOIN tournaments t ON t.id = g.tournament_id
@@ -439,6 +440,10 @@ export class ScoreSyncPoller {
             // row-selection contract is regression-locked (v2.7.2 duplicate-DM).
             const localGame = await ScoreSyncPoller.findLocalGameForIscoredId(db, gameData.GameID, roomIds);
             if (!localGame) continue;
+
+            // F1: the room leaves finished games open on iScored, so what is
+            // played there afterwards is not part of the finished round.
+            if (localGame.status !== 'ACTIVE' && !(await iscoredLocksOnComplete(localGame.game_room_id))) continue;
 
             // v2.167.0 (ADR 0029) — a tournament that limits attempts takes
             // Arcaid Witness scores only: iScored cannot know about game starts, so a

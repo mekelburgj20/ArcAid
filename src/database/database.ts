@@ -4281,6 +4281,19 @@ async function doInitDatabase(): Promise<Database> {
                 if (!cols.has(col)) await db.exec(`ALTER TABLE user_bans ADD COLUMN ${col} TEXT`);
             }
         } },
+        // F1: the iScored entries Arcaid made itself, so a leftover one can be used
+        // again and an entry someone else made never is (`engine/iscoredGameCreate.ts`).
+        // `game_id` = the `games` row it was made for, NULL when there was none yet.
+        { name: '266_iscored_created_games', sql: `CREATE TABLE IF NOT EXISTS iscored_created_games (
+            iscored_id TEXT PRIMARY KEY,
+            game_id TEXT,
+            created_at TEXT NOT NULL
+        )` },
+        // B7: who picked a table that started at once (it was only in the rotation log).
+        { name: '267_games_picker_from_log', handler: async (db) => {
+            const { gamesPickerFromLog } = await import('./migrations/gamesPickerFromLog.js');
+            await gamesPickerFromLog(db);
+        } },
     ];
 
     for (const migration of migrations) {

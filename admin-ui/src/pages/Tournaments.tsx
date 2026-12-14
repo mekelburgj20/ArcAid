@@ -260,7 +260,7 @@ export default function Tournaments() {
         success: boolean;
         gameName: string;
         tournamentName: string;
-        iscoredStatus?: 'locked' | 'failed' | 'shared' | 'skipped';
+        iscoredStatus?: 'locked' | 'open' | 'failed' | 'shared' | 'skipped';
         iscoredError?: string;
         finalSyncedScores?: number;
       }>(`/rooms/${room.roomId}/games/${deactivateTarget.id}/deactivate`, { dbOnly });
@@ -271,6 +271,8 @@ export default function Tournaments() {
         toast(`${name} deactivated (DB only — iScored untouched)`, 'success');
       } else if (result.iscoredStatus === 'locked') {
         toast(`${name} deactivated and locked on iScored${capturedSuffix}`, 'success');
+      } else if (result.iscoredStatus === 'open') {
+        toast(`${name} deactivated and left open on iScored${capturedSuffix}`, 'success');
       } else if (result.iscoredStatus === 'shared') {
         toast(`${name} deactivated (iScored game still active in another tournament — left unlocked)`, 'success');
       } else if (result.iscoredStatus === 'failed') {
@@ -813,7 +815,7 @@ export default function Tournaments() {
           <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-md">
             <h2 className="font-display text-lg font-bold mb-2">Deactivate Game</h2>
             <p className="text-muted text-sm mb-4">
-              Deactivate <span className="text-primary font-medium">"{deactivateTarget.name}"</span> from {deactivateTarget.tournament_name}? Scores are preserved and the iScored game stays visible (locked, no new submissions).
+              Deactivate <span className="text-primary font-medium">"{deactivateTarget.name}"</span> from {deactivateTarget.tournament_name}? Scores are kept. The game stays on iScored and is locked there, unless this room leaves finished games open (Room Settings, iScored).
             </p>
             <div className="space-y-2 mb-4">
               <NeonButton
@@ -822,7 +824,7 @@ export default function Tournaments() {
                 onClick={() => handleDeactivate(false)}
                 disabled={deactivating}
               >
-                {deactivating ? 'Deactivating...' : 'Deactivate + Lock on iScored'}
+                {deactivating ? 'Deactivating...' : 'Deactivate'}
               </NeonButton>
               <NeonButton
                 variant="secondary"

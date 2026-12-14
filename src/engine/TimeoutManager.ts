@@ -7,6 +7,7 @@ import { Game } from '../types/index.js';
 import { sendChannelMessage, sendChannelEmbed, getTournamentColor, resolveUserMention } from '../utils/discord.js';
 import type { AnnounceKind } from '../utils/discordAnnounceRoutes.js';
 import { TournamentEngine } from './TournamentEngine.js';
+import { createIScoredGame } from './iscoredGameCreate.js';
 // IScoredClient construction is owned by IScoredSessionRegistry.
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -570,7 +571,10 @@ export class TimeoutManager {
             try {
                 iscoredId = await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
                     if (!existingIscoredId) {
-                        const id = await client.createGame(queuedRow.name, queuedRow.style_id || undefined);
+                        const id = await createIScoredGame(client, {
+                            roomId: tournament?.game_room_id, name: queuedRow.name, styleId: queuedRow.style_id || undefined,
+                            tag: tournament?.type, gameId: slot.id,
+                        });
                         await client.setGameTags(id, tournament?.type);
                         await client.setGameStatus(id, { locked: false, hidden: false });
                         return id;
@@ -586,11 +590,11 @@ export class TimeoutManager {
         await db.run(
             `UPDATE games
              SET name = ?, global_game_id = ?, style_id = ?, iscored_id = ?, status = 'ACTIVE', start_date = ?,
-                 picker_discord_id = NULL, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0,
+                 picker_discord_id = ?, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0,
                  picked_vps_table_id = ?
              WHERE id = ?`,
             queuedRow.name, queuedRow.global_game_id ?? null, queuedRow.style_id || null, iscoredId, new Date().toISOString(),
-            queuedRow.picked_vps_table_id ?? null, slot.id,
+            queuedRow.picker_discord_id ?? null, queuedRow.picked_vps_table_id ?? null, slot.id,
         );
         await rememberCatalogueEntry(slot.id);
         await db.run('DELETE FROM games WHERE id = ?', queuedRow.id);
@@ -864,7 +868,10 @@ export class TimeoutManager {
                 const { IScoredSessionRegistry } = await import('./IScoredSessionRegistry.js');
                 try {
                     iscoredId = await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
-                        const id = await client.createGame(pick.name, pick.style_id || undefined);
+                        const id = await createIScoredGame(client, {
+                            roomId: tournament.game_room_id, name: pick.name, styleId: pick.style_id || undefined,
+                            tag: tournament.type, gameId: game.id,
+                        });
                         await client.setGameTags(id, tournament.type);
                         await client.setGameStatus(id, { locked: false, hidden: false });
                         return id;

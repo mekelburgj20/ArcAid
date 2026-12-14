@@ -9,7 +9,7 @@ import type { TokenPayload } from '../auth.js';
 import { validate } from '../validate.js';
 import { DELETED_USER_SENTINEL, isProviderUserId, isDiscordUserId } from '../../utils/identityProvider.js';
 import { DELETED_PLAYER_LABEL } from '../../services/PlayerProfileResolver.js';
-import { iscoredDeletesAllowed, ISCORED_DELETES_DISABLED_MESSAGE, type IScoredCreds } from '../../utils/iscoredCreds.js';
+import { iscoredDeletesAllowed, iscoredEntryInUse, iscoredLocksOnComplete, ISCORED_DELETES_DISABLED_MESSAGE, ISCORED_ENTRY_IN_USE_MESSAGE, type IScoredCreds } from '../../utils/iscoredCreds.js';
 import { nextRotationIso } from '../../utils/cronUtils.js';
 import { roomTimezone, resolveTimezone, isValidTimeZone, ROOM_TIMEZONE_KEY } from '../../utils/roomTimezone.js';
 import { UI_FLOOR_KEY, isFloorChoice, roomFloorSetting } from '../../utils/floorSetting.js';
@@ -2451,6 +2451,17 @@ router.get('/:roomId/stats/overview', async (req, res) => {
         res.json(overview);
     } catch (error) {
         logError('API Error (GET rooms/:roomId/stats/overview):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// B7: the Stats page's Room tab. One cached answer, the same for every viewer.
+router.get('/:roomId/stats/room', async (req, res) => {
+    try {
+        const { RoomStatsService } = await import('../../services/RoomStatsService.js');
+        res.json(await RoomStatsService.roomStats(req.params.roomId as string));
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/stats/room):', error);
         res.status(500).json({ error: 'Internal Server Error' });
     }
 });
@@ -6650,7 +6661,7 @@ router.get('/:roomId/games/retained-completed', requireAuth, requireRoomAccess('
             let rule: { mode?: string; count?: number } = { mode: 'retain', count: 0 };
             try { rule = JSON.parse(t.cleanup_rule || '{}'); } catch {}
 
-            if (rule.mode === 'immediate' || (rule.mode === 'retain' && (rule.count || 0) === 0)) continue;
+            if (rule.mode === 'immediate' || rule.mode === 'never' || (rule.mode === 'retain' && (rule.count || 0) === 0)) continue;
 
             // Hard cap on scheduled mode so a long-running tournament with
             // years of history doesn't dump everything into the admin table.
@@ -9392,7 +9403,8 @@ router.patch('/:roomId/admin/game-states/:gameId/status', requireAuth, requireRo
         if (parsed.syncIScored && game.iscored_id) {
             const { getIScoredCredsForRoom } = await import('../../utils/iscoredCreds.js');
             const creds = await getIScoredCredsForRoom(roomId);
-            if (creds) {
+            const leaveOpen = parsed.status === 'COMPLETED' && !(await iscoredLocksOnComplete(roomId));
+            if (creds && !leaveOpen) {
                 try {
                     const { IScoredSessionRegistry } = await import('../../engine/IScoredSessionRegistry.js');
                     await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
@@ -9544,10 +9556,13 @@ router.delete('/:roomId/admin/game-states/:gameId', requireAuth, requireRoomAcce
         // the local work, reporting `iscoredStatus: 'skipped'` — a 409 here would
         // leave the admin unable to clean up their own local row.
         const deletesAllowed = await iscoredDeletesAllowed(roomId);
-        let iscoredStatus: 'deleted' | 'failed' | 'skipped' | 'not-requested' = 'not-requested';
+        let iscoredStatus: 'deleted' | 'failed' | 'shared' | 'skipped' | 'not-requested' = 'not-requested';
         if (parsed.deleteFromIScored && game.iscored_id && !deletesAllowed) {
             iscoredStatus = 'skipped';
             logWarn(`iScored deletes disabled for room ${roomId} — "${game.name}" (${game.iscored_id}) left on iScored; removing local row only.`);
+        } else if (parsed.deleteFromIScored && await iscoredEntryInUse(game.iscored_id, gameId)) {
+            iscoredStatus = 'shared';
+            logInfo(`"${game.name}" (${game.iscored_id}) left on iScored, another live or queued game uses it; removing local row only.`);
         } else if (parsed.deleteFromIScored && game.iscored_id) {
             const { getIScoredCredsForRoom } = await import('../../utils/iscoredCreds.js');
             const creds = await getIScoredCredsForRoom(roomId);
@@ -9619,6 +9634,7 @@ router.delete('/:roomId/admin/game-states/:gameId', requireAuth, requireRoomAcce
             success: true,
             iscoredStatus,
             ...(iscoredStatus === 'skipped' ? { message: ISCORED_DELETES_DISABLED_MESSAGE } : {}),
+            ...(iscoredStatus === 'shared' ? { message: ISCORED_ENTRY_IN_USE_MESSAGE } : {}),
         });
     } catch (error: any) {
         if (error.name === 'ZodError') return res.status(400).json({ error: 'Invalid request', details: error.errors });
@@ -9763,10 +9779,13 @@ router.delete('/:roomId/admin/games/:gameId', requireAuth, requireRoomAccess('ro
         // effect, reported as `iscoredStatus: 'skipped'`; the local removal that
         // the admin actually asked for still happens.
         const deletesAllowed = await iscoredDeletesAllowed(roomId);
-        let iscoredStatus: 'deleted' | 'failed' | 'skipped' | 'not-requested' = 'not-requested';
+        let iscoredStatus: 'deleted' | 'failed' | 'shared' | 'skipped' | 'not-requested' = 'not-requested';
         if (game.iscored_id && !deletesAllowed) {
             iscoredStatus = 'skipped';
             logWarn(`iScored deletes disabled for room ${roomId} — "${game.name}" (${game.iscored_id}) left on iScored; removing local game row only.`);
+        } else if (await iscoredEntryInUse(game.iscored_id, gameId)) {
+            iscoredStatus = 'shared';
+            logInfo(`"${game.name}" (${game.iscored_id}) left on iScored, another live or queued game uses it; removing local game row only.`);
         } else if (game.iscored_id) {
             const { getIScoredCredsForRoom } = await import('../../utils/iscoredCreds.js');
             const creds = await getIScoredCredsForRoom(roomId);
@@ -9844,6 +9863,7 @@ router.delete('/:roomId/admin/games/:gameId', requireAuth, requireRoomAccess('ro
             success: true,
             iscoredStatus,
             ...(iscoredStatus === 'skipped' ? { message: ISCORED_DELETES_DISABLED_MESSAGE } : {}),
+            ...(iscoredStatus === 'shared' ? { message: ISCORED_ENTRY_IN_USE_MESSAGE } : {}),
         });
     } catch (error: any) {
         logError('API Error (DELETE admin/games/:gameId):', error);
@@ -9934,6 +9954,9 @@ router.post('/:roomId/admin/game-states/:gameId/sync-iscored', requireAuth, requ
         if (parsed.action === 'delete' && !(await iscoredDeletesAllowed(roomId))) {
             return res.status(409).json({ error: ISCORED_DELETES_DISABLED_MESSAGE });
         }
+        if (parsed.action === 'delete' && await iscoredEntryInUse(game.iscored_id, gameId)) {
+            return res.status(409).json({ error: ISCORED_ENTRY_IN_USE_MESSAGE });
+        }
 
         // ── 'recreate' — repair a game whose iScored entry vanished (v2.123.2).
         //
@@ -9949,6 +9972,7 @@ router.post('/:roomId/admin/game-states/:gameId/sync-iscored', requireAuth, requ
         // ONE session so a cron fire can't interleave a dropdown-state flip.
         if (parsed.action === 'recreate') {
             const { IScoredSessionRegistry } = await import('../../engine/IScoredSessionRegistry.js');
+            const { createIScoredGame } = await import('../../engine/iscoredGameCreate.js');
             const oldId: string | null = game.iscored_id ?? null;
 
             type RecreateOutcome =
@@ -9974,9 +9998,13 @@ router.post('/:roomId/admin/game-states/:gameId/sync-iscored', requireAuth, requ
                 }
 
                 // Canonical 3-call create shape (same as activation and pin).
-                const newId = await client.createGame(game.name, game.style_id || undefined);
                 // Pinned rows carry no tournament type — they take the pin default tag.
                 const tag: string | null = game.tournament_id ? (game.tournament_type || null) : PIN_DEFAULT_ISCORED_TAG;
+                // A repair always gets a fresh entry; a first create (no id yet)
+                // may pick up the one a failed create left behind.
+                const newId = await createIScoredGame(client, {
+                    roomId, name: game.name, styleId: game.style_id || undefined, tag, gameId, alwaysNew: !!oldId,
+                });
                 if (tag) {
                     try {
                         await client.setGameTags(newId, tag);
@@ -10040,6 +10068,7 @@ router.post('/:roomId/admin/game-states/:gameId/sync-iscored', requireAuth, requ
         }
 
         const { IScoredSessionRegistry } = await import('../../engine/IScoredSessionRegistry.js');
+        const { createIScoredGame } = await import('../../engine/iscoredGameCreate.js');
         await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
             switch (parsed.action) {
                 case 'lock':
@@ -10064,7 +10093,9 @@ router.post('/:roomId/admin/game-states/:gameId/sync-iscored', requireAuth, requ
                 }
                 case 'create': {
                     const styleId = game.style_id || undefined;
-                    const newId = await client.createGame(game.name, styleId);
+                    const newId = await createIScoredGame(client, {
+                        roomId, name: game.name, styleId, tag: game.tournament_type, gameId,
+                    });
                     await db.run('UPDATE games SET iscored_id = ? WHERE id = ?', newId, gameId);
                     break;
                 }

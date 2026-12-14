@@ -34,12 +34,7 @@ import { queueOrderSql } from '../utils/queueOrder.js';
  * indexed-by-tournament trace. It is one cheap EXISTS per tournament, no
  * submissions scan, no winner recomputation.
  *
- * Known blind spot: the web open-slot pick path DELETEs the placeholder and
- * calls `activateGame`, which INSERTs a fresh row WITHOUT `picker_discord_id`.
- * A player whose only ever interaction was that exact path reads as "no
- * standing" and won't get (b) until they queue again. Deliberate: (b) is the
- * soft nudge, and under-nagging is the correct failure direction. (a) and (c)
- * are unaffected — both read live rows the player currently owns.
+ * A pick that starts at once (`activateGame`) keeps its picker too (B7).
  */
 
 export interface PickAlertTournamentRef {
