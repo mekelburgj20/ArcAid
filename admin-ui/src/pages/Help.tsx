@@ -1074,7 +1074,7 @@ export default function Help() {
                 <tr><Td><strong>Leaderboard</strong></Td><Td><Code>/your_slug/</Code></Td><Td>Live leaderboards for all active games and ranking groups</Td></tr>
                 <tr><Td><strong>Lobby</strong></Td><Td><Code>/your_slug/lobby</Code></Td><Td>Community hub &mdash; announcements, a live activity feed, and social links</Td></tr>
                 <tr><Td><strong>Picks</strong></Td><Td><Code>/your_slug/picks</Code></Td><Td>Where a round winner picks the next game; shows queued + available games and pending picks (the old <Code>/games</Code> URL redirects here)</Td></tr>
-                <tr><Td><strong>Public Stats</strong></Td><Td><Code>/your_slug/stats</Code></Td><Td>Community statistics; the player list lives here (<Code>?view=players</Code>)</Td></tr>
+                <tr><Td><strong>Public Stats</strong></Td><Td><Code>/your_slug/stats</Code></Td><Td>Community statistics; the player list lives here (<Code>?view=players</Code>). The Room tab (<Code>?view=room</Code>) shows the tables your room has played, picked and rated most, and each tournament&rsquo;s totals</Td></tr>
                 <tr><Td><strong>Player Detail</strong></Td><Td><Code>/your_slug/players/Name</Code></Td><Td>Individual player stats, win rate, history</Td></tr>
                 <tr><Td><strong>Game Detail</strong></Td><Td><Code>/your_slug/games/GameName</Code></Td><Td>Game-specific stats, records, community rating</Td></tr>
                 <tr><Td><strong>Kiosk Leaderboard</strong></Td><Td><Code>/your_slug/kiosk</Code></Td><Td>Full-screen auto-scrolling leaderboard for TV displays</Td></tr>

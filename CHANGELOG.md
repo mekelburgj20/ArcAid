@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.326.0] - 2026-12-14 - Room Stats
+
+### Added
+- **The Stats page's Room tab now tells a room's story** (B7), below its records: totals for tables, runs, players and scores; the tables picked most often and who picked them; the highest rated tables, with this room's rating next to the Global one; every table played and how many times; and each tournament's totals.
+
+### Fixed
+- **A pick that starts at once keeps who picked it** (B7). Before, only the rotation log had it. Migration 267 fills in older picks that are still in that log (it goes back 180 days).
+
 ## [2.325.1] - 2026-12-14 - Keep an iScored entry that another game still uses
 
 ### Fixed

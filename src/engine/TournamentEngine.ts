@@ -243,11 +243,12 @@ export class TournamentEngine {
             if (promoted) return promoted;
         }
 
-        // Insert the new game
+        // `queueOwner` is the player who picked it, kept like a promoted queue row
+        // keeps its own: the room's "Most selected" list counts it (B7).
         await db.run(
-            'INSERT INTO games (id, tournament_id, name, iscored_id, style_id, status, start_date, game_room_id, picked_vps_table_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO games (id, tournament_id, name, iscored_id, style_id, status, start_date, game_room_id, picked_vps_table_id, picker_discord_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             game.id, game.tournamentId, game.name, game.iscoredId, game.styleId, game.status, game.startDate?.toISOString(), tournament?.game_room_id ?? null,
-            opts?.chosen?.vpsTableId ?? null
+            opts?.chosen?.vpsTableId ?? null, audit?.queueOwner ?? null
         );
 
         // A51.2: the link first, so the library defaults below read the
