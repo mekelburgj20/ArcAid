@@ -28,11 +28,12 @@ interface ScoreSubmittedParams {
     /**
      * v2.155.2 — the tournament this score was ACTUALLY written to, when the
      * caller already resolved one (`CommunityScoreService.submitScore` passes
-     * its own already-resolved `options.tournamentId`). Threaded through to
+     * its own already-resolved `options.tournamentId`, Discord
+     * `/submit-score` its resolved game's). Threaded through to
      * `RotationNudgeService.evaluateSubmitter` so the rotation nudge evaluates
      * against the SAME tournament, not a second by-name lookup that could
      * disagree in a room with two ACTIVE games sharing this name. `undefined`
-     * (Discord `/submit-score`, the sync poller) keeps that service's own
+     * (the sync poller) keeps that service's own
      * by-name resolution unchanged.
      */
     tournamentId?: string | null;

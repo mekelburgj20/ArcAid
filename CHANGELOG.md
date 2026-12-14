@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.319.1] - 2026-12-13 - Discord: /submit-score lands on the right table
+
+### Fixed
+- **`/submit-score` could save a score to the wrong tournament** when two were running the same table (E1). The list now names the tournament beside each table, and the reply says where the score went. If you type a name that more than one tournament is running, it asks which, and saves nothing until you choose.
+- **`/submit-score` no longer takes a name without checking.** The first time you submit, your Discord name goes through the same check as claiming a name on the website. If a room admin has to confirm it, or another player already has it, your score is still saved and the reply tells you under which name.
+- **`/list-scores` failed with more than 10 active tables** (E2). It now answers in several messages.
+
+### Changed
+- Table suggestions in `/pick-game`, `/nominate-picker`, `/activate-game` and `/view-stats` answer faster (E2). A new table can take up to a minute to show.
+
 ## [2.319.0] - 2026-12-13 - The Stats tab can count all your rooms, or the Global Scoreboard
 
 ### Added
