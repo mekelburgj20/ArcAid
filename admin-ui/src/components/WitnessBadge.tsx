@@ -1,4 +1,4 @@
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, BadgeCheck } from 'lucide-react';
 import ChipDetail from './ChipDetail';
 
 /**
@@ -117,22 +117,26 @@ export function WitnessBadge({ witness }: { witness?: WitnessVerdict | null }) {
 }
 
 /**
+ * A card row's icon marks (B43, B45) — a press opens the reason, like the game
+ * page's chips. The icon keeps its size, so no card moves; the area a finger can
+ * hit is the `before:` box, 28 px high and as wide as the gaps beside the icon
+ * allow, which keeps it off the player's name (a link) and off the rows above and
+ * below. `pointer-events-auto` because some styles switch pointer events off
+ * around their rows.
+ */
+const ROW_MARK = "pointer-events-auto relative inline-flex items-center rounded-sm before:absolute before:top-1/2 before:-left-1 before:-right-2 before:h-7 before:-translate-y-1/2 before:content-['']";
+
+/**
  * v2.190.0 (W22) — the scoreboard CARD's mark: a compact warning on a `flagged`
  * score and nothing else. Cards are tight, so a verified or unwitnessed score
  * shows nothing here (the game page carries the full badge). Sized like the
  * cards' verified checkmark it sits beside.
- *
- * B43 — a press opens the reason, like the game page's chips. The icon keeps its
- * size, so no card moves; the area a finger can hit is the `before:` box, 28 px
- * high and as wide as the gaps beside the icon allow, which keeps it off the
- * player's name (a link) and off the rows above and below. `pointer-events-auto`
- * because some styles switch pointer events off around their rows.
  */
 export function WitnessFlagMark({ witness, size = 12 }: { witness?: WitnessVerdict | null; size?: number }) {
     if (witness?.status !== 'flagged') return null;
     return (
         <ChipDetail
-            className="pointer-events-auto relative inline-flex items-center rounded-sm text-neon-amber before:absolute before:top-1/2 before:-left-1 before:-right-2 before:h-7 before:-translate-y-1/2 before:content-['']"
+            className={`${ROW_MARK} text-neon-amber`}
             testId="witness-flag-mark"
             ariaLabel="Witness flagged: started before the round opened"
             heading="Flagged by the Witness"
@@ -140,6 +144,26 @@ export function WitnessFlagMark({ witness, size = 12 }: { witness?: WitnessVerdi
             label="Arcaid Witness"
         >
             <AlertTriangle size={size} aria-hidden="true" />
+        </ChipDetail>
+    );
+}
+
+/** The tick on a score an admin checked by hand, on the cards and the game page (B45). */
+export function VerifiedMark({ size = 12, on }: {
+    size?: number;
+    /** The day it was verified, where the page has it. */
+    on?: string;
+}) {
+    return (
+        <ChipDetail
+            className={`${ROW_MARK} text-neon-green`}
+            testId="verified-mark"
+            ariaLabel="Verified score"
+            heading="Verified score"
+            detail={`Verified by an admin${on ? ` on ${on}` : ''}`}
+            label="Checked by hand"
+        >
+            <BadgeCheck size={size} aria-hidden="true" />
         </ChipDetail>
     );
 }

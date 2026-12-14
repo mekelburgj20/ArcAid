@@ -726,6 +726,80 @@ describe('S12 — AccountDeletionService.anonymizeUser (data effects)', () => {
 });
 
 // ============================================================================
+// D22 — reports the user filed or settled, and their linked Google login
+// ============================================================================
+describe('D22 — reports and linked logins', () => {
+    const A = '100000000000000001';
+    const B = '100000000000000002';
+    const GOOGLE = 'google:d22';
+
+    it('a report the user filed stays open and readable, without saying who filed it', async () => {
+        await setupTestDb();
+        const db = await getDatabase();
+        // Two people report the same things, then both delete their account: the
+        // open reports may not collide on "one open report per person".
+        for (const who of [A, B]) {
+            await db.run(`INSERT INTO comment_reports (comment_id, reporter_discord_id, reason, reported_body, reported_user_id) VALUES (7, ?, 'rude', 'bad words', 'author')`, who);
+            await db.run(`INSERT INTO content_reports (target_type, target_key, target_name, reporter_user_id, reason) VALUES ('player_name', 'name:x', 'BadName', ?, 'rude')`, who);
+            await db.run(`INSERT INTO game_feedback (id, global_game_id, game_name, reporter_discord_id, field, note) VALUES (?, 'g', 'Taxi', ?, 'year', 'it is 1988')`, `feedback-${who === A ? 'a' : 'b'}`, who);
+        }
+        // And one somebody else filed that this user settled.
+        await db.run(`INSERT INTO comment_reports (comment_id, reporter_discord_id, resolved_at, resolved_by, resolution) VALUES (8, 'other', datetime('now'), ?, 'dismissed')`, A);
+        await db.run(`INSERT INTO content_reports (target_type, target_key, reporter_user_id, resolved_at, resolved_by, resolution) VALUES ('room', 'room:r', 'other', datetime('now'), ?, 'dismissed')`, A);
+        await db.run(`INSERT INTO game_feedback (id, global_game_id, game_name, reporter_discord_id, field, resolved_at, resolved_by, resolution) VALUES ('done', 'g', 'Taxi', 'other', 'year', datetime('now'), ?, 'fixed')`, A);
+
+        for (const who of [A, B]) await AccountDeletionService.anonymizeUser(who, { actor: 'self' });
+
+        for (const [table, reporter] of [
+            ['comment_reports', 'reporter_discord_id'], ['content_reports', 'reporter_user_id'], ['game_feedback', 'reporter_discord_id'],
+        ]) {
+            const rows = await db.all(`SELECT * FROM ${table}`);
+            expect(rows).toHaveLength(3);
+            expect(JSON.stringify(rows)).not.toMatch(new RegExp(`${A}|${B}`));
+            const open = rows.filter(r => r.resolved_at === null);
+            expect(open).toHaveLength(2);
+            for (const r of open) expect(r[reporter]).toMatch(/^DELETED-/);
+            expect(rows.find(r => r.resolved_at !== null)[reporter]).toBe('other');
+        }
+        const { CommentReportService } = await import('../services/CommentReportService.js');
+        const [report] = await CommentReportService.list({ status: 'pending' });
+        expect(report).toMatchObject({ reason: 'rude', reported_body: 'bad words' });
+        expect(await CommentReportService.dismiss(report!.id, 'admin')).toBe(true);
+    });
+
+    it('takes what a linked Google login left behind, and leaves the link itself', async () => {
+        await setupTestDb();
+        const db = await getDatabase();
+        const roomId = await createTestRoom('d22', 'D22');
+        await db.run('INSERT INTO user_identity_links (provider_user_id, canonical_user_id) VALUES (?, ?)', GOOGLE, A);
+        await db.run(`INSERT INTO game_ratings (game_room_id, game_name, user_id, rating) VALUES (?, 'Taxi', ?, 5)`, roomId, GOOGLE);
+        await db.run(`INSERT INTO friendships (id, user_id, friend_user_id) VALUES ('f1', ?, ?)`, GOOGLE, B);
+        await db.run(`INSERT INTO lobby_feed_events (game_room_id, type, title, player_id) VALUES (?, 'score', 'scored', ?)`, roomId, GOOGLE);
+        await db.run(`INSERT INTO comment_reports (comment_id, reporter_discord_id) VALUES (7, ?)`, GOOGLE);
+
+        const res = await AccountDeletionService.anonymizeUser(A, { actor: 'self' });
+        expect(res.discordUserId).toBe(A);
+        for (const [table, column] of [
+            ['game_ratings', 'user_id'], ['friendships', 'user_id'], ['lobby_feed_events', 'player_id'], ['comment_reports', 'reporter_discord_id'],
+        ]) {
+            expect(await count(`SELECT COUNT(*) AS n FROM ${table} WHERE ${column} = ?`, GOOGLE)).toBe(0);
+        }
+        // Kept: a ban on either login still reaches the other one.
+        expect(await count('SELECT COUNT(*) AS n FROM user_identity_links WHERE provider_user_id = ?', GOOGLE)).toBe(1);
+        const again = await AccountDeletionService.anonymizeUser(A, { actor: 'self' });
+        expect(again.rowsDeleted + again.rowsAnonymized).toBe(0);
+    });
+
+    it('the only super admin is still refused when the row sits under their linked login', async () => {
+        await setupTestDb();
+        const db = await getDatabase();
+        await db.run('INSERT INTO user_identity_links (provider_user_id, canonical_user_id) VALUES (?, ?)', GOOGLE, A);
+        await db.run('INSERT INTO super_admins (discord_user_id) VALUES (?)', GOOGLE);
+        await expect(AccountDeletionService.anonymizeUser(A, { actor: 'self' })).rejects.toBeInstanceOf(LastSuperAdminError);
+    });
+});
+
+// ============================================================================
 // Last-super-admin precondition guard
 // ============================================================================
 describe('S12 — last-super-admin guard', () => {

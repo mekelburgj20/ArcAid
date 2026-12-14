@@ -877,7 +877,7 @@ export const CardOrderSchema = z.object({
 export const GameCommentSchema = z.object({
     display_name: z.string().min(1).max(50),
     type: z.enum(['comment', 'tip']),
-    body: z.string().min(1).max(500),
+    body: z.string().min(1).max(500).refine(b => b.trim() !== '', { message: 'must not be blank' }),
 });
 
 /** D6 - editing your own comment or tip, room or Global: the text only, never its kind. */
