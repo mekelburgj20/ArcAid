@@ -8,6 +8,7 @@ import { isReadmeEraWizardRow, isRetiredWizardExternalUrl, readmeEraFeatureCarry
 import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 import { ARTWORK_NOT_EDITED_SQL, editedFields, releaseFields, type ReleasableField } from '../utils/catalogueEdits.js';
 import { modeForCatalogueType } from '../utils/catalogueType.js';
+import { settleRoomRatings } from '../utils/ratingTarget.js';
 import { CatalogueRecordService, recordKeysOf, type SourceRecordKey } from './CatalogueRecordService.js';
 import { CatalogueReviewService, startsProvisional } from './CatalogueReviewService.js';
 
@@ -1932,6 +1933,11 @@ export class GlobalGameService {
                 `DELETE FROM global_game_ratings WHERE global_game_id = ?`,
                 sourceId
             );
+            // C23.4.2: where a room's own ratings went follows the game.
+            await db.run(
+                `UPDATE game_ratings SET moved_to = ? WHERE moved_to = ?`,
+                targetId, sourceId
+            );
 
             // global_game_comments has no UNIQUE constraint — plain move.
             await db.run(
@@ -2201,6 +2207,9 @@ export class GlobalGameService {
             logError('Game merge failed:', err);
             throw err;
         }
+        // C23.4.2: a name two rows held may be one game now; ratings rooms kept for it move there.
+        await settleRoomRatings(db)
+            .catch(err => logWarn('Game merge: moving room ratings failed (they move when next read):', err));
 
         return { scoresMoved };
     }
@@ -2228,6 +2237,10 @@ export class GlobalGameService {
             await db.run('UPDATE games SET global_game_id = NULL WHERE global_game_id = ?', id);
             // C23.4.4: a pseudo-FK too; the scores stay, unplaced.
             await db.run('UPDATE score_history SET global_game_id = NULL WHERE global_game_id = ?', id);
+            // C23.4.2: ratings a room gave it are the room's own again.
+            await db.run(
+                'UPDATE game_ratings SET moved_to = NULL, replaced_rating = NULL, replaced_at = NULL WHERE moved_to = ?', id,
+            );
             const result = await db.run('DELETE FROM global_games WHERE id = ?', id);
             await db.exec('COMMIT');
             return (result.changes ?? 0) > 0;

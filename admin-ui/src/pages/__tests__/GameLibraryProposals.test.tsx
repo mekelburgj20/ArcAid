@@ -28,12 +28,16 @@ const LIBRARY = [
 ];
 
 let proposals: object[];
+let library: object[];
+let ratings: object;
 
 beforeEach(() => {
   proposals = [];
+  library = LIBRARY;
+  ratings = { games: {}, userGames: {}, ratings: {}, userRatings: {} };
   toast.mockReset();
   apiMock.get.mockReset().mockImplementation((path: string) => {
-    if (path.endsWith('/game_library')) return Promise.resolve(LIBRARY);
+    if (path.endsWith('/game_library')) return Promise.resolve(library);
     if (path.endsWith('/game_library/proposals')) return Promise.resolve({ proposals });
     if (path.includes('/game_library/add/search')) {
       const source = new URL(path, 'http://x').searchParams.get('source');
@@ -43,7 +47,7 @@ beforeEach(() => {
       }] });
     }
     if (path.endsWith('/tournaments')) return Promise.resolve([{ id: 't1', name: 'Weekly', is_active: 1 }]);
-    if (path.endsWith('/ratings')) return Promise.resolve({ ratings: {}, userRatings: {} });
+    if (path.endsWith('/ratings')) return Promise.resolve(ratings);
     return Promise.resolve([]);
   });
   apiMock.post.mockReset().mockResolvedValue({ exact: null, possible: [] });
@@ -72,6 +76,24 @@ describe('Game Library list', () => {
     fireEvent.click(screen.getByLabelText('Video Games'));
     expect(screen.queryByText('Pac-Man')).toBeNull();
     expect(screen.getByText('Medieval Madness')).toBeTruthy();
+  });
+});
+
+describe('ratings (C23.4.2)', () => {
+  it('two games of one name each show and take their own', async () => {
+    const domino = (id: string, manufacturer: string, year: number) => ({ ...game(id, 'Domino', 'pinball', ['vpx']), manufacturer, year });
+    library = [...LIBRARY, domino('dg', 'Gottlieb', 1968), domino('dw', 'Williams', 1952)];
+    ratings = { games: { dg: { avg_rating: 4.5, rating_count: 2 } }, userGames: { dg: 4 }, ratings: {}, userRatings: {} };
+    apiMock.post.mockResolvedValue({ avg_rating: 3, rating_count: 1, user_rating: 3 });
+    await open();
+    const [williams, gottlieb] = screen.getAllByText('Domino').map(n => n.closest('tr')!); // by year
+    expect(gottlieb.querySelector('a[href="/games/dg#ratings"]')).toHaveTextContent('4.5');
+    expect(williams.querySelector('a[href*="#ratings"]')).toBeNull();
+
+    fireEvent.click(within(williams).getByRole('button', { name: 'Rate 3 stars' }));
+    await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/global/games/dw/rating', { rating: 3 }));
+    await waitFor(() => expect(williams.querySelector('a[href="/games/dw#ratings"]')).toHaveTextContent('3'));
+    expect(gottlieb.querySelector('a[href="/games/dg#ratings"]')).toHaveTextContent('4.5');
   });
 });
 

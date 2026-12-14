@@ -262,10 +262,10 @@ describe('aggregates count a two-platform rater once', () => {
         expect(bulk.ratings['gg-mm']).toEqual({ avg_rating: 4, rating_count: 2 });
         expect(bulk.userRatings).toEqual({ 'gg-mm': 2 });
 
-        const all = await RatingService.getAllRatings(roomId);
-        expect(all['Medieval Madness']).toEqual({ avg_rating: 4, rating_count: 2 });
-        const mine = await RatingService.getUserRatings(roomId, 'u1');
-        expect(mine).toEqual({ 'Medieval Madness': 2 });
+        const all = await RatingService.getAllRatings(roomId, 'u1');
+        expect(all.games['gg-mm']).toEqual({ avg_rating: 4, rating_count: 2 });
+        expect(all.userGames).toEqual({ 'gg-mm': 2 });
+        expect([all.ratings, all.userRatings]).toEqual([{}, {}]); // not twice, under its name
 
         const top = await GlobalLeaderboardService.getTopGames({ scope: 'global' });
         const card = top.data.find((g: { global_game_id: string }) => g.global_game_id === 'gg-mm') as

@@ -29,6 +29,37 @@ export interface HealthRow {
   atgames_id: number | null;
   ra_id: number | null;
   ipdb_url: string | null;
+  /** Room games only (C23.4.3): what else tells two games of one name apart. */
+  image_url?: string | null;
+  platforms?: string[];
+  /** "Original 2022, Balutito and team" */
+  told_apart_by?: string | null;
+}
+
+/** C23.4.3: the room game an item is about. A Throwdown has no room, so its tournament names it. */
+export interface HealthRoomGame {
+  roomId: string | null;
+  tournamentId: string | null;
+  name: string;
+  /** The catalogue game it is linked to; null = nothing says. */
+  linkedTo: string | null;
+  live: number;
+  finished: number;
+}
+
+export interface HealthItem {
+  label?: string;
+  rows: HealthRow[];
+  game?: HealthRoomGame;
+}
+
+/** The answer of `POST /api/admin/catalogue/room-game-link`. */
+export interface RoomGameLinkResult {
+  to: { id: string; name: string };
+  games: number;
+  scores: number;
+  globalScores: number;
+  ratings: number;
 }
 
 export interface HealthReport {
@@ -38,7 +69,9 @@ export interface HealthReport {
     key: HealthCheckKey;
     count: number;
     alerts: boolean;
-    items: Array<{ label?: string; rows: HealthRow[] }>;
+    items: HealthItem[];
+    /** `room_games_tied` only: room games of a shared name that are linked, to change a wrong one. */
+    linked?: HealthItem[];
   }>;
   previous: { takenAt: string; counts: Partial<Record<HealthCheckKey, number>> } | null;
 }
@@ -78,7 +111,7 @@ export const CHECK_TEXT: Record<HealthCheckKey, { label: string; about: string }
   },
   room_games_tied: {
     label: 'Live room games whose name more than one row holds',
-    about: 'A room game that is live, queued or scheduled, not linked to a catalogue game, under a name two or more rows hold. Nothing can say which machine it is, so its scores stay off the Global Scoreboard. If the rows are the same game, merge them; if not, the game needs linking to the right one.',
+    about: 'A room game that is live, queued or scheduled, not linked to a catalogue game, under a name two or more rows hold. Nothing can say which machine it is, so its scores stay off the Global Scoreboard. If the rows are the same game, merge them; if not, open this and say which one it is.',
   },
   shared_names: {
     label: 'Names held by more than one row',

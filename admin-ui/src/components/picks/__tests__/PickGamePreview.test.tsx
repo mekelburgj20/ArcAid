@@ -73,6 +73,26 @@ function setup(info?: GameInfoView) {
   return { onOpen, ensure, rerender };
 }
 
+describe('the rating badge (C23.4.2)', () => {
+  it('opens the room page, or the game\'s own page when two games share the name', () => {
+    const badge = (g: GameAvailabilityEntry) => {
+      const { container, unmount } = render(
+        <MemoryRouter>
+          <PickGameRow
+            game={g} slug="room" owned={false} canPick turn={false} onPick={() => {}} onOpen={() => {}}
+            info={INFO} ensure={() => {}} hover={{} as ReturnType<typeof useHoverPreview>} hoverKey="k"
+          />
+        </MemoryRouter>,
+      );
+      const href = container.querySelector('a[href$="#ratings"]')!.getAttribute('href');
+      unmount();
+      return href;
+    };
+    expect(badge(SHUTTLE)).toBe('/room/games/Space%20Shuttle#ratings');
+    expect(badge(game('Domino', 'gg-d', { disambiguation: 'Gottlieb 1968' }))).toBe('/games/gg-d#ratings');
+  });
+});
+
 const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 const card = () => screen.queryByTestId('picks-hover-card');
 const nameLink = (name: string) => screen.getByRole('link', { name });

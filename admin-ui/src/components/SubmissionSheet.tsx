@@ -825,6 +825,8 @@ export default function SubmissionSheet({
     const ratingUrl = target.kind === 'global'
         ? `/api/global/games/${target.globalGameId}/rating`
         : `/api/rooms/${target.roomId}/ratings/${encodeURIComponent(target.gameName)}`;
+    /** C23.4.2 - which of the room's games was played, when its name is not enough to say. */
+    const ratedGameId = target.kind === 'tournament' ? target.gameId : undefined;
     /** Endpoint for the comment POST. */
     const commentUrl = target.kind === 'global'
         ? `/api/global/games/${target.globalGameId}/comments`
@@ -861,7 +863,8 @@ export default function SubmissionSheet({
         const ac = new AbortController();
         (async () => {
             try {
-                const res = await fetch(ratingUrl, { headers: ratingHeaders(), signal: ac.signal });
+                const url = ratedGameId ? `${ratingUrl}?gameId=${encodeURIComponent(ratedGameId)}` : ratingUrl;
+                const res = await fetch(url, { headers: ratingHeaders(), signal: ac.signal });
                 if (!res.ok) return;
                 const data = await res.json().catch(() => null);
                 if (ac.signal.aborted || !mountedRef.current) return;
@@ -870,7 +873,7 @@ export default function SubmissionSheet({
             } catch { /* aborted or offline — block stays hidden */ }
         })();
         return () => ac.abort();
-    }, [phase, ratingUrl, ratingHeaders]);
+    }, [phase, ratingUrl, ratedGameId, ratingHeaders]);
 
     /**
      * C3 - the platform the post-submit block rates: the engine the player just
@@ -901,7 +904,7 @@ export default function SubmissionSheet({
             const res = await fetch(ratingUrl, {
                 method: 'POST',
                 headers: ratingHeaders(true),
-                body: JSON.stringify(platform ? { rating: value, platform } : { rating: value }),
+                body: JSON.stringify({ rating: value, ...(platform ? { platform } : {}), ...(ratedGameId ? { gameId: ratedGameId } : {}) }),
             });
             if (!res.ok) throw new Error('rejected');
             const data = await res.json().catch(() => null);

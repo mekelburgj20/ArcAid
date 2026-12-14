@@ -2,7 +2,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDatabase } from '../database/database.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
 import { applyLibraryDefaults } from '../utils/gameLibraryDefaults.js';
-import { logInfo } from '../utils/logger.js';
+import { logInfo, logWarn } from '../utils/logger.js';
+import { settleRoomRatings } from '../utils/ratingTarget.js';
 import type { EventAggregateMethod } from '../types/index.js';
 import { catalogueLinkFor } from './CatalogueEntryResolver.js';
 
@@ -225,8 +226,14 @@ export class EventService {
                             tournament.game_room_id, prior.id,
                         );
                         // C23.4: link first (the one chain), so the defaults read the new game's row.
-                        await db.run('UPDATE games SET global_game_id = ? WHERE id = ?', await roundCatalogueId(db, input.gameName, tournamentId, tournament.game_room_id), prior.id);
-                        if (prior.name.toLowerCase() !== input.gameName.toLowerCase()) {
+                        // C23.4.3: a name the chain cannot settle keeps the link the round has
+                        // (a person chose it), as long as it is still the same game.
+                        const sameGame = prior.name.toLowerCase() === input.gameName.toLowerCase();
+                        await db.run(
+                            `UPDATE games SET global_game_id = COALESCE(?, CASE WHEN ? THEN global_game_id END) WHERE id = ?`,
+                            await roundCatalogueId(db, input.gameName, tournamentId, tournament.game_room_id), sameGame ? 1 : 0, prior.id,
+                        );
+                        if (!sameGame) {
                             await applyLibraryDefaults(db, tournament.game_room_id, prior.id, input.gameName);
                         }
                     }
@@ -266,6 +273,12 @@ export class EventService {
         } catch (error) {
             await db.exec('ROLLBACK');
             throw error;
+        }
+
+        // C23.4.2: ratings the room had under a round's name go with its link.
+        for (const { gameName } of rounds) {
+            await settleRoomRatings(db, { roomId: tournament.game_room_id, gameName })
+                .catch(err => logWarn(`Event ${tournamentId}: moving the ratings of "${gameName}" failed (they move when next read):`, err));
         }
 
         logInfo(`Event '${tournament.name}' (${tournamentId}) saved with ${rounds.length} round(s).`);
