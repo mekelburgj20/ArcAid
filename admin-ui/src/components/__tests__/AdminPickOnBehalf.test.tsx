@@ -22,12 +22,12 @@ function ok(body: unknown, status = 200) {
 }
 
 /** Routes the four GETs the panel makes on mount, then delegates writes. */
-function makeFetchMock(onWrite?: (url: string, init: RequestInit) => unknown) {
+function makeFetchMock(onWrite?: (url: string, init: RequestInit) => unknown, memberName: string | null = 'AbsentAl') {
   return vi.fn((url: string, init?: RequestInit) => {
     const method = (init?.method ?? 'GET').toUpperCase();
     if (method === 'GET') {
       if (url.includes('/admin/members')) {
-        return ok([{ userId: PLAYER, displayName: 'AbsentAl', avatarHash: null, avatarUrl: null }]);
+        return ok([{ userId: PLAYER, displayName: memberName, avatarHash: null, avatarUrl: null }]);
       }
       if (url.includes('/game-availability/')) {
         return ok({
@@ -60,6 +60,18 @@ describe('AdminPickOnBehalf', () => {
   });
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('names a member with no name as "A player", never their id (D29)', async () => {
+    vi.stubGlobal('fetch', makeFetchMock(undefined, null));
+
+    renderPanel();
+
+    await waitFor(() => expect(screen.getByText('A player')).toBeInTheDocument());
+    expect(screen.queryByText(PLAYER)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('A player'));
+    await waitFor(() => expect(screen.getByText('Medieval Madness')).toBeInTheDocument());
+    expect(screen.queryByText(PLAYER)).not.toBeInTheDocument();
   });
 
   it('posts { forUserId, gameName } to the room+tournament scoped admin queue endpoint', async () => {

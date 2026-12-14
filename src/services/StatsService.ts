@@ -1,7 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { AchievementService } from './AchievementService.js';
 import { isProviderUserId } from '../utils/identityProvider.js';
-import { resolveProfiles } from './PlayerProfileResolver.js';
+import { resolveProfiles, presentableName } from './PlayerProfileResolver.js';
 import { GameArtService } from './GameArtService.js';
 import type { IdentityCandidates } from './IdentityCandidateService.js';
 
@@ -1340,7 +1340,7 @@ export class StatsService {
             const profile = discordUserId
                 ? await db.get('SELECT display_name FROM user_profiles WHERE discord_user_id = ?', discordUserId)
                 : null;
-            const displayName: string = profile?.display_name ?? identifier;
+            const displayName: string = presentableName(profile?.display_name, identifier);
             return { identifier, playerKey, discordUserId, displayName };
         };
 

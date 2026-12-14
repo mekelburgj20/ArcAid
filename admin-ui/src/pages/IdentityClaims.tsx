@@ -7,6 +7,7 @@ import NeonButton from '../components/NeonButton';
 import LoadingState from '../components/LoadingState';
 import { useToast } from '../components/Toast';
 import { relativeTimeFrom } from '../lib/format';
+import { nameOrPlayer } from '../lib/nameOrId';
 
 /**
  * Identity claim review queue (identity arc P4, 2026-08-18). Mirrors
@@ -89,7 +90,7 @@ export default function IdentityClaims() {
               <li key={c.id} className="flex items-center justify-between gap-4 p-4">
                 <div className="min-w-0">
                   <p className="text-sm text-primary">
-                    <span className="font-medium">{c.display_name ?? c.username ?? c.claimant_user_id}</span>
+                    <span className="font-medium">{nameOrPlayer(c.display_name ?? c.username, c.claimant_user_id)}</span>
                     {' wants '}
                     <span className="font-mono">{c.iscored_username}</span>
                   </p>

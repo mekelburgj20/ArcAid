@@ -5,6 +5,7 @@ import { formatScore } from '../lib/format';
 import { useRoom } from '../contexts/RoomContext';
 import { compareByRank } from '../lib/searchRank';
 import { roomFetch } from '../lib/roomFetch';
+import { nameOrPlayer } from '../lib/nameOrId';
 import RoomNoticeSlot from '../components/RoomNoticeSlot';
 
 /**
@@ -47,7 +48,7 @@ interface CompareResult {
 }
 
 function playerLabel(p: PlayerOption): string {
-  return p.display_name || p.iscored_username || `User ${p.discord_user_id.slice(-4)}`;
+  return nameOrPlayer(p.display_name || p.iscored_username, p.discord_user_id);
 }
 
 function playerIdentifier(p: PlayerOption): string {

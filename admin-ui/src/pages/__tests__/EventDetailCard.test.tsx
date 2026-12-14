@@ -203,3 +203,21 @@ describe('AttemptBalls', () => {
     expect(container).toHaveTextContent('12 of 20 left');
   });
 });
+
+describe('event standings names (D29)', () => {
+  it('shows "A player" for someone with no name, in the table and in the not-ranked line', async () => {
+    const nameless = { identity_key: 'k1', discord_user_id: '222222222222222222', iscored_username: '222222222222222222', display_name: null };
+    answer = {
+      ...payload(),
+      standings: {
+        aggregateMethod: 'average', roundNumbers: [1, 2],
+        standings: [{ ...nameless, rank: 1, roundScores: [5, 6], total: 5.5, roundsPlayed: 2, flagged: false }],
+        incomplete: [{ ...nameless, identity_key: 'k2', rank: 0, roundScores: [5, null], total: 5, roundsPlayed: 1, flagged: false }],
+      },
+    } as unknown as typeof answer;
+    renderAt('/wizard/events/last_call');
+    await screen.findByText(/^Not ranked/);
+    expect(screen.queryByText(/222222222222222222/)).toBeNull();
+    expect(screen.getByText('A player (1/2)')).toBeInTheDocument();
+  });
+});
