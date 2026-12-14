@@ -4178,6 +4178,24 @@ async function doInitDatabase(): Promise<Database> {
             const { createStandingsAppeals } = await import('./standingsStamp.js');
             await createStandingsAppeals(db);
         } },
+        // B32.5 (ADR 0044 decision 6): the Standings profile. Personal data, so a
+        // table of its own, keyed on the canonical account, erased with it. Every
+        // switch is off until the player turns it on. `state` is a whole ISO 3166-2
+        // code. The birth YEAR is never here: the column takes a decade only.
+        { name: '252_player_attributes', handler: async (db) => {
+            await db.exec(`CREATE TABLE IF NOT EXISTS player_attributes (
+                user_id TEXT PRIMARY KEY,
+                country TEXT,
+                state TEXT,
+                birth_decade INTEGER CHECK (birth_decade IS NULL OR birth_decade % 10 = 0),
+                show_country INTEGER NOT NULL DEFAULT 0,
+                show_state INTEGER NOT NULL DEFAULT 0,
+                show_decade INTEGER NOT NULL DEFAULT 0,
+                country_changed_at TEXT,
+                state_changed_at TEXT,
+                decade_changed_at TEXT
+            )`);
+        } },
     ];
 
     for (const migration of migrations) {

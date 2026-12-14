@@ -1,13 +1,15 @@
 import EmptyState from './parts/EmptyState';
 import Button, { ButtonLink } from './parts/Button';
-import type { BoardView } from '../lib/boardView';
+import { boardGroupLabel } from '../lib/boardGroups';
+import { groupOf, type BoardView } from '../lib/boardView';
 
 const WHEN = { all: '', year: ' this year', month: ' this month' } as const;
 
 /**
  * What a narrowed Global board says when it has nothing (B32.1), each for its
  * own reason: the viewer follows no one yet (and how to), nobody they follow has
- * a score in view, or nobody at all has one in the window yet.
+ * a score in view, nobody on a country, state or decade board has one (B32.5), or
+ * nobody at all has one in the window yet.
  */
 export default function BoardViewEmpty({ view, where, followsNoOne, filtered = false, onEveryone, onAllTime, onFollowHere = false }: {
   view: BoardView;
@@ -49,6 +51,19 @@ export default function BoardViewEmpty({ view, where, followsNoOne, filtered = f
           : <Button size="sm" onClick={onAllTime}>Show all time</Button>}
       >
         {`You have none either, so first place is open.${others}`}
+      </EmptyState>
+    );
+  }
+  const group = groupOf(view);
+  if (group) {
+    return (
+      <EmptyState
+        title={`${boardGroupLabel(group)}: no scores ${where}${WHEN[view.window]} yet`}
+        action={view.window === 'all'
+          ? <Button size="sm" onClick={onEveryone}>Show everyone</Button>
+          : <Button size="sm" onClick={onAllTime}>Show all time</Button>}
+      >
+        {`Only players who chose to be on this board are counted.${others}`}
       </EmptyState>
     );
   }

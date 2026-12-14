@@ -5,22 +5,38 @@
  * was on screen, and an unknown value reads as the default there too.
  */
 
+import { boardGroupSlice, readBoardGroup, type BoardGroup, type BoardGroupSlice } from './boardGroups';
 import { CARD_CATEGORY_ORDER } from './scoreProvenance';
 
 export type BoardWindow = 'all' | 'year' | 'month';
-export type BoardSlice = 'everyone' | 'friends';
+/** Everyone, the viewer's friends, or the players of one country, state or birth decade (B32.5). */
+export type BoardSlice = 'everyone' | 'friends' | BoardGroupSlice;
 export interface BoardView { window: BoardWindow; slice: BoardSlice }
 
 export const SLICE_CHOICES: ReadonlyArray<[BoardSlice, string]> = [['everyone', 'Everyone'], ['friends', 'Friends']];
+/** Where a player sets their country, state and birth decade. */
+export const STANDINGS_PROFILE_PATH = '/account/settings#standings-profile';
 export const WINDOW_CHOICES: ReadonlyArray<[BoardWindow, string]> = [['all', 'All time'], ['year', 'This year'], ['month', 'This month']];
 
 export const DEFAULT_VIEW: BoardView = { window: 'all', slice: 'everyone' };
+
+/** The group a board is of, or null for Everyone and Friends. */
+export function groupOf(view: BoardView): BoardGroup | null {
+  return readBoardGroup(view.slice);
+}
+
+/** A decade too young for a board of its own comes back as the youngest group, as the server answers it. */
+function readSlice(raw: string | null): BoardSlice {
+  if (raw === 'friends') return 'friends';
+  const group = readBoardGroup(raw);
+  return group ? boardGroupSlice(group) : 'everyone';
+}
 
 export function readBoardView(params: URLSearchParams): BoardView {
   const window = params.get('window');
   return {
     window: window === 'year' || window === 'month' ? window : 'all',
-    slice: params.get('slice') === 'friends' ? 'friends' : 'everyone',
+    slice: readSlice(params.get('slice')),
   };
 }
 

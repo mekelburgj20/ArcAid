@@ -2,6 +2,7 @@ import { getDatabase } from '../database/database.js';
 import { isGoogleUserId, isDiscordUserId } from '../utils/identityProvider.js';
 import { containsBlockedTerm } from '../utils/contentBlocklist.js';
 import { bumpRecapPrefsVersion } from './PreferencesService.js';
+import { PlayerAttributesService } from './PlayerAttributesService.js';
 
 /**
  * Google<->Discord canonical-identity linking (v2.36.0).
@@ -297,6 +298,9 @@ export class IdentityLinkService {
                 discordUserId, googleUserId, discordUserId,
             );
             await db.run(`DELETE FROM user_preferences WHERE discord_user_id = ?`, googleUserId);
+
+            // --- player_attributes (B32.5): the Standings profile, stricter wins.
+            await PlayerAttributesService.mergeOnLink(db, googleUserId, discordUserId);
 
             // --- game_room_admins: PK (game_room_id, discord_user_id).
             // INSERT-OR-IGNORE-style move: give the snowflake admin rights in
