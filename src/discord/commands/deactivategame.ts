@@ -71,9 +71,14 @@ export const deactivategame: Command = {
                 `SELECT g.id, t.game_room_id FROM games g LEFT JOIN tournaments t ON g.tournament_id = t.id WHERE g.id = ?`,
                 gameId,
             );
+            if (gameRow && !gameRow.game_room_id) {
+                // A Throwdown belongs to no room, so to no server (E28).
+                await interaction.editReply("That game belongs to a room this server isn't linked to.");
+                return;
+            }
             if (gameRow?.game_room_id) {
                 const { validateDiscordWriteTarget, DISCORD_WRITE_NOT_A_MEMBER_MESSAGE } = await import('../../utils/discordWriteTarget.js');
-                const targetCheck = await validateDiscordWriteTarget(gameRow.game_room_id, interaction.guildId);
+                const targetCheck = await validateDiscordWriteTarget(gameRow.game_room_id, interaction.guildId, interaction.user.id);
                 if (!targetCheck.allowed) {
                     await interaction.editReply(
                         targetCheck.denial === 'suspended'

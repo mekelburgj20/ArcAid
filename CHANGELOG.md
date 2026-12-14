@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.319.3] - 2026-12-13 - Discord commands stay in their own server, and Wizard tables keep their download links
+
+### Fixed
+- **`/activate-game` and `/pick-game` could refuse with "not linked" because another server runs a tournament of the same name** (E28). They now look only at this server's rooms. When two of its rooms run tournaments with one name, the list says which room each is in, and a typed name is asked back instead of guessed.
+- **`/deactivate-game` was always refused in an approval room,** even for its members and admins (E28).
+- **`/deactivate-game` and `/force-maintenance` now refuse a tournament that belongs to no room,** such as a Throwdown (E28).
+- **A `/submit-score` that saved nothing made you wait 30 seconds to try again** (E28). It is now 5.
+- **The reply to `/submit-score` was overwritten after five minutes when nobody used the rating buttons** (E28).
+- **The nightly Wizard sync removed other download links from the tables it had added** (C22). It now replaces only its own link.
+
 ## [2.319.2] - 2026-12-13 - The right rank on pinned tables, and reasons you can tap
 
 ### Fixed
