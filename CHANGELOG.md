@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.326.7] - 2026-12-14 - Readable text on stripes and pictures
+
+### Fixed
+- **Speegle: the compact ranking list and see-through game cards no longer lose text behind the stripes** (G44).
+- **Ranking cards with a picture, and classic game cards filled with artwork, stay readable over a bright picture** (G44). The bright parts of the picture are dimmed; dark and middle tones stay close to what they were.
+- **Group names in the rankings ticker are readable on every theme** (G44), in the same colours as the tournament chips.
+
 ## [2.326.6] - 2026-12-14 - Server tests run side by side
 
 ### Internal

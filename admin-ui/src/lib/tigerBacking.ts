@@ -35,8 +35,11 @@ const TEXT = 'data-tiger-text';
 const ICON = 'data-tiger-icon';
 const MARKED = `[${FILL}], [${TEXT}], [${ICON}]`;
 
-/** Things that paint their own surface with a sibling layer, which an ancestor walk can't see. */
-const OWN_SURFACE = '.scoreboard-card-slot, .sb-theme-scope, .sb-on-art, [class*="sb-pile"]';
+/**
+ * Things that paint their own surface with a sibling layer, which an ancestor walk can't see.
+ * `data-on-page`: a card slot that paints none (the compact ranking list).
+ */
+const OWN_SURFACE = '.scoreboard-card-slot:not([data-on-page]), .sb-theme-scope, .sb-on-art, [class*="sb-pile"]';
 /** Never text on the page. */
 const NOT_TEXT = 'style, script, noscript, template, option';
 /** The parts of an inline style that change how, or whether, something is painted. */
