@@ -2,12 +2,14 @@ import { getDatabase } from '../database/database.js';
 
 /** One player's best on a room's table. */
 export interface TableStanding {
-    /** Account id (the row's, else its linked alias's), else `iscored:<name>`. */
+    /** Account id (the row's, else its linked alias's), else `iscored:<name>`; an unlinked AtGames account is `atgames:<id>`. */
     key: string;
     /** The name as stored on the best row. */
     name: string;
-    /** The account this name is linked to in `user_mappings`, if any. */
+    /** The account this name is linked to in `user_mappings`, if any; for an AtGames score, the account it is linked to. */
     mappedUserId: string | null;
+    /** 1 when the best row came from AtGames: its `name` then says nothing about who this is. */
+    fromAtGames: number;
     score: number;
 }
 
@@ -21,6 +23,9 @@ export interface TableStanding {
  * score it is when the game was PLAYED, and a cabinet that was offline sends
  * hours of games at once.
  *
+ * An AtGames score belongs to its account link and never to its name: an
+ * AtGames name can equal a stranger's iScored name (A44).
+ *
  * Reads `score_history` alone, the union of every score source.
  */
 export async function getRoomTableStandings(
@@ -32,11 +37,17 @@ export async function getRoomTableStandings(
     return db.all<TableStanding[]>(
         `WITH scored AS (
              SELECT sh.id, sh.score, sh.iscored_username AS name,
-                    um.discord_user_id AS mappedUserId,
-                    COALESCE(sh.submitted_by_user_id, um.discord_user_id,
+                    sh.source = 'atgames' AS fromAtGames,
+                    CASE WHEN sh.source = 'atgames' THEN COALESCE(sh.submitted_by_user_id, il.canonical_user_id)
+                         ELSE um.discord_user_id END AS mappedUserId,
+                    COALESCE(sh.submitted_by_user_id, il.canonical_user_id, um.discord_user_id,
+                             CASE WHEN sh.source = 'atgames' AND sh.discord_user_id LIKE 'atgames:%' THEN sh.discord_user_id END,
                              'iscored:' || LOWER(sh.iscored_username)) AS key
                FROM score_history sh
                LEFT JOIN user_mappings um ON um.iscored_username = sh.iscored_username COLLATE NOCASE
+                                         AND sh.source <> 'atgames'
+               LEFT JOIN user_identity_links il ON il.provider_user_id = sh.discord_user_id
+                                               AND sh.source = 'atgames'
               WHERE sh.game_room_id = ? AND LOWER(sh.game_name) = LOWER(?)
                 AND sh.orphaned_at IS NULL
                 AND (? IS NULL OR sh.id <= ?)
@@ -44,7 +55,7 @@ export async function getRoomTableStandings(
              SELECT *, ROW_NUMBER() OVER (PARTITION BY key ORDER BY score DESC, id ASC) AS rn
                FROM scored
          )
-         SELECT key, name, mappedUserId, score
+         SELECT key, name, mappedUserId, fromAtGames, score
            FROM ranked WHERE rn = 1
           ORDER BY score DESC, id ASC`,
         gameRoomId, gameName, uptoId, uptoId,

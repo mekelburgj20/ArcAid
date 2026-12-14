@@ -62,6 +62,11 @@ export class ScoreHistoryService {
      * duplicate — round 2 would otherwise be silently swallowed and the
      * standings would show them as having missed it. Callers without a gameId
      * (every rotation path) keep the original room-wide behaviour.
+     *
+     * A44: an AtGames score is also recognised by its account (`ownerKey`, or
+     * an `atgames:<id>` since linked to it), so a player who renames on AtGames
+     * does not have their scores written again. The name still counts, for a row
+     * stored without an account.
      */
     static async isDuplicate(params: {
         gameName: string;
@@ -117,13 +122,20 @@ export class ScoreHistoryService {
         }
         const db = await getDatabase();
         const constrainTournament = params.tournamentId !== undefined;
+        const owner = params.source === 'atgames' ? params.ownerKey ?? null : null;
         const existing = await db.get(
             `SELECT id FROM score_history
-             WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) AND LOWER(iscored_username) = LOWER(?) AND score = ?
+             WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) AND score = ?
+               AND (LOWER(iscored_username) = LOWER(?)
+                    OR (source = 'atgames' AND (
+                        submitted_by_user_id = ? OR discord_user_id = ?
+                        OR discord_user_id IN (SELECT provider_user_id FROM user_identity_links
+                                                WHERE canonical_user_id = ? AND provider_user_id LIKE 'atgames:%'))))
                AND (? IS NULL OR game_id IS ?)
                AND (? = 0 OR submitted_during_tournament_id IS ?)
              LIMIT 1`,
-            params.gameRoomId, params.gameName, params.username, params.score,
+            params.gameRoomId, params.gameName, params.score,
+            params.username, owner, owner, owner,
             params.gameId ?? null, params.gameId ?? null,
             constrainTournament ? 1 : 0, params.tournamentId ?? null,
         );
