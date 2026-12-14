@@ -23,7 +23,7 @@ interface RowProps {
   game: GameAvailabilityEntry;
   slug: string;
   owned: boolean;
-  /** Signed in, the game is available and the tournament is not picked by poll. */
+  /** Signed in and the tournament is not picked by poll. A game in cooldown can be queued to wait (A6). */
   canPick: boolean;
   /** It is the viewer's turn here: Pick starts the game. */
   turn: boolean;
@@ -145,7 +145,9 @@ function NameChips({ game, slug, owned }: { game: GameAvailabilityEntry; slug: s
 }
 
 function PickButton({ game, turn, onPick, wide = false, pending = false }: { game: GameAvailabilityEntry; turn: boolean; onPick: (g: GameAvailabilityEntry) => void; wide?: boolean; pending?: boolean }) {
-  const label = pending ? 'Opening...' : turn ? (wide ? 'Pick and start this game' : 'Pick and start') : (wide ? 'Pick this game' : 'Pick');
+  // A game in cooldown starts nothing, whose turn it is does not matter: it can only be queued to wait (A6).
+  const waits = !game.available;
+  const label = pending ? 'Opening...' : waits ? 'Queue and wait' : turn ? (wide ? 'Pick and start this game' : 'Pick and start') : (wide ? 'Pick this game' : 'Pick');
   return (
     <button
       type="button"
@@ -153,11 +155,11 @@ function PickButton({ game, turn, onPick, wide = false, pending = false }: { gam
       onClick={() => { if (!pending) onPick(game); }}
       aria-disabled={pending || undefined}
       aria-busy={pending || undefined}
-      className={`pk-pick${turn ? ' pk-pick--turn' : ''}${wide ? ' pk-pick--wide' : ''}`}
-      aria-label={`${turn ? 'Pick and start' : 'Pick'} ${fullName(game)}`}
+      className={`pk-pick${waits ? ' pk-pick--wait' : turn ? ' pk-pick--turn' : ''}${wide ? ' pk-pick--wide' : ''}`}
+      aria-label={waits ? `Queue ${fullName(game)} and wait for its cooldown` : `${turn ? 'Pick and start' : 'Pick'} ${fullName(game)}`}
       data-testid="picks-pick-button"
     >
-      {!wide && <Crosshair size={14} aria-hidden="true" />}
+      {!wide && !waits && <Crosshair size={14} aria-hidden="true" />}
       {label}
     </button>
   );

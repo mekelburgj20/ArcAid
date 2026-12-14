@@ -26,11 +26,20 @@ describe('buildRailItems', () => {
   it('says a held head of queue is on hold, and an ineligible one is on cooldown', () => {
     const [a, b] = buildRailItems({
       ...base,
-      queuedGames: [q('a1', 'a', { held: true }), q('a2', 'a'), q('b1', 'b')],
+      queuedGames: [q('a1', 'a', { held: true }), q('b1', 'b')],
       ineligibleGameIds: new Set(['b1']),
     });
-    expect(texts(a!)).toEqual(['Next pick on hold', '2 queued', 'Next: Game a1']);
+    expect(texts(a!)).toEqual(['Next pick on hold', '1 queued', 'Next: Game a1']);
     expect(texts(b!)).toEqual(['Next pick on cooldown', '1 queued', 'Next: Game b1']);
+  });
+
+  it('names the pick that plays next, not one that waits for its cooldown (A6)', () => {
+    const allowed = { state: 'allowed', canAsk: false } as const;
+    const rows = (over: object) => texts(buildRailItems({ ...base, queuedGames: [q('a1', 'a', { held: true, daysUntilAvailable: 4, ...over }), q('a2', 'a')] })[0]!);
+    expect(rows({})).toEqual(['1 on hold', '2 queued', 'Next: Game a2']);
+    // Allowed once, or its cooldown is over: it plays next.
+    expect(rows({ exception: allowed })).toEqual(['2 queued', 'Next: Game a1']);
+    expect(rows({ daysUntilAvailable: 0 })).toEqual(['2 queued', 'Next: Game a1']);
   });
 
   it('marks a paused tournament Paused, keeps its queue words, and gives it no rotation time', () => {
