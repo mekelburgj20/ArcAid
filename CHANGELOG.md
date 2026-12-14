@@ -6,6 +6,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.320.1] - 2026-12-13 - True ranks on free-play tables, and deleting an account reaches its Google login
+
+### Fixed
+- **"You are #N of M" on a free-play table left out players whose scores came from iScored or a cabinet** (B45). It now counts the table's Room Scores card, pinned or not.
+- **A game with a comma in its name lost its expand arrows** (B45).
+- **The green tick on a verified score, and "Launcher-signed", explained themselves only on hover** (B45). Tap or press Enter to read them.
+- **A Room Scores card could show the art of a different game with the same name** (B45). It now follows the game's own catalogue link, and shows no art when two games share the name and neither is linked.
+- **Deleting an account left behind what was written under a linked Google login,** such as comments, ratings and follows (D22). It also left the person's id on comment, content and catalogue reports they had filed.
+- **A comment made only of spaces could be posted** (D22).
+- **Dates on the Global game page could be a day out** (D22).
+
 ## [2.320.0] - 2026-12-13 - Edit your own comments and tips
 
 ### Added

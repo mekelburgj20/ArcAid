@@ -134,8 +134,17 @@ describe.each(surfaces)('your own comment on the $page game page', ({ page, tabl
         const id = await add(AUTHOR);
         expect((await edit(id, bearer(AUTHOR), { body: '' })).status).toBe(400);
         expect((await edit(id, bearer(AUTHOR), { body: 'x'.repeat(501) })).status).toBe(400);
+        expect((await edit(id, bearer(AUTHOR), { body: ' \n\t ' })).status).toBe(400);
         expect((await edit(id, bearer(AUTHOR), {})).status).toBe(400);
         expect((await edit(id, bearer(AUTHOR), { body: 'x'.repeat(500) })).status).toBe(200);
+    });
+
+    it('a new comment of only spaces is refused (D22)', async () => {
+        const post = (body: string) => request(app).post(base()).set('X-Forwarded-For', freshIp())
+            .set('Authorization', bearer(AUTHOR)).send({ display_name: 'Ann', type: 'comment', body });
+        expect((await post('   \n ')).status).toBe(400);
+        expect((await post(' hi ')).status).toBe(201);
+        expect((await list()).map(c => c.body)).toEqual([' hi ']);
     });
 
     it('editing and posting share one rate limit', async () => {
@@ -209,6 +218,18 @@ describe.each(surfaces)('your own comment on the $page game page', ({ page, tabl
         await AccountDeletionService.anonymizeUser(AUTHOR, { actor: 'self' });
         const left = await (await getDatabase()).all(`SELECT id FROM ${table}`);
         expect(left).toEqual([{ id: theirs }]);
+    });
+
+    it('account deletion takes what its linked logins wrote, and nobody else\'s (D22)', async () => {
+        const db = await getDatabase();
+        const mine = await add(GOOGLE);
+        const theirs = await add('google:someone-else', 'not mine');
+        for (const c of [GOOGLE, 'google:someone-else']) {
+            await db.run(`INSERT INTO user_identity_links (provider_user_id, canonical_user_id) VALUES (?, ?)`, c, c === GOOGLE ? AUTHOR : OTHER);
+        }
+        await AccountDeletionService.anonymizeUser(AUTHOR, { actor: 'self' });
+        expect(await row(mine)).toBeUndefined();
+        expect(await row(theirs)).toBeDefined();
     });
 
     it('account deletion takes a comment its owner deleted that was written with a linked login', async () => {

@@ -1,4 +1,6 @@
 import { getDatabase } from '../database/database.js';
+import { IdentityLinkService } from './IdentityLinkService.js';
+import { isGoogleUserId } from '../utils/identityProvider.js';
 import { deleteScorePhotoFiles } from '../utils/scorePhotoCleanup.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 
@@ -73,6 +75,10 @@ export class LastSuperAdminError extends Error {
  *     best-effort AFTER commit, and an unlink failure never rolls back the DB.
  *  5. Precondition guard — throws LastSuperAdminError before the tx if the target
  *     is the sole super-admin.
+ *  6. Linked logins go too (D22) — linking moves the scores and the account's own
+ *     rows to the Discord id, but comments, ratings, follows and more stay under
+ *     the Google login they were written with, so every step runs for each login.
+ *     The link rows stay: a ban on one login reaches the other through them.
  *
  * The caller (route) is responsible for AuditService.log (needs req.ip /
  * correlationId) and for emitting the post-commit `leaderboard:updated`
@@ -84,8 +90,11 @@ export class AccountDeletionService {
         opts: AccountDeletionOptions,
     ): Promise<AccountDeletionResult> {
         const db = await getDatabase();
-        const id = discordUserId;
         const S = DELETED_USER_SENTINEL;
+        // An AtGames link is no login: nobody writes under it, and its synced
+        // scores are AtGames' own public names.
+        const links = await IdentityLinkService.getLinkForCanonical(discordUserId);
+        const logins = [discordUserId, ...links.map(l => l.provider_user_id).filter(isGoogleUserId)];
 
         const tablesAffected = new Set<string>();
         let rowsAnonymized = 0;
@@ -117,46 +126,45 @@ export class AccountDeletionService {
         // STEP 0 — last-super-admin precondition (BEFORE the tx). Only blocks when
         // the target actually IS a super-admin AND is the only one; deleting a
         // super-admin while others remain is allowed.
-        const isSuper = await db.get('SELECT 1 AS present FROM super_admins WHERE discord_user_id = ?', id);
-        if (isSuper) {
-            const countRow = await db.get('SELECT COUNT(*) AS c FROM super_admins');
-            if ((countRow?.c ?? 0) <= 1) {
-                throw new LastSuperAdminError();
-            }
+        const supers = await db.all<Array<{ discord_user_id: string }>>('SELECT discord_user_id FROM super_admins');
+        if (supers.length > 0 && supers.every(a => logins.includes(a.discord_user_id))) {
+            throw new LastSuperAdminError();
         }
 
-        // STEP 1 — collect data needed before the tx nulls its source columns:
-        //   (a) on-disk proof-photo URLs across the four score tables (the UPDATE
-        //       nulls photo_url AND the identity predicate, so read them first),
-        //   (b) anon-identity ids merge-linked to this user (merge_records nulls
-        //       target_discord_user_id inside the tx).
-        const photoRows = await db.all(
-            `SELECT photo_url FROM submissions
-                WHERE (submitted_by_user_id = ? OR discord_user_id = ?) AND photo_url LIKE '/api/score-photos/%'
-             UNION ALL
-             SELECT photo_url FROM score_history
-                WHERE (submitted_by_user_id = ? OR discord_user_id = ?) AND photo_url LIKE '/api/score-photos/%'
-             UNION ALL
-             SELECT photo_url FROM community_scores
-                WHERE (submitted_by_user_id = ? OR discord_user_id = ?) AND photo_url LIKE '/api/score-photos/%'
-             UNION ALL
-             SELECT photo_url FROM global_scores
-                WHERE (player_id = ? OR submitted_by_user_id = ?) AND photo_url LIKE '/api/score-photos/%'`,
-            id, id, id, id, id, id, id, id,
-        );
-        const photoUrls: Array<string | null | undefined> = photoRows.map((r) => r.photo_url);
+        const photoUrls: Array<string | null | undefined> = [];
 
-        const mergeAnonRows = await db.all(
-            'SELECT anonymous_identity_id FROM merge_records WHERE target_discord_user_id = ?',
-            id,
-        );
-        const mergeAnonIds: number[] = mergeAnonRows
-            .map((r) => r.anonymous_identity_id as number | null | undefined)
-            .filter((x): x is number => x !== null && x !== undefined);
+        // Everything below `id`, one login at a time, inside the transaction.
+        const stripLogin = async (id: string): Promise<void> => {
+            // STEP 1 — collect data before the statements below null its source columns:
+            //   (a) on-disk proof-photo URLs across the four score tables (the UPDATE
+            //       nulls photo_url AND the identity predicate, so read them first),
+            //   (b) anon-identity ids merge-linked to this user (merge_records loses
+            //       its target_discord_user_id).
+            const photoRows = await db.all(
+                `SELECT photo_url FROM submissions
+                    WHERE (submitted_by_user_id = ? OR discord_user_id = ?) AND photo_url LIKE '/api/score-photos/%'
+                 UNION ALL
+                 SELECT photo_url FROM score_history
+                    WHERE (submitted_by_user_id = ? OR discord_user_id = ?) AND photo_url LIKE '/api/score-photos/%'
+                 UNION ALL
+                 SELECT photo_url FROM community_scores
+                    WHERE (submitted_by_user_id = ? OR discord_user_id = ?) AND photo_url LIKE '/api/score-photos/%'
+                 UNION ALL
+                 SELECT photo_url FROM global_scores
+                    WHERE (player_id = ? OR submitted_by_user_id = ?) AND photo_url LIKE '/api/score-photos/%'`,
+                id, id, id, id, id, id, id, id,
+            );
+            photoUrls.push(...photoRows.map((r) => r.photo_url));
 
-        // STEP 2 — the transaction.
-        await db.exec('BEGIN');
-        try {
+            const mergeAnonRows = await db.all(
+                'SELECT anonymous_identity_id FROM merge_records WHERE target_discord_user_id = ?',
+                id,
+            );
+            const mergeAnonIds: number[] = mergeAnonRows
+                .map((r) => r.anonymous_identity_id as number | null | undefined)
+                .filter((x): x is number => x !== null && x !== undefined);
+
+            // STEP 2 — strip it.
             // --- Standings appeals (B32.3), BEFORE the scores below stop saying whose they are ---
             // A waiting appeal has nobody to answer to. A decision stays with the
             // score, as a fact about it, without what the player or the operator wrote.
@@ -271,6 +279,17 @@ export class AccountDeletionService {
                 'UPDATE score_reports SET reporter_discord_id = ? WHERE reporter_discord_id = ?', S, id);
             await anon('score_reports',
                 'UPDATE score_reports SET resolved_by = NULL WHERE resolved_by = ?', id);
+            // The other report queues (D22): the report itself stays for the moderator.
+            // These three allow one OPEN report per reporter and target, so two deleted
+            // reporters need two names: the row's own id, like the nicknames above.
+            for (const [table, reporter] of [
+                ['comment_reports', 'reporter_discord_id'],
+                ['content_reports', 'reporter_user_id'],
+                ['game_feedback', 'reporter_discord_id'],
+            ] as const) {
+                await anon(table, `UPDATE ${table} SET ${reporter} = ? || '-' || id WHERE ${reporter} = ?`, S, id);
+                await anon(table, `UPDATE ${table} SET resolved_by = NULL WHERE resolved_by = ?`, id);
+            }
             // KEEP the suppression rows (a delete resurrects the score on next sync);
             // only null the actor.
             await anon('deleted_score_suppressions',
@@ -337,6 +356,12 @@ export class AccountDeletionService {
             // (it replaced room_events, whose best-effort JSON scrub lived here).
             await del('activity_log',
                 'DELETE FROM activity_log WHERE canonical_user_id = ? OR actor_user_id = ?', id, id);
+        };
+
+        // STEP 3 — the transaction.
+        await db.exec('BEGIN');
+        try {
+            for (const login of logins) await stripLogin(login);
 
             // --- BUST cached rankings (they embed player name + avatar) ---
             // Only when something actually changed: a true no-op re-run has no cached
@@ -361,17 +386,17 @@ export class AccountDeletionService {
 
         if (roomsLeftAdminless.length > 0) {
             logWarn(
-                `Account deletion (${opts.actor}) for ${id} left ${roomsLeftAdminless.length} room(s) with zero admins: ${roomsLeftAdminless.join(', ')}`,
+                `Account deletion (${opts.actor}) for ${discordUserId} left ${roomsLeftAdminless.length} room(s) with zero admins: ${roomsLeftAdminless.join(', ')}`,
             );
         }
 
         logInfo(
-            `Account ${id} anonymized (actor=${opts.actor}${opts.actorDiscordId ? `, by=${opts.actorDiscordId}` : ''}): ` +
+            `Account ${discordUserId} anonymized (actor=${opts.actor}${opts.actorDiscordId ? `, by=${opts.actorDiscordId}` : ''}): ` +
             `${rowsAnonymized} anonymized, ${rowsDeleted} deleted, ${photosDeleted} photo(s) removed, ${cachesBusted} cache row(s) flushed`,
         );
 
         return {
-            discordUserId: id,
+            discordUserId,
             tablesAffected: Array.from(tablesAffected),
             rowsDeleted,
             rowsAnonymized,

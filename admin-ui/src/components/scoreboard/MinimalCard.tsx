@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Lock, Plus, Minus, BadgeCheck, ChevronRight } from 'lucide-react';
-import { WitnessFlagMark } from '../WitnessBadge';
+import { Lock, Plus, Minus, ChevronRight } from 'lucide-react';
+import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { GameLeaderboard, RankedEntry } from '../ScoreboardComponents';
 import { PlayerAvatar, formatCountdown, GameQRCode, getTitleStyleClass, playerName } from '../ScoreboardComponents';
 import PlayerNameLink from '../PlayerNameLink';
@@ -270,11 +270,7 @@ export default function MinimalCard({
                     </FitRowName>
                     {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
                     <WitnessFlagMark witness={entry.witness} size={13} />
-                    {entry.verified && (
-                      <span className="inline-flex items-center text-neon-green flex-shrink-0" title="Verified by an admin" aria-label="Verified score">
-                        <BadgeCheck size={13} />
-                      </span>
-                    )}
+                    {entry.verified && <VerifiedMark size={13} />}
                     <span
                       className={`sb-art-text text-sm sb-row-score font-bold tabular-nums whitespace-nowrap ${isViewerRow ? 'text-neon-cyan' : 'text-primary'}`}
                       title={formatScore(entry.score).endsWith('T') ? entry.score.toLocaleString() : undefined}
