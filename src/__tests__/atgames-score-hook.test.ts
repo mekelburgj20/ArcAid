@@ -8,7 +8,8 @@ import { getDatabase } from '../database/database.js';
  * line, dethrone DM, top-N Discord post), as W115 did for Witness plays.
  *
  * A pull lands a batch, so it announces at most one play per table: the best
- * new one. A first pull, an old play and an event that is over announce nothing.
+ * new one. A first pull that has a backlog, an old play and an event that is
+ * over announce nothing.
  */
 
 const sentDMs: Array<{ userId: string; content: string }> = [];
@@ -66,9 +67,9 @@ async function pull(opts?: { dryRun?: boolean }) {
     return result;
 }
 
-/** A pull that is not the first: one finished score is already on the board. */
+/** A pull that is not the first: one old score is already on the board, landed quietly. */
 async function pullTheBacklog(player: Player = BOB, score = 1_000) {
-    plays = [{ player, score, agoMs: 2 * MINUTE }];
+    plays = [{ player, score, agoMs: ATGAMES_ANNOUNCE_MAX_AGE_MS + MINUTE }];
     await pull();
 }
 
@@ -212,12 +213,31 @@ describe('A44 — a pulled AtGames score reaches the score hook', () => {
     });
 });
 
+describe("A44 — a live event's opening scores", () => {
+    it('a first pull of fresh plays announces the best per table, like any other pull', async () => {
+        plays = [{ player: BOB, score: 4_000 }, { player: WYO, score: 5_000 }, { game: TAF, player: BOB, score: 1 }];
+        await pull();
+        expect(post.mock.calls.map(c => [c[0].gameName, c[0].score])).toEqual([[AFM.name, 5_000], [TAF.name, 1]]);
+    });
+
+    it('an old play that does not land does not make the opening score a catch-up', async () => {
+        // Left the table before round 1 opened: out of every window.
+        plays = [{ player: BOB, score: 4_000, agoMs: 200 * MINUTE }, { player: WYO, score: 5_000 }];
+        expect((await pull()).ingested).toBe(1);
+        expect(post.mock.calls.map(c => c[0].score)).toEqual([5_000]);
+    });
+});
+
 describe('A44 — what a pull keeps quiet', () => {
-    it('the first pull that brings scores in lands them all and announces nothing', async () => {
+    it('a first pull with an old play in it is a catch-up: it lands them all and announces nothing', async () => {
         const hook = hookSpy();
         await pull(); // nobody has played yet: not the first pull that brings scores
 
-        plays = [{ player: WYO, score: 5_000 }, { player: BOB, score: 4_000 }, { game: TAF, player: BOB, score: 1 }];
+        // One old play anywhere makes the batch a backlog, its fresh plays included.
+        plays = [
+            { player: WYO, score: 5_000 }, { player: BOB, score: 4_000 },
+            { game: TAF, player: BOB, score: 1, agoMs: ATGAMES_ANNOUNCE_MAX_AGE_MS + MINUTE },
+        ];
         const result = await pull();
 
         expect(result.ingested).toBe(3);

@@ -278,14 +278,27 @@ export class AtGamesEventSyncService {
         }
         const ordered = [...tables.values()].flatMap(rows => rows.sort((a, b) => Number(b.score) - Number(a.score)));
 
-        // The first pull to bring scores in is a catch-up. Asked of the rows,
+        /** The round of the play's table whose window, grace included, holds it. */
+        const roundOf = (row: AtGamesRanking, at: number) => roundsByGameId.get(row.game_id)?.find(r => {
+            const start = r.scheduled_start_at ? Date.parse(r.scheduled_start_at) : NaN;
+            const end = r.scheduled_end_at ? Date.parse(r.scheduled_end_at) : NaN;
+            if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
+            return at >= start && at <= end + graceMs;
+        });
+
+        // The first pull to bring scores in is a catch-up when one of them is
+        // old; a live event's opening scores are not. Asked of the stored rows,
         // not remembered, so a restart does not change the answer.
         const hasScores = await db.get(
             `SELECT 1 FROM score_history WHERE submitted_during_tournament_id = ? AND source = 'atgames' LIMIT 1`,
             tournamentId,
         );
-        const mayAnnounce = !dryRun && !!hasScores && tournament.is_active === 1;
         const announceFrom = Date.now() - ATGAMES_ANNOUNCE_MAX_AGE_MS;
+        const isCatchUp = !hasScores && rankings.some(row => {
+            const at = parseAtGamesTimestamp(row.created_at);
+            return at != null && at < announceFrom && !!roundOf(row, at);
+        });
+        const mayAnnounce = !dryRun && !isCatchUp && tournament.is_active === 1;
         const announced = new Set<string>();
 
         const result: AtGamesSyncResult = {
@@ -334,12 +347,7 @@ export class AtGamesEventSyncService {
                 continue;
             }
 
-            const round = candidates.find(r => {
-                const start = r.scheduled_start_at ? Date.parse(r.scheduled_start_at) : NaN;
-                const end = r.scheduled_end_at ? Date.parse(r.scheduled_end_at) : NaN;
-                if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
-                return at >= start && at <= end + graceMs;
-            });
+            const round = roundOf(row, at);
             if (!round) {
                 result.outOfWindow++;
                 record('out_of_window', null, null);
