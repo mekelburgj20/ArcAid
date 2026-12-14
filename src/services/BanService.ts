@@ -29,6 +29,9 @@ import { IdentityLinkService } from './IdentityLinkService.js';
  * bites inside every room, and a room ban only bites in ITS room (decision
  * 5 — a room ban must never block global surfaces or other rooms).
  */
+/** SQL: this `user_bans` row bites now. Both sides go through `datetime()`: the raw strings do not compare. */
+export const BAN_IN_FORCE_SQL = `lifted_at IS NULL AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))`;
+
 export interface BanCheckResult {
     banned: boolean;
     reason?: string;
@@ -137,23 +140,10 @@ export class BanService {
             : 'AND game_room_id IS NULL';
         const params = gameRoomId ? [...ids, gameRoomId] : ids;
         const row = await db.get<{ reason: string | null; expires_at: string | null }>(
-            // n-fix (S22 Phase 2 adversarial-review-anticipation) — comparing
-            // the raw ISO 8601 string (`...T...Z`, what ScoreReportService.ban
-            // stores via `.toISOString()`) directly against `datetime('now')`
-            // (sqlite's `YYYY-MM-DD HH:MM:SS`, space-separated) is a string
-            // comparison where 'T' (0x54) sorts AFTER ' ' (0x20) — so a
-            // same-calendar-day expiry that's actually already PAST would
-            // still compare as "greater than now" and read as still-active.
-            // Wrapping both sides in `datetime(...)` normalizes to the same
-            // representation before comparing. (This latent bug also affects
-            // ScoreReportService.listBans' activeOnly filter, which uses the
-            // same raw-string comparison — out of scope to fix here per the
-            // Phase 2 contract; flagged for a follow-up.)
             `SELECT reason, expires_at FROM user_bans
              WHERE discord_user_id IN (${placeholders})
-               AND lifted_at IS NULL
+               AND ${BAN_IN_FORCE_SQL}
                ${roomClause}
-               AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
              ORDER BY banned_at DESC LIMIT 1`,
             ...params,
         );
