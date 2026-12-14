@@ -4471,3 +4471,15 @@ export async function _resetForTesting(): Promise<void> {
         db = null;
     }
 }
+
+/**
+ * `initDatabase` for tests: the handle comes from a ready-made copy of a
+ * migrated database instead of a full build, under the same single-flight guard.
+ */
+export async function _initForTesting(openMigrated: () => Promise<Database>): Promise<Database> {
+    if (!process.env.VITEST) throw new Error('_initForTesting is for the test suite only');
+    if (initInFlight) return initInFlight;
+    if (db) return db;
+    initInFlight = openMigrated().then(copy => (db = copy)).finally(() => { initInFlight = null; });
+    return initInFlight;
+}
