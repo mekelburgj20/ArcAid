@@ -3,12 +3,13 @@ import fs from 'fs';
 import path from 'path';
 import { getDatabase } from '../database/database.js';
 import { isAllowedImage } from '../api/uploadValidation.js';
+import { ARTWORK_NOT_EDITED_SQL } from '../utils/catalogueEdits.js';
 import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 import { logWarn } from '../utils/logger.js';
 
 /**
- * Pictures a PERSON uploads for a catalogue game (C20.2.1; the super admin's
- * edit page reuses it). They live in `data/catalogue-images/manual/` beside
+ * Pictures a PERSON uploads for a catalogue game (Add a game, C20.2.1; the
+ * super admin's edit page, C20.2.2). They live in `data/catalogue-images/manual/` beside
  * the importers' folders, so `/api/catalogue-images` serves them and every
  * reader of `global_games.local_image_path` shows them unchanged.
  *
@@ -69,6 +70,21 @@ export class CatalogueArtService {
     }
 
     /**
+     * Deletes a picture a game no longer shows, once no catalogue game names
+     * it (a merge can leave two rows on one file). Only a file `save` stored;
+     * an importer's own file is the importer's.
+     */
+    static async discardIfUnused(relPath: string | null | undefined): Promise<void> {
+        if (!relPath) return;
+        const db = await getDatabase();
+        const user = await db.get(
+            `SELECT 1 FROM global_games WHERE local_image_path = ? OR wheel_image_path = ? OR image_url = ? LIMIT 1`,
+            relPath, relPath, relPath,
+        );
+        if (!user) await this.discard(relPath);
+    }
+
+    /**
      * Puts a stored picture on a game that has none (no local file, no wheel,
      * no remote address), and does nothing otherwise: a picture somebody else
      * chose for a shared game is not a room's to replace. True when it wrote.
@@ -79,7 +95,8 @@ export class CatalogueArtService {
             `UPDATE global_games
                 SET local_image_path = ?,
                     field_sources = json_set(COALESCE(field_sources, '{}'), '$.artwork', ?)
-              WHERE id = ? AND image_url IS NULL AND local_image_path IS NULL AND wheel_image_path IS NULL`,
+              WHERE id = ? AND image_url IS NULL AND local_image_path IS NULL AND wheel_image_path IS NULL
+                AND ${ARTWORK_NOT_EDITED_SQL}`,
             relPath, sourceLabel, gameId,
         );
         return (res.changes ?? 0) > 0;

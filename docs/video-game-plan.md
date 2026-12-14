@@ -56,6 +56,20 @@ cabinet; the script prints the counts (`--report`) and its comments say how each
 is told. The parent set is the identity (ADR 0051 decision 2, still proposed);
 the per-version identity of phase 3 is not built.
 
+## What a super admin can do since C20.2.2
+
+- **Edit** (Global Catalogue, Approvals): name, maker, year, type, platforms,
+  picture. Imports leave an edited field alone until it is given back ("Let the
+  next import set it again"). A game a pinball-only source names stays Pinball, and
+  one IGDB, RetroAchievements or the arcade list names cannot become it; Arcade and
+  Video game swap freely. A change that takes a game out of a tournament it is in,
+  or removes a platform with scores on it, is asked about first. Scores never move.
+- **Approve many** (Approvals): tick games, or all that are shown, up to 200 at
+  once; a game that could not be approved is named with the reason. The list pages
+  through IGDB's bulk rows and can be searched.
+- **Same name, other type**: 'Arcade "Galaga" also exists as a pinball table' where
+  a game is approved, edited or kept. It never stops anything.
+
 ## End-to-end test (local demo instance, fresh DB, 2026-11-28)
 
 Room "Video Game Demo": Galaga (arcade), Super Mario Bros. (NES), Tony Hawk's Pro
@@ -256,8 +270,9 @@ live score and pause; not enough alone for Sanctioned play.
 1. **Fixes** (done, C20.1): bugs 1-4 and 6.
 2. **Add a game**: (a) done, C20.2.1: the room admin's one flow above, with the MAME
    list, the single IGDB title (non-commercial terms), adding by hand with a picture
-   and same-name warnings across types; (b) C20.2.2: super-admin edit of maker, year,
-   platforms and art (`CatalogueArtService` stores the picture), bulk approve.
+   and same-name warnings across types; (b) done, C20.2.2: the super admin's edit
+   of name, maker, year, type, platforms and picture, approving many at once, and
+   same-name notes there (below).
 3. **Identity**: one row per version of the code; settle same-name room data
    (naming or `global_games.id` keys).
 4. **Measures**: `points` / `time` per board, the shared sort and format helper,

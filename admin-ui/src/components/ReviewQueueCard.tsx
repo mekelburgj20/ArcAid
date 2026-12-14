@@ -6,6 +6,8 @@ import { ArrowRight, Check, GitMerge, RefreshCw, Search } from 'lucide-react';
 import { catalogueImageFor } from '../lib/catalogueImage';
 import { catalogueTypeLabel } from '../lib/catalogueType';
 import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
+import type { SameNameGame } from '../lib/sameName';
+import SameNameNote from './SameNameNote';
 
 /**
  * C23.3.3 (ADR 0053 decision 3) — Super Admin -> Global Catalogue -> New games
@@ -52,6 +54,8 @@ interface ReviewItem {
   wheel_image_path: string | null;
   /** The room that typed it in; null for a game an import made. */
   added_by_room: { name: string; slug: string } | null;
+  /** The same name on the other side of the pinball line. A note, never a merge target. */
+  same_name?: SameNameGame[];
 }
 
 interface MergeResult {
@@ -210,6 +214,7 @@ function ReviewRow({ item, busy, disabled, onKeep, onMerge }: {
               {item.records.map(r => `${SOURCE_NAME[r.source] ?? r.source} ${r.key}`).join(' · ')}
             </div>
           )}
+          <SameNameNote game={item} others={item.same_name} className="mt-1.5" />
           <NeonButton
             variant="secondary"
             onClick={onKeep}

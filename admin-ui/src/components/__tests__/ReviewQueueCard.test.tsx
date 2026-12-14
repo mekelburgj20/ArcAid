@@ -54,6 +54,17 @@ describe('ReviewQueueCard', () => {
     expect(within(red).getByText(/No other pinball table in the catalogue has this name/)).toBeInTheDocument();
   });
 
+  it('notes a game of the same name across the pinball line, and still keeps it', async () => {
+    mockedGet.mockResolvedValue({ items: [{
+      ...ITEMS.items[1], id: 'gal', name: 'Galaga', type: 'arcade',
+      same_name: [{ id: 'p', name: 'Galaga', type: 'pinball', manufacturer: null, year: null }],
+    }] });
+    render(<ReviewQueueCard />);
+    const card = await screen.findByTestId('review-gal');
+    expect(within(card).getByTestId('same-name-note')).toHaveTextContent('Arcade "Galaga" also exists as a pinball table.');
+    expect(within(card).getByRole('button', { name: /Keep as a new game/ })).not.toBeDisabled();
+  });
+
   it('keeps a game and merges another, each through its route', async () => {
     mockedPost.mockResolvedValueOnce({ success: true, kept: 1 })
       .mockResolvedValueOnce({ success: true, merged: [{ sourceId: 'loco-retro', targetId: 'loco', scoresMoved: 3 }], failed: [] });
