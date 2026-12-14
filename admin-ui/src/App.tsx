@@ -53,6 +53,7 @@ const GameStates = lazy(() => import('./pages/GameStates'));
 const Identity = lazy(() => import('./pages/Identity'));
 const JoinRequests = lazy(() => import('./pages/JoinRequests'));
 const IdentityClaims = lazy(() => import('./pages/IdentityClaims'));
+const PickExceptions = lazy(() => import('./pages/PickExceptions'));
 const RoomAdminMembers = lazy(() => import('./pages/RoomAdminMembers'));
 const RoomAdminWitness = lazy(() => import('./pages/RoomAdminWitness'));
 const LobbyAdmin = lazy(() => import('./pages/LobbyAdmin'));
@@ -224,6 +225,7 @@ function App() {
           <Route path="witness" element={<RoomAdminWitness />} />
           <Route path="join-requests" element={<JoinRequests />} />
           <Route path="identity-claims" element={<IdentityClaims />} />
+          <Route path="pick-exceptions" element={<PickExceptions />} />
           <Route path="activity" element={<ActivityLog />} />
           <Route path="settings" element={<Settings />} />
           <Route path="help" element={<Help />} />

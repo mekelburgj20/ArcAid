@@ -173,6 +173,12 @@ const TournamentBaseSchema = z.object({
      */
     refuse_midnight: z.boolean().optional(),
     /**
+     * A6 - players may ask an admin to allow a queued table once before its
+     * cooldown ends, and admins may allow one. Omitted = leave as stored
+     * (update) / off (create).
+     */
+    cooldown_overrides_enabled: z.boolean().optional(),
+    /**
      * Limited attempts (v2.167.0, ADR 0029): game starts per player per table.
      * Omitted = leave as stored (update) / unlimited (create); null = unlimited.
      */
@@ -688,6 +694,16 @@ export const PickGameSchema = z.object({
     tournamentId: z.string().min(1),
     gameName: z.string().min(1).max(200),
     ...pickedCatalogueFields,
+    /**
+     * A6: what to do when the game is in cooldown. Omitted = refuse it;
+     * 'wait' = queue it on hold; 'ask' = that, and ask an admin to allow it once.
+     */
+    onCooldown: z.enum(['wait', 'ask']).optional(),
+});
+
+/** An admin's answer to a request for a cooldown exception (A6). */
+export const DecidePickExceptionSchema = z.object({
+    decision: z.enum(['allow', 'deny']),
 });
 
 /**
@@ -722,6 +738,8 @@ export const AdminQueueOnBehalfSchema = z.object({
     forUserId: z.string().min(1),
     gameName: z.string().min(1).max(200),
     ...pickedCatalogueFields,
+    /** A6: omitted = refuse a game in cooldown; 'wait' = queue it on hold; 'allow' = that, and allow it once. */
+    onCooldown: z.enum(['wait', 'allow']).optional(),
 });
 
 /**

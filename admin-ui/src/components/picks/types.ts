@@ -64,8 +64,15 @@ export interface QueuedGame {
    *  it at the FRONT of the queue rather than dropping it. Its position is
    *  governed by the hold, so the move buttons are disabled while it lasts. */
   held?: boolean;
-  /** Days left on that cooldown; only sent for held rows. */
+  /** Days left on that cooldown, 0 once it is over; only sent for held rows. */
   daysUntilAvailable?: number | null;
+  /** A6: where a held pick stands with "allow it once". Absent on an older server. */
+  exception?: { state: 'none' | 'pending' | 'allowed' | 'denied'; canAsk: boolean } | null;
+}
+
+/** Still waiting for its cooldown: not over, and not allowed once (A6). */
+export function isWaiting(q: QueuedGame): boolean {
+  return !!q.held && q.daysUntilAvailable !== 0 && q.exception?.state !== 'allowed';
 }
 
 export type DispositionKind = 'nominate' | 'forfeit' | 'auto';

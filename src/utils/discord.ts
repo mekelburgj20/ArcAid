@@ -241,7 +241,7 @@ export function logAutocompleteError(commandName: string, err: unknown): void {
 export async function sendDirectMessage(
     userId: string,
     content: string,
-    context?: { type?: string },
+    context?: { type?: string; components?: MessageButtons },
 ): Promise<boolean> {
     const token = process.env.DISCORD_BOT_TOKEN;
     if (!token) {
@@ -253,7 +253,9 @@ export async function sendDirectMessage(
         const channel = await rest.post(Routes.userChannels(), {
             body: { recipient_id: userId },
         }) as { id: string };
-        await rest.post(Routes.channelMessages(channel.id), { body: { content } });
+        await rest.post(Routes.channelMessages(channel.id), {
+            body: { content, ...(context?.components ? { components: context.components } : {}) },
+        });
         trackBackground(
             import('../services/DmNudgeService.js')
                 .then(m => m.DmNudgeService.clear(userId))
@@ -272,6 +274,9 @@ export async function sendDirectMessage(
         return false;
     }
 }
+
+/** Button rows as Discord's raw JSON (`utils/cooldownOverrideButtons.ts` builds the only ones today). */
+export type MessageButtons = Array<Record<string, unknown>>;
 
 export interface ResolvedDiscordMember {
     id: string;
@@ -340,7 +345,7 @@ export async function resolveDiscordUserId(input: string, guildId?: string): Pro
 export async function sendChannelEmbed(
     channelId: string,
     embed: EmbedBuilder,
-    opts?: { pingUserIds?: string[] },
+    opts?: { pingUserIds?: string[]; components?: MessageButtons },
 ): Promise<ChannelSendResult | void> {
     const token = process.env.DISCORD_BOT_TOKEN;
     if (!token) {
@@ -353,6 +358,7 @@ export async function sendChannelEmbed(
         body.content = pingUserIds.map(id => `<@${id}>`).join(' ');
         body.allowed_mentions = { users: pingUserIds };
     }
+    if (opts?.components) body.components = opts.components;
     try {
         const rest = new REST({ version: '10' }).setToken(token);
         // v2.221.0 (E8): a forum takes no bare message - the embed becomes
@@ -370,6 +376,26 @@ export async function sendChannelEmbed(
     } catch (err) {
         logError(`Failed to send embed to channel ${channelId}:`, err);
         logBotPostFailure(channelId, err, 'post an announcement');
+    }
+}
+
+/**
+ * Replace a post's embed and take its buttons away (A6). Pings nobody: a
+ * mention already in the post stays, and an edit never notifies. `channelId`
+ * is the thread's id when the post is a forum thread. False when it could not
+ * be edited (deleted, no permission): the caller has nothing to undo.
+ */
+export async function closeChannelEmbed(channelId: string, messageId: string, embed: EmbedBuilder): Promise<boolean> {
+    const token = process.env.DISCORD_BOT_TOKEN;
+    if (!token) return false;
+    try {
+        await new REST({ version: '10' }).setToken(token).patch(Routes.channelMessage(channelId, messageId), {
+            body: { embeds: [embed.toJSON()], components: [], allowed_mentions: { parse: [] } },
+        });
+        return true;
+    } catch (err) {
+        logWarn(`Could not update message ${messageId} in channel ${channelId}:`, err);
+        return false;
     }
 }
 

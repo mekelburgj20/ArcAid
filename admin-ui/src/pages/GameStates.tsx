@@ -9,7 +9,7 @@ import LoadingState from '../components/LoadingState';
 import AdminPickOnBehalf from '../components/AdminPickOnBehalf';
 import RotationLogPanel from '../components/RotationLogPanel';
 import { deletionSentence, iscoredGameLabel, joinGameNames } from '../lib/iscoredReconcile';
-import { AlertTriangle, Trash2, XCircle, RefreshCw, Play, Lock, EyeOff, Plus, Zap, Recycle, Link2Off } from 'lucide-react';
+import { AlertTriangle, Trash2, XCircle, RefreshCw, Play, Lock, EyeOff, Plus, Zap, Recycle, Link2Off, TicketCheck } from 'lucide-react';
 
 interface GameState {
   id: string;
@@ -25,6 +25,10 @@ interface GameState {
   start_date: string | null;
   end_date: string | null;
   queue_order: number | null;
+  /** On hold: the rotation skips it until its cooldown ends (A6: or until an admin allows it once). */
+  queue_held_at?: string | null;
+  cooldown_override_granted_at?: string | null;
+  cooldown_overrides_enabled?: number;
   style_id: string | null;
   tournament_name: string;
   tournament_type: string;
@@ -234,6 +238,26 @@ export default function GameStates() {
           await fetchGames();
         } catch (err: any) {
           showMsg(err.message || 'Failed', 'error');
+        } finally {
+          setActionLoading(null);
+        }
+      },
+    });
+  };
+
+  /** A6: let a queued pick on hold play once before its cooldown ends. */
+  const allowOnce = (game: GameState) => {
+    setConfirmAction({
+      title: `Allow once: ${game.name}`,
+      description: `${game.picker_name || 'The player'} may play this in ${game.tournament_name} once before its cooldown ends. It plays at their next turn, or at once if they hold an open pick now. The game that is running is not touched.`,
+      onConfirm: async () => {
+        setActionLoading(game.id);
+        try {
+          const res = await api.post<{ started: boolean }>(`/rooms/${room.roomId}/admin/queued-picks/${game.id}/allow-once`, {});
+          showMsg(res.started ? `${game.name} is live now` : `${game.name} is allowed once and plays at their next turn`, 'success');
+          await fetchGames();
+        } catch (err) {
+          showMsg(err instanceof Error ? err.message : 'Failed', 'error');
         } finally {
           setActionLoading(null);
         }
@@ -548,6 +572,11 @@ export default function GameStates() {
                         {game.queue_order != null && game.status === 'QUEUED' && !isPhantom && (
                           <span className="text-faint text-xs ml-1.5">#{game.queue_order}</span>
                         )}
+                        {game.status === 'QUEUED' && game.queue_held_at && !isPhantom && (
+                          game.cooldown_override_granted_at
+                            ? <span className="block text-xs text-neon-green">Allowed once, plays at their next turn</span>
+                            : <span className="block text-xs text-neon-amber">On hold for its cooldown</span>
+                        )}
                       </td>
 
                       {/* Tournament */}
@@ -611,6 +640,12 @@ export default function GameStates() {
                           )}
                           {game.status === 'SCHEDULED' && (
                             <span className="text-xs text-faint mr-1" title="Live Event round — start or end it from the tournament's Rounds panel.">event round</span>
+                          )}
+
+                          {/* A6 */}
+                          {game.status === 'QUEUED' && game.queue_held_at && !game.cooldown_override_granted_at
+                            && !!game.cooldown_overrides_enabled && game.picker_discord_id && !isPhantom && (
+                            <ActionBtn icon={<TicketCheck size={13} />} title="Allow once" onClick={() => allowOnce(game)} color="green" />
                           )}
 
                           {/* Picker */}
@@ -694,6 +729,7 @@ function ActionBtn({ icon, title, onClick, color }: { icon: React.ReactNode; tit
     <button
       onClick={onClick}
       title={title}
+      aria-label={title}
       className={`p-1.5 rounded transition-colors cursor-pointer ${colorMap[color] || colorMap.muted}`}
     >
       {icon}

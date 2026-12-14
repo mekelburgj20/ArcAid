@@ -18,6 +18,7 @@ export default function TableChooser({
   initialTableId,
   tournament,
   turn,
+  waits = false,
   onConfirm,
   onClose,
 }: {
@@ -30,6 +31,8 @@ export default function TableChooser({
   tournament: { id: string; name: string };
   /** The viewer's turn here: the pick starts the game. */
   turn: boolean;
+  /** A6: the game is in cooldown, so the pick waits; the next window says how. */
+  waits?: boolean;
   /** `null` = any of its tables. */
   onConfirm: (vpsTableId: string | null) => Promise<void>;
   onClose: () => void;
@@ -44,6 +47,8 @@ export default function TableChooser({
   const verb = turn ? 'Start' : 'Queue';
   const confirmLabel = submitting
     ? 'Picking...'
+    : waits && choice !== null
+      ? 'Next'
     : choice === 'any'
       ? (turn ? 'Start: any table' : `Queue any table for ${tournament.name}`)
       : chosen
@@ -77,7 +82,9 @@ export default function TableChooser({
             {subLine ? `${subLine}. ` : ''}VPS lists {tables.length} tables for this game; choose the one everyone plays.
           </span>
           <span className="block mt-1">
-            {turn
+            {waits
+              ? 'This game is in cooldown: it can be queued to wait.'
+              : turn
               ? `Your turn in ${tournament.name}: this game starts right away if a slot is open.`
               : `Goes to the top of your queue for ${tournament.name}.`}
           </span>

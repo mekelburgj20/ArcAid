@@ -610,6 +610,7 @@ export class AccountDeletionService {
                 ['join_requests', 'user_id'],
                 ['identity_claims', 'claimant_user_id'],
                 ['tournament_entry_requests', 'user_id'],
+                ['cooldown_override_requests', 'requester_user_id'],
             ] as const) {
                 await del(table, `DELETE FROM ${table} WHERE ${owner} = ?`, id);
                 await anon(table, `UPDATE ${table} SET resolved_by = NULL WHERE resolved_by = ?`, id);

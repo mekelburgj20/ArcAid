@@ -2,6 +2,21 @@ import { useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, X } from 'lucide-react';
 import type { QueuedGame } from './types';
 
+/** Why a held row waits, or that it waits no longer (A6). */
+function holdLine(q: QueuedGame): { text: string; cls: string } {
+  const days = q.daysUntilAvailable;
+  const state = q.exception?.state;
+  if (state === 'allowed') return { text: 'Allowed once by an admin. It plays at your next turn.', cls: 'pk-line--turn' };
+  if (days === 0) return { text: 'Its cooldown is over. It plays at your next turn.', cls: 'pk-line--turn' };
+  const hold = `On hold: cooldown${days ? `, ${days} day${days === 1 ? '' : 's'} left` : ''}.`;
+  return {
+    cls: 'pk-line--amber',
+    text: state === 'pending' ? `${hold} You asked for an exception; a room admin decides.`
+      : state === 'denied' ? `${hold} An admin did not allow an exception, so it plays when the cooldown ends.`
+      : `${hold} It keeps its place and plays when the cooldown ends.`,
+  };
+}
+
 /**
  * My queue's rows for ONE tournament (A51.3; the queue logic is F2/F3/F4's,
  * owner ruling 2026-08-27). Numbered, names wrap, the amber lines say in plain
@@ -9,7 +24,7 @@ import type { QueuedGame } from './types';
  * reorder (drag, arrows, To top) is one full ordered id list for this
  * tournament, handed to `onReorder` (the page's single PUT).
  */
-export default function QueueList({ rows, subFor, tableFor, ineligibleIds, highlightRowId, onReorder, onRemove }: {
+export default function QueueList({ rows, subFor, tableFor, ineligibleIds, highlightRowId, onReorder, onRemove, onAsk, askingId }: {
   rows: QueuedGame[];
   /** "Bally · 1990" for a queued game (or its A51.2 label), when the tournament's list knows it. */
   subFor: (row: QueuedGame) => string | null;
@@ -19,6 +34,10 @@ export default function QueueList({ rows, subFor, tableFor, ineligibleIds, highl
   highlightRowId: string | null;
   onReorder: (orderedIds: string[]) => void;
   onRemove: (id: string) => void;
+  /** A6: ask the room's admins to allow a held row once. */
+  onAsk?: (row: QueuedGame) => void;
+  /** The row whose request is on its way. */
+  askingId?: string | null;
 }) {
   const heldCount = rows.filter(r => r.held).length;
 
@@ -102,7 +121,7 @@ export default function QueueList({ rows, subFor, tableFor, ineligibleIds, highl
         const inelig = !q.held && ineligibleIds.has(q.id);
         const sub = subFor(q);
         const table = tableFor?.(q) ?? null;
-        const days = q.daysUntilAvailable;
+        const hold = q.held ? holdLine(q) : null;
         const cls = `pk-qrow${drag?.id === q.id ? ' pk-qrow--drag' : ''}${highlightRowId === q.id ? ' pk-qrow--fresh' : ''}`;
         return (
           <li
@@ -137,10 +156,8 @@ export default function QueueList({ rows, subFor, tableFor, ineligibleIds, highl
               <p className="pk-qname">{q.game_name}</p>
               {sub && <p className="pk-line">{sub}</p>}
               {table && <p className="pk-line" data-testid={`picks-queue-table-${q.id}`}>{table}</p>}
-              {q.held ? (
-                <p className="pk-line pk-line--amber" data-testid={`picks-hold-chip-${q.id}`}>
-                  On hold: cooldown{days ? `, ${days} day${days === 1 ? '' : 's'} left` : ''}. It keeps its place and plays when the cooldown ends.
-                </p>
+              {hold ? (
+                <p className={`pk-line ${hold.cls}`} data-testid={`picks-hold-chip-${q.id}`}>{hold.text}</p>
               ) : inelig ? (
                 <p className="pk-line pk-line--amber" data-testid={`picks-cooldown-chip-${q.id}`}>
                   On cooldown. At the next rotation it waits here at the front and your next game plays instead.
@@ -148,6 +165,12 @@ export default function QueueList({ rows, subFor, tableFor, ineligibleIds, highl
               ) : null}
               {highlightRowId === q.id && <span className="pk-chip pk-chip--cyan self-start">Just added</span>}
               <div className="flex gap-1 flex-wrap mt-1">
+                {q.exception?.canAsk && onAsk && (
+                  <button type="button" className="pk-ibtn" onClick={() => onAsk(q)} disabled={askingId === q.id}
+                    aria-label={`Ask for an exception for ${q.game_name}`}>
+                    Ask for an exception
+                  </button>
+                )}
                 {!q.held && idx > heldCount && (
                   <button type="button" className="pk-ibtn" onClick={() => toTop(q.id)} aria-label={`Move ${q.game_name} to the top`}>
                     To top

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import AdminPickOnBehalf from '../AdminPickOnBehalf';
 import { ToastProvider } from '../Toast';
 
@@ -129,6 +129,35 @@ describe('AdminPickOnBehalf', () => {
     });
   });
 
+  it('a game in cooldown: says how long, then queues it to wait or allows it once (A6)', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const held = { id: 'q-1', name: 'Recently Played', queue_order: 1, held: true, daysUntilAvailable: 12, exception: { state: 'none' } };
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'GET') return url.includes('/queue/') ? ok({ queue: [], exceptionsOn: true }) : makeFetchMock()(url, init);
+      if (url.endsWith('/allow-once')) return ok({ started: false });
+      const body = JSON.parse(String(init!.body));
+      bodies.push(body);
+      return body.onCooldown
+        ? ok({ game: { name: 'Recently Played' }, tournament: { name: 'Weekly Grind' }, waiting: true, allowed: false, queue: [held] })
+        : ok({ error: 'in cooldown', code: 'COOLDOWN', daysLeft: 12, canAllow: true }, 400);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPanel();
+    fireEvent.click(await screen.findByText('AbsentAl'));
+    fireEvent.click(await screen.findByText('Recently Played'));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('It can play again in 12 days');
+    expect(within(dialog).getByRole('button', { name: 'Queue and allow once' })).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Queue and wait' }));
+
+    expect(await screen.findByTestId('on-behalf-hold-chip-q-1')).toHaveTextContent('On hold: cooldown, 12d');
+    expect(bodies.map(b => b.onCooldown)).toEqual([undefined, 'wait']);
+    fireEvent.click(screen.getByRole('button', { name: 'Allow Recently Played once' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/admin/queued-picks/q-1/allow-once'), expect.anything()));
+  });
+
   it('surfaces the server rejection instead of pretending the pick landed', async () => {
     const fetchMock = vi.fn((url: string, init?: RequestInit) => {
       const method = (init?.method ?? 'GET').toUpperCase();
@@ -136,7 +165,7 @@ describe('AdminPickOnBehalf', () => {
       return Promise.resolve({
         ok: false,
         status: 400,
-        json: () => Promise.resolve({ error: '"Recently Played" is in cooldown for 12 more days', code: 'COOLDOWN' }),
+        json: () => Promise.resolve({ error: 'AbsentAl already has 30 games queued', code: 'QUEUE_FULL' }),
       });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -148,7 +177,7 @@ describe('AdminPickOnBehalf', () => {
     fireEvent.click(screen.getByText('Recently Played'));
 
     await waitFor(() => {
-      expect(screen.getByText(/is in cooldown for 12 more days/)).toBeInTheDocument();
+      expect(screen.getByText(/already has 30 games queued/)).toBeInTheDocument();
       expect(screen.queryByTestId('on-behalf-queue')).not.toBeInTheDocument();
     });
   });

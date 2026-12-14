@@ -1,5 +1,5 @@
 import { pickTimeLeft } from './pickTime';
-import type { DispositionKind, PendingPick, QueuedGame } from './types';
+import { isWaiting, type DispositionKind, type PendingPick, type QueuedGame } from './types';
 
 /** The tournament rail's words (A51.3): each card's chips and lines, kept pure so they are tested in one place. */
 
@@ -61,8 +61,11 @@ export function buildRailItems(input: {
         chips.push({ text: 'Picked by poll' });
         lines.push({ text: 'Vote in the Lobby' });
       } else if (queue.length > 0) {
-        const head = queue[0]!;
-        if (head.held) chips.push({ text: 'Next pick on hold', tone: 'amber' });
+        // What plays next: the first pick that is not waiting for its cooldown (A6).
+        const waiting = queue.filter(isWaiting).length;
+        const head = queue.find(q => !isWaiting(q)) ?? queue[0]!;
+        if (isWaiting(head)) chips.push({ text: 'Next pick on hold', tone: 'amber' });
+        else if (waiting > 0) chips.push({ text: `${waiting} on hold`, tone: 'amber' });
         else if (input.ineligibleGameIds.has(head.id)) chips.push({ text: 'Next pick on cooldown', tone: 'amber' });
         chips.push({ text: `${queue.length} queued`, tone: 'cyan' });
         lines.push({ text: `Next: ${head.game_name}`, tone: 'strong' });

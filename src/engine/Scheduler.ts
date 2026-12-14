@@ -98,6 +98,7 @@ export class Scheduler {
 
         // Season poll clock — post, mirror, close and resolve the poll queue
         this.startSeasonScheduler();
+        this.startCooldownExceptionSweep();
 
         // Daily activity-log prune (3 AM, 90-day retention)
         this.startActivityLogPrune();
@@ -417,6 +418,19 @@ export class Scheduler {
 
         this.tasks.set('__season_scheduler__', task);
         logInfo('Season poll scheduler started (every minute).');
+    }
+
+    /**
+     * Once a minute: close the cooldown exception requests whose reason is
+     * gone (A6). Stateless, like the two clocks above.
+     */
+    private startCooldownExceptionSweep(): void {
+        const timezone = process.env.BOT_TIMEZONE || 'America/Chicago';
+        const task = cron.schedule('* * * * *', async () => {
+            const { CooldownOverrideService } = await import('../services/CooldownOverrideService.js');
+            await CooldownOverrideService.settle();
+        }, { timezone });
+        this.tasks.set('__cooldown_exceptions__', task);
     }
 
     /**

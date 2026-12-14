@@ -25,9 +25,9 @@ const INKS: Record<string, string> = {
   '#00FF88': 'var(--sb-tourney-green)',
 };
 
-/** Returns the chip's ink; a type with no colour of its own reads as muted. */
-export function getTournamentInk(type?: string | null): string {
-  return INKS[getTournamentColorHex(type)] ?? 'var(--color-muted)';
+/** Returns the type's ink, or `fallback` for a type with no colour of its own. */
+export function getTournamentInk(type?: string | null, fallback = 'var(--color-muted)'): string {
+  return INKS[getTournamentColorHex(type)] ?? fallback;
 }
 
 /** Returns the chip color for a tournament type/tag string. */

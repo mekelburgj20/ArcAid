@@ -359,6 +359,14 @@ export class DiscordClient {
                 return;
             }
 
+            // A6 - the cooldown exception buttons. Any other button belongs to
+            // the command that is waiting for it (`/submit-score`).
+            if (interaction.isButton?.()) {
+                const { handleCooldownButton } = await import('./cooldownOverrideButtons.js');
+                await handleCooldownButton(interaction);
+                return;
+            }
+
             if (!interaction.isChatInputCommand()) return;
 
             const command = this.commands.get(interaction.commandName);

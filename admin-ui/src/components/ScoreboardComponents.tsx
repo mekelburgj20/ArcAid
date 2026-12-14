@@ -18,6 +18,7 @@ import { AnonymousAvatarIcon } from '../assets/icons/ThemedIcons';
 import { SHOWCASE_THEMES, DEFAULT_SHOWCASE_THEME } from '../lib/scoreboardThemes';
 import { formatScore, parseServerDate } from '../lib/format';
 import { getTournamentColorHex, getTournamentInk } from '../lib/tournamentColors';
+import CardPicture from './scoreboard/CardPicture';
 import { resolveAvatarUrl } from '../lib/avatar';
 import { roomFetch } from '../lib/roomFetch';
 import { ThemePolarityContext } from '../lib/themePolarity';
@@ -539,6 +540,8 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
 
   // Score entry style: glass uses panels, other styles use text effects with no panel
   const useGlassScores = scoreStyle === 'glass';
+  // The wheel header and the other score styles lay text straight on the picture.
+  const textPanel = useGlassScores && headerStyle !== 'wheel' ? glassOpacity / 100 : 0;
   const scoreTextCSS = (() => {
     switch (scoreStyle) {
       case 'glow': return { textShadow: '0 0 8px currentColor, 0 0 16px currentColor' };
@@ -550,7 +553,8 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
 
   return (
     <div
-      className={`relative border-2 ${borderColor} rounded-lg ${headerStyle === 'wheel' ? 'overflow-visible' : 'overflow-hidden'} flex flex-col h-full${artIsland ? ' sb-theme-scope sb-on-art bg-surface' : ''}`}
+      className={`relative border-2 ${borderColor} rounded-lg ${headerStyle === 'wheel' ? 'overflow-visible' : 'overflow-hidden'} flex flex-col h-full${artIsland ? ' sb-theme-scope sb-on-art bg-surface' : ''}${isFill ? ' sb-on-picture' : ''}`}
+      data-see-through={!isFill && cardOpacity != null && cardOpacity < 1 ? '' : undefined}
       style={{
         ...(globalStyles?.enabled && globalStyles.cssBox ? { borderColor: globalStyles.cssBox } : {}),
         ...(globalStyles?.enabled && globalStyles.bgColor ? { backgroundColor: globalStyles.bgColor } : {}),
@@ -562,10 +566,9 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
         ...(!isFill && globalStyles?.enabled && globalStyles.bgColor ? { backgroundColor: globalStyles.bgColor } : {}),
       }} />
       {/* Full-bleed background image when bgFill is enabled */}
-      {isFill && bgImage && (
-        <div className="absolute inset-0" style={bgSizeStyle(bgImage)} />
-      )}
-      {isFill && <div className="absolute inset-0 bg-black/30" />}
+      {isFill && (bgImage
+        ? <CardPicture picture={bgSizeStyle(bgImage)} panel={textPanel} minScrim={0.3} />
+        : <div className="absolute inset-0 bg-black/30" />)}
       {/* Header: compact mode with thumbnail */}
       {headerStyle === 'compact' && iconImage ? (
         <div
@@ -707,7 +710,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
       <div className={`flex-1 relative ${isFill && useGlassScores ? glassPanel + ' m-2' : isFill ? 'm-2' : ''}`} style={isFill && useGlassScores ? glassStyle : undefined}>
         {lb.rankings.length === 0 ? (
           <div className="py-8 text-center">
-            <p className={`text-sm ${isFill ? 'text-white/40' : 'text-faint'}`}>No scores yet</p>
+            <p className={`text-sm ${isFill ? 'text-white/60' : 'text-faint'}`}>No scores yet</p>
           </div>
         ) : (
           <div>
@@ -756,7 +759,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                 const rankColor = entry.rank === 1 ? 'text-neon-amber' :
                   entry.rank === 2 ? 'text-neon-cyan' :
                   entry.rank === 3 ? 'text-neon-green' :
-                  isFill ? 'text-white/50' : 'text-faint';
+                  isFill ? 'text-white/60' : 'text-faint';
                 const scoreColor = entry.rank === 1 ? 'text-neon-amber' : isViewerRow ? 'text-neon-cyan' : isFill ? 'text-white' : 'text-primary';
                 const formattedScore = formatScore(entry.score);
                 // Tooltip only needed when the score was abbreviated (ends in "T").
@@ -930,13 +933,13 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
       </div>
 
       {/* W56 — Start attempts (public Scoreboard only; renders nothing elsewhere). */}
-      <CardAttemptStart lb={lb} className={isFill ? 'mx-2 mt-1 rounded border-t-0 bg-black/40' : 'px-4'} />
-      <CardAtGamesJoin lb={lb} className={isFill ? 'mx-2 mt-1 rounded border-t-0 bg-black/40' : 'px-4'} />
+      <CardAttemptStart lb={lb} className={isFill ? 'mx-2 mt-1 rounded border-t-0 bg-black/60' : 'px-4'} />
+      <CardAtGamesJoin lb={lb} className={isFill ? 'mx-2 mt-1 rounded border-t-0 bg-black/60' : 'px-4'} />
 
       {/* Viewer's best score */}
       {viewerEntry && (
         <div className={`${isFill && useGlassScores ? glassPanel + ' mx-2 px-3 py-1.5' : isFill ? 'mx-2 px-3 py-1.5' : 'border-t border-border/20 pt-2 mt-2 px-4 pb-3'} relative`} style={isFill && useGlassScores ? glassStyle : undefined}>
-          <p className="text-xs text-neon-cyan/70" style={scoreTextCSS}>
+          <p className={`text-xs ${isFill ? 'text-neon-cyan' : 'text-neon-cyan/70'}`} style={scoreTextCSS}>
             Your best: {viewerEntry.score.toLocaleString()} (Rank #{viewerEntry.rank})
           </p>
         </div>
@@ -955,7 +958,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
             </Link>
           </CardEventLink>
           {countdown && (
-            <span className={`text-xs ${isFill ? 'text-white/50' : 'text-muted'} ml-auto`} style={scoreTextCSS} title="Time until next rotation">
+            <span className={`text-xs ${isFill ? 'text-white/60' : 'text-muted'} ml-auto`} style={scoreTextCSS} title="Time until next rotation">
               {countdown}
             </span>
           )}
@@ -1102,8 +1105,10 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
   // The same island as GameCard's, for the two treatments that paint the image
   // and for a Showcase card, dark under every theme. Compact has no card.
   const onLightPage = useContext(ThemePolarityContext) === 'light';
-  const darkCard = (rankBgUrl && (rankingsStyle === 'match' || rankingsStyle === 'plaque')) || (showcaseTheme && rankingsStyle !== 'compact');
-  const onArt = onLightPage && darkCard ? ' sb-theme-scope sb-on-art' : '';
+  const pictured = !!rankBgUrl && (rankingsStyle === 'match' || rankingsStyle === 'plaque');
+  const darkCard = pictured || (showcaseTheme && rankingsStyle !== 'compact');
+  const onArt = `${onLightPage && darkCard ? ' sb-theme-scope sb-on-art' : ''}${pictured ? ' sb-on-picture' : ''}`;
+  const cardPicture = rankBgUrl && <CardPicture picture={{ backgroundImage: `url(${rankBgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }} minScrim={0.5} />;
 
   const rankColor = (rank: number) =>
     rank === 1 ? 'text-neon-amber' : rank === 2 ? 'text-neon-cyan' : rank === 3 ? 'text-neon-green' : 'text-faint';
@@ -1204,17 +1209,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
           flexDirection: 'column',
           height: '100%',
         }}>
-            {/* v2.9x — background image + darkening overlay, same treatment
-                as game cards' cardBgFill mode (see BannerCard.tsx/
-                ShowcaseCard.tsx). Plaque has no game-card counterpart of its
-                own, so 55% matches the showcase/minimal darkness rather than
-                banner's lighter 50%. */}
-            {rankBgUrl && (
-              <>
-                <div className="absolute inset-0 z-0" style={{ backgroundImage: `url(${rankBgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }} />
-                <div className="absolute inset-0 z-0 bg-black/55" />
-              </>
-            )}
+            {cardPicture}
             {cardOpacity != null && cardOpacity < 1 && (
               <div className="absolute inset-0" style={{ background: tokens.bg, opacity: cardOpacity }} />
             )}
@@ -1299,7 +1294,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
       return outerWrap(
         // v2.13.11 — flex-column + height:100% so the footer floats to the
         // bottom when the slot stretches to match game-card height.
-        <div className="scoreboard-card-slot" style={{ width: gameCardW, maxWidth: '100%', padding: '4px 12px', fontFamily: tokens.font, display: 'flex', flexDirection: 'column', height: '100%' }}>
+        <div className="scoreboard-card-slot" data-on-page="" style={{ width: gameCardW, maxWidth: '100%', padding: '4px 12px', fontFamily: tokens.font, display: 'flex', flexDirection: 'column', height: '100%' }}>
             <div style={{
               display: 'flex',
               alignItems: 'baseline',
@@ -1524,14 +1519,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
           flexDirection: 'column',
           height: '100%',
         }}>
-          {/* v2.9x — background image + darkening overlay, matching
-              ShowcaseCard.tsx's cardBgFill treatment (rgba(0,0,0,0.55)). */}
-          {rankBgUrl && (
-            <>
-              <div className="absolute inset-0 z-0" style={{ backgroundImage: `url(${rankBgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }} />
-              <div className="absolute inset-0 z-0" style={{ background: 'rgba(0,0,0,0.55)' }} />
-            </>
-          )}
+          {cardPicture}
           {cardOpacity != null && cardOpacity < 1 && (
             <div className="absolute inset-0" style={{ background: `${border}22`, opacity: cardOpacity }} />
           )}
@@ -1580,14 +1568,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
           flexDirection: 'column',
           height: '100%',
         }}>
-          {/* v2.9x — background image + darkening overlay, matching
-              MinimalCard.tsx's cardBgFill treatment (bg-black/55). */}
-          {rankBgUrl && (
-            <>
-              <div className="absolute inset-0 z-0" style={{ backgroundImage: `url(${rankBgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }} />
-              <div className="absolute inset-0 z-0 bg-black/55" />
-            </>
-          )}
+          {cardPicture}
           {cardOpacity != null && cardOpacity < 1 && (
             <div className="absolute inset-0 bg-raised" style={{ opacity: cardOpacity }} />
           )}
@@ -1616,14 +1597,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
           so the accent tint carries through here too. */}
       <div className={`relative border-2 rounded-lg overflow-hidden flex flex-col flex-1${onArt}`} style={{ borderColor: RANKING_CARD_GRADIENT_BORDER }}>
         <div className="absolute inset-0" style={{ background: RANKING_CARD_GRADIENT_BG }} />
-        {/* v2.9x — background image + darkening overlay, matching
-            BannerCard.tsx's cardBgFill treatment (bg-black/50). */}
-        {rankBgUrl && (
-          <>
-            <div className="absolute inset-0 z-0" style={{ backgroundImage: `url(${rankBgUrl})`, backgroundSize: 'cover', backgroundPosition: 'center' }} />
-            <div className="absolute inset-0 z-0 bg-black/50" />
-          </>
-        )}
+        {cardPicture}
         <div className="px-4 py-3 text-center border-b border-border/30 relative">
           <h3 className="font-display font-bold leading-tight" style={{ fontSize: '0.875rem' }}>OVERALL RANKINGS</h3>
           <p className="text-xs uppercase tracking-wider mt-0.5 text-muted">{group.name}</p>
@@ -1743,7 +1717,7 @@ export function RankingsTicker({ rankingGroups, slug, topN = 5 }: {
       // shares one type (the common per-type-group setup); mixed-type or
       // typeless groups keep the neutral cyan.
       const types = [...new Set((group.tournaments ?? []).map(t => t.type))];
-      const color = types.length === 1 ? TOURNAMENT_BADGE_COLORS[types[0]!]?.text : undefined;
+      const color = getTournamentInk(types.length === 1 ? types[0] : null, 'var(--color-neon-cyan)');
       return { id: group.id, name: group.name, text: entries.join('   ·   '), color };
     }), [rankingGroups, topN]);
 
@@ -1767,12 +1741,12 @@ export function RankingsTicker({ rankingGroups, slug, topN = 5 }: {
 
   if (segments.length === 0) return null;
 
-  const renderSegment = (seg: { id: string; name: string; text: string; color?: string }, key: string) => {
+  const renderSegment = (seg: { id: string; name: string; text: string; color: string }, key: string) => {
     const inner = (
       <span className="inline-flex items-center gap-2.5 text-xs sm:text-sm whitespace-nowrap">
         <span
-          className="font-display font-bold uppercase tracking-wider text-neon-cyan"
-          style={seg.color ? { color: seg.color } : undefined}
+          className="font-display font-bold uppercase tracking-wider"
+          style={{ color: seg.color }}
         >
           {seg.name}
         </span>

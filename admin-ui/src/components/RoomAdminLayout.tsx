@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, Outlet, useParams, useLocation, useNavigate } from 'react-router-dom';
-import { Home, Settings as SettingsIcon, Trophy, Library, LogOut, Clock, BarChart3, Medal, Menu, X, Crown, HelpCircle, Activity, Wrench, Palette, MessageSquare, Users, UserCheck, UsersRound, ArrowLeft, MonitorCheck } from 'lucide-react';
+import { Home, Settings as SettingsIcon, Trophy, Library, LogOut, Clock, BarChart3, Medal, Menu, X, Crown, HelpCircle, Activity, Wrench, Palette, MessageSquare, Users, UserCheck, UsersRound, ArrowLeft, MonitorCheck, Hourglass } from 'lucide-react';
 import { api, isAuthenticated, setToken } from '../lib/api';
 import { getPortal } from '../lib/portal';
 import { RoomContext } from '../contexts/RoomContext';
@@ -32,6 +32,7 @@ export default function RoomAdminLayout() {
   // pattern as SuperAdminLayout's Catalogue Approvals badge.
   const [pendingJoinRequests, setPendingJoinRequests] = useState<number>(0);
   const [pendingIdentityClaims, setPendingIdentityClaims] = useState<number>(0);
+  const [pendingPickExceptions, setPendingPickExceptions] = useState<number>(0);
 
   useEffect(() => {
     if (!slug) return;
@@ -69,6 +70,10 @@ export default function RoomAdminLayout() {
       // owner noticed (2026-08-25). Claims are orthogonal to join policy.
       api.get<{ count: number }>(`/rooms/${room.id}/admin/identity-claims/count`)
         .then(r => setPendingIdentityClaims(r.count ?? 0))
+        .catch(() => { /* badge is a nicety; never break the layout */ });
+      // A6: players asking to play a table in cooldown once (any room).
+      api.get<{ count: number }>(`/rooms/${room.id}/admin/pick-exceptions/count`)
+        .then(r => setPendingPickExceptions(r.count ?? 0))
         .catch(() => { /* badge is a nicety; never break the layout */ });
       // Join requests, by contrast, ARE approval-only — an open room has none.
       if (room.join_policy === 'approval' || room.join_policy === 'discord_role') {
@@ -147,6 +152,10 @@ export default function RoomAdminLayout() {
     // waiting, since most claims auto-approve and never reach a human.
     ...(pendingIdentityClaims > 0
       ? [{ path: `${basePath}/identity-claims`, label: 'Identity Claims', icon: <Users size={18} />, badge: pendingIdentityClaims }]
+      : []),
+    // A6: surfaced the same way, only while a request is waiting.
+    ...(pendingPickExceptions > 0
+      ? [{ path: `${basePath}/pick-exceptions`, label: 'Pick Exceptions', icon: <Hourglass size={18} />, badge: pendingPickExceptions }]
       : []),
     { path: `${basePath}/activity`, label: 'Activity', icon: <Activity size={18} /> },
     { path: `${basePath}/help`, label: 'Help', icon: <HelpCircle size={18} /> },

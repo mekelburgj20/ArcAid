@@ -33,6 +33,15 @@ describe('ticker motion', () => {
         expect(container.querySelector('.rankings-ticker-track')).not.toBeNull();
     });
 
+    it('names a group in its tournament ink, and a mixed group in cyan', () => {
+        const group = (id: string, types: string[]): RankingGroupData => ({
+            group: { id, name: id, description: '', rank_method: 'max_10', best_n: 0, min_games: 0, tournaments: types.map((type, i) => ({ id: String(i), name: type, type })) },
+            rankings: [{ rank: 1, iscored_username: 'Wyo', total_points: 1, games_played: 1 }],
+        });
+        render(<MemoryRouter><RankingsTicker rankingGroups={[group('daily', ['DG', 'DG']), group('mixed', ['DG', 'MG']), group('own', ['League'])]} /></MemoryRouter>);
+        expect(['daily', 'mixed', 'own'].map(name => screen.getByText(name).style.color)).toEqual(['var(--sb-tourney-gold)', 'var(--color-neon-cyan)', 'var(--color-neon-cyan)']);
+    });
+
     it('ScoreboardTicker renders each feed event once', async () => {
         vi.stubGlobal('fetch', vi.fn(async () => ({
             ok: true,

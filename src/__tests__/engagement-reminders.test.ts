@@ -308,12 +308,12 @@ describe('preference plumbing', () => {
         expect(playReminderHoursOf(undefined)).toBe(24);
     });
 
-    it('typedPrefUpdates accepts the five new keys and PREF_TYPE_KEYS has sixteen (B32.4 added friendPassed)', () => {
+    it('typedPrefUpdates accepts the five new keys and PREF_TYPE_KEYS has eighteen (A6 added pickHeld and overrideRequest)', () => {
         const body = { playReminder: true, halfwayReminder: false, endingSoon: true, inactiveReminder: true, podiumLost: false, playReminderHours: 48 };
         expect(NotificationService.typedPrefUpdates(body)).toEqual({
             playReminder: true, halfwayReminder: false, endingSoon: true, inactiveReminder: true, podiumLost: false,
         });
-        expect(PREF_TYPE_KEYS).toHaveLength(16);
+        expect(PREF_TYPE_KEYS).toHaveLength(18);
         expect(PREF_TYPE_KEYS).not.toContain('playReminderHours');
     });
 });

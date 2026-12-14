@@ -211,6 +211,7 @@ export const TOURNAMENT_FIELD_LABELS: Record<string, string> = {
     integrity_mode: 'Integrity mode',
     sanctioned_rules: 'Sanctioned play rules',
     refuse_midnight: 'Deny Midnight Madness',
+    cooldown_overrides_enabled: 'Cooldown exceptions',
     max_attempts: 'Attempts per table',
     require_attempt_start: 'Players press Start attempts first',
     practice_games: 'Practice games per table (0 = unlimited)',

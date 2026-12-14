@@ -3,7 +3,7 @@ import { Command } from './index.js';
 import { getDatabase } from '../../database/database.js';
 import { logError } from '../../utils/logger.js';
 import { roomPicksUrl } from '../../utils/publicLinks.js';
-import { queueOrderSql, cooldownDaysRemaining, pollPickedStatusLine } from '../../services/PickQueueService.js';
+import { queueOrderSql, pollPickedStatusLine, withHoldFacts } from '../../services/PickQueueService.js';
 import {
     resolveGuildReadScope,
     buildGuildScopedRoomSqlFilter,
@@ -27,7 +27,9 @@ import {
  */
 
 interface QueueRow {
+    id: string;
     game_name: string;
+    global_game_id: string | null;
     queue_order: number | null;
     queue_held_at: string | null;
     tournament_id: string;
@@ -86,7 +88,7 @@ export const viewqueue: Command = {
             // listing can never disagree with what actually activates; the
             // tournament grouping sits in front of it.
             const rows = await db.all(`
-                SELECT g.name AS game_name, g.queue_order, g.queue_held_at, t.id AS tournament_id,
+                SELECT g.id, g.name AS game_name, g.global_game_id, g.queue_order, g.queue_held_at, t.id AS tournament_id,
                        t.name AS tournament_name, t.type AS tournament_type
                 FROM games g
                 JOIN tournaments t ON g.tournament_id = t.id
@@ -119,7 +121,7 @@ export const viewqueue: Command = {
             let position = 0;
             const lines: string[] = [];
 
-            for (const row of rows) {
+            for (const row of await withHoldFacts(rows, interaction.user.id)) {
                 if (row.tournament_id !== currentTournament) {
                     currentTournament = row.tournament_id;
                     position = 0;
@@ -130,9 +132,10 @@ export const viewqueue: Command = {
                 // A held pick is not broken and not going anywhere — say so,
                 // with the wait, so nobody deletes it thinking it is stuck.
                 let suffix = '';
-                if (row.queue_held_at) {
-                    const days = await cooldownDaysRemaining(row.tournament_id, row.game_name, { minDays: 1 });
-                    suffix = ` — on hold (cooldown, ${days}d left)`;
+                if (row.held) {
+                    suffix = row.daysUntilAvailable ? ` — on hold (cooldown, ${row.daysUntilAvailable}d left)` : ' — cooldown over, plays at your next turn';
+                    if (row.exception?.state === 'allowed') suffix = ' — allowed once by an admin, plays at your next turn';
+                    if (row.exception?.state === 'pending') suffix += ', exception asked';
                 }
                 lines.push(`${position}. ${row.game_name}${suffix}`);
             }

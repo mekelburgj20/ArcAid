@@ -722,7 +722,8 @@ export default function Help() {
                 <tr><Td><strong>Lineup Position</strong></Td><Td>Position in the scoreboard and announcement order (lower = first)</Td></tr>
                 <tr><Td><strong>Active Slots</strong></Td><Td>How many games run simultaneously in this tournament</Td></tr>
                 <tr><Td><strong>Game Rotation</strong></Td><Td>Whether the round winner picks the next game, or Arcaid auto-picks</Td></tr>
-                <tr><Td><strong>Cooldown Days</strong></Td><Td>After a game finishes, how long before it can be picked again</Td></tr>
+                <tr><Td><strong>Cooldown Days</strong></Td><Td>After a game finishes, how long before it can be played again. A player can still queue it: it waits on hold at the front of their queue until then</Td></tr>
+                <tr><Td><strong>Cooldown exceptions</strong></Td><Td>Off by default. When on, players can ask you to let a queued game play once before its cooldown ends (see below)</Td></tr>
                 <tr><Td><strong>Winner / Runner-up Window</strong></Td><Td>Minutes the winner (then runner-up) has to pick before auto-selection</Td></tr>
                 <tr><Td><strong>Cleanup Rule</strong></Td><Td>What happens to finished games on iScored (see below)</Td></tr>
                 <tr><Td><strong>Platform Rules</strong></Td><Td>Require or exclude specific platforms (see below)</Td></tr>
@@ -756,6 +757,18 @@ export default function Help() {
             <li><strong>Must be available on</strong> &mdash; A game qualifies only if it lists at least one of these platforms (controls game eligibility)</li>
             <li><strong>Not allowed on</strong> &mdash; Blocks <em>score submissions</em> from these platforms (it does not change which games are eligible)</li>
             <li><strong>No rules</strong> &mdash; All games eligible, all platforms may submit</li>
+          </ul>
+
+          <SubHeading>Cooldown Exceptions</SubHeading>
+          <p className="text-muted text-sm mb-2">
+            With <strong className="text-primary">Cooldown exceptions</strong> on, a player can ask to play a queued game once while it is in cooldown:
+          </p>
+          <ul className="list-disc list-inside text-sm text-primary space-y-1 mb-4">
+            <li>Requests wait on <strong>Pick Exceptions</strong> in the sidebar (shown while there are any), and are posted to your Pick prompts channel in Discord with <strong>Allow once</strong> and <strong>Deny</strong> buttons. The first admin to answer decides</li>
+            <li><strong>Allow once</strong> &mdash; It plays at their next turn, or at once if they hold an open pick now. The running game is never changed</li>
+            <li><strong>Deny</strong> &mdash; It stays in their queue and plays when the cooldown ends</li>
+            <li>You can also allow a waiting game without a request, from <strong>Game States</strong></li>
+            <li>A player can have 2 requests waiting per tournament. A request closes by itself after 7 days, or when the cooldown ends, the game leaves the queue, the tournament ends or you turn the setting off</li>
           </ul>
 
           <SubHeading>Tournament List</SubHeading>
@@ -1087,7 +1100,9 @@ export default function Help() {
           </div>
           <Tip>
             The <strong>Picks</strong> page (<Code>/your_slug/picks</Code>) is where the round winner chooses the next
-            game &mdash; it shows which games are eligible (past the cooldown period) and the pending pick.
+            game &mdash; it shows which games are eligible (past the cooldown period) and the pending pick. A game in
+            cooldown has a <strong>Queue and wait</strong> button: it waits at the front of the queue while the other picks
+            play, and plays at the player&rsquo;s first turn after its cooldown.
           </Tip>
 
           <SubHeading>{ARCAID_POINTS_TITLE}</SubHeading>
@@ -1150,6 +1165,7 @@ export default function Help() {
           <ul className="list-disc list-inside text-sm text-primary space-y-1 mb-4">
             <li><strong>Force Status</strong> &mdash; One-click <strong>Force Active</strong> or <strong>Force Complete</strong> (game statuses are Active / Queued / Completed / Archived), with optional iScored sync</li>
             <li><strong>Clear Picker</strong> &mdash; Cancel a pending picker timeout assignment</li>
+            <li><strong>Allow once</strong> &mdash; Let a queued game that is on hold for its cooldown play once (shown when the tournament has <strong>Cooldown exceptions</strong> on)</li>
             <li><strong>iScored Sync</strong> &mdash; Granular iScored operations on a single game (Lock, Unlock, Hide, Create)</li>
             <li><strong>Reconcile iScored</strong> &mdash; <span className="text-red-400 font-medium">Deletes games from your iScored room.</span> Compares your iScored game list with Arcaid and sorts it into linked (always kept) / finished in Arcaid but still on iScored (pre-ticked) / not linked to Arcaid (unticked &mdash; boards you made on iScored yourself land here, including a tournament you still run there). It names every game it will delete and asks twice; ticked games are deleted from iScored with all their scores, and iScored has no undo. Converting a room from iScored? Don&rsquo;t use Reconcile &mdash; your existing boards show up as not linked</li>
             <li><strong>Force Maintenance</strong> &mdash; Trigger a full maintenance cycle for a specific tournament. Waits for the run and reports the real outcome (rotated / skipped / error)</li>

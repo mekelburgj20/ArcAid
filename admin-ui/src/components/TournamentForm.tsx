@@ -96,6 +96,8 @@ export interface TournamentFormState {
   winnerPicks: boolean;
   autoPick: boolean;
   eligibilityDays: number;
+  /** A6: players may ask an admin to allow a queued game in cooldown once. Off by default. */
+  cooldownExceptions: boolean;
   winnerPickWindowMin: number;
   runnerupPickWindowMin: number;
   /** Next-win disposition (ROADMAP, locked 2026-08-09) — default ON = today's
@@ -191,6 +193,7 @@ export const defaultFormState: TournamentFormState = {
   winnerPicks: true,
   autoPick: true,
   eligibilityDays: 120,
+  cooldownExceptions: false,
   winnerPickWindowMin: 60,
   runnerupPickWindowMin: 30,
   allowDynasty: true,
@@ -1314,6 +1317,18 @@ export default function TournamentFormFields({ state, set, platforms, roomId, lo
               </>
             )}
           </div>
+          {!pollOn && state.winnerPicks && (
+            <label className="flex items-start gap-2 cursor-pointer mt-3">
+              <input type="checkbox" checked={state.cooldownExceptions} onChange={e => set('cooldownExceptions', e.target.checked)} className="accent-neon-cyan mt-1" />
+              <span className="text-sm text-muted">
+                Cooldown exceptions
+                <span className="block text-xs text-faint">
+                  Players can ask you to let a queued game play once before its cooldown ends. You allow or deny each
+                  request. When off, a game in cooldown can still be queued; it waits until the cooldown ends.
+                </span>
+              </span>
+            </label>
+          )}
         </div>
       </div>
       )}

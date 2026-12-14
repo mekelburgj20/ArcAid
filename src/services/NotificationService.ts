@@ -1,5 +1,5 @@
 import { getDatabase } from '../database/database.js';
-import { sendDirectMessage } from '../utils/discord.js';
+import { sendDirectMessage, type MessageButtons } from '../utils/discord.js';
 import { isDiscordUserId } from '../utils/identityProvider.js';
 import { logError, logInfo } from '../utils/logger.js';
 import { PickAwardGate } from './PickAwardGate.js';
@@ -41,6 +41,10 @@ export interface NotificationPrefs {
     appealDecision: boolean;
     /** B32.4 - a player you follow went above you on a Global table. Sent by FriendPassedService, one digest a day at most. */
     friendPassed: boolean;
+    /** A6 - a pick of yours waits for its table's cooldown, or an admin answered your request to allow it once. */
+    pickHeld: boolean;
+    /** A6 - for a room's admins: a player asks to play a table before its cooldown ends. */
+    overrideRequest: boolean;
 }
 
 export type NotificationType = keyof NotificationPrefs;
@@ -63,6 +67,8 @@ export const PREF_TYPE_KEYS: readonly NotificationType[] = [
     'standingsFlag',
     'appealDecision',
     'friendPassed',
+    'pickHeld',
+    'overrideRequest',
 ];
 
 /**
@@ -159,6 +165,9 @@ export const WEB_PUSH_TYPES: ReadonlySet<NotificationType> = new Set<Notificatio
     'appealDecision',
     // B32.4 - once a day, and the score to beat is the point.
     'friendPassed',
+    // A6 - both wait on an answer, and a request closes after 7 days.
+    'pickHeld',
+    'overrideRequest',
 ]);
 
 /** Notification-tray titles per push-eligible type; body carries the detail. */
@@ -177,6 +186,8 @@ const PUSH_TITLES: Partial<Record<NotificationType, string>> = {
     standingsFlag: 'A score was not verified',
     appealDecision: 'Your appeal was decided',
     friendPassed: 'You\u2019ve been passed',
+    pickHeld: 'Your pick is on hold',
+    overrideRequest: 'A player asks for an exception',
 };
 
 /**
@@ -235,6 +246,8 @@ interface NotifyParams {
      * outside WEB_PUSH_TYPES, and the DM text is never affected.
      */
     pushBody?: string;
+    /** Button rows under the Discord DM (A6). */
+    components?: MessageButtons;
 }
 
 /** In-memory rate limit bucket per (user, class). */
@@ -420,7 +433,9 @@ export class NotificationService {
             // 4. Send DM — only attempted when the per-room Discord gate (0a)
             // allows it.
             if (discordDeliveryAllowed) {
-                const sent = await sendDirectMessage(userId, body, { type });
+                const sent = await sendDirectMessage(userId, body, {
+                    type, ...(params.components ? { components: params.components } : {}),
+                });
                 if (sent) {
                     logInfo(`NotificationService: sent ${type} DM to ${userId}`);
                     if (appendFooter) {
@@ -484,6 +499,8 @@ export class NotificationService {
             standingsFlag: false,
             appealDecision: false,
             friendPassed: false,
+            pickHeld: false,
+            overrideRequest: false,
             ...DEFAULT_ON_PREFS,
         };
         try {

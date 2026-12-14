@@ -75,6 +75,19 @@ describe('tournamentToFormState — integrity columns', () => {
   });
 });
 
+describe('cooldown exceptions (A6)', () => {
+  it('is off for a new tournament and an older row, on only for 1, and always sent', () => {
+    expect(defaultFormState.cooldownExceptions).toBe(false);
+    for (const over of [{}, { cooldown_overrides_enabled: null }, { cooldown_overrides_enabled: 0 }]) {
+      expect(tournamentToFormState(row(over)).cooldownExceptions).toBe(false);
+    }
+    expect(tournamentToFormState(row({ cooldown_overrides_enabled: 1 })).cooldownExceptions).toBe(true);
+    for (const cooldownExceptions of [true, false]) {
+      expect(toPayload({ ...defaultFormState, cooldownExceptions }).cooldown_overrides_enabled).toBe(cooldownExceptions);
+    }
+  });
+});
+
 describe('the midnight box (W123.2, ADR 0050)', () => {
   it('is off for a row that has no column or a null / 0 in it, and on only for 1', () => {
     expect(defaultFormState.refuseMidnight).toBe(false);

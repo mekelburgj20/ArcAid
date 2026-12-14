@@ -6,7 +6,9 @@ import ConfirmModal from './ConfirmModal';
 import MemberAdminPicker, { type PickableMember } from './MemberAdminPicker';
 import { PlayerAvatar } from './ScoreboardComponents';
 import { useToast } from './Toast';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
+import { Dialog } from './parts/Dialog';
+import Button from './parts/Button';
 import { compareByRank } from '../lib/searchRank';
 import { nameOrPlayer } from '../lib/nameOrId';
 
@@ -53,8 +55,21 @@ interface QueuedRow {
   /** v2.126.0 — the engine reached this pick during its cooldown and parked
    *  it at the front of the queue instead of dropping it. */
   held?: boolean;
-  /** Days left on that cooldown; only sent for held rows. */
+  /** Days left on that cooldown, 0 once it is over; only sent for held rows. */
   daysUntilAvailable?: number | null;
+  /** A6: where the pick stands with "allow it once". */
+  exception?: { state: 'none' | 'pending' | 'allowed' | 'denied' } | null;
+}
+
+/** A held row's chip. */
+function holdChip(row: QueuedRow): { text: string; cls: string } {
+  const green = 'border-neon-green/40 bg-neon-green/10 text-neon-green';
+  if (row.exception?.state === 'allowed') return { text: 'Allowed once', cls: green };
+  if (row.daysUntilAvailable === 0) return { text: 'Cooldown over', cls: green };
+  return {
+    text: `${row.exception?.state === 'pending' ? 'Asks for an exception' : 'On hold'}: cooldown${row.daysUntilAvailable ? `, ${row.daysUntilAvailable}d` : ''}`,
+    cls: 'border-neon-amber/40 bg-neon-amber/10 text-neon-amber',
+  };
 }
 
 type Disposition = 'nominate' | 'forfeit' | 'auto';
@@ -87,6 +102,11 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
   // The server owns the cap (PICK_QUEUE_MAX); 30 is only the pre-response
   // placeholder so the header never renders 'n/undefined'.
   const [queueMax, setQueueMax] = useState(30);
+  /** A6: the tournament lets admins allow a pick once before its cooldown ends. */
+  const [exceptionsOn, setExceptionsOn] = useState(false);
+  /** The game in cooldown being queued: wait, or allow it once. */
+  const [waitGame, setWaitGame] = useState<{ game: AvailabilityGame; daysLeft: number; canAllow: boolean } | null>(null);
+  const [allowing, setAllowing] = useState<string | null>(null);
 
   const [disposition, setDisposition] = useState<DispositionState | null>(null);
   const [dispositionBusy, setDispositionBusy] = useState(false);
@@ -118,9 +138,10 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
 
   const refreshQueue = useCallback(() => {
     if (!tournamentId || !player) { setQueue([]); return; }
-    api.get<{ queue: QueuedRow[]; queueMax?: number }>(`/rooms/${roomId}/admin/tournaments/${tournamentId}/queue/${encodeURIComponent(player.userId)}`)
+    api.get<{ queue: QueuedRow[]; queueMax?: number; exceptionsOn?: boolean }>(`/rooms/${roomId}/admin/tournaments/${tournamentId}/queue/${encodeURIComponent(player.userId)}`)
       .then(data => {
         setQueue(data.queue ?? []);
+        setExceptionsOn(!!data.exceptionsOn);
         if (data.queueMax) setQueueMax(data.queueMax);
       })
       .catch(() => setQueue([]));
@@ -160,23 +181,49 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
 
   const playerLabel = player ? nameOrPlayer(player.displayName || player.username, player.userId) : '';
 
-  const handleQueue = async (game: AvailabilityGame) => {
+  const handleQueue = async (game: AvailabilityGame, onCooldown?: 'wait' | 'allow') => {
     if (!player || !tournamentId) return;
     setQueueing(game.global_game_id ?? game.name);
     try {
-      const res = await api.post<{ game: { name: string }; tournament: { name: string }; queue: QueuedRow[]; queueMax?: number }>(
+      const res = await api.post<{
+        game: { name: string }; tournament: { name: string }; queue: QueuedRow[]; queueMax?: number;
+        waiting?: boolean; allowed?: boolean; started?: boolean; allowError?: string | null;
+      }>(
         `/rooms/${roomId}/admin/tournaments/${tournamentId}/queue`,
-        { forUserId: player.userId, gameName: game.name, ...(game.global_game_id ? { globalGameId: game.global_game_id } : {}) },
+        {
+          forUserId: player.userId, gameName: game.name,
+          ...(game.global_game_id ? { globalGameId: game.global_game_id } : {}), ...(onCooldown ? { onCooldown } : {}),
+        },
       );
+      setWaitGame(null);
       setQueue(res.queue ?? []);
       if (res.queueMax) setQueueMax(res.queueMax);
       setGameQuery('');
-      toast(`Queued ${res.game.name} for ${playerLabel} in ${res.tournament.name}`, 'success');
+      const queued = `Queued ${res.game.name} for ${playerLabel} in ${res.tournament.name}`;
+      if (res.allowError) toast(`${queued}, on hold. ${res.allowError}`, 'info');
+      else toast(res.started ? `${res.game.name} is live now in ${res.tournament.name}`
+        : res.allowed ? `${queued} and allowed it once` : res.waiting ? `${queued}, waiting for its cooldown` : queued, 'success');
     } catch (err) {
+      if (!onCooldown && err instanceof ApiError && err.body.code === 'COOLDOWN') {
+        setWaitGame({ game, daysLeft: Number(err.body.daysLeft) || game.daysUntilAvailable || 1, canAllow: err.body.canAllow === true });
+        return;
+      }
       toast(err instanceof Error ? err.message : 'Failed to queue that game', 'error');
     } finally {
       setQueueing(null);
     }
+  };
+
+  const allowOnce = async (row: QueuedRow) => {
+    setAllowing(row.id);
+    try {
+      const res = await api.post<{ started: boolean }>(`/rooms/${roomId}/admin/queued-picks/${row.id}/allow-once`, {});
+      toast(res.started ? `${row.name} is live now` : `Allowed once. ${row.name} plays at their next turn.`, 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to allow that game', 'error');
+    }
+    setAllowing(null);
+    refreshQueue();
   };
 
   const handleRemove = async (row: QueuedRow) => {
@@ -307,7 +354,7 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
                   disabled={queueing !== null}
                   className="w-full min-h-[44px] flex items-center gap-3 px-3 py-2 text-left hover:bg-border/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
-                  <span className="text-sm text-primary truncate flex-1">
+                  <span className="text-sm text-primary break-words min-w-0 flex-1">
                     {g.name}{g.disambiguation && <span className="text-muted"> ({g.disambiguation})</span>}
                   </span>
                   {!g.available && (
@@ -333,15 +380,22 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
                 {queue.map((row, i) => (
                   <li key={row.id} className="flex items-center gap-2 px-3 py-1.5 rounded border border-border bg-raised">
                     <span className="text-xs text-faint w-5 flex-shrink-0">{i + 1}.</span>
-                    <span className="text-sm text-primary truncate flex-1">{row.name}</span>
-                    {row.held && (
-                      <span
-                        data-testid={`on-behalf-hold-chip-${row.id}`}
-                        title="This pick is in cooldown. It keeps its place at the front of the queue and activates as soon as the cooldown ends."
-                        className="flex-shrink-0 whitespace-nowrap px-1.5 py-0.5 rounded text-[10px] font-medium border border-neon-amber/40 bg-neon-amber/10 text-neon-amber"
-                      >
-                        On hold &mdash; cooldown{row.daysUntilAvailable ? `, ${row.daysUntilAvailable}d` : ''}
-                      </span>
+                    <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="text-sm text-primary break-words min-w-0">{row.name}</span>
+                      {row.held && (
+                        <span
+                          data-testid={`on-behalf-hold-chip-${row.id}`}
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${holdChip(row).cls}`}
+                        >
+                          {holdChip(row).text}
+                        </span>
+                      )}
+                    </div>
+                    {exceptionsOn && row.held && row.daysUntilAvailable !== 0 && row.exception?.state !== 'allowed' && (
+                      <Button size="sm" variant="secondary" className="flex-shrink-0" disabled={allowing !== null}
+                        onClick={() => allowOnce(row)} aria-label={`Allow ${row.name} once`}>
+                        Allow once
+                      </Button>
                     )}
                     <button
                       type="button"
@@ -406,6 +460,34 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
             )}
           </div>
         </>
+      )}
+
+      {/* A6: the game is in cooldown. */}
+      {waitGame && (
+        <Dialog
+          open
+          onOpenChange={o => { if (!o) setWaitGame(null); }}
+          label={`In cooldown · for ${playerLabel}`}
+          title={waitGame.game.name}
+          sheet
+          footer={(
+            <>
+              <Button variant="secondary" onClick={() => setWaitGame(null)}>Cancel</Button>
+              {waitGame.canAllow && (
+                <Button variant="secondary" disabled={queueing !== null} onClick={() => handleQueue(waitGame.game, 'allow')}>Queue and allow once</Button>
+              )}
+              <Button disabled={queueing !== null} onClick={() => handleQueue(waitGame.game, 'wait')}>Queue and wait</Button>
+            </>
+          )}
+        >
+          <div className="space-y-3 text-sm text-muted">
+            <p>Played here recently. It can play again in {waitGame.daysLeft} day{waitGame.daysLeft === 1 ? '' : 's'}.</p>
+            <p><strong className="text-primary">Queue and wait:</strong> it waits at the front of their queue and plays at their first turn after the cooldown.</p>
+            {waitGame.canAllow && (
+              <p><strong className="text-primary">Queue and allow once:</strong> it plays at their next turn, or at once if they hold an open pick now.</p>
+            )}
+          </div>
+        </Dialog>
       )}
 
       {removeTarget && (

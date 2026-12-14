@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { THEME_IDS } from '../lib/themeIds';
+import { PICTURE_CEILING } from '../lib/pictureTone';
 import { getTournamentColorHex, getTournamentInk } from '../lib/tournamentColors';
 import { TOURNAMENT_BADGE_COLORS } from '../components/ScoreboardComponents';
 
@@ -33,11 +34,12 @@ type FloorRow = {
 type MarkRow = { theme: string; mark: string; on: string; ratio: number; fail: boolean };
 
 const requireFromRoot = createRequire(resolve(ROOT, 'package.json'));
-const { auditCss, floorAudit, tigerAudit, markAudit } = requireFromRoot('./scripts/contrastAudit.cjs') as {
+const { auditCss, floorAudit, tigerAudit, markAudit, PICTURE } = requireFromRoot('./scripts/contrastAudit.cjs') as {
     auditCss: (css: string) => Audit;
     markAudit: (css: string) => { rows: MarkRow[]; failures: MarkRow[] };
     tigerAudit: (css: string) => { rows: Array<{ theme: string; token: string; ratio: number }>; failures: unknown[] };
     floorAudit: (css: string) => { rows: FloorRow[]; failures: FloorRow[] };
+    PICTURE: number[];
 };
 const css = readFileSync(resolve(ROOT, 'src/index.css'), 'utf8');
 const result = auditCss(css);
@@ -90,7 +92,7 @@ describe('score row mark contrast', () => {
             'AW chip', 'AW chip hover', 'Flagged chip', 'Flagged chip hover', 'cyan chip', 'cyan chip hover',
             'purple chip', 'purple chip hover', 'green chip', 'green chip hover', 'quit chip', 'quit chip hover',
             'link hover', 'outlined button hover', 'card tag hover', 'solid button hover',
-            'Arcade tag', 'Arcade tag hover', 'cyan label', 'tournament chip', 'Showcase tag', 'avatar initial',
+            'Arcade tag', 'Arcade tag hover', 'cyan label', 'tournament chip', 'rankings ticker', 'text on a picture', 'Showcase tag', 'avatar initial',
             'check', 'check hover', 'warning', 'warning hover',
         ]);
         expect(failures.map(f => `${f.theme} ${f.mark} on ${f.on}: ${f.ratio.toFixed(2)}`)).toEqual([]);
@@ -142,6 +144,11 @@ describe('score row mark contrast', () => {
             expect(audit, type).toContain(`['${key}', '${tag.text}']`);
         }
         expect(getTournamentInk('unknown')).toBe('var(--color-muted)');
+    });
+
+    it('judges the text on a picture at the brightest grey the cards let through', () => {
+        expect(PICTURE).toEqual([PICTURE_CEILING, PICTURE_CEILING, PICTURE_CEILING]);
+        expect(css).toContain('.sb-on-picture { --color-faint: var(--color-muted); }');
     });
 
     it('fades no proof or standings link', () => {
