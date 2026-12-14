@@ -590,11 +590,11 @@ export class TimeoutManager {
         await db.run(
             `UPDATE games
              SET name = ?, global_game_id = ?, style_id = ?, iscored_id = ?, status = 'ACTIVE', start_date = ?,
-                 picker_discord_id = NULL, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0,
+                 picker_discord_id = ?, picker_type = NULL, picker_designated_at = NULL, reminder_count = 0,
                  picked_vps_table_id = ?
              WHERE id = ?`,
             queuedRow.name, queuedRow.global_game_id ?? null, queuedRow.style_id || null, iscoredId, new Date().toISOString(),
-            queuedRow.picked_vps_table_id ?? null, slot.id,
+            queuedRow.picker_discord_id ?? null, queuedRow.picked_vps_table_id ?? null, slot.id,
         );
         await rememberCatalogueEntry(slot.id);
         await db.run('DELETE FROM games WHERE id = ?', queuedRow.id);

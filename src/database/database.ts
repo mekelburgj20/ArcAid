@@ -4289,6 +4289,11 @@ async function doInitDatabase(): Promise<Database> {
             game_id TEXT,
             created_at TEXT NOT NULL
         )` },
+        // B7: who picked a table that started at once (it was only in the rotation log).
+        { name: '267_games_picker_from_log', handler: async (db) => {
+            const { gamesPickerFromLog } = await import('./migrations/gamesPickerFromLog.js');
+            await gamesPickerFromLog(db);
+        } },
     ];
 
     for (const migration of migrations) {

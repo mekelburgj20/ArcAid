@@ -208,9 +208,11 @@ describe('Slot reservation — TimeoutManager pivot capacity guard', () => {
         // guard must NOT block: over-tightness would be its own bug.
         await TimeoutManager.getInstance().checkTimeouts();
 
-        const activeRows = await db.all(`SELECT id, name FROM games WHERE tournament_id = ? AND status = 'ACTIVE'`, tournamentId);
+        const activeRows = await db.all(`SELECT id, name, picker_discord_id FROM games WHERE tournament_id = ? AND status = 'ACTIVE'`, tournamentId);
         expect(activeRows).toHaveLength(1);
         expect(activeRows[0].name).toBe('Back to the Future');
+        // The table is the queue owner's pick (B7), not the late winner's.
+        expect(activeRows[0].picker_discord_id).toBe('R');
         // activateQueuedIntoSlot reuses the placeholder row and deletes the
         // consumed queued row.
         expect(activeRows[0].id).toBe(placeholderId);
