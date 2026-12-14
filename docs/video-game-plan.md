@@ -12,7 +12,7 @@ the phases.
   pinball tables. Ms. Pac-Man, Robotron, Tetris, Tony Hawk's Pro Skater, Point
   Blank and Ridge Racer find nothing.
 
-## How a game gets in today (code audit)
+## How a game got in before C20.2.1 (code audit)
 
 - **RetroAchievements**: the one targeted path. Search a local copy of RA's game
   list, import one title with art, approved at once. Room admin, super admin and
@@ -27,6 +27,34 @@ the phases.
 - **Room admin proposal** (`submit_to_global`): name, type (pinball, video game or
   arcade) and platforms picked from the known ones (`GameProposalService`, since
   C20.1); no maker, year or art.
+
+## How a game gets in since C20.2.1 (Add a game)
+
+Room Admin -> Game Library -> Add Game is one flow (`AddGamePanel`,
+`AddGameService`). The admin types a title once and four lists answer, each on its
+own: the Arcaid library (waiting games included), the arcade list (MAME),
+RetroAchievements and IGDB.
+
+- **A pick** is usable at once, with no review. Its source's id is its identity
+  (`mame`, `ra`, `igdb` records), so two rooms picking it get one game.
+- **By hand** (video and arcade): type, maker, year, platforms, picture. Usable at
+  once, then in the super admin's review queue (New games to review), 10 per room
+  per day.
+- **Pinball** is unchanged: checked, then sent for approval.
+
+Steps for Galaga: before, about eight across two people, waiting for approval, a
+bare name. Now: Add Game, type the title, Enter, Add. It has maker, year and (when
+RetroAchievements has the title) a picture, and the same panel offers Activate and
+Pin.
+
+**The arcade list** is `arcade-list/mame-parents.json.gz` (88 KB), built by
+`node tools/build-arcade-list.mjs <listxml.xml>` from MAME's `-listxml`. MAME
+0.283: 49,383 machines -> 4,602 games, one per parent set, findable by 6,003
+names. It leaves out devices, BIOS sets, mechanical and coinless machines, slot
+and betting machines, machines with no screen, and home cartridges in a coin
+cabinet; the script prints the counts (`--report`) and its comments say how each
+is told. The parent set is the identity (ADR 0051 decision 2, still proposed);
+the per-version identity of phase 3 is not built.
 
 ## End-to-end test (local demo instance, fresh DB, 2026-11-28)
 
@@ -52,7 +80,9 @@ the state the test found):
    until a super admin edits it. A free-text platform the taxonomy does not know (`MAME`) is stored raw; the game
    then reads "Unspecified" everywhere and the CSV import refuses it. Workaround:
    room tag `arcade`.
-5. Same-name rows of different types are not flagged at proposal ("Galaga" as
+5. **Fixed (C20.2.1)** where a game is added, pinned or activated: every type is
+   shown, and the pin and the activation carry the row picked. The CSV import and
+   the game page still go by name. Same-name rows of different types are not flagged at proposal ("Galaga" as
    Pinball vs arcade). Two approved "Galaga" rows then break the CSV import
    ("Multiple catalogue games share this name") and the game page's per-platform
    ratings.
@@ -63,7 +93,7 @@ the state the test found):
    in a Standalone room, a 120-day default cooldown.
 8. Portrait box art is centre-cropped to the card's landscape header.
 9. Lesser: the first "Submit to global catalogue" click is lost while the
-   "Similar game found" note shows (**fixed, C20.1**); Help and the Onboard text still describe local
+   "Similar game found" note shows (**fixed, C20.1**); Help (**fixed, C20.2.1**) and the Onboard text still describe local
    room-admin creation; catalogue delete uses a native browser confirm.
 
 ## Spike: MAME emulator Witness (MAME 0.283, owner's PC)
@@ -224,10 +254,10 @@ live score and pause; not enough alone for Sanctioned play.
 ## Phases
 
 1. **Fixes** (done, C20.1): bugs 1-4 and 6.
-2. **Add a game**: one search across catalogue -> RetroAchievements -> IGDB lookup
-   (non-commercial terms) -> manual create with art; super-admin edit of maker, year,
-   platforms and art; bulk approve; same-name warnings across types; MAME list
-   import for arcade.
+2. **Add a game**: (a) done, C20.2.1: the room admin's one flow above, with the MAME
+   list, the single IGDB title (non-commercial terms), adding by hand with a picture
+   and same-name warnings across types; (b) C20.2.2: super-admin edit of maker, year,
+   platforms and art (`CatalogueArtService` stores the picture), bulk approve.
 3. **Identity**: one row per version of the code; settle same-name room data
    (naming or `global_games.id` keys).
 4. **Measures**: `points` / `time` per board, the shared sort and format helper,

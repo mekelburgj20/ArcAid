@@ -203,7 +203,10 @@ const SOURCE_LABELS: Record<string, string> = {
   wizard: 'Wizard',
   'steam-pinball': 'Steam Pinball',
   'fx-vr': 'FX VR',
+  'fx-classic-vr': 'FX Classic VR',
   'atgames': 'AtGames',
+  ra: 'RetroAchievements',
+  mame: 'Arcade list (MAME)',
   // RA is the one source whose route slug and sync_logs key differ
   // (`sync-ra-masterlist` vs `ra_masterlist`), so BOTH spellings are mapped:
   // the button resolves through the first, the status card through the second.
@@ -1063,6 +1066,7 @@ export default function GlobalCatalogue() {
             <option value="opdb" className="bg-raised text-primary">OPDB</option>
             <option value="igdb" className="bg-raised text-primary">IGDB</option>
             <option value="wizard" className="bg-raised text-primary">Wizard</option>
+            <option value="mame" className="bg-raised text-primary">Arcade list (MAME)</option>
             <option value="manual" className="bg-raised text-primary">Manual</option>
           </select>
         </div>

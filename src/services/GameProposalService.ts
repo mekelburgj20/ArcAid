@@ -13,7 +13,9 @@ import { GlobalGameService, fieldSourcesForInsert, type GlobalGame } from './Glo
  * A proposal is a `global_games` row with `status = 'pending'` that names its
  * room in `submitted_by_room_id`. Approve and reject flip the status; a merge
  * deletes the row. It is written here and not through `GlobalGameService.upsert`
- * because that one files a new row as `approved`.
+ * because that one files a new row as `approved`. Since C20.2.1 that is what
+ * PINBALL and the CSV import do; a video or arcade game typed into the form is
+ * usable at once (`AddGameService.addByHand`, the same insert).
  */
 
 export interface GameProposalInput {
@@ -49,7 +51,11 @@ export interface RoomProposal {
     year: number | null;
     type: string;
     platforms: string[];
-    status: 'pending' | 'rejected';
+    /**
+     * `review` (C20.2.1): added by hand, in the catalogue and usable, and not
+     * looked at by an Arcaid admin yet.
+     */
+    status: 'pending' | 'rejected' | 'review';
     submitted_at: string | null;
 }
 
@@ -88,6 +94,47 @@ export function resolveProposalPlatforms(raw: string[] | undefined, type: Catalo
     return { ok: true, platforms: fold.engines, features: fold.features };
 }
 
+/**
+ * Inserts a game a room typed in (a proposal, or a game added by hand). The
+ * row bypasses `GlobalGameService.upsert`, so it writes what upsert would: the
+ * folded platforms and features (ADR 0016), the stored dedup key (migration
+ * 130) and the row's source (C23.2, ADR 0053 decision 4). The name must
+ * already be trimmed and checked.
+ */
+export async function insertTypedGame(roomId: string, submittedByUserId: string | null, game: {
+    name: string;
+    type: CatalogueType;
+    manufacturer: string | null;
+    year: number | null;
+    platforms: string[];
+    features: string[];
+    /** `pending` waits for approval; `review` is usable at once and listed for review. */
+    as: 'pending' | 'review';
+    localImagePath?: string | null;
+}): Promise<string> {
+    const db = await getDatabase();
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    const localImagePath = game.localImagePath ?? null;
+    await db.run(
+        `INSERT INTO global_games (
+            id, name, normalized_name, manufacturer, year, type, platforms, features, status,
+            submitted_by_user_id, submitted_by_room_id, submitted_at, created_at,
+            imported_from, imported_at, field_sources, local_image_path, provisional_since
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        id, game.name, normalizeGameName(game.name), game.manufacturer, game.year, game.type,
+        JSON.stringify(game.platforms), JSON.stringify(game.features),
+        game.as === 'review' ? 'approved' : 'pending',
+        submittedByUserId, roomId, now, now, MANUAL_SOURCE, now,
+        fieldSourcesForInsert({
+            name: game.name, type: game.type, manufacturer: game.manufacturer, year: game.year,
+            platforms: game.platforms, local_image_path: localImagePath,
+        }, MANUAL_SOURCE),
+        localImagePath, game.as === 'review' ? now : null,
+    );
+    return id;
+}
+
 /** Why a game the check matched cannot be proposed again. */
 export function matchRefusal(match: Pick<ProposalMatch, 'status'>): string {
     if (match.status === 'pending') return 'This game is already waiting for approval.';
@@ -96,7 +143,7 @@ export function matchRefusal(match: Pick<ProposalMatch, 'status'>): string {
 }
 
 export class GameProposalService {
-    private static toMatch(roomId: string, g: GlobalGame & { submitted_by_room_id?: string | null }): ProposalMatch {
+    static toMatch(roomId: string, g: GlobalGame & { submitted_by_room_id?: string | null }): ProposalMatch {
         return {
             id: g.id, name: g.name, manufacturer: g.manufacturer ?? null, year: g.year ?? null,
             type: g.type, platforms: g.platforms || '[]', status: g.status,
@@ -129,40 +176,31 @@ export class GameProposalService {
         const { exact } = await this.check(roomId, { ...input, name });
         if (exact) return { ok: false, reason: 'match', error: matchRefusal(exact), exact };
 
-        const db = await getDatabase();
-        const id = crypto.randomUUID();
-        const now = new Date().toISOString();
-        const manufacturer = input.manufacturer ?? null;
-        const year = input.year ?? null;
-        // This insert bypasses `upsert`, so it writes what upsert would: the
-        // folded platforms and features (ADR 0016), the stored dedup key
-        // (migration 130) and the row's source (C23.2, ADR 0053 decision 4).
-        await db.run(
-            `INSERT INTO global_games (
-                id, name, normalized_name, manufacturer, year, type, platforms, features, status,
-                submitted_by_user_id, submitted_by_room_id, submitted_at, created_at,
-                imported_from, imported_at, field_sources
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
-            id, name, normalizeGameName(name), manufacturer, year, input.type,
-            JSON.stringify(resolved.platforms), JSON.stringify(resolved.features),
-            submittedByUserId, roomId, now, now, MANUAL_SOURCE, now,
-            fieldSourcesForInsert({ name, type: input.type, manufacturer, year, platforms: resolved.platforms }, MANUAL_SOURCE),
-        );
+        const id = await insertTypedGame(roomId, submittedByUserId, {
+            name, type: input.type, manufacturer: input.manufacturer ?? null, year: input.year ?? null,
+            platforms: resolved.platforms, features: resolved.features, as: 'pending',
+        });
         return { ok: true, id, name };
     }
 
     /**
-     * The room's proposals that are not in the catalogue: waiting first, then
-     * turned down, newest first. An approved one is in the library itself, and
-     * a merged one is gone (its row was folded into the game it duplicated).
+     * What the room sent that still needs an Arcaid admin: games it added by
+     * hand that nobody has checked yet (usable meanwhile), then proposals
+     * waiting for approval, then the ones turned down; newest first. Once
+     * kept or approved a game is simply in the library, and a merged one is
+     * gone (its row was folded into the game it duplicated), so both leave
+     * this list.
      */
     static async listForRoom(roomId: string): Promise<RoomProposal[]> {
         const db = await getDatabase();
         const rows = await db.all<Array<Omit<RoomProposal, 'platforms'> & { platforms: string | null }>>(
-            `SELECT id, name, manufacturer, year, type, platforms, status, submitted_at
+            `SELECT id, name, manufacturer, year, type, platforms, submitted_at,
+                    CASE WHEN status = 'approved' THEN 'review' ELSE status END AS status
                FROM global_games
-              WHERE submitted_by_room_id = ? AND status IN ('pending', 'rejected')
-              ORDER BY status = 'rejected', submitted_at DESC, name COLLATE NOCASE
+              WHERE submitted_by_room_id = ?
+                AND (status IN ('pending', 'rejected') OR (status = 'approved' AND provisional_since IS NOT NULL))
+              ORDER BY CASE global_games.status WHEN 'approved' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END,
+                       submitted_at DESC, name COLLATE NOCASE
               LIMIT 500`,
             roomId,
         );

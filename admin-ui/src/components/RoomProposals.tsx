@@ -13,19 +13,21 @@ interface RoomProposal {
   year: number | null;
   type: string;
   platforms: string[];
-  status: 'pending' | 'rejected';
+  status: 'review' | 'pending' | 'rejected';
   submitted_at: string | null;
 }
 
 const STATE = {
+  review: { text: 'Ready to use, not checked yet', className: 'border-neon-cyan/40 bg-neon-cyan/10 text-neon-cyan' },
   pending: { text: 'Waiting for approval', className: 'border-neon-amber/40 bg-neon-amber/10 text-neon-amber' },
   rejected: { text: 'Turned down', className: 'border-neon-coral/40 bg-neon-coral/10 ink-danger' },
 };
 
 /**
- * C20.1 - the games this room proposed that are not in the catalogue: waiting
- * for approval, or turned down. An approved game is in the list below it, so
- * it leaves this one. Draws nothing for a room with none; `refresh` is any
+ * C20.1 - the games this room sent that an Arcaid admin has not settled: ones it
+ * added by hand (C20.2.1: usable already, checked afterwards), pinball waiting
+ * for approval, and the ones turned down. A checked or approved game is simply
+ * in the library below, so it leaves this list. Draws nothing for a room with none; `refresh` is any
  * value that changes when the list should be read again.
  */
 export default function RoomProposals({ roomId, refresh }: { roomId: string; refresh: number }) {
@@ -41,16 +43,17 @@ export default function RoomProposals({ roomId, refresh }: { roomId: string; ref
   }, [roomId, refresh]);
 
   if (failed) {
-    return <p className="text-sm ink-danger mb-4">Could not load the games this room proposed. Reload the page to try again.</p>;
+    return <p className="text-sm ink-danger mb-4">Could not load the games this room sent. Reload the page to try again.</p>;
   }
   if (proposals.length === 0) return null;
 
   return (
-    <Panel title="Games this room proposed" className="mb-6">
+    <Panel title="Games this room sent" className="mb-6">
       <p className="text-sm text-muted mb-3">
-        An Arcaid admin checks each new game. Once approved it joins the library below.
+        An Arcaid admin looks at each of these. A video or arcade game added by hand can be used meanwhile;
+        a pinball table joins the library once it is approved.
       </p>
-      <ListRows label="Games this room proposed">
+      <ListRows label="Games this room sent">
         {proposals.map(p => {
           const sent = parseServerDate(p.submitted_at);
           return (
