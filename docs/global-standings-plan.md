@@ -307,7 +307,8 @@ In order of expected value:
 
 1. **"You've been passed" alerts.** "PinballPete beat your Medieval Madness score by 1.2M." Only from people you
    follow; at most one digest a day. The Steam/Zaccaria loop Leon describes. New notification type
-   (`friendPassed`, new; same five places).
+   (`friendPassed`, new; same five places). *Built in B32.4:* once a day at noon US Central, off by default;
+   worked out from the scores themselves, so nothing runs when a score is submitted (`standings.md`).
 2. **Next target** on every card the viewer has a score on: "1.4M to pass Leon (#2 among your friends)".
 3. **Follow buttons everywhere** (section 7).
 4. **The Month window**: a fresh start every month for new players.
@@ -393,7 +394,7 @@ Each phase ships on its own; each is one PR (or a few), with mock-data screensho
 | B32.1 | Friends slice + This year / This month on every Global table board; Follow buttons on rows and player pages | none | (G36, the Global Scoreboard restyle, shipped 2.278.0; check G35's open claim on the landing page first) |
 | B32.2 (built) | `/standings`: Arcaid Points, All scores / Witness only, three windows, category chips, the Arcaid standard, the explainer, the ADR | cache | B32.1 |
 | B32.3 (built) | Flag alerts, Appeal with a log bundle, the owner's appeal queue | decisions, sent-marker | B32.2 |
-| B32.4 | "You've been passed" alerts, next target, weekly digest | none | B32.1 |
+| B32.4 | "You've been passed" alerts (built); next target and weekly digest (not built) | `friend_passed_digests`, `global_scores.on_global_since` | B32.1 |
 | B32.5 (built) | Country / state / birth-decade fields, their slices, Privacy page, account deletion | `player_attributes` | B32.2, B31.3 landed |
 | B32.6 | Room "Members" slice, then groups (invite, Discord role, room mirror) | groups | B32.2 |
 | B32.7 | Year champions, Hall of Fame, titles, `/standings`, monthly Discord post | `standings_champions` | B32.2 |

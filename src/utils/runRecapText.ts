@@ -65,7 +65,7 @@ export function wordsScore(n: number): string {
  * from player names: `[`, `]` and `<` are escaped (masked links, `<@id>` / `<@&role>`),
  * and a zero-width space follows every `@` so `@everyone` / `@here` cannot ping.
  */
-function escapeMd(s: string): string {
+export function escapeMd(s: string): string {
     return s.replace(/([\\*_~|`[\]<])/g, '\\$1').replace(/@/g, '@\u200B');
 }
 

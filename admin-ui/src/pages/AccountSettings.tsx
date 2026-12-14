@@ -133,6 +133,7 @@ const NOTIF_TYPES: { key: string; label: string; helper: string }[] = [
   { key: 'witnessPlayMove', label: 'Witness Play Moves', helper: 'When someone on a shared Arcaid Witness device asks to move plays to or from you, or answers your request.' },
   { key: 'standingsFlag', label: 'Score Not Verified', helper: 'When a new Arcaid Witness score of yours was not verified and earns no points in the Witness only standings, and why.' },
   { key: 'appealDecision', label: 'Appeal Decided', helper: 'When the Arcaid team has decided your appeal of a score that was not verified.' },
+  { key: 'friendPassed', label: 'Passed by a Player You Follow', helper: 'When someone you follow beats your score on a Global Scoreboard table. One message a day at most, around noon US Central time.' },
 ];
 
 // PushManager.subscribe wants the VAPID public key as raw bytes, but the

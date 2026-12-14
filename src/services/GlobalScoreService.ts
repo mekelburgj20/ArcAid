@@ -693,11 +693,14 @@ export class GlobalScoreService {
             }
         }
 
+        // `on_global_since` (B32.4) is the FIRST time the score was on the board: a
+        // private score arrives when it is posted, and taking a score off and
+        // putting it back is no new arrival.
         const newValue = share ? 0 : 1;
         const result = await db.run(
-            `UPDATE global_scores SET exclude_from_global = ?
+            `UPDATE global_scores SET exclude_from_global = ?, on_global_since = COALESCE(on_global_since, ?, submitted_at)
              WHERE id = ? AND deleted_at IS NULL AND exclude_from_global = ?`,
-            newValue, scoreId, share ? 1 : 0
+            newValue, share ? new Date().toISOString() : null, scoreId, share ? 1 : 0
         );
         const changed = result.changes === 1;
         const gameName: string = row.game_name ?? '';

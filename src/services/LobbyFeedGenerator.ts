@@ -127,12 +127,16 @@ export class LobbyFeedGenerator {
                 const room = await db.get('SELECT slug FROM game_rooms WHERE id = ?', gameRoomId);
                 const link = room?.slug ? gamePageUrl(room.slug, gameName) : '';
                 const margin = (score - dethroned.score).toLocaleString();
+                const dethronedId = dethroned.mappedUserId;
                 trackBackground(NotificationService.notify({
-                    userId: dethroned.mappedUserId,
+                    userId: dethronedId,
                     type: 'rankDethroned',
                     message: `You've been dethroned on **${gameName}**! ${displayName} posted ${formattedScore} (beating you by ${margin}) to claim #1.${link ? `\n${link}` : ''}`,
                     roomId: gameRoomId,
                     pushUrl: link || undefined,
+                }).then(async (sent) => {
+                    // B32.4 - told now, so the daily "you've been passed" digest need not repeat it.
+                    if (sent) await (await import('./FriendPassedService.js')).FriendPassedService.alreadyTold(dethronedId, score);
                 }).catch(() => {}));
             }
 
