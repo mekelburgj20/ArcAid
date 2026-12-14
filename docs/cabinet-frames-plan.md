@@ -99,8 +99,8 @@ their display preferences:
   gap to the next place from the row above. Attempts:
   `AttemptService.deviceAttemptsLeft`. Art: `GameArtService.artForNames`
   (+ the card's style background when it has one, as the room board does).
-- global: the carousel's first tables, `global_game_id` by name
-  (`catalogueIdForName`), board from `GlobalLeaderboardService.getForCard` for
+- global: the carousel's first tables, the game each is linked to
+  (`catalogueLinkFor`), board from `GlobalLeaderboardService.getForCard` for
   the table's main category (or `getForGame` when there is one category).
 - standings: `RankingService.getActiveWithRankings(roomId)` per routed room.
 - activity: `LobbyFeedService.getFeed(roomId, {limit: 8, viewerUserId})` per

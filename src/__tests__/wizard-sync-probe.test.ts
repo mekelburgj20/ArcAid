@@ -106,7 +106,7 @@ describe('WizardImportService.importFromWizard — summary, source_version and t
         const db = await getDatabase();
         const row = await db.get<{ tutorial_urls: string }>('SELECT tutorial_urls FROM global_games WHERE vps_id = ?', 'vZDUDUii');
         expect(JSON.parse(row!.tutorial_urls)).toEqual([
-            { title: 'Cactus Canyon rules', youtubeId: 'dQw4w9WgXcQ', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+            { title: 'Cactus Canyon rules', youtubeId: 'dQw4w9WgXcQ', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', source: 'wizard' },
         ]);
     });
 

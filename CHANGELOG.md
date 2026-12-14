@@ -6,6 +6,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.321.2] - 2026-12-13 - Each source keeps its own links, and pins, autopick and the cabinet follow the right game
+
+### Fixed
+- **VPS and the Table Manager Wizard no longer wipe each other's tutorials and downloads** (C25). Every link remembers who listed it, and a source changes or removes only its own.
+- **Arrows and next-best scores survive a delete** on a room's game page (B46).
+- **Reports say who resolved them by name**, never an id (B46).
+- **Pinning a name two games share no longer guesses.** Without a choice, the pin stays unlinked until a super admin says which game it is.
+- **Autopick and the cabinet's Global screen** use the game a table is linked to, not every game with its name.
+- **Merging two games keeps each player's newer rating.**
+
+### Changed
+- **Stars can be used from the keyboard**, and "Launcher-signed" in the evidence table opens on a tap.
+
+### Removed
+- `POST /api/admin/global-backfill`, an old one-time tool no screen used. It guessed between shared names and ignored players who turned sharing off.
+
 ## [2.321.1] - 2026-12-13 - Deleting an account reaches every table
 
 ### Fixed

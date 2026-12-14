@@ -1,6 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { CommentService } from './CommentService.js';
 import { logInfo } from '../utils/logger.js';
+import { withResolverNames } from './PlayerProfileResolver.js';
 
 /**
  * v2.47.0 — S22 follow-ups Workstream 2: comment reports. Mirrors
@@ -51,6 +52,7 @@ export interface CommentReportEnriched extends CommentReportRow {
      *  REPORTER's resolved name. */
     reporter_display_name: string | null;
     reporter_username: string | null;
+    resolved_by_name: string | null;
 }
 
 function codedError(message: string, code: string): Error & { code: string } {
@@ -114,7 +116,7 @@ export class CommentReportService {
         const statusClause = opts.status === 'resolved' ? 'r.resolved_at IS NOT NULL' : 'r.resolved_at IS NULL';
         const order = opts.status === 'resolved' ? 'r.resolved_at DESC' : 'r.created_at ASC';
 
-        return db.all<CommentReportEnriched[]>(
+        return withResolverNames(await db.all<Array<Omit<CommentReportEnriched, 'resolved_by_name'>>>(
             `SELECT r.*,
                     CASE WHEN c.deleted_at IS NULL THEN c.body END AS comment_body,
                     c.edited_at AS comment_edited_at,
@@ -137,7 +139,7 @@ export class CommentReportService {
               ORDER BY ${order}
               LIMIT ? OFFSET ?`,
             limit, offset,
-        );
+        ));
     }
 
     /** Dismiss an open report — no action taken against the comment. */

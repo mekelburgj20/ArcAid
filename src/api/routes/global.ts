@@ -38,6 +38,7 @@ import { GlobalStandingsService, parseStandingsCategory, parseStandingsView } fr
 import { GlobalPinService } from '../../services/GlobalPinService.js';
 import { GlobalRatingService } from '../../services/GlobalRatingService.js';
 import { normalizeRatingPlatform } from '../../utils/ratingTarget.js';
+import { distinctLinks, parseLinks } from '../../utils/catalogueLinks.js';
 import { GlobalCommentService } from '../../services/GlobalCommentService.js';
 import { ScoreRankService, type SubmitRankResult } from '../../services/ScoreRankService.js';
 import { emitScoreNewGlobal, getIO } from '../websocket.js';
@@ -3866,9 +3867,9 @@ router.get('/global/games/:id', async (req, res) => {
             designers: JSON.parse(game.designers || '[]'),
             features: JSON.parse(game.features || '[]'),
             table_authors: JSON.parse(game.table_authors || '[]'),
-            table_download_urls: game.table_download_urls ? JSON.parse(game.table_download_urls) : [],
-            tutorial_urls: game.tutorial_urls ? JSON.parse(game.tutorial_urls) : [],
-            rules_urls: game.rules_urls ? JSON.parse(game.rules_urls) : [],
+            table_download_urls: distinctLinks(parseLinks(game.table_download_urls)),
+            tutorial_urls: distinctLinks(parseLinks(game.tutorial_urls)),
+            rules_urls: distinctLinks(parseLinks(game.rules_urls)),
         };
 
         res.json(parsed);
