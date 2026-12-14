@@ -1,6 +1,7 @@
-import { initDatabase, getDatabase } from '../database/database.js';
+import { initDatabase, getDatabase, _initForTesting } from '../database/database.js';
 import crypto from 'crypto';
-import { vi } from 'vitest';
+import { inject, vi } from 'vitest';
+import { openTemplateCopy } from './dbTemplate.js';
 
 /**
  * For code that paces itself with real sleeps (an importer's rate limit, its
@@ -20,11 +21,18 @@ export function skipLongSleeps(): number[] {
 }
 
 /**
- * Initialize a fresh in-memory database with schema.
+ * A fresh, fully migrated in-memory database of the test's own.
  * Call at the start of each test that needs DB access.
+ *
+ * It is a copy of the one the real `initDatabase` made at the start of the run
+ * (`dbTemplate.ts`): building it takes some 70 times as long. A test that is
+ * about the build itself (a migration run again, an upgrade, a file on disk)
+ * calls `initDatabase` or `getDatabase` after `_resetForTesting`.
  */
 export async function setupTestDb() {
-    return await initDatabase();
+    const template = inject('testDbTemplate');
+    if (!template || process.env.DB_PATH !== ':memory:') return await initDatabase();
+    return await _initForTesting(() => openTemplateCopy(template));
 }
 
 /**

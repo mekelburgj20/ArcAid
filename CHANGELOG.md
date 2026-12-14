@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.326.4] - 2026-12-14 - Faster server tests
+
+### Internal
+- **The server tests run in about a third of the time** (X34). Each test starts from a copy of one freshly migrated database instead of rebuilding it. `db-template.test.ts` proves the copy equals a real build.
+
+## [2.326.3] - 2026-12-14 - Readable cards and phone boards
+
+### Fixed
+- **Ranking cards with a background picture, and classic game cards filled with artwork, are readable on the light themes** (G41, G42). Names and scores were dark on a dark picture.
+- **Game pages on a phone show whole player names** (G41, G42). The room's game page cut them off and drew scores over the badges; the Global one broke names into single letters. The score now takes its own line when it does not fit.
+- **Score badges are 12 px and readable on every theme, at rest and on hover** (G41, G42).
+- **Initials on player pictures are readable on every theme** (G42); the colours behind them are unchanged.
+
 ## [2.326.2] - 2026-12-14 - Readable score marks, reliable tests
 
 ### Fixed

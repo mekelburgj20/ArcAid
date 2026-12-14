@@ -751,7 +751,7 @@ export default function GlobalScoreboard() {
                 <button
                   type="button"
                   onClick={() => setShowSubheadLogin(v => !v)}
-                  className="text-neon-cyan underline underline-offset-2 hover:brightness-110"
+                  className="text-neon-cyan underline underline-offset-2 hover:brightness-(--sb-chip-hover)"
                 >
                   Log in
                 </button>

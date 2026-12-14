@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import type { GameLeaderboard, RankingGroupData, RankedEntry } from '../ScoreboardComponents';
 import {
@@ -21,6 +21,9 @@ import { compareByRank } from '../../lib/searchRank';
 import type { LoadPhase } from '../../lib/loadRetry';
 import LoadFailedNotice from '../LoadFailedNotice';
 import { useLevelCardTitles } from '../../hooks/useLevelCardTitles';
+import { THEME_POLARITY } from '../ThemeProvider';
+import { normalizeThemeId } from '../../lib/themeIds';
+import { ThemePolarityContext } from '../../lib/themePolarity';
 
 export interface LeaderboardWithViewer extends GameLeaderboard {
   viewerEntry?: RankedEntry | null;
@@ -432,6 +435,11 @@ export default function ScoreboardSurface({
   const openQuickViewFor = (lb: GameLeaderboard) =>
     onOpenQuickView ? () => onOpenQuickView(lb) : undefined;
 
+  /** The page's light or dark, or that of the theme `themeClass` scopes the board to. */
+  const pagePolarity = useContext(ThemePolarityContext);
+  const polarity = themeClass === undefined ? pagePolarity
+    : THEME_POLARITY[normalizeThemeId(/(?:^|\s)theme-(\S+)/.exec(themeClass)?.[1]) ?? 'dark'];
+
   /** One card, rendered exactly as the public page renders it. */
   const renderCard = (lb: LeaderboardWithViewer) => (
     useNewCards ? (
@@ -590,6 +598,7 @@ export default function ScoreboardSurface({
     : `h-full flex flex-col overflow-hidden relative ${newConfig.mobileVertical ? 'scoreboard-mobile-vertical' : ''} ${themeClass || ''}`;
 
   return (
+    <ThemePolarityContext.Provider value={polarity}>
     <div className={rootClass.trimEnd()}>
       {/* Background image layer with opacity control — offset below header unless fill-entire */}
       {bgUrl && (
@@ -875,5 +884,6 @@ export default function ScoreboardSurface({
       )}
       </div>{/* end scrollable */}
     </div>
+    </ThemePolarityContext.Provider>
   );
 }

@@ -39,7 +39,7 @@ export default function ChipDetail({ className, testId, ariaLabel, heading, deta
         <span className="inline-flex max-w-full" onClick={e => e.stopPropagation()}>
             <button
                 type="button"
-                className={`${className} cursor-pointer text-left hover:brightness-125`}
+                className={`${className} cursor-pointer text-left hover:brightness-(--sb-chip-hover)`}
                 data-testid={testId}
                 aria-label={ariaLabel}
                 title={hover}
