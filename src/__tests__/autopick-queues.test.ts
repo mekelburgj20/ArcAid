@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { setupTestDb, createTestRoom, createTestTournament } from './helpers.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { PickAwardGate } from '../services/PickAwardGate.js';
 import { TournamentEngine } from '../engine/TournamentEngine.js';
@@ -114,8 +115,8 @@ async function auditRow(tournamentId: string) {
     return row ? { ...row, details: JSON.parse(row.details) } : undefined;
 }
 
-/** The audit log is fire-and-forget; give it a tick. */
-const flush = () => new Promise(r => setTimeout(r, 20));
+/** The audit log is fire-and-forget. */
+const flush = drainBackgroundTasks;
 
 describe('auto-pick ranked choice over the queues', () => {
     beforeEach(async () => {

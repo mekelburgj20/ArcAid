@@ -129,7 +129,7 @@ describe('a pick', () => {
     search('galaga');
     fireEvent.click(await screen.findByRole('button', { name: /^Add Galaga/ }));
     const heading = await screen.findByText('Galaga is ready to use');
-    expect(document.activeElement).toBe(heading);
+    await waitFor(() => expect(heading).toHaveFocus());
     expect(apiMock.post).toHaveBeenCalledWith('/rooms/r1/game_library/add', { source: 'arcade', key: 'galaga', title: 'Galaga', raPictureKey: '11332' });
     expect(screen.queryByText(/has no pictures/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Activate in a tournament' }));

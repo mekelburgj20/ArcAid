@@ -149,6 +149,8 @@
   --color-neon-coral: var(--aw-red);
   --color-emerald-400: var(--aw-cyan);
   --color-amber-400: var(--aw-red);
+  --color-witness: var(--aw-cyan);
+  --color-flagged: var(--aw-red);
   --color-rose-400: var(--aw-red);
   --color-rose-500: var(--aw-red);
 }

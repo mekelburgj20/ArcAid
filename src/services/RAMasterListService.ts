@@ -5,6 +5,7 @@ import { RA_CONSOLE_ENGINE_MAP } from '../utils/scoreProvenance.js';
 import { normalizeGameName } from '../utils/catalogueUtils.js';
 import { logInfo, logWarn, logError } from '../utils/logger.js';
 import { nameRankSqlCase, nameRankSqlParams } from '../utils/searchRank.js';
+import { trackBackground } from '../utils/backgroundTasks.js';
 
 /**
  * The RetroAchievements master list — a local, searchable shadow of RA's
@@ -148,9 +149,9 @@ export class RAMasterListService {
         }
 
         logInfo('RA master list is stale — starting a background refresh.');
-        void RAMasterListService.syncAll().catch(err => {
+        void trackBackground(RAMasterListService.syncAll().catch(err => {
             logError('RA master list background sync failed:', err);
-        });
+        }));
         return { ...status, syncing: true };
     }
 

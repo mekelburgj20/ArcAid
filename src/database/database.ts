@@ -4463,6 +4463,9 @@ export async function getDatabase(): Promise<Database> {
  * Reset the database singleton. Used by tests to get a fresh in-memory database.
  */
 export async function _resetForTesting(): Promise<void> {
+    // Closing the handle under an init still running its migrations would make
+    // that init fail, and its caller with it.
+    if (initInFlight) await initInFlight.catch(() => {});
     if (db) {
         await db.close();
         db = null;

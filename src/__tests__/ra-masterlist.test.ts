@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
-import { setupTestDb } from './helpers.js';
+import { setupTestDb, skipLongSleeps } from './helpers.js';
 import { getDatabase } from '../database/database.js';
 import { RAMasterListService, RA_SYNC_SOURCE, MASTER_LIST_MAX_AGE_MS } from '../services/RAMasterListService.js';
 import { SyncLogService } from '../services/SyncLogService.js';
@@ -82,6 +82,7 @@ describe('RA master list (contract §2)', () => {
         await setupTestDb();
         process.env.RA_API_KEY = TEST_KEY;
         installFetchMock();
+        skipLongSleeps();
     });
 
     afterEach(async () => {

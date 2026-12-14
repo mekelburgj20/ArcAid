@@ -80,13 +80,13 @@ export async function invalidateIdentityCaches(): Promise<void> {
     bumpRecapPrefsVersion();
     try {
         const { LeaderboardService } = await import('./LeaderboardService.js');
-        LeaderboardService.invalidateAll();
+        await LeaderboardService.invalidateAll();
     } catch (err) {
         logError('invalidateIdentityCaches: LeaderboardService.invalidateAll failed', err);
     }
     try {
         const { GlobalLeaderboardService } = await import('./GlobalLeaderboardService.js');
-        GlobalLeaderboardService.invalidateAll();
+        await GlobalLeaderboardService.invalidateAll();
     } catch (err) {
         logError('invalidateIdentityCaches: GlobalLeaderboardService.invalidateAll failed', err);
     }

@@ -8,6 +8,7 @@ import { IdentityLinkService } from './IdentityLinkService.js';
 import { presentableName, resolveUserLabels } from './PlayerProfileResolver.js';
 import type { EvidenceRow } from './WitnessEvidenceService.js';
 import { WitnessLogService, type LogRequest } from './WitnessLogService.js';
+import { trackBackground } from '../utils/backgroundTasks.js';
 
 /**
  * Scores the Arcaid standard leaves out of Witness only (B32.3, ADR 0044
@@ -374,7 +375,7 @@ export class StandingsAppealService {
             summary: `Appealed a score that was not verified: ${scoreText(failed.score)} on ${failed.name}`,
             details: { appealId: made.lastID, globalScoreId: scoreId, reasons: failed.reasons },
         });
-        void StandingsAppealService.tellOperator(failed, note);
+        void trackBackground(StandingsAppealService.tellOperator(failed, note));
         return { score_id: scoreId, reasons: failed.reasons, ...(await StandingsAppealService.appealStates([scoreId])).get(scoreId)! };
     }
 
@@ -505,10 +506,10 @@ export class StandingsAppealService {
             ? `Your appeal was upheld: your **${row.game}** score of ${scoreText(row.score)} now counts in the Witness only standings.`
             : `Your appeal was denied: your **${row.game}** score of ${scoreText(row.score)} stays out of the Witness only standings. It still counts in All scores.`;
         const { NotificationService } = await import('./NotificationService.js');
-        void NotificationService.notify({
+        void trackBackground(NotificationService.notify({
             userId: player, type: 'appealDecision',
             message: `${what}\nReason: ${input.reason}\n${settingsUrl()}`,
             pushUrl: settingsUrl(), pushBody: what.replace(/\*\*/g, ''),
-        });
+        }));
     }
 }

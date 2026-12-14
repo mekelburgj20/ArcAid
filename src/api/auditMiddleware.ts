@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { AuditService } from '../services/AuditService.js';
+import { trackBackground } from '../utils/backgroundTasks.js';
 
 /**
  * DEAD IN PRODUCTION (2026-08 audit-log sweep) — no longer mounted by
@@ -49,7 +50,7 @@ export function auditLog(req: Request, res: Response, next: NextFunction): void 
             const targetType = deriveTargetType(req.baseUrl + req.path);
             const targetId = deriveTargetId(req.params);
 
-            AuditService.log({
+            trackBackground(AuditService.log({
                 actor,
                 action,
                 target_type: targetType,
@@ -57,7 +58,7 @@ export function auditLog(req: Request, res: Response, next: NextFunction): void 
                 details: JSON.stringify(sanitizeBody(req.body)),
                 ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
                 correlation_id: req.correlationId || '',
-            }).catch(() => {}); // Fire-and-forget
+            }).catch(() => {})); // Fire-and-forget
         }
 
         return originalJson(body);

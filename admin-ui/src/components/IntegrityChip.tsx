@@ -16,8 +16,8 @@ import type { MidnightLabelSpec } from '../lib/midnight';
 const BASE =
     'inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded font-display tracking-wide';
 const TONE: Record<IntegrityChipSpec['tone'], string> = {
-    pass: 'bg-emerald-500/10 text-emerald-400',
-    flagged: 'bg-amber-500/10 text-amber-400',
+    pass: 'bg-emerald-500/10 text-witness',
+    flagged: 'bg-amber-500/10 text-flagged',
 };
 
 export default function IntegrityChip({ chip, className = '' }: { chip: IntegrityChipSpec | null; className?: string }) {

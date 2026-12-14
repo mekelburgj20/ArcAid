@@ -6,6 +6,7 @@ import express from 'express';
 import request from 'supertest';
 import { setupTestDb, createTestRoom, createTestTournament, seedCatalogueGames } from './helpers.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 import { signToken } from '../api/auth.js';
 import { activityAdminLog } from '../api/activityAdminMiddleware.js';
 import { ScoreHistoryService } from '../services/ScoreHistoryService.js';
@@ -94,7 +95,7 @@ const correct = async (id: number, score: number) =>
 const admin = () => signToken({ role: 'room_admin', discordId: 'admin-1', username: 'Admin', gameRoomIds: [roomId] });
 const player = (user = 'Ann') => signToken({ role: 'player', discordId: `id-${user}`, username: user, gameRoomIds: [] });
 const as = (t: string, r: request.Test) => r.set('Authorization', `Bearer ${t}`);
-const settle = () => new Promise(r => setTimeout(r, 30));
+const settle = drainBackgroundTasks;
 
 beforeEach(async () => {
     await setupTestDb();

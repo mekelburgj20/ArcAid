@@ -27,6 +27,7 @@ import { AutoPickSignalService } from '../services/AutoPickSignalService.js';
 import { NEUTRAL_PLAYER_LABEL, resolveUserLabels } from '../services/PlayerProfileResolver.js';
 import { DiscordScorePostService } from '../services/DiscordScorePostService.js';
 import { PlayTableService } from '../services/PlayTableService.js';
+import { trackBackground } from '../utils/backgroundTasks.js';
 
 export class TimeoutManager {
     private static instance: TimeoutManager;
@@ -378,8 +379,8 @@ export class TimeoutManager {
                 const runnerUpLabel = await (await import('../services/UserProfileService.js')).UserProfileService
                     .getDisplayName(runnerUpId)
                     .catch(() => null) || runnerUpName || 'Runner-up';
-                import('../services/LobbyFeedService.js').then(({ LobbyFeedService }) => {
-                    LobbyFeedService.emit({
+                trackBackground(import('../services/LobbyFeedService.js').then(({ LobbyFeedService }) => {
+                    return LobbyFeedService.emit({
                         gameRoomId: info.gameRoomId!,
                         type: 'pick_prompt',
                         title: `${runnerUpLabel}, pick the next ${term.game} for ${tournamentRow?.name ?? 'the tournament'}`,
@@ -394,7 +395,7 @@ export class TimeoutManager {
                             tournamentName: tournamentRow?.name ?? null,
                         },
                     }).catch(() => {});
-                }).catch(() => {});
+                }).catch(() => {}));
             }
 
             const channelId = await this.getChannelId(game.tournamentId, 'picks');
@@ -426,7 +427,7 @@ export class TimeoutManager {
             // one, which is exactly what `pickWindowFallback('RUNNER_UP', …)`
             // returns.
             const runnerUpFallback = pickWindowFallback('RUNNER_UP', game.wonGameId);
-            import('../services/NotificationService.js').then(async ({ NotificationService }) => {
+            trackBackground(import('../services/NotificationService.js').then(async ({ NotificationService }) => {
                 const room = info.gameRoomId
                     ? await db.get('SELECT slug FROM game_rooms WHERE id = ?', info.gameRoomId).catch(() => null)
                     : null;
@@ -440,7 +441,7 @@ export class TimeoutManager {
                     tournamentId: game.tournamentId,
                     pushUrl: link || undefined,
                 });
-            }).catch(() => {});
+            }).catch(() => {}));
 
         } catch (error) {
             logError(`Failed to pivot to runner-up for slot ${game.id}:`, error);
@@ -634,7 +635,7 @@ export class TimeoutManager {
             }
             try {
                 const { QueueLowNudgeService } = await import('../services/QueueLowNudgeService.js');
-                void QueueLowNudgeService.maybeNudge(queuedRow.picker_discord_id, slot.tournamentId).catch(() => {});
+                void trackBackground(QueueLowNudgeService.maybeNudge(queuedRow.picker_discord_id, slot.tournamentId).catch(() => {}));
             } catch { /* never surfaces */ }
         }
 
@@ -914,7 +915,7 @@ export class TimeoutManager {
                     }
                     try {
                         const { QueueLowNudgeService } = await import('../services/QueueLowNudgeService.js');
-                        void QueueLowNudgeService.maybeNudge(pickerId, game.tournamentId).catch(() => {});
+                        void trackBackground(QueueLowNudgeService.maybeNudge(pickerId, game.tournamentId).catch(() => {}));
                     } catch { /* never surfaces */ }
                 }
                 queueCredit = await AutoPickSignalService.queueCredit(ranked.contributors);
