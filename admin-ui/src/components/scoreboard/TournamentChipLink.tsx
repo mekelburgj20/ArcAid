@@ -10,12 +10,13 @@ import { tournamentChipLinkLabel } from './tournamentChip';
  * renders exactly as before.
  *
  * The wrapper adds no box of its own, so each card style keeps its chip's
- * look: it inherits the chip's colour, brightens on hover and draws a focus
- * ring. The chip only shows the tag ("DG"), so the link carries the
+ * look: it inherits the chip's colour, changes brightness on hover and draws a
+ * focus ring. `onDark` is for a card that is dark under every theme (Showcase). The chip only shows the tag ("DG"), so the link carries the
  * tournament's name as its accessible name and tooltip.
  */
-export default function TournamentChipLink({ to, lb, children }: {
+export default function TournamentChipLink({ to, lb, onDark = false, children }: {
   to?: string;
+  onDark?: boolean;
   lb: Pick<GameLeaderboard, 'tournamentName' | 'tournamentType' | 'gameStatus' | 'displayName' | 'gameName'>;
   children: ReactNode;
 }) {
@@ -27,7 +28,7 @@ export default function TournamentChipLink({ to, lb, children }: {
       aria-label={label}
       title={label}
       data-testid="tournament-chip-link"
-      className="pointer-events-auto inline-flex text-inherit no-underline rounded-[4px] transition-[filter] hover:brightness-125 hover:underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon-cyan"
+      className={`pointer-events-auto inline-flex text-inherit no-underline rounded-[4px] transition-[filter] ${onDark ? 'hover:brightness-125' : 'hover:brightness-(--sb-chip-hover)'} hover:underline underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-neon-cyan`}
     >
       {children}
     </Link>

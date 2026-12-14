@@ -551,11 +551,11 @@ export default function ArcadeCard({
           <CardEventLink
             to={eventLinkTo}
             lb={lb}
-            className="sb-fs-12 text-[12px] font-medium text-neon-cyan no-underline transition-colors hover:brightness-110"
+            className="sb-fs-12 text-[12px] font-medium text-neon-cyan no-underline transition-colors hover:brightness-(--sb-chip-hover)"
           >
             <a
               href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`}
-              className="sb-fs-12 text-[12px] font-medium text-neon-cyan no-underline transition-colors hover:brightness-110"
+              className="sb-fs-12 text-[12px] font-medium text-neon-cyan no-underline transition-colors hover:brightness-(--sb-chip-hover)"
             >
               Full Leaderboard &rarr;
             </a>

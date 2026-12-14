@@ -673,7 +673,7 @@ export default function GlobalGameCard({ game, onSubmit, onTogglePin, badge, den
         <button
           type="button"
           onClick={onSubmit}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded bg-neon-cyan px-3 py-1.5 text-[13px] font-bold text-deep transition hover:brightness-110"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded bg-neon-cyan px-3 py-1.5 text-[13px] font-bold text-deep transition hover:brightness-(--sb-chip-hover)"
           title="Submit your score"
         >
           <Upload className="h-4 w-4" />

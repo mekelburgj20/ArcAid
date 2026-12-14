@@ -220,7 +220,7 @@ export default function EventRoundCard({ round, tag, showRoundNo, clock, attempt
                     ? (
                         <Link
                             to={`/${roomSlug}/games/${encodeURIComponent(round.gameName)}`}
-                            className="font-medium text-neon-cyan no-underline transition-colors hover:brightness-110"
+                            className="font-medium text-neon-cyan no-underline transition-colors hover:brightness-(--sb-chip-hover)"
                         >
                             Full Leaderboard &rarr;
                         </Link>

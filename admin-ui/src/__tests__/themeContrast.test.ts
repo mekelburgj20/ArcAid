@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { THEME_IDS } from '../lib/themeIds';
 
@@ -85,7 +85,10 @@ describe('score row mark contrast', () => {
         const { rows, failures } = markAudit(css);
         expect(new Set(rows.map(r => r.theme)).size).toBe(THEME_IDS.length);
         expect([...new Set(rows.map(r => r.mark))]).toEqual([
-            'AW chip', 'AW chip hover', 'Flagged chip', 'Flagged chip hover', 'quit hover', 'midnight hover', 'signed hover',
+            'AW chip', 'AW chip hover', 'Flagged chip', 'Flagged chip hover', 'cyan chip', 'cyan chip hover',
+            'purple chip', 'purple chip hover', 'green chip', 'green chip hover', 'quit chip', 'quit chip hover',
+            'link hover', 'outlined button hover', 'card tag hover', 'solid button hover',
+            'Arcade tag', 'Arcade tag hover', 'avatar initial',
             'check', 'check hover', 'warning', 'warning hover',
         ]);
         expect(failures.map(f => `${f.theme} ${f.mark} on ${f.on}: ${f.ratio.toFixed(2)}`)).toEqual([]);
@@ -95,8 +98,31 @@ describe('score row mark contrast', () => {
         const brighter = css.replace('--sb-chip-hover: 0.85;', '--sb-chip-hover: 1.25;');
         expect(brighter).not.toBe(css);
         expect(new Set(markAudit(brighter).failures.map(f => f.theme))).toEqual(new Set(['theme-light', 'theme-paper', 'theme-speegle']));
-        // The chips hover by that token, never a fixed amount.
-        expect(readFileSync(resolve(ROOT, 'src/components/ChipDetail.tsx'), 'utf8')).toContain('hover:brightness-(--sb-chip-hover)');
+    });
+
+    it('hovers by that token everywhere, never a fixed amount', () => {
+        const fixed = readdirSync(resolve(ROOT, 'src'), { recursive: true, encoding: 'utf8' })
+            .filter(f => f.endsWith('.tsx') && !f.includes('__tests__'))
+            .filter(f => /hover:brightness-\d/.test(readFileSync(resolve(ROOT, 'src', f), 'utf8')));
+        // The tournament tag's `onDark`: the Showcase card is dark under every theme.
+        expect(fixed.map(f => f.replace(/\\/g, '/'))).toEqual(['components/scoreboard/TournamentChipLink.tsx']);
+    });
+
+    it('draws an avatar initial in the page colour, on the accents the audit judges', () => {
+        const source = readFileSync(resolve(ROOT, 'src/components/ScoreboardComponents.tsx'), 'utf8');
+        expect(source).toContain('text-deep font-bold ${bgColor}');
+        const tiles = [.../const AVATAR_COLORS = \[([^\]]*)\]/.exec(source)![1]!.matchAll(/bg-neon-([a-z]+)/g)].map(m => m[1]);
+        const judged = new Set(markAudit(css).rows.filter(r => r.mark === 'avatar initial').map(r => r.on));
+        expect(new Set(tiles)).toEqual(judged);
+    });
+
+    it('would catch a chip drawn in its plain accent', () => {
+        const plain = css.replace(/(--color-chip-([a-z]+)): oklch\([^)]*\)/g, '$1: var(--color-neon-$2)');
+        expect(plain).not.toBe(css);
+        expect(new Set(markAudit(plain).failures.map(f => f.theme))).toEqual(new Set(['theme-light', 'theme-paper', 'theme-nordic']));
+        for (const file of ['ProvenanceTags', 'SourceChip', 'IntegrityChip']) {
+            expect(readFileSync(resolve(ROOT, `src/components/${file}.tsx`), 'utf8'), file).not.toMatch(/text-neon-/);
+        }
     });
 
     it('sets no score row chip under 12 px', () => {

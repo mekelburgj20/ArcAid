@@ -463,7 +463,7 @@ export default function ScoreboardSurface({
         onOpenQuickView={openQuickViewFor(lb)}
       />
     ) : (
-      <ThemePolarityContext.Provider value={polarity}><GameCard lb={lb} slug={slug} eventLinkTo={eventLinkTo?.(lb)} maxScores={maxScores} roomId={roomId} onSubmitScore={onSubmitScore} cardOpacity={cardOpacity} scoreColumns={scoreColumns} viewerUsername={viewerUsername} viewerEntry={lb.viewerEntry} qrMode={!isMobileViewport && qrMode === 'all' ? 'all' : 'disabled'} headerStyle={headerStyle} globalStyles={globalStyles} wheelScale={wheelScale} bgFill={bgFill} bgSize={bgSize} cardWidth={cardWidth} glassOpacity={glassOpacity} gameTitleStyle={gameTitleStyle} gameTitleEnhance={gameTitleEnhance} scoreStyle={scoreStyle} onOpenQuickView={openQuickViewFor(lb)} /></ThemePolarityContext.Provider>
+      <GameCard lb={lb} slug={slug} eventLinkTo={eventLinkTo?.(lb)} maxScores={maxScores} roomId={roomId} onSubmitScore={onSubmitScore} cardOpacity={cardOpacity} scoreColumns={scoreColumns} viewerUsername={viewerUsername} viewerEntry={lb.viewerEntry} qrMode={!isMobileViewport && qrMode === 'all' ? 'all' : 'disabled'} headerStyle={headerStyle} globalStyles={globalStyles} wheelScale={wheelScale} bgFill={bgFill} bgSize={bgSize} cardWidth={cardWidth} glassOpacity={glassOpacity} gameTitleStyle={gameTitleStyle} gameTitleEnhance={gameTitleEnhance} scoreStyle={scoreStyle} onOpenQuickView={openQuickViewFor(lb)} />
     )
   );
 
@@ -598,6 +598,7 @@ export default function ScoreboardSurface({
     : `h-full flex flex-col overflow-hidden relative ${newConfig.mobileVertical ? 'scoreboard-mobile-vertical' : ''} ${themeClass || ''}`;
 
   return (
+    <ThemePolarityContext.Provider value={polarity}>
     <div className={rootClass.trimEnd()}>
       {/* Background image layer with opacity control — offset below header unless fill-entire */}
       {bgUrl && (
@@ -883,5 +884,6 @@ export default function ScoreboardSurface({
       )}
       </div>{/* end scrollable */}
     </div>
+    </ThemePolarityContext.Provider>
   );
 }

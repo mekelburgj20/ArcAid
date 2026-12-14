@@ -35,7 +35,7 @@ import {
  */
 
 const ENGINE_CHIP =
-    'text-xs px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan font-display tracking-wide';
+    'text-xs px-1.5 py-0.5 rounded bg-neon-cyan/10 text-chip-cyan font-display tracking-wide';
 const DEVICE_CHIP =
     'text-xs px-1.5 py-0.5 rounded bg-raised text-muted font-display tracking-wide';
 /**

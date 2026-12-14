@@ -2441,7 +2441,7 @@ function ScoreHistoryRow({ h, canDelete, onDelete, witness, quit, midnight, sign
         <SignedChip signed={signed ?? null} />
         {isVerified && <VerifiedMark size={13} on={parseServerDate(h.verified_at)?.toLocaleDateString()} />}
         {h.photo_url && (
-          <a href={h.photo_url} target="_blank" rel="noopener noreferrer" className="text-[10px] text-neon-cyan/70 hover:text-neon-cyan no-underline" title="View proof">
+          <a href={h.photo_url} target="_blank" rel="noopener noreferrer" className="text-xs text-neon-cyan/70 hover:text-neon-cyan no-underline" title="View proof">
             proof
           </a>
         )}

@@ -260,7 +260,7 @@ export default function GlobalHeroCard({ game, onSubmit, onTogglePin, className 
             <button
               type="button"
               onClick={onSubmit}
-              className="inline-flex items-center gap-1.5 rounded-md bg-neon-cyan px-[18px] py-[9px] text-[12px] font-bold text-deep transition hover:brightness-110"
+              className="inline-flex items-center gap-1.5 rounded-md bg-neon-cyan px-[18px] py-[9px] text-[12px] font-bold text-deep transition hover:brightness-(--sb-chip-hover)"
             >
               <ArrowUp className="h-3 w-3" aria-hidden="true" />
               Submit your score
@@ -271,7 +271,7 @@ export default function GlobalHeroCard({ game, onSubmit, onTogglePin, className 
                 onClick={onTogglePin}
                 aria-pressed={Boolean(game.is_pinned)}
                 aria-label={game.is_pinned ? `Unpin ${displayName}` : `Pin ${displayName}`}
-                className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-[9px] text-[12px] font-bold text-primary transition hover:brightness-110"
+                className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-[9px] text-[12px] font-bold text-primary transition hover:brightness-(--sb-chip-hover)"
               >
                 <Pin className={`h-3 w-3 ${game.is_pinned ? 'fill-current text-neon-amber' : ''}`} aria-hidden="true" />
                 {game.is_pinned ? 'Pinned' : 'Pin'}
@@ -279,7 +279,7 @@ export default function GlobalHeroCard({ game, onSubmit, onTogglePin, className 
             )}
             <Link
               to={detailHref}
-              className="inline-flex items-center rounded-md border border-border px-3 py-[9px] text-[12px] font-bold text-primary no-underline transition hover:brightness-110"
+              className="inline-flex items-center rounded-md border border-border px-3 py-[9px] text-[12px] font-bold text-primary no-underline transition hover:brightness-(--sb-chip-hover)"
             >
               Full leaderboard →
             </Link>

@@ -70,7 +70,7 @@ export function MidnightChip({ midnight, className = '', testId = 'midnight-chip
     if (!midnight) return null;
     return (
         <ChipDetail
-            className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded font-display tracking-wide bg-neon-purple/10 text-neon-purple ${className}`}
+            className={`inline-flex items-center gap-1 text-xs px-1.5 py-0.5 rounded font-display tracking-wide bg-neon-purple/10 text-chip-purple ${className}`}
             testId={testId}
             heading={midnight.label}
             detail={midnight.title}
@@ -92,7 +92,7 @@ export function SignedChip({ signed, className = '' }: { signed: SignedLabelSpec
     if (!signed) return null;
     return (
         <ChipDetail
-            className={`${BASE} bg-neon-cyan/10 text-neon-cyan ${className}`}
+            className={`${BASE} bg-neon-cyan/10 text-chip-cyan ${className}`}
             testId="signed-chip"
             heading={signed.label}
             detail={signed.title}

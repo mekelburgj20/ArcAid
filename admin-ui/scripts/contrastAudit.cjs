@@ -439,30 +439,38 @@ function tigerAudit(src) {
 }
 
 /**
- * The marks on a score row (B18). The chips are an ink on a 10% fill, on the
- * plain grounds and on the game page's first-place row; the bare check and
+ * The marks on a score row (B18). The chips are an ink on a 10% fill (the quit
+ * chip on `raised`), on the plain grounds and on the game page's first-place
+ * row. `cyan chip` is the engine, tournament and launcher-signed ones,
+ * `purple chip` sync and midnight, `green chip` community; the bare check and
  * warning also sit on the score cards' row tints; the `--sb-on-dark-*` pair is
  * judged on the Showcase card, dark under every theme.
  *
- * A press on any of them opens its detail, so each is judged again as hovered
- * (`hover:brightness-(--sb-chip-hover)` in ChipDetail.tsx), with the three
- * other chips that open one: quit, midnight and launcher-signed.
+ * A press on most of them opens a detail, so each is judged again as hovered
+ * (`hover:brightness-(--sb-chip-hover)` in ChipDetail.tsx). The same token
+ * moves the other things that answer a hover: a cyan text link, a solid cyan
+ * button, an outlined button, and the tournament tag on a card (plain, and the
+ * Arcade card's pill over the darkest and the brightest art). An avatar's
+ * initial is `deep` on any of the seven accents.
  */
 const EMERALD_500 = parseColor('oklch(69.6% 0.17 162.48)');
 const AMBER_500 = parseColor('oklch(76.9% 0.188 70.08)');
+/** [label, ink, fill (a token or a colour), fill alpha]. */
 const CHIPS = [
-  ['AW chip', '--color-witness', EMERALD_500],
-  ['Flagged chip', '--color-flagged', AMBER_500],
+  ['AW chip', '--color-witness', EMERALD_500, BUTTON_FILL],
+  ['Flagged chip', '--color-flagged', AMBER_500, BUTTON_FILL],
+  ['cyan chip', '--color-chip-cyan', '--color-neon-cyan', BUTTON_FILL],
+  ['purple chip', '--color-chip-purple', '--color-neon-purple', BUTTON_FILL],
+  ['green chip', '--color-chip-green', '--color-neon-green', BUTTON_FILL],
+  ['quit chip', '--color-muted', '--color-raised', 1],
 ];
+/** The Arcade tag's inks: pinned is not a link, so it is not judged. */
+const ARCADE_TAGS = ['dg', 'wg', 'wg-vr', 'mg', 'none'];
+/** The veil over the art where the tag sits (`--sb-art-scrim-top` down to 30%). */
+const ARCADE_VEIL = { dark: 0.8, light: 0.86 };
 const MARKS = [
   ['check', '--color-neon-green', '--sb-on-dark-ok'],
   ['warning', '--color-neon-amber', '--sb-on-dark-warn'],
-];
-/** The chips judged only as hovered: [label, ink, fill, fill alpha]. */
-const HOVER_CHIPS = [
-  ['quit', '--color-muted', '--color-raised', 1],
-  ['midnight', '--color-neon-purple', '--color-neon-purple', BUTTON_FILL],
-  ['signed', '--color-neon-cyan', '--color-neon-cyan', BUTTON_FILL],
 ];
 /** `filter: brightness(k)`: every sRGB channel times k. */
 const brighten = (rgb, k) => rgb && rgb.map((v) => Math.min(1, v * k));
@@ -490,16 +498,32 @@ function markAudit(src) {
     const firstRow = overlay(color('--color-neon-amber'), surface, FIRST_ROW_TINT);
     const chipGrounds = Object.entries({ ...grounds, 'first row': firstRow });
     const hover = parseFloat(tokens['--sb-chip-hover']);
-    const judgeHover = (mark, ink, on, fill, bg, alpha) =>
-      judge(`${mark} hover`, brighten(ink, hover), on, overlay(brighten(fill, hover), bg, alpha));
-    for (const [mark, token, fill] of CHIPS) {
+    for (const [mark, token, fill, alpha] of CHIPS) {
+      const ink = color(token);
+      const tint = Array.isArray(fill) ? fill : color(fill);
       for (const [on, bg] of chipGrounds) {
-        judge(mark, color(token), on, overlay(fill, bg, BUTTON_FILL));
-        judgeHover(mark, color(token), on, fill, bg, BUTTON_FILL);
+        judge(mark, ink, on, overlay(tint, bg, alpha));
+        judge(`${mark} hover`, brighten(ink, hover), on, overlay(brighten(tint, hover), bg, alpha));
       }
     }
-    for (const [mark, token, fill, alpha] of HOVER_CHIPS) {
-      for (const [on, bg] of chipGrounds) judgeHover(mark, color(token), on, color(fill), bg, alpha);
+    for (const [on, bg] of [['deep', grounds.deep], ['surface', surface]]) {
+      judge('link hover', brighten(color('--color-neon-cyan'), hover), on, bg);
+      judge('outlined button hover', brighten(color('--color-primary'), hover), on, bg);
+      judge('card tag hover', brighten(color('--color-muted'), hover), on, bg);
+    }
+    judge('solid button hover', brighten(grounds.deep, hover), 'cyan', brighten(color('--color-neon-cyan'), hover));
+    const veil = theme.scheme === 'light' ? [1, 1, 1] : [0, 0, 0];
+    const pillAlpha = Number(/,\s*([\d.]+)\)\s*$/.exec(tokens['--sb-pill-bg'] || '')?.[1]);
+    for (const tag of ARCADE_TAGS) {
+      const ink = color(`--sb-arcade-neon-${tag}`);
+      for (const [art, rgb] of [['dark art', [0, 0, 0]], ['bright art', [1, 1, 1]]]) {
+        const pill = overlay(veil, overlay(veil, rgb, ARCADE_VEIL[theme.scheme]), pillAlpha);
+        judge('Arcade tag', ink, `${tag} on ${art}`, pill);
+        judge('Arcade tag hover', brighten(ink, hover), `${tag} on ${art}`, brighten(pill, hover));
+      }
+    }
+    for (const accent of ACCENTS.slice(0, 7)) {
+      judge('avatar initial', grounds.deep, accent.replace('--color-neon-', ''), color(accent));
     }
     for (const [mark, token, darkToken] of MARKS) {
       for (const [on, bg] of Object.entries(grounds)) {
@@ -614,7 +638,7 @@ function main() {
     });
     console.log(`${theme.padEnd(18)}  ${cells.join('  ')}`);
   }
-  console.log('The same marks, and the quit, midnight and signed chips, as hovered: the worst of them all.');
+  console.log('Those and the links, buttons and card tags that answer a hover, as hovered: the worst of them all.');
   for (const theme of new Set(marks.rows.map((r) => r.theme))) {
     const worst = marks.rows.filter((r) => r.theme === theme && r.mark.endsWith(' hover')).reduce((a, b) => (a.ratio <= b.ratio ? a : b));
     console.log(`${theme.padEnd(18)}  ${fmt(worst.ratio)} ${worst.mark} on ${worst.on}${worst.fail ? ' FAIL' : ''}`);
