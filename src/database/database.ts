@@ -4262,6 +4262,16 @@ async function doInitDatabase(): Promise<Database> {
                 await db.exec(`ALTER TABLE global_scores ADD COLUMN on_global_since TEXT`);
             }
         } },
+        // D28: Global scores whose stored name is their player's account id.
+        { name: '263_account_id_names', handler: async (db) => {
+            const { accountIdNames } = await import('./migrations/accountIdNames.js');
+            await accountIdNames(db);
+        } },
+        // D30: Witness records of Google logins linked before linking moved them.
+        { name: '264_witness_records_follow_link', handler: async (db) => {
+            const { witnessRecordsFollowLink } = await import('./migrations/witnessRecordsFollowLink.js');
+            await witnessRecordsFollowLink(db);
+        } },
     ];
 
     for (const migration of migrations) {

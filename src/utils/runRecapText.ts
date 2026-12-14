@@ -61,12 +61,17 @@ export function wordsScore(n: number): string {
 // ---- helpers ----
 
 /**
- * `escapeMd` of DiscordScorePostService (module-private there), widened for text built
- * from player names: `[`, `]` and `<` are escaped (masked links, `<@id>` / `<@&role>`),
- * and a zero-width space follows every `@` so `@everyone` / `@here` cannot ping.
+ * A player's (or game's) name as plain text in a Discord message: `[`, `]` and `<` are
+ * escaped too (masked links, `<@id>` / `<@&role>`), and a zero-width space follows every
+ * `@` so `@everyone` / `@here` cannot ping. The one helper for this (E30).
  */
 export function escapeMd(s: string): string {
     return s.replace(/([\\*_~|`[\]<])/g, '\\$1').replace(/@/g, '@\u200B');
+}
+
+/** A Discord message as plain text (web push): `escapeMd` undone, bold and code marks dropped. */
+export function plainMd(s: string): string {
+    return s.replace(/\\([\\*_~|`[\]<])|\*\*|`|(?<=@)\u200B/g, '$1');
 }
 
 const cpLen = (s: string) => Array.from(s).length;

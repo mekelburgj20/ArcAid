@@ -9,6 +9,7 @@ import { relativeTimeFrom } from '../lib/format';
 import GameArt from '../components/GameArt';
 import { PlayerAvatar } from '../components/ScoreboardComponents';
 import { roomFetch } from '../lib/roomFetch';
+import { nameOrPlayer } from '../lib/nameOrId';
 import { useRetryingLoad } from '../hooks/useRetryingLoad';
 import { isTransientStatus } from '../lib/loadRetry';
 import LoadFailedNotice from '../components/LoadFailedNotice';
@@ -218,7 +219,7 @@ export default function PublicStats() {
   const q = search.toLowerCase();
   const trimmedQ = search.trim();
   const filteredPlayers = players.filter(p => {
-    const shown = (p.display_name || p.iscored_username || `User ${p.discord_user_id.slice(-4)}`).toLowerCase();
+    const shown = nameOrPlayer(p.display_name || p.iscored_username, p.discord_user_id).toLowerCase();
     return shown.includes(q)
       || (p.iscored_username || '').toLowerCase().includes(q)
       || (p.display_name || '').toLowerCase().includes(q)
@@ -230,7 +231,7 @@ export default function PublicStats() {
   const filteredGames = games.filter(g => g.name.toLowerCase().includes(search.toLowerCase()));
   // Search-relevance work package (2026-08-13): nearest-exact-match first.
   if (trimmedQ) {
-    filteredPlayers.sort(compareByRank(trimmedQ, p => p.display_name || p.iscored_username || `User ${p.discord_user_id.slice(-4)}`));
+    filteredPlayers.sort(compareByRank(trimmedQ, p => nameOrPlayer(p.display_name || p.iscored_username, p.discord_user_id)));
     filteredGames.sort(compareByRank(trimmedQ, g => g.name));
   }
 
@@ -268,7 +269,7 @@ export default function PublicStats() {
               ? abbreviateScore(overview.latestSubmission.score)
               : '—'}
             sub={overview?.latestSubmission
-              ? `${overview.latestSubmission.display_name || overview.latestSubmission.iscored_username} · ${formatRelative(overview.latestSubmission.created_at)}`
+              ? `${nameOrPlayer(overview.latestSubmission.display_name || overview.latestSubmission.iscored_username, '')} · ${formatRelative(overview.latestSubmission.created_at)}`
               : null}
             truncate
           />
@@ -422,7 +423,7 @@ export default function PublicStats() {
                 <span className="text-center">Wins</span>
               </div>
               {filteredPlayers.map((p, i) => {
-                const name = p.display_name || p.iscored_username || `User ${p.discord_user_id.slice(-4)}`;
+                const name = nameOrPlayer(p.display_name || p.iscored_username, p.discord_user_id);
                 return (
                   <PlayerNameLink
                     key={p.iscored_username || p.discord_user_id}

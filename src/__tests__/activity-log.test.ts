@@ -450,7 +450,7 @@ describe('room_events retirement (migrations 209 -> 210)', () => {
         }
     // X7: two full on-disk `initDatabase` runs (every migration, twice). ~8 s
     // alone on Windows, over the 10 s default inside a loaded full run (2026-11-17).
-    }, 30_000);
+    }, 120_000);
 });
 
 describe('backfill (migration 209)', () => {

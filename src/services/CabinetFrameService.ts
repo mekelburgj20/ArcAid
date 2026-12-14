@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { IdentityLinkService } from './IdentityLinkService.js';
 import { looksLikeUserId } from './PlayerProfileResolver.js';
 import { getDatabase } from '../database/database.js';
 import { logError } from '../utils/logger.js';
@@ -364,6 +365,8 @@ export class CabinetFrameService {
             playerId = playing.userId;
             playerLabel = playing.label;
         }
+        const prefs = await CabinetFrameService.preferencesFor(deviceId, playerId);
+        playerId = await IdentityLinkService.resolveCanonical(playerId);
 
         const { WitnessService } = await import('./WitnessService.js');
         const { VpxScoreIngestService } = await import('./VpxScoreIngestService.js');
@@ -383,7 +386,7 @@ export class CabinetFrameService {
         const last = await WitnessTileService.lastScore({ deviceId, canonicalUserId: playerId, deviceType });
         return {
             deviceId, deviceType, playerId, playerLabel, nowSec,
-            prefs: await CabinetFrameService.preferencesFor(deviceId, playerId),
+            prefs,
             target, cards, attempts: new Map(attempts.map(a => [a.gameId, a])),
             routedRooms, roomNames, lastScore: last.fields, lastScoreGlobalGameId: last.globalGameId,
         };

@@ -8,6 +8,7 @@ import { logError } from '../utils/logger.js';
 import { emitScoreNew } from '../api/websocket.js';
 import { trackBackground } from '../utils/backgroundTasks.js';
 import { gamePageUrl } from '../utils/publicLinks.js';
+import { escapeMd } from '../utils/runRecapText.js';
 import { getRoomTableStandings, type TableStanding } from './RoomTableStandings.js';
 
 interface ScoreSubmittedParams {
@@ -131,7 +132,7 @@ export class LobbyFeedGenerator {
                 trackBackground(NotificationService.notify({
                     userId: dethronedId,
                     type: 'rankDethroned',
-                    message: `You've been dethroned on **${gameName}**! ${displayName} posted ${formattedScore} (beating you by ${margin}) to claim #1.${link ? `\n${link}` : ''}`,
+                    message: `You've been dethroned on **${escapeMd(gameName)}**! ${escapeMd(displayName)} posted ${formattedScore} (beating you by ${margin}) to claim #1.${link ? `\n${link}` : ''}`,
                     roomId: gameRoomId,
                     pushUrl: link || undefined,
                 }).then(async (sent) => {
@@ -282,7 +283,7 @@ export class LobbyFeedGenerator {
                                 await NotificationService.notify({
                                     userId: friendId,
                                     type: 'friendScore',
-                                    message: `Your friend **${displayName}** just posted **${formattedScore}** on **${gameName}**!`,
+                                    message: `Your friend **${escapeMd(displayName)}** just posted **${formattedScore}** on **${escapeMd(gameName)}**!`,
                                 }).catch(() => {});
                             }
                         })

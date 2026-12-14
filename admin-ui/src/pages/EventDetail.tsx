@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { formatScore, scoreTitle } from '../lib/format';
 import { PAGE_WIDTH } from '../lib/pageLayout';
+import { nameOrPlayer } from '../lib/nameOrId';
 import { eventPagePath } from '../lib/tournamentLinks';
 import EventRoundCard from '../components/event/EventRoundCard';
 import type { EventRoundBoard } from '../components/event/eventRound';
@@ -115,8 +116,8 @@ interface EventDetailProps {
     throwdownCode?: string;
 }
 
-const name = (r: { display_name: string | null; iscored_username: string }) =>
-    r.display_name || r.iscored_username;
+const name = (r: { display_name: string | null; iscored_username: string; discord_user_id: string }) =>
+    nameOrPlayer(r.display_name || r.iscored_username, r.discord_user_id);
 
 /** Live countdown to an instant. Ticks once a second; empty once passed. */
 function useCountdown(target: string | null): string {

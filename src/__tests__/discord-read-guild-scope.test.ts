@@ -513,7 +513,7 @@ describe('/list-scores tournament filter (v2.123.x)', () => {
             t2: { name: 'Other Cup', type: 'WK', gameName: 'Filter Game Two' },
         });
 
-        const { interaction, replies } = tournamentInteraction(GUILD_A, 'tf-user-id', { tournament: t1Id });
+        const { interaction, replies } = tournamentInteraction(GUILD_A, 'tf-user-id', { tournament: `tournament:${t1Id}` });
         await listscores.execute(interaction);
 
         const text = replyText(replies);
@@ -557,22 +557,22 @@ describe('/list-scores tournament filter (v2.123.x)', () => {
         const { interaction, replies } = tournamentInteraction(GUILD_A, 'tf-user-unknown', { tournament: 'Nope Cup' });
         await listscores.execute(interaction);
 
-        expect(replies).toEqual([`No tournament named "Nope Cup" in this server's rooms.`]);
+        expect(replyText(replies)).toContain("Could not find a tournament named 'Nope Cup'");
     });
 
     it('a tournament id from another guild\'s room resolves to not-found (scope enforced)', async () => {
         await seedRoom({ slug: 'tf-scope-a', guildId: GUILD_A, tournamentName: 'Scope Cup A', gameName: 'Scope Game A' });
         const b = await seedRoom({ slug: 'tf-scope-b', guildId: GUILD_B, tournamentName: 'Scope Cup B', gameName: 'Scope Game B' });
 
-        const { interaction, replies } = tournamentInteraction(GUILD_A, 'tf-user-foreign', { tournament: b.tournamentId });
+        const { interaction, replies } = tournamentInteraction(GUILD_A, 'tf-user-foreign', { tournament: `tournament:${b.tournamentId}` });
         await listscores.execute(interaction);
 
-        expect(replies).toEqual([`No tournament named "${b.tournamentId}" in this server's rooms.`]);
+        expect(replyText(replies)).toContain('no longer available here');
         expect(replyText(replies)).not.toContain('Scope Game B');
     });
 
     it('autocomplete lists only the invoking guild\'s tournaments and filters by typed text', async () => {
-        const a = await seedRoom({ slug: 'tf-ac-a', guildId: GUILD_A, tournamentName: 'Autocomplete Cup', gameName: 'AC Game A' });
+        await seedRoom({ slug: 'tf-ac-a', guildId: GUILD_A, tournamentName: 'Autocomplete Cup', gameName: 'AC Game A' });
         await seedRoom({ slug: 'tf-ac-b', guildId: GUILD_B, tournamentName: 'Other Cup', gameName: 'AC Game B' });
 
         const focus = { name: 'tournament', value: 'auto' };
@@ -583,7 +583,11 @@ describe('/list-scores tournament filter (v2.123.x)', () => {
         });
         await listscores.autocomplete!(interaction);
 
-        expect(replies).toEqual([[{ name: 'Autocomplete Cup (DG)', value: a.tournamentId }]]);
+        expect(replies).toEqual([[{ name: 'Autocomplete Cup', value: 'Autocomplete Cup' }]]);
+        // The tag finds it too.
+        focus.value = 'dg';
+        await listscores.autocomplete!(interaction);
+        expect(replies[1]).toEqual(replies[0]);
     });
 
     it('autocomplete shows nothing for an unlinked guild', async () => {
@@ -614,7 +618,7 @@ describe('/list-scores tournament filter (v2.123.x)', () => {
         );
 
         const { interaction, replies } = tournamentInteraction(GUILD_A, 'tf-user-combo', {
-            tournament: t1Id,
+            tournament: `tournament:${t1Id}`,
             user: { id: 'combo-discord-user', displayName: 'Combo Player' },
         });
         await listscores.execute(interaction);

@@ -6,6 +6,42 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.324.4] - 2026-12-13 - Your cabinet follows when you link Google and Discord
+
+### Fixed
+- **Linking your Google login to Discord now brings your cabinet and Castcade devices along** (D30): the devices in Account Settings, where their scores go, games kept privately, waiting moves between players and log requests. If you linked before, yours are moved for you. Nothing needs pairing again.
+- **A cabinet score you deleted before linking stays deleted** when the cabinet sends it again (D30).
+
+### Internal
+- Migration 264 moves the device records of people who linked earlier. Tournament places and attempts move only where the linked account has none of its own for that tournament or table.
+
+## [2.324.3] - 2026-12-13 - Small Discord fixes
+
+### Changed
+- **`/arcaid-notifications` suggests its choices as you type** (E30), so new kinds of alerts fit on the list.
+
+### Fixed
+- **`/submit-score` no longer saves a score under a name that is not allowed** (E30). It says so and links to where you set a display name, as the website does. A blocked server nickname gives way to your Discord name.
+- **A player's or game's name can no longer add a link, a ping or broken bold to the bot's messages** (E30).
+- **Two tournaments with the same name are told apart** in `/list-scores`, `/check-in` and `/force-maintenance` (E30): the list shows each one's room, and a typed name that fits both is asked about.
+
+## [2.324.2] - 2026-12-13 - Names instead of account numbers, the rest
+
+### Fixed
+- **The remaining places that could show an account number now show a name** (D29): the member picker, picking for somebody else, an event's check-in list and standings, identity claims, Compare players, Stats, and the bot's posts about picks. Somebody with no name shows as "A player".
+- **The Discord post to a nominated picker follows the room's mentions setting** (D29). It used to @-mention them even with mentions off.
+- **Changing a shared cabinet's default player shows in Room Admin, Activity** (D29).
+
+## [2.324.1] - 2026-12-13 - Cabinet scores after linking Google and Discord
+
+### Fixed
+- **If you linked your Google login to Discord after pairing a cabinet, its scores did not reach your rooms** (D28). They went to the Global Scoreboard only, with an account number stored as the name. They now count as yours everywhere.
+- **Your "share to Global" choice was not followed for those scores** (D28). It is now.
+- **Linking accounts during a tournament keeps your place and the attempts you have used** (D28).
+
+### Internal
+- Migration 263 gives older Global scores that were stored under an account id their player's name.
+
 ## [2.324.0] - 2026-12-13 - Message the room
 
 ### Added

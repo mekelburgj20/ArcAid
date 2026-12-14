@@ -50,6 +50,17 @@ describe('MemberAdminPicker', () => {
     expect(screen.getByText('GoogleGamer')).toBeInTheDocument();
   });
 
+  it('names a member with no name as "A player", never their id (D29)', () => {
+    const members = [member({ userId: 'google:106194243289954434171', displayName: null, username: null })];
+
+    render(
+      <MemberAdminPicker roomId="room-1" members={members} excludeIds={new Set()} onAdded={() => {}} />,
+    );
+
+    expect(screen.getByText('A player')).toBeInTheDocument();
+    expect(screen.queryByText(/106194243289954434171/)).not.toBeInTheDocument();
+  });
+
   it('excludes members who are already admins of this room', () => {
     const members = [
       member({ userId: 'discord-1', displayName: 'AlreadyAdmin' }),

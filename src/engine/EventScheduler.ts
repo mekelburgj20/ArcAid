@@ -9,6 +9,7 @@ import { applyLibraryDefaults } from '../utils/gameLibraryDefaults.js';
 import { eventEndGraceSec } from '../services/EventSubmissionGate.js';
 import { EventService, type EventRoundRow, type EventTournamentRow } from '../services/EventService.js';
 import { ActivityLogService } from '../services/ActivityLogService.js';
+import { escapeMd } from '../utils/runRecapText.js';
 
 /**
  * Live Event clock (v2.135.0, ADR 0017).
@@ -423,7 +424,7 @@ export class EventScheduler {
         // is for the tournament runner (Room Admin -> Activity), not the post.
         const lines = top.length
             ? top.map((s, i) => {
-                const name = s.display_name || s.iscored_username;
+                const name = escapeMd(s.display_name || s.iscored_username);
                 return `${MEDALS[i] ?? ''} **${name}** — ${s.score.toLocaleString()}${s.flagged ? ' ⚠️' : ''}`;
             }).join('\n')
             : '_No scores were posted this round._';
@@ -527,7 +528,7 @@ export class EventScheduler {
             await this.announce(event, new EmbedBuilder()
                 .setTitle(`${event.name} — final standings`)
                 .setDescription(podium.length
-                    ? podium.map((p, i) => `${MEDALS[i] ?? ''} **${p.display_name || p.iscored_username}** — ${Math.round(p.total).toLocaleString()}`).join('\n')
+                    ? podium.map((p, i) => `${MEDALS[i] ?? ''} **${escapeMd(p.display_name || p.iscored_username)}** — ${Math.round(p.total).toLocaleString()}`).join('\n')
                     : '_No scores were posted._')
                 .setColor(EVENT_COLOR)
                 .setFooter({ text: `Aggregate: ${result.aggregateMethod}` })

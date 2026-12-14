@@ -5,6 +5,7 @@ import { tournamentFinishedSql } from '../utils/openCard.js';
 import { cabinetText } from '../utils/witnessCabinetText.js';
 import { ActivityLogService } from './ActivityLogService.js';
 import { HEARTBEAT_STALE_SEC } from './EventLobbyService.js';
+import { IdentityLinkService, LOGINS_OF_SQL } from './IdentityLinkService.js';
 import { PLAYER_GONE_TEXT } from './WitnessPlaySessionService.js';
 
 /** W29 — a device target in words, for the audit row (ids, not names: the log outlives renames). */
@@ -1492,6 +1493,9 @@ export class WitnessService {
      * returned account in place of the device's pairing account. A device
      * with one person on it gets that person (`only`), as before. Also stamps
      * the device as sending a clock offset (ruling 5). Never throws.
+     *
+     * D28 - a play of a Google login is the account's it is linked to. Linking
+     * moves the device's rows too (D30); this is for one written since.
      */
     private static async attribute(
         deviceId: string,
@@ -1508,7 +1512,7 @@ export class WitnessService {
                 startedTs: hints.startedTs ?? null,
                 clockOffset,
             });
-            if (resolved) return resolved;
+            if (resolved) return { ...resolved, userId: await IdentityLinkService.resolveCanonical(resolved.userId) };
         } catch (err) {
             logWarn(`Witness: attribution failed for ${deviceId} (${err instanceof Error ? err.message : String(err)})`);
         }
@@ -1918,10 +1922,11 @@ export class WitnessService {
                FROM witness_devices d
                JOIN witness_device_players p
                  ON p.device_id = d.atgames_unique_id
-                AND p.canonical_user_id = COALESCE(?, d.canonical_user_id)
+                AND p.canonical_user_id IN ${LOGINS_OF_SQL}
                LEFT JOIN tournaments t ON t.id = p.target_tournament_id
-              WHERE d.atgames_unique_id = ?`,
-            playerId ?? null, deviceId,
+              WHERE d.atgames_unique_id = ?
+              ORDER BY p.removed_at IS NOT NULL, p.canonical_user_id = ? DESC LIMIT 1`,
+            playerId, playerId, deviceId, playerId,
         );
         if (!row) return { roomId: null, tournamentId: null, globalOnly: false, globalFallback: true, nowhere: false };
         const { WitnessNowhereService } = await import('./WitnessNowhereService.js');

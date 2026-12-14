@@ -20,7 +20,9 @@ import { parsePlatformsList, parseTournamentRules, passesplatformRules, hasGameL
 import { UNKNOWN } from '../utils/scoreProvenance.js';
 import { MaintenanceRunService } from '../services/MaintenanceRunService.js';
 import { AchievementService } from '../services/AchievementService.js';
-import { isProviderUserId } from '../utils/identityProvider.js';
+import { isProviderUserId, isDeletedUserId } from '../utils/identityProvider.js';
+import { escapeMd } from '../utils/runRecapText.js';
+import { presentableName, NEUTRAL_PLAYER_LABEL, DELETED_PLAYER_LABEL } from '../services/PlayerProfileResolver.js';
 import { catalogueTypeMatchesTournamentMode } from '../utils/tournamentMode.js';
 import { trackBackground } from '../utils/backgroundTasks.js';
 import { PickDispositionService } from '../services/PickDispositionService.js';
@@ -92,8 +94,8 @@ export function strippedLeaderNarrative(
     if (stripped.length === 0) return null;
     const parts = stripped.slice(0, MAX_PLACES).map((leader, index) => (
         index === 0
-            ? `**${leader.iscoredUsername}** topped the board but isn't linked to an Arcaid account, so the pick passes to the next linked player.`
-            : `**${leader.iscoredUsername}** was next and isn't linked either.`
+            ? `**${escapeMd(leader.iscoredUsername)}** topped the board but isn't linked to an Arcaid account, so the pick passes to the next linked player.`
+            : `**${escapeMd(leader.iscoredUsername)}** was next and isn't linked either.`
     ));
     parts.push(`Claim your name: ${accountSettingsUrl()}`);
     return parts.join(' ');
@@ -389,9 +391,9 @@ export class TournamentEngine {
         let pickedBy: string | null = null;
         if (opts.pickerId) {
             const label = await this.labelForPlayer(opts.pickerId);
-            // labelForPlayer bottoms out at the raw id; the caller's login
+            // labelForPlayer bottoms out at "A player"; the caller's login
             // username is the better last resort.
-            pickedBy = label === opts.pickerId && opts.pickerLabel ? opts.pickerLabel : label;
+            pickedBy = label === NEUTRAL_PLAYER_LABEL && opts.pickerLabel ? opts.pickerLabel : label;
         }
 
         const wonGame = opts.wonGameId
@@ -400,7 +402,7 @@ export class TournamentEngine {
 
         let desc = `**${opts.gameName}** is now active for **${tournament.name}**`;
         if (pickedBy) {
-            desc += ` — picked by **${pickedBy}**`;
+            desc += ` — picked by **${escapeMd(pickedBy)}**`;
             if (wonGame?.name) desc += ` after winning **${wonGame.name}**`;
         }
         desc += '. Get your scores in!';
@@ -1872,7 +1874,7 @@ export class TournamentEngine {
             // ping lives on the embed that actually asks something of the
             // winner (Pick Needed / Now Active below), so one rotation buzzes
             // them once.
-            const displayName = winnerId ? `**${winnerLabel}**` : (winnerIscoredName ? `\`${winnerIscoredName}\`` : null);
+            const displayName = winnerId ? `**${escapeMd(winnerLabel)}**` : (winnerIscoredName ? `\`${winnerIscoredName}\`` : null);
             let desc = `**Closed:** ${activeGame.name}`;
             if (displayName) {
                 desc += `\n**Winner:** ${displayName}`;
@@ -2177,7 +2179,7 @@ export class TournamentEngine {
                     ? await this.labelForPlayer(queueOwnerId)
                     : null;
                 const activatedClause = queueOwnerLabel
-                    ? `**${queuedRow.name}** is now active from ${queueOwnerLabel}'s queue.`
+                    ? `**${queuedRow.name}** is now active from ${escapeMd(queueOwnerLabel)}'s queue.`
                     : `**${queuedRow.name}** is now active from the queue.`;
 
                 let pingUserIds: string[] = [];
@@ -2189,8 +2191,8 @@ export class TournamentEngine {
                         : `${winnerMention.text} — congrats on the win! ${activatedClause}`);
                 } else if (winnerIscoredName) {
                     embed.setDescription(announceExtraForQueue
-                        ? `**${winnerIscoredName}** wins! ${announceExtraForQueue} ${activatedClause}`
-                        : `**${winnerIscoredName}** wins! ${activatedClause}`);
+                        ? `**${escapeMd(winnerIscoredName)}** wins! ${announceExtraForQueue} ${activatedClause}`
+                        : `**${escapeMd(winnerIscoredName)}** wins! ${activatedClause}`);
                 } else {
                     embed.setDescription(activatedClause);
                 }
@@ -2584,8 +2586,8 @@ export class TournamentEngine {
 
     /**
      * Announcement label for a player id: their chosen display name, else any
-     * iScored alias linked to them, else the raw id (which at least stays
-     * @mentionable in Discord copy).
+     * iScored alias linked to them, else "A player" (D29: never the raw id; the
+     * @mention, where one is allowed, comes from `resolveUserMention`).
      */
     public async labelForPlayer(playerId: string): Promise<string> {
         const db = await getDatabase();
@@ -2613,7 +2615,7 @@ export class TournamentEngine {
             'SELECT iscored_username FROM user_mappings WHERE discord_user_id = ? ORDER BY created_at ASC LIMIT 1',
             playerId,
         ).catch(() => null);
-        return alias?.iscored_username || playerId;
+        return presentableName(alias?.iscored_username, isDeletedUserId(playerId) ? DELETED_PLAYER_LABEL : null);
     }
 
     /**
@@ -2642,7 +2644,8 @@ export class TournamentEngine {
             const link = room?.slug
                 ? `https://arcaid.app/${room.slug}/picks?t=${tournamentUrlSlug(tournamentRow.name)}`
                 : null;
-            const mention = `<@${nomineeId}>`;
+            // The room's mentions switch and the non-Discord case, like every other post (D29).
+            const mention = (await resolveUserMention(nomineeId, await this.labelForPlayer(nomineeId), tournamentRow.game_room_id)).text;
             const tournamentName = tournamentRow.name ?? 'the tournament';
             const copy = `${mention} — you have next pick for **${tournamentName}** in **${roomName}**!${link ? ` ${link}` : ''} Log in with your Discord to pick the next ${term.game} for **${tournamentName}**.`;
 

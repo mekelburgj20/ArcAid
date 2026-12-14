@@ -3,6 +3,7 @@ import { Command } from './index.js';
 import { getDatabase } from '../../database/database.js';
 import { getTerminology } from '../../utils/terminology.js';
 import { logError } from '../../utils/logger.js';
+import { escapeMd } from '../../utils/runRecapText.js';
 import {
     resolveGuildReadScope,
     buildGuildScopedRoomSqlFilter,
@@ -70,7 +71,7 @@ export const listwinners: Command = {
                 const date = game.end_date ? new Date(game.end_date).toLocaleDateString() : 'Unknown Date';
                 if (winner) {
                     const tName = game.tournament_name || 'Manual';
-                    description += `**${i + 1}. [${tName}]** ${date}: **${winner.iscored_username}** - \`${game.game_name}\`\n`;
+                    description += `**${i + 1}. [${tName}]** ${date}: **${escapeMd(winner.iscored_username)}** - \`${game.game_name}\`\n`;
                 }
             }
 

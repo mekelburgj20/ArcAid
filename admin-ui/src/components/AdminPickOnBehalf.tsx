@@ -8,6 +8,7 @@ import { PlayerAvatar } from './ScoreboardComponents';
 import { useToast } from './Toast';
 import { api } from '../lib/api';
 import { compareByRank } from '../lib/searchRank';
+import { nameOrPlayer } from '../lib/nameOrId';
 
 /**
  * Admin pick controls on behalf of a player (v2.121.0).
@@ -157,7 +158,7 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
     [members, player],
   );
 
-  const playerLabel = player ? (player.displayName || player.username || player.userId) : '';
+  const playerLabel = player ? nameOrPlayer(player.displayName || player.username, player.userId) : '';
 
   const handleQueue = async (game: AvailabilityGame) => {
     if (!player || !tournamentId) return;
@@ -363,7 +364,7 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
               {disposition === null
                 ? 'Currently: use their own queue (the default).'
                 : disposition.disposition === 'nominate'
-                  ? `Currently: their pick goes to ${members.find(m => m.userId === disposition.nomineeDiscordId)?.displayName ?? disposition.nomineeDiscordId}.`
+                  ? `Currently: their pick goes to ${nameOrPlayer(members.find(m => m.userId === disposition.nomineeDiscordId)?.displayName, disposition.nomineeDiscordId ?? '')}.`
                   : disposition.disposition === 'forfeit'
                     ? 'Currently: their pick is forfeited to the runner-up.'
                     : 'Currently: Arcaid rolls the dice and picks for them.'}

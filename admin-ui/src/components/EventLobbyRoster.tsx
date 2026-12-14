@@ -1,4 +1,5 @@
 import { PlayerAvatar } from './ScoreboardComponents';
+import { nameOrPlayer } from '../lib/nameOrId';
 import { LOBBY_STATUS_META, lobbyCopyFor, lobbyDeviceWord, type LobbyDeviceType, type LobbyStatus } from '../lib/lobbyStatus';
 
 export type { LobbyStatus } from '../lib/lobbyStatus';
@@ -56,7 +57,7 @@ export default function EventLobbyRoster({ entries, viewerId, compact = false }:
     return (
         <ul className={compact ? 'space-y-0.5' : 'space-y-1'} data-testid="event-lobby-roster">
             {entries.map(e => {
-                const name = e.displayName ?? e.userId;
+                const name = nameOrPlayer(e.displayName, e.userId);
                 const mine = !!viewerId && e.userId === viewerId;
                 return (
                     <li

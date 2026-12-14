@@ -11,37 +11,9 @@ import {
     buildGuildScopedRoomSqlFilter,
     DISCORD_GUILD_NOT_LINKED_MESSAGE,
     notMemberMessage,
-    type GuildReadScope,
 } from '../../utils/discordRoomFilter.js';
-
-/**
- * Resolves the `tournament` option (id or typed name/tag) to a tournament row
- * within `scope`, or `null` if nothing matches. Tried as an id first (what
- * the autocomplete choices send as `value`), then as an exact case-insensitive
- * match on name or tag — so a player who types instead of picking a
- * suggestion still resolves. Both lookups are guild-scoped so a tournament id
- * from another guild's room never resolves here.
- */
-async function resolveTournamentFilter(
-    db: Awaited<ReturnType<typeof getDatabase>>,
-    scope: GuildReadScope,
-    input: string,
-): Promise<{ id: string; name: string } | null> {
-    const { sql: scopeFilter, params: scopeParams } = buildGuildScopedRoomSqlFilter('t.game_room_id', scope);
-
-    const byId = await db.get(
-        `SELECT t.id, t.name FROM tournaments t WHERE t.id = ? ${scopeFilter}`,
-        input, ...scopeParams,
-    );
-    if (byId) return byId;
-
-    const byNameOrTag = await db.get(
-        `SELECT t.id, t.name FROM tournaments t
-         WHERE (t.name = ? COLLATE NOCASE OR t.type = ? COLLATE NOCASE) ${scopeFilter}`,
-        input, input, ...scopeParams,
-    );
-    return byNameOrTag || null;
-}
+import { escapeMd } from '../../utils/runRecapText.js';
+import { resolveTournamentOption, tournamentChoices } from '../tournamentChoice.js';
 
 const PAGE_SIZE = 10;
 
@@ -104,19 +76,7 @@ export const listscores: Command = {
             await interaction.respond([]);
             return;
         }
-        const { sql: scopeFilter, params: scopeParams } = buildGuildScopedRoomSqlFilter('t.game_room_id', scope);
-
-        const db = await getDatabase();
-        const rows = await db.all(
-            `SELECT t.id, t.name, t.type FROM tournaments t WHERE t.is_active = 1 ${scopeFilter}`,
-            ...scopeParams,
-        ) as Array<{ id: string; name: string; type: string }>;
-
-        const query = focusedOption.value.toLowerCase();
-        const filtered = rows
-            .filter(r => r.name.toLowerCase().includes(query) || r.type.toLowerCase().includes(query))
-            .slice(0, 25);
-        await interaction.respond(filtered.map(r => ({ name: `${r.name} (${r.type})`, value: r.id })));
+        await interaction.respond(await tournamentChoices(scope, focusedOption.value));
     },
 
     async execute(interaction: ChatInputCommandInteraction) {
@@ -141,24 +101,24 @@ export const listscores: Command = {
             return;
         }
 
+        let tournamentFilter: { id: string; name: string } | null = null;
+        if (interaction.options.getString('tournament')) {
+            const picked = await resolveTournamentOption(interaction);
+            if (!picked.tournament) {
+                await interaction.reply({ content: picked.message, ephemeral: true });
+                return;
+            }
+            tournamentFilter = picked.tournament;
+        }
+
         await interaction.deferReply();
         const term = getTerminology();
         const db = await getDatabase();
         const targetUser = interaction.options.getUser('user');
         const page = interaction.options.getInteger('page') ?? 1;
         const offset = (page - 1) * PAGE_SIZE;
-        const tournamentInput = interaction.options.getString('tournament');
 
         try {
-            let tournamentFilter: { id: string; name: string } | null = null;
-            if (tournamentInput) {
-                tournamentFilter = await resolveTournamentFilter(db, scope, tournamentInput);
-                if (!tournamentFilter) {
-                    await interaction.editReply(`No tournament named "${tournamentInput}" in this server's rooms.`);
-                    return;
-                }
-            }
-
             const { sql: enabledFilter, params } = buildGuildScopedRoomSqlFilter('t.game_room_id', scope);
             const tournamentIdFilter = tournamentFilter ? 'AND t.id = ?' : '';
             const tournamentIdParams = tournamentFilter ? [tournamentFilter.id] : [];
@@ -214,13 +174,13 @@ export const listscores: Command = {
 
                 if (paged.length === 0) {
                     embed.setDescription(targetUser
-                        ? `No scores found for ${targetUser.displayName}.`
+                        ? `No scores found for ${escapeMd(targetUser.displayName)}.`
                         : `No ${term.submission.toLowerCase()}s submitted yet.`);
                 } else {
                     let desc = '';
                     paged.forEach((entry) => {
                         const medal = `**${entry.rank}.**`;
-                        desc += `${medal} **${entry.iscored_username}** — ${entry.score.toLocaleString()}\n`;
+                        desc += `${medal} **${escapeMd(entry.iscored_username)}** — ${entry.score.toLocaleString()}\n`;
                     });
                     if (total > PAGE_SIZE) {
                         const totalPages = Math.ceil(total / PAGE_SIZE);

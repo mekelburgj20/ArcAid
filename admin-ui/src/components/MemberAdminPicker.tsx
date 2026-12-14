@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import { PlayerAvatar } from './ScoreboardComponents';
 import { api } from '../lib/api';
 import { compareByRank } from '../lib/searchRank';
+import { nameOrPlayer } from '../lib/nameOrId';
 
 /**
  * Member-picker admin add (ROADMAP "membership & privacy arc" rider).
@@ -38,9 +39,9 @@ export interface PickableMember {
   avatarUrl: string | null;
 }
 
-/** display name → username → raw id (the raw id only as the LAST resort). */
+/** display name → username → raw id (never the raw id, D29: "A player" when there is no name). */
 function memberLabel(m: PickableMember): string {
-  return m.displayName || m.username || m.userId;
+  return nameOrPlayer(m.displayName || m.username, m.userId);
 }
 
 interface MemberAdminPickerProps {

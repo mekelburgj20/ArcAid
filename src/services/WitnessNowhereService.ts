@@ -23,6 +23,7 @@
  * `clock_offset` when it sends one (as for whose a play is, ADR 0045).
  */
 import { getDatabase } from '../database/database.js';
+import { LOGINS_OF_SQL } from './IdentityLinkService.js';
 import { parseClockOffset } from './WitnessPlaySessionService.js';
 
 /** What a device is told about a play or a game start that was not posted. */
@@ -45,14 +46,14 @@ export class WitnessNowhereService {
         const row = atSec == null
             ? await db.get(
                 `SELECT 1 FROM witness_nowhere_periods
-                  WHERE device_id = ? AND canonical_user_id = ? AND ended_ts IS NULL`,
-                deviceId, userId,
+                  WHERE device_id = ? AND canonical_user_id IN ${LOGINS_OF_SQL} AND ended_ts IS NULL`,
+                deviceId, userId, userId,
             )
             : await db.get(
                 `SELECT 1 FROM witness_nowhere_periods
-                  WHERE device_id = ? AND canonical_user_id = ?
+                  WHERE device_id = ? AND canonical_user_id IN ${LOGINS_OF_SQL}
                     AND started_ts <= ? AND (ended_ts IS NULL OR ended_ts > ?) LIMIT 1`,
-                deviceId, userId, atSec, atSec,
+                deviceId, userId, userId, atSec, atSec,
             );
         return !!row;
     }
@@ -62,9 +63,9 @@ export class WitnessNowhereService {
         const db = await getDatabase();
         return !!(await db.get(
             `SELECT 1 FROM witness_nowhere_periods
-              WHERE device_id = ? AND canonical_user_id = ?
+              WHERE device_id = ? AND canonical_user_id IN ${LOGINS_OF_SQL}
                 AND started_ts <= ? AND (ended_ts IS NULL OR ended_ts > ?) LIMIT 1`,
-            deviceId, userId, toSec, fromSec,
+            deviceId, userId, userId, toSec, fromSec,
         ));
     }
 

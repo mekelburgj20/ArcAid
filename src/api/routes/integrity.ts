@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getDatabase } from '../../database/database.js';
 import { logError } from '../../utils/logger.js';
-import { requireAuth, requireRoomAccess, requireDiscordUser } from '../middleware.js';
+import { requireAuth, requireRoomAccess, requireDiscordUser, requireLinkedUser } from '../middleware.js';
 import { validate } from '../validate.js';
 import { GameRequirementsSchema } from '../schemas.js';
 import { WitnessEvidenceService } from '../../services/WitnessEvidenceService.js';
@@ -403,7 +403,7 @@ router.post('/rooms/:roomId/admin/tournaments/:id/attempts/:attemptId/restore', 
 
 // Player: their own most recent evidence row — "bless the one I just played".
 // `?vps_game=` narrows to the game the runner is configuring.
-router.get('/me/witness/evidence/latest', requireDiscordUser, async (req, res) => {
+router.get('/me/witness/evidence/latest', requireLinkedUser, async (req, res) => {
     try {
         const vpsGame = typeof req.query.vps_game === 'string' && req.query.vps_game ? req.query.vps_game : null;
         const row = await WitnessEvidenceService.latestForUser(req.user!.discordId!, { vpsGame });
