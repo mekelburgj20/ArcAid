@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { ScoreRankService } from '../services/ScoreRankService.js';
+import { RoomScoresService } from '../services/RoomScoresService.js';
 import { getDatabase } from '../database/database.js';
 import { setupTestDb, createTestRoom, createTestTournament, createTestGame } from './helpers.js';
 import crypto from 'crypto';
@@ -15,7 +16,11 @@ import crypto from 'crypto';
  * would count the two aliases as two separate players).
  */
 
-/** Direct community_scores insert with an explicit canonical partition key. */
+/**
+ * A web submit's two rows (community_scores and its score_history twin), with
+ * an explicit canonical partition key. Returns the score_history id, the one
+ * `ScoreHistoryService.log` hands to the rank.
+ */
 async function insertCommunityScore(opts: {
     gameRoomId: string;
     gameName: string;
@@ -24,14 +29,24 @@ async function insertCommunityScore(opts: {
     score: number;
 }): Promise<number> {
     const db = await getDatabase();
-    const result = await db.run(
+    const row = [
+        opts.gameName, opts.gameRoomId, opts.iscoredUsername,
+        opts.submittedByUserId ?? 'ANON', opts.score,
+        opts.submittedByUserId, opts.submittedByUserId ? null : opts.iscoredUsername,
+    ];
+    await db.run(
         `INSERT INTO community_scores (
             game_name, game_room_id, iscored_username, discord_user_id, score,
             submitted_by_user_id, submitted_by_anonymous_name
          ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        opts.gameName, opts.gameRoomId, opts.iscoredUsername,
-        opts.submittedByUserId ?? 'ANON', opts.score,
-        opts.submittedByUserId, opts.submittedByUserId ? null : opts.iscoredUsername,
+        ...row,
+    );
+    const result = await db.run(
+        `INSERT INTO score_history (
+            game_name, game_room_id, iscored_username, discord_user_id, score,
+            submitted_by_user_id, submitted_by_anonymous_name, source
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'community')`,
+        ...row,
     );
     return result.lastID as number;
 }
@@ -96,7 +111,7 @@ describe('ScoreRankService — canonical partition', () => {
             gameName,
             partitionKey: 'disc-1',
             submittedScore: 8000,
-            excludeCommunityScoreId: lastId,
+            excludeHistoryId: lastId,
         });
 
         // ONE player for disc-1's two aliases + the rival = 2 distinct players,
@@ -125,7 +140,7 @@ describe('ScoreRankService — canonical partition', () => {
             gameName,
             partitionKey: 'disc-mid',
             submittedScore: 4000,
-            excludeCommunityScoreId: midId,
+            excludeHistoryId: midId,
         });
 
         expect(res.totalPlayers).toBe(3);
@@ -138,7 +153,7 @@ describe('ScoreRankService — canonical partition', () => {
         expect(res.previousBest).toBeNull();
     });
 
-    it('ROOM: merges community_scores + tournament score_history under one partition', async () => {
+    it('ROOM: merges a web score and a tournament score under one partition', async () => {
         const db = await getDatabase();
         const roomId = await createTestRoom('sr-merge', 'SR Merge');
         const gameName = 'Funhouse';
@@ -160,7 +175,7 @@ describe('ScoreRankService — canonical partition', () => {
             gameName,
             partitionKey: 'disc-1',
             submittedScore: 3000,
-            excludeCommunityScoreId: cId,
+            excludeHistoryId: cId,
         });
 
         // disc-1 (best 9000 from tournament) + rival (5000) = 2 players.
@@ -202,7 +217,6 @@ describe('ScoreRankService — canonical partition', () => {
             gameName, roomId,
         );
         // The owner's community submit: game_id NULL, discord-attributed.
-        const cId = await insertCommunityScore({ gameRoomId: roomId, gameName, iscoredUsername: 'mekelburgj', submittedByUserId: 'disc-owner', score: 211_347_030 });
         const hist = await db.run(
             `INSERT INTO score_history (
                 game_name, game_room_id, game_id, iscored_username, discord_user_id, score, source,
@@ -216,7 +230,6 @@ describe('ScoreRankService — canonical partition', () => {
             gameName,
             partitionKey: 'disc-owner',
             submittedScore: 211_347_030,
-            excludeCommunityScoreId: cId,
             excludeHistoryId: hist.lastID as number,
         });
 
@@ -243,11 +256,100 @@ describe('ScoreRankService — canonical partition', () => {
         expect(res2.totalPlayers).toBe(6);
         expect(res2.previousBest).toBe(211_347_030);
 
-        // Explicit tournamentId: null forces the freeplay union (sync rows excluded).
-        const legacy = await ScoreRankService.computeRoomRank({
+        // Explicit tournamentId: null = no live tournament, so the Room Scores
+        // card: every score in the room, OldTimer's too (B45; until then the
+        // union of web and tournament scores, which said 1).
+        const roomWide = await ScoreRankService.computeRoomRank({
             gameRoomId: roomId, gameName, partitionKey: 'disc-owner', submittedScore: 211_347_030, tournamentId: null,
         });
-        expect(legacy.totalPlayers).toBe(1);
+        expect(roomWide.totalPlayers).toBe(7);
+    });
+
+    it.each([
+        ['a PINNED board (B5)', true],
+        ['a free-play table that is not pinned (B45)', false],
+    ])('ROOM: %s ranks against the same rows its card shows, synced and cabinet rivals included', async (_name, pinned) => {
+        const db = await getDatabase();
+        const roomId = await createTestRoom('sr-pinned', 'SR Pinned');
+        const gameName = 'Jaws';
+        const pinnedId = pinned ? crypto.randomUUID() : null;
+        if (pinned) await db.run(
+            `INSERT INTO games (id, tournament_id, game_room_id, name, status, start_date, created_at, iscored_id)
+             VALUES (?, NULL, ?, ?, 'ACTIVE', ?, ?, '4242')`,
+            pinnedId, roomId, gameName, new Date().toISOString(), new Date().toISOString(),
+        );
+        const history = (name: string, score: number, source: string, userId: string, gameId: string | null = null) => db.run(
+            `INSERT INTO score_history (game_name, game_room_id, game_id, iscored_username, discord_user_id, score, source, submitted_by_user_id)
+             VALUES (?, ?, ?, ?, 'SYSTEM', ?, ?, ?)`,
+            gameName, roomId, gameId, name, score, source, userId,
+        );
+        // No rival typed a score on the web: synced (with and without the
+        // board's id) and a Witness score.
+        await history('Beckles2024', 461_478_960, 'sync', 'iscored:beckles2024', pinnedId);
+        await history('Jay', 265_209_500, 'sync', 'iscored:jay');
+        await history('Cabby', 255_278_810, 'vpx', 'disc-cabby');
+        await history('BrickShotBobes', 90_000_000, 'sync', 'iscored:brickshotbobes');
+        // Not on the card: a hidden row, and another room's score.
+        await db.run(
+            `INSERT INTO score_history (game_name, game_room_id, iscored_username, discord_user_id, score, source, orphaned_at)
+             VALUES (?, ?, 'Orphan', 'SYSTEM', 999_000_000, 'community', CURRENT_TIMESTAMP)`,
+            gameName, roomId,
+        );
+        const otherRoom = await createTestRoom('sr-pinned-other', 'SR Pinned Other');
+        await db.run(
+            `INSERT INTO score_history (game_name, game_room_id, iscored_username, discord_user_id, score, source)
+             VALUES (?, ?, 'Elsewhere', 'SYSTEM', 999_000_000, 'sync')`,
+            gameName, otherRoom,
+        );
+
+        await history('mekelburgj', 100_000_000, 'community', 'disc-owner');
+        const histId = await insertCommunityScore({ gameRoomId: roomId, gameName, iscoredUsername: 'mekelburgj', submittedByUserId: 'disc-owner', score: 211_347_030 });
+
+        // The submit routes pass an explicit null ("no tournament"); a caller
+        // that passes nothing lands on the same board.
+        for (const tournamentId of [null, undefined]) {
+            const res = await ScoreRankService.computeRoomRank({
+                gameRoomId: roomId,
+                gameName: 'jaws',
+                partitionKey: 'disc-owner',
+                submittedScore: 211_347_030,
+                excludeHistoryId: histId,
+                tournamentId,
+            });
+            expect(res).toEqual({
+                rank: 4,
+                totalPlayers: 5,
+                previousBest: 100_000_000,
+                gapToNext: 255_278_810 - 211_347_030,
+                gapToFirst: 461_478_960 - 211_347_030,
+            });
+
+            const card = (await RoomScoresService.getRoomScores(roomId)).data.find(c => c.gameName === gameName)!;
+            expect(card.playerCount).toBe(res.totalPlayers);
+            expect(card.rankings.find(r => r.submitted_by_user_id === 'disc-owner')?.rank).toBe(res.rank);
+        }
+    });
+
+    it('ROOM: a pinned table that is also live in a tournament ranks on the tournament card', async () => {
+        const db = await getDatabase();
+        const roomId = await createTestRoom('sr-pinned-live', 'SR Pinned Live');
+        const gameName = 'Taxi';
+        await db.run(
+            `INSERT INTO games (id, tournament_id, game_room_id, name, status) VALUES (?, NULL, ?, ?, 'ACTIVE')`,
+            crypto.randomUUID(), roomId, gameName,
+        );
+        const tid = await createTestTournament(roomId, { name: 'Daily Grind' });
+        await createTestGame(tid, { name: gameName, status: 'ACTIVE' });
+        await db.run(
+            `INSERT INTO score_history (game_name, game_room_id, iscored_username, discord_user_id, score, source)
+             VALUES (?, ?, 'OldTimer', 'SYSTEM', 9000, 'sync')`,
+            gameName, roomId,
+        );
+        const res = await ScoreRankService.computeRoomRank({
+            gameRoomId: roomId, gameName, partitionKey: 'disc-me', submittedScore: 3000,
+        });
+        expect(res.rank).toBe(1);
+        expect(res.totalPlayers).toBe(1);
     });
 
     it('ROOM: tournament window — a deduped resubmit of an out-of-window score still ranks correctly', async () => {
@@ -353,12 +455,11 @@ describe('ScoreRankService — canonical partition', () => {
             gameName: 'Nonexistent Game',
             partitionKey: 'disc-nobody',
             submittedScore: 1000,
-            excludeCommunityScoreId: null,
         });
 
-        // Empty board: total_players is 0 (a valid aggregate, not a failure),
-        // so the helper reports the submitter as the sole/top player.
-        expect(res.totalPlayers).toBe(0);
+        // Empty board (a valid aggregate, not a failure): the submitter is the
+        // sole player, and the top one.
+        expect(res.totalPlayers).toBe(1);
         expect(res.rank).toBe(1);
     });
 });

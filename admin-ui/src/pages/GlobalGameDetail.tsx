@@ -14,6 +14,7 @@ import SubmissionSheet from '../components/SubmissionSheet';
 import ReportProblemModal from '../components/ReportProblemModal';
 import ReportContentModal from '../components/ReportContentModal';
 import ConfirmModal from '../components/ConfirmModal';
+import CommentCard from '../components/CommentCard';
 import { deleteConfirmText } from '../lib/scoreDelete';
 import RoomTag from '../components/RoomTag';
 import UserMenu from '../components/UserMenu';
@@ -22,8 +23,9 @@ import ProvenanceTags from '../components/ProvenanceTags';
 import { SourceChip } from '../components/SourceChip';
 import ScoreHistoryChart from '../components/ScoreHistoryChart';
 import { resolveProvenance } from '../lib/provenanceDisplay';
-import { getCardCategoryLabel, getLegacyPlatformLabel, UNSPECIFIED_CATEGORY } from '../lib/scoreProvenance';
-import { formatScore } from '../lib/format';
+import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
+import BoardCategoryTabs from '../components/BoardCategoryTabs';
+import { formatScore, parseServerDate } from '../lib/format';
 import { getPortal } from '../lib/portal';
 import { toCatalogueUrl } from '../lib/catalogueImage';
 import { useMyRooms } from '../hooks/useMyRooms';
@@ -129,11 +131,13 @@ interface Room {
 
 interface GlobalComment {
   id: number;
-  discord_user_id: string;
+  /** The viewer's id on their own rows, null on everyone else's. */
+  discord_user_id: string | null;
   display_name: string;
   type: 'comment' | 'tip';
   body: string;
   created_at: string;
+  edited_at?: string | null;
   avatar_hash?: string | null;
 }
 
@@ -141,11 +145,7 @@ interface GlobalComment {
 const HISTORY_LABEL = { all: 'All scores', year: 'Scores this year', month: 'Scores this month' } as const;
 
 function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-  } catch {
-    return iso;
-  }
+  return parseServerDate(iso)?.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) ?? iso;
 }
 
 // v2.50.0 (A2): toCatalogueUrl now comes from lib/catalogueImage.ts (shared
@@ -418,16 +418,18 @@ export default function GlobalGameDetail() {
   }, [globalGameId, playerToken]);
 
   // Fetch comments and tips
-  const loadComments = (id: string) => {
-    fetch(`/api/global/games/${id}/comments?type=tip`)
+  const loadComments = useCallback((id: string) => {
+    // The token tells the server which rows are the viewer's own, to edit or delete.
+    const init = playerToken ? { headers: { Authorization: `Bearer ${playerToken}` } } : undefined;
+    fetch(`/api/global/games/${id}/comments?type=tip`, init)
       .then(r => r.ok ? r.json() : []).then(setTips).catch(() => {});
-    fetch(`/api/global/games/${id}/comments?type=comment`)
+    fetch(`/api/global/games/${id}/comments?type=comment`, init)
       .then(r => r.ok ? r.json() : []).then(setComments).catch(() => {});
-  };
+  }, [playerToken]);
 
   useEffect(() => {
     if (globalGameId) loadComments(globalGameId);
-  }, [globalGameId]);
+  }, [globalGameId, loadComments]);
 
   const handleRateGame = async (rating: number, platform = '') => {
     if (!playerToken || !globalGameId) return;
@@ -461,17 +463,6 @@ export default function GlobalGameDetail() {
       }
     } catch { /* silent */ }
     setCommentSubmitting(false);
-  };
-
-  const handleDeleteComment = async (commentId: number) => {
-    if (!playerToken || !globalGameId) return;
-    try {
-      await fetch(`/api/global/games/${globalGameId}/comments/${commentId}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${playerToken}` },
-      });
-      loadComments(globalGameId);
-    } catch { /* silent */ }
   };
 
   const displayName = useMemo(() => game ? (game.display_name || game.name) : '', [game]);
@@ -806,58 +797,8 @@ export default function GlobalGameDetail() {
             signIn={wantsSignIn ? { onDiscord: handleLogin, onGoogle: handleGoogleLogin } : null}
           />
 
-          {/* v2.63.0 (ADR 0016) — one board per fidelity category.
-
-              Cards for different categories share this page, but their SCORES
-              must not share a table: a VPX run and a Pinball FX run are not the
-              same contest, and the combined list this page used to show was
-              that claim made in the most visible place on the site.
-
-              There is deliberately NO "All" tab. On the room GameDetail an
-              "All" engine view is defensible — the rows there carry per-row
-              engine tags, so the mixing is visible. Here the rows are a RANKED
-              board with ranks 1..n, and a rank across mixed engines means
-              nothing at all. */}
-          {categories.length > 1 ? (
-            <div className="flex flex-wrap gap-1.5 mb-3">
-              {categories.map(({ category, score_count }) => {
-                const label = getCardCategoryLabel(category) ?? category;
-                const isActive = category === activeCategory;
-                const isUnspecified = category === UNSPECIFIED_CATEGORY;
-                return (
-                  <button
-                    key={category}
-                    type="button"
-                    onClick={() => selectCategory(category)}
-                    aria-pressed={isActive}
-                    /* The unspecified bucket is a real board, not a footnote —
-                       it is the majority of production scores — but its title
-                       says why it has no fidelity band rather than implying
-                       one. */
-                    title={isUnspecified
-                      ? "These scores don't say which game engine produced them, so they can't be compared with the rest."
-                      : `${label} scores — ${score_count} on this board.`}
-                    className="min-h-11 min-w-11 inline-flex items-center justify-center cursor-pointer"
-                  >
-                    <span className={`text-xs px-3 py-1 rounded-full border transition-colors ${
-                      isActive
-                        ? 'bg-neon-cyan/20 border-neon-cyan text-neon-cyan'
-                        : 'border-border text-muted hover:text-primary hover:border-border/80'
-                    }`}>
-                      {label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : activeCategory ? (
-            /* Exactly one board. No selector to offer, but the board still
-               gets named — otherwise a single-category game would be the only
-               place on the site where a leaderboard doesn't say what it ranks. */
-            <div className="mb-3 text-xs text-muted" data-testid="single-category-label">
-              {getCardCategoryLabel(activeCategory) ?? activeCategory} scores
-            </div>
-          ) : null}
+          {/* One board per fidelity category, never an "All". */}
+          <BoardCategoryTabs categories={categories} active={activeCategory} onSelect={selectCategory} />
 
           {reportMessage && (
             <div className={`mb-3 text-sm ${reportMessage.type === 'success' ? 'text-green-400' : 'text-red-400'}`}>
@@ -1357,30 +1298,17 @@ export default function GlobalGameDetail() {
           ) : (
             <div className="space-y-3">
               {(commentTab === 'tips' ? tips : comments).map(c => (
-                <div key={c.id} className="rounded-lg border border-border bg-surface p-3">
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <div className="flex items-center gap-2">
-                      <PlayerAvatar
-                        username={c.display_name}
-                        discordUserId={c.discord_user_id}
-                        avatarHash={c.avatar_hash}
-                        size={20}
-                      />
-                      <span className="text-sm font-semibold">{c.display_name}</span>
-                      <span className="text-xs text-muted">{formatDate(c.created_at)}</span>
-                    </div>
-                    {discordUser?.discordId === c.discord_user_id && (
-                      <button
-                        onClick={() => handleDeleteComment(c.id)}
-                        className="text-muted hover:text-red-400"
-                        title="Delete"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                  <p className="text-sm whitespace-pre-wrap break-words">{c.body}</p>
-                </div>
+                <CommentCard
+                  key={c.id}
+                  comment={c}
+                  url={`/api/global/games/${globalGameId}/comments/${c.id}`}
+                  token={playerToken}
+                  own={!!discordUser && c.discord_user_id === discordUser.discordId}
+                  onChanged={() => { if (globalGameId) loadComments(globalGameId); }}
+                  postedOn={formatDate(c.created_at)}
+                  avatar={<PlayerAvatar username={c.display_name} discordUserId={c.discord_user_id} avatarHash={c.avatar_hash} size={20} />}
+                  className="border-border"
+                />
               ))}
             </div>
           )}

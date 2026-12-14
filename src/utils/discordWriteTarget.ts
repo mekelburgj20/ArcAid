@@ -40,7 +40,8 @@ export interface DiscordWriteTargetResult {
  *       multi-room existed) is reachable ONLY when the env fallback guild is
  *       the one invoking.
  *
- * Returns `{ allowed: true }` when `roomId` is null/undefined (no room
+ * Returns `{ allowed: true }` when `roomId` is null/undefined, so a caller
+ * that can be given a Throwdown refuses that itself (E28) (no room
  * attribution — e.g. a legacy manual/unmanaged game — nothing to validate
  * against) or when every check above passes.
  *
@@ -53,7 +54,7 @@ export interface DiscordWriteTargetResult {
 export async function validateDiscordWriteTarget(
     roomId: string | null | undefined,
     invokingGuildId: string | null | undefined,
-    userId?: string | null,
+    userId: string | null | undefined,
 ): Promise<DiscordWriteTargetResult> {
     if (!roomId) return { allowed: true };
 

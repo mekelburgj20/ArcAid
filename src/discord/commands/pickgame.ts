@@ -13,8 +13,9 @@ import { BanService } from '../../services/BanService.js';
 import { PickDispositionService, SelfNominationError } from '../../services/PickDispositionService.js';
 import { resolveSubmissionPlayerId } from '../../utils/submissionAttribution.js';
 import { trackBackground } from '../../utils/backgroundTasks.js';
-import { buildGameAutocompleteChoices, parseGameChoice, type AutocompleteTournament } from '../gameAutocomplete.js';
-import { resolveGuildReadScope, buildGuildScopedRoomSqlFilter } from '../../utils/discordRoomFilter.js';
+import { buildGameAutocompleteChoices, parseGameChoice } from '../gameAutocomplete.js';
+import { tournamentChoices, chosenTournament, resolveTournamentOption } from '../tournamentChoice.js';
+import { resolveGuildReadScope } from '../../utils/discordRoomFilter.js';
 import { v4 as uuidv4 } from 'uuid';
 import { PICK_QUEUE_MAX, checkChosenCatalogueGame } from '../../services/PickQueueService.js';
 import { RotationAuditService } from '../../services/RotationAuditService.js';
@@ -97,37 +98,12 @@ export const pickgame: Command = {
             await interaction.respond([]);
             return;
         }
-        const { sql: scopeFilter, params: scopeParams } = buildGuildScopedRoomSqlFilter('t.game_room_id', scope);
-
-        const db = await getDatabase();
 
         if (focusedOption.name === 'tournament') {
-            const rows = await db.all(
-                `SELECT t.name FROM tournaments t WHERE t.is_active = 1 AND COALESCE(t.poll_picks, 0) = 0 ${scopeFilter}`,
-                ...scopeParams,
-            );
-            const choices = rows.map(r => r.name);
-
-            const filtered = choices.filter(choice =>
-                choice.toLowerCase().includes(focusedOption.value.toLowerCase())
-            ).slice(0, 25);
-
-            await interaction.respond(
-                filtered.map(choice => ({ name: choice, value: choice }))
-            );
+            await interaction.respond(await tournamentChoices(scope, focusedOption.value, t => !t.poll_picks));
         }
         else if (focusedOption.name === 'game') {
-            const selectedTournamentName = interaction.options.getString('tournament');
-            let tournamentRow: AutocompleteTournament | null = null;
-
-            if (selectedTournamentName) {
-                const row = await db.get(
-                    `SELECT t.id, t.type, t.mode, t.platform_rules, t.game_room_id FROM tournaments t
-                     WHERE t.name = ? COLLATE NOCASE ${scopeFilter}`,
-                    selectedTournamentName, ...scopeParams,
-                );
-                if (row) tournamentRow = row;
-            }
+            const tournamentRow = await chosenTournament(scope, interaction.options.getString('tournament'));
 
             // Shared with `/nominate-picker queue` — see src/discord/gameAutocomplete.ts.
             await interaction.respond(await buildGameAutocompleteChoices(tournamentRow, focusedOption.value));
@@ -149,7 +125,14 @@ export const pickgame: Command = {
             return;
         }
 
-        const tournamentName = interaction.options.getString('tournament', true);
+        // E28: before the defer, so this reply is private even where the room
+        // made the command's replies public.
+        const picked = await resolveTournamentOption(interaction);
+        if (!picked.tournament) {
+            await interaction.reply({ content: picked.message, ephemeral: true });
+            return;
+        }
+        const tournamentName = picked.tournament.name;
         // A51.2: a shared name's autocomplete choice is `catalogue:<id>`; the
         // game's name is filled in below once the id is checked.
         let gameName = interaction.options.getString('game', false);
@@ -174,14 +157,9 @@ export const pickgame: Command = {
         try {
             const db = await getDatabase();
             const tournament = await db.get(
-                'SELECT id, name, type, mode, max_active_games, game_room_id, discord_channel_id, discord_announce_routes, platform_rules FROM tournaments WHERE name = ? COLLATE NOCASE',
-                tournamentName,
+                'SELECT id, name, type, mode, max_active_games, game_room_id, discord_channel_id, discord_announce_routes, platform_rules FROM tournaments WHERE id = ?',
+                picked.tournament.id,
             );
-
-            if (!tournament) {
-                await interaction.editReply(`Could not find a tournament named '${tournamentName}'.`);
-                return;
-            }
 
             // Pick by poll (ADR 0026): the poll is the only queue writer.
             {
@@ -193,10 +171,8 @@ export const pickgame: Command = {
                 }
             }
 
-            // S22 Phase 2 (v2.44.0, M1 fix) — same rationale as activategame.ts:
-            // tournament name resolution isn't guild-scoped. Drift-audit fix:
-            // also rejects a room that's Discord-disabled/approval-gated or
-            // linked to a DIFFERENT guild — see discordWriteTarget.ts.
+            // Drift-audit fix — every Discord write re-checks its room
+            // (suspended, Discord off, another server's); see discordWriteTarget.ts.
             if (tournament.game_room_id) {
                 const { validateDiscordWriteTarget, DISCORD_WRITE_NOT_A_MEMBER_MESSAGE } = await import('../../utils/discordWriteTarget.js');
                 const targetCheck = await validateDiscordWriteTarget(tournament.game_room_id, interaction.guildId, interaction.user?.id);

@@ -1,11 +1,10 @@
-import { getDatabase } from '../database/database.js';
 import { TournamentEngine } from '../engine/TournamentEngine.js';
 import {
-    parseTournamentRules, emptyTournamentRules, firstQualifyingVariant, parsePlatformsList,
-    type TournamentRules, type QualificationVariant,
+    parseTournamentRules, emptyTournamentRules, firstQualifyingVariant,
+    type TournamentRules,
 } from '../utils/platformRules.js';
-import { rankName } from '../utils/searchRank.js';
 import { disambiguationsFor } from '../services/CatalogueDisambiguation.js';
+import { catalogueSnapshot, roomTagSnapshot, matchTyped } from './autocompleteSnapshot.js';
 
 /**
  * The `game` autocomplete shared by `/pick-game` and `/nominate-picker queue`
@@ -64,11 +63,6 @@ export function choiceLabel(name: string, disambiguation: string | null, suffix:
     return full.slice(0, DISCORD_CHOICE_MAX);
 }
 
-interface CatalogueVariant extends QualificationVariant {
-    id: string;
-    name: string;
-}
-
 /**
  * Up to 25 Discord choices for the catalogue, filtered by the tournament's
  * mode + platform rules (∪ the room's game tags) and ranked
@@ -83,47 +77,16 @@ export async function buildGameAutocompleteChoices(
     tournament: AutocompleteTournament | null,
     query: string,
 ): Promise<Array<{ name: string; value: string }>> {
-    const db = await getDatabase();
-
     const tournamentId = tournament?.id ?? null;
     const tournamentMode = tournament?.mode ?? null;
     const tournamentRoomId = tournament?.game_room_id ?? null;
     const platformRules: TournamentRules = tournament ? parseTournamentRules(tournament) : emptyTournamentRules();
 
-    // Fetch the catalogue for autocomplete — one row per catalogue VARIANT
-    // (not per name). v2.144.1: a prior `GROUP BY LOWER(name)` +
-    // `MIN()`-per-column here could pair one variant's `platforms` with a
-    // DIFFERENT variant's `features` (the Walking Dead miss); qualification
-    // must judge each variant's platforms + features together, never mixed.
-    const rows = await db.all(`
-        SELECT id, name, type AS mode, platforms, features
-        FROM global_games WHERE status = 'approved'
-        ORDER BY name, year, id
-    `);
-
-    // Group by name (case-insensitive) into per-name variant lists.
-    const grouped = new Map<string, { name: string; variants: CatalogueVariant[] }>();
-    for (const r of rows) {
-        const key = r.name.toLowerCase();
-        const entry = grouped.get(key) ?? { name: r.name, variants: [] as CatalogueVariant[] };
-        entry.variants.push({
-            id: r.id,
-            name: r.name,
-            mode: r.mode,
-            platforms: parsePlatformsList(r.platforms || '[]'),
-            features: parsePlatformsList(r.features || '[]'),
-        });
-        grouped.set(key, entry);
-    }
-
-    // Pre-load this room's tag map (name → tags) so the platform-rule filter
-    // unions room tags into each game's effective platforms. Single query —
-    // much cheaper than per-game lookup at autocomplete latencies.
-    let tagMap: Map<string, string[]> = new Map();
-    if (tournamentRoomId) {
-        const { RoomGameTagsService } = await import('../services/RoomGameTagsService.js');
-        tagMap = await RoomGameTagsService.getTagMapByGameNameForRoom(tournamentRoomId);
-    }
+    // E2: the catalogue and this room's tags come from a 60 s snapshot; what
+    // is typed and the tournament's rules are applied live. The tags are
+    // unioned into each game's effective platforms below.
+    const names = matchTyped(await catalogueSnapshot(), query);
+    const tagMap = tournamentRoomId ? await roomTagSnapshot(tournamentRoomId) : null;
 
     // Filter by tournament mode + platform rules + the v2.102.2
     // no-submittable-platform hide (mirrors game-availability's JS gate
@@ -133,24 +96,14 @@ export async function buildGameAutocompleteChoices(
     // tournament — stays IN, per ADR 0009's excluded-is-not-eligibility).
     // Each variant is judged on its own (v2.144.1); A51.2 keeps EVERY
     // qualifying variant, since two of them are two games.
-    const choices = [...grouped.values()]
+    const filtered = names
         .map(g => {
-            const tags = tagMap.get(g.name.toLowerCase()) || [];
+            const tags = tagMap?.get(g.name.toLowerCase()) || [];
             const qualifying = g.variants.filter(v =>
                 !!firstQualifyingVariant([v], tournamentMode, platformRules, tags, { requireSubmittable: true }));
             return { name: g.name, qualifying };
         })
         .filter(g => g.qualifying.length > 0);
-
-    // Filter by what the user is currently typing, ranked nearest-exact-match
-    // first (search-relevance work package, 2026-08-13) before slicing to
-    // Discord's 25-choice cap.
-    const filtered = choices
-        .filter(r => r.name.toLowerCase().includes(query.toLowerCase()))
-        .sort((a, b) => {
-            const diff = rankName(a.name, query) - rankName(b.name, query);
-            return diff !== 0 ? diff : a.name.localeCompare(b.name);
-        });
 
     // One choice per name, or one per game for a shared name.
     const expanded = filtered

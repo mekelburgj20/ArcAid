@@ -7,72 +7,179 @@ import {
 import { Command } from './index.js';
 import { getDatabase } from '../../database/database.js';
 import { getTerminology } from '../../utils/terminology.js';
-import { logInfo, logError } from '../../utils/logger.js';
+import { logInfo, logWarn, logError } from '../../utils/logger.js';
 // IScoredClient construction is owned by IScoredSessionRegistry.
 import { LeaderboardService } from '../../services/LeaderboardService.js';
-import { checkCooldown } from '../../utils/cooldown.js';
+import { checkCooldown, shortenCooldown } from '../../utils/cooldown.js';
 import { normalizeSubmitterUserId } from '../../services/SubmissionContextService.js';
 import { trackBackground } from '../../utils/backgroundTasks.js';
 import { BanService } from '../../services/BanService.js';
 import { ScoreProvenanceService } from '../../services/ScoreProvenanceService.js';
 import { getEngineDisplay, getDeviceDisplay, UNKNOWN, isCanonicalEngine } from '../../utils/scoreProvenance.js';
 import {
-    resolveGuildReadScope, buildGuildScopedRoomSqlFilter, isRoomInGuildScope,
+    resolveGuildReadScope, buildGuildScopedRoomSqlFilter,
+    DISCORD_GUILD_NOT_LINKED_MESSAGE, notMemberMessage, type GuildReadScope,
 } from '../../utils/discordRoomFilter.js';
+import { openCardSql } from '../../utils/openCard.js';
+import { choiceLabel } from '../gameAutocomplete.js';
+import { resolveSubmissionGame } from '../../services/SubmissionGameResolver.js';
 import fs from 'fs/promises';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { PreferencesService } from '../../services/PreferencesService.js';
 import { ActivityLogService, fmtScore } from '../../services/ActivityLogService.js';
 
-export interface ResolvedSubmitGame {
+/** The one games row the score is written to, whichever gate named it. */
+interface SubmitGame {
     id: string;
     /**
-     * S23.1 (v2.73.0): nullable. A game that was never pushed to iScored — the
-     * normal state for a standalone room, which seeds `ISCORED_ENABLED='false'`
-     * (`GameRoomService`) — still resolves. iScored sync is a conditional
-     * downstream step now, not a precondition for submitting.
+     * S23.1 (v2.73.0): nullable. A standalone room's games are never pushed
+     * to iScored; the sync below is a conditional step, not a precondition.
      */
     iscored_id: string | null;
     tournament_id: string;
-    game_room_id: string | null;
+    tournament_name: string;
+    game_room_id: string;
 }
 
-export type ResolveSubmitGameResult =
-    | { ok: true; game: ResolvedSubmitGame }
-    | { ok: false; reason: 'not_found' }
-    | { ok: false; reason: 'suspended' };
+/** An open card this server may submit to. */
+export interface SubmitCandidate {
+    id: string;
+    name: string;
+    tournament_id: string;
+    tournament_name: string;
+    game_room_id: string;
+    room_name: string;
+}
 
 /**
- * S22 Phase 2 (v2.44.0, M1 fix) — extracted so the suspension guard is
- * unit-testable without a full discord.js interaction mock. `/submit-score`'s
- * autocomplete lists ACTIVE games across every room (not scoped to the
- * invoking guild — see the autocomplete handler below), so the guild-level
- * Discord-enabled/suspension gate in `DiscordClient.ts` (which only knows
- * about the INVOKING guild's mapped room) cannot catch a resolved game
- * belonging to a DIFFERENT, suspended room. This function re-checks
- * suspension against the game's ACTUAL room right before any write happens.
+ * E1: a `game` choice whose name several open cards share carries the card's
+ * id as `game:<id>`. A name only one card holds stays a plain name, so a
+ * hand-typed name still works.
  */
-export async function resolveActiveSubmitGame(gameName: string): Promise<ResolveSubmitGameResult> {
+export const SUBMIT_CHOICE_PREFIX = 'game:';
+
+/**
+ * The open cards in this server's rooms: all of them, or the ones a `game`
+ * option value names (a `game:<id>` choice, else a typed name). More than one
+ * row means the name alone does not say which tournament the player means.
+ * A room-less Throwdown is never one: it has its own submit page.
+ */
+export async function findSubmitCandidates(scope: GuildReadScope, input?: string): Promise<SubmitCandidate[]> {
     const db = await getDatabase();
-    const game = await db.get<ResolvedSubmitGame>(`
-        SELECT g.id, g.iscored_id, g.tournament_id, t.game_room_id
-        FROM games g
-        JOIN tournaments t ON g.tournament_id = t.id
-        WHERE g.name = ? COLLATE NOCASE AND g.status = 'ACTIVE'
-    `, gameName);
-    // S23.1: `iscored_id` is NOT required. Pre-v2.73.0 a null `iscored_id`
-    // resolved as not_found, which locked every standalone room out of
-    // /submit-score entirely.
-    if (!game) return { ok: false, reason: 'not_found' };
-    if (game.game_room_id) {
-        const { RoomAccessService } = await import('../../services/RoomAccessService.js');
-        if (await RoomAccessService.isSuspended(game.game_room_id)) {
-            return { ok: false, reason: 'suspended' };
-        }
-    }
-    return { ok: true, game };
+    const { sql: scopeFilter, params } = buildGuildScopedRoomSqlFilter('t.game_room_id', scope);
+    const gameId = pickedGameId(input);
+    const match = input === undefined ? '' : gameId ? 'AND g.id = ?' : 'AND LOWER(g.name) = LOWER(?)';
+    return db.all<SubmitCandidate[]>(
+        `SELECT g.id, g.name, t.id AS tournament_id, t.name AS tournament_name, t.game_room_id, gr.name AS room_name
+           FROM games g
+           JOIN tournaments t ON t.id = g.tournament_id
+           JOIN game_rooms gr ON gr.id = t.game_room_id
+          WHERE ${openCardSql('g', 't')} ${scopeFilter} ${match}
+          ORDER BY t.display_order ASC, g.name ASC`,
+        ...params, ...(input === undefined ? [] : [gameId ?? input.trim()]),
+    );
 }
+
+function pickedGameId(input: string | undefined): string | null {
+    return input?.startsWith(SUBMIT_CHOICE_PREFIX) ? input.slice(SUBMIT_CHOICE_PREFIX.length) : null;
+}
+
+/** "Weekly Grind", or "Weekly Grind, RTX Pinball" when the list spans rooms. */
+function candidateLabel(c: SubmitCandidate, all: SubmitCandidate[]): string {
+    return all.some(o => o.game_room_id !== c.game_room_id) ? `${c.tournament_name}, ${c.room_name}` : c.tournament_name;
+}
+
+/** The private reply for a typed name several tournaments are running: ask, never guess. */
+function ambiguousNameReply(gameName: string, candidates: SubmitCandidate[]): string {
+    return `**${gameName}** is running in more than one tournament, so your score was not submitted:\n`
+        + candidates.map(c => `- ${candidateLabel(c, candidates)}`).join('\n')
+        + '\nRun /submit-score again and choose the game from the list that opens as you type. Each choice names its tournament.';
+}
+
+/**
+ * The name a player with no linked iScored name submits under, claimed through
+ * `IdentityClaimService.claim` (alias cap, one holder per name, audit row).
+ * A refused claim never costs the score: it only decides the name it is saved
+ * under, and `note` tells the player.
+ */
+export async function claimSubmitName(
+    userId: string, roomId: string, discordName: string,
+): Promise<{ username: string; note: string | null }> {
+    const { IdentityClaimService, ClaimError, MAX_ALIASES } = await import('../../services/IdentityClaimService.js');
+    const db = await getDatabase();
+    const waiting = `Your scores are saved as **${discordName}**. A room admin still has to confirm that name is yours.`;
+    try {
+        // The claim matches against the player's own Discord name, which only
+        // this fills in for someone who never logged in on the web.
+        const { UserProfileService } = await import('../../services/UserProfileService.js');
+        await UserProfileService.hydrateFromDiscord(userId);
+
+        // An admin already said no: don't file the same request on every score.
+        const rejected = await db.get(
+            `SELECT 1 FROM identity_claims WHERE claimant_user_id = ? AND LOWER(iscored_username) = LOWER(?) AND status = 'rejected'`,
+            userId, discordName,
+        );
+        if (rejected && !(await nameHeldByOther(userId, discordName))) return { username: discordName, note: null };
+
+        const outcome = await IdentityClaimService.claim(userId, roomId, discordName);
+        return { username: discordName, note: outcome.result === 'pending' ? waiting : null };
+    } catch (err) {
+        const code = err instanceof ClaimError ? err.code : null;
+        if (code === 'ALREADY_PENDING') return { username: discordName, note: waiting };
+        if (code === 'TOO_MANY_ALIASES') {
+            const { IdentityLinkService } = await import('../../services/IdentityLinkService.js');
+            const ids = Array.from(await IdentityLinkService.expandCandidates(userId));
+            const held = await db.get<{ iscored_username: string }>(
+                `SELECT iscored_username FROM user_mappings WHERE discord_user_id IN (${ids.map(() => '?').join(', ')})
+                  ORDER BY created_at, rowid LIMIT 1`,
+                ...ids,
+            );
+            const username = held?.iscored_username ?? discordName;
+            return { username, note: `You already have ${MAX_ALIASES} linked names, the most one player can have, so this score is saved as **${username}**.` };
+        }
+        if (code === 'ALREADY_CLAIMED') {
+            const username = await freeRoomName(userId, roomId, discordName);
+            return { username, note: `The name **${discordName}** is linked to another player, so this score is saved as **${username}**. If that name is yours, ask a room admin.` };
+        }
+        logError('/submit-score: name claim failed (score continues):', err);
+        return { username: discordName, note: null };
+    }
+}
+
+async function nameHeldByOther(userId: string, name: string): Promise<boolean> {
+    const db = await getDatabase();
+    const { IdentityLinkService } = await import('../../services/IdentityLinkService.js');
+    const row = await db.get<{ discord_user_id: string }>(
+        'SELECT discord_user_id FROM user_mappings WHERE LOWER(iscored_username) = LOWER(?)', name,
+    );
+    return !!row && !(await IdentityLinkService.expandCandidates(userId)).has(row.discord_user_id);
+}
+
+/**
+ * The name the web would submit this player under in this room, stepped past
+ * names another account holds: `submissions` is keyed on the name, so using
+ * the holder's name would write this score onto the holder's row.
+ */
+async function freeRoomName(userId: string, roomId: string, discordName: string): Promise<string> {
+    const { UserProfileService } = await import('../../services/UserProfileService.js');
+    const { RoomNameClaimService } = await import('../../services/RoomNameClaimService.js');
+    const base = await UserProfileService.resolveSubmitName({ discordUserId: userId, roomId, jwtUsername: discordName });
+    let candidate = base;
+    for (let n = 2; await nameHeldByOther(userId, candidate); n++) candidate = `${base}_${n}`;
+    try {
+        return (await RoomNameClaimService.resolveAndClaim(
+            roomId, candidate, RoomNameClaimService.buildClaimant({ discordUserId: userId }),
+        )).displayName;
+    } catch (err) {
+        logWarn(`/submit-score: room name "${candidate}" not claimed (score continues): ${err}`);
+        return candidate;
+    }
+}
+
+/** Seconds between two scores, and between tries that saved nothing (E28). */
+const COOLDOWN_SEC = 30;
+const RETRY_COOLDOWN_SEC = 5;
 
 export const submitscore: Command = {
     data: new SlashCommandBuilder()
@@ -132,28 +239,18 @@ export const submitscore: Command = {
             return;
         }
 
-        const db = await getDatabase();
-
         if (focusedOption.name === 'game') {
-            // Only suggest ACTIVE games with a tournament for score submission
-            const { sql: scopeFilter, params: scopeParams } =
-                buildGuildScopedRoomSqlFilter('t.game_room_id', guildScope);
-            const rows = await db.all(`
-                SELECT g.name, t.name as tournament_name
-                FROM games g
-                JOIN tournaments t ON g.tournament_id = t.id
-                WHERE g.status = 'ACTIVE' ${scopeFilter}
-                ORDER BY t.display_order ASC, g.name ASC
-            `, ...scopeParams);
-
-            const filtered = rows
-                .filter((r: any) => r.name.toLowerCase().includes(focusedOption.value.toLowerCase()))
-                .slice(0, 25);
-
+            const rows = await findSubmitCandidates(guildScope);
+            const typed = focusedOption.value.toLowerCase();
+            const timesListed = new Map<string, number>();
+            for (const r of rows) {
+                const key = r.name.toLowerCase();
+                timesListed.set(key, (timesListed.get(key) ?? 0) + 1);
+            }
             await interaction.respond(
-                filtered.map((r: any) => ({
-                    name: r.tournament_name ? `${r.name} (${r.tournament_name})` : r.name,
-                    value: r.name,
+                rows.filter(r => r.name.toLowerCase().includes(typed)).slice(0, 25).map(r => ({
+                    name: choiceLabel(r.name, candidateLabel(r, rows), null),
+                    value: timesListed.get(r.name.toLowerCase())! > 1 ? `${SUBMIT_CHOICE_PREFIX}${r.id}` : r.name,
                 }))
             );
             return;
@@ -165,24 +262,18 @@ export const submitscore: Command = {
         // offer the same set — including room tags, which the old Discord path
         // never unioned.
         if (focusedOption.name === 'engine' || focusedOption.name === 'device') {
-            const gameName = interaction.options.getString('game');
-            if (!gameName) {
+            const gameInput = interaction.options.getString('game');
+            // Scoped to this server's rooms, so a typed name never discloses
+            // another server's game. A name two tournaments run offers nothing:
+            // which one it is decides the list.
+            const candidates = gameInput ? await findSubmitCandidates(guildScope, gameInput) : [];
+            if (candidates.length !== 1) {
                 await interaction.respond([]);
                 return;
             }
-            const resolved = await resolveActiveSubmitGame(gameName);
-            if (!resolved.ok) {
-                await interaction.respond([]);
-                return;
-            }
-            // A game name typed by hand can still name another guild's game —
-            // don't disclose its engine/device availability.
-            if (!isRoomInGuildScope(resolved.game.game_room_id, guildScope)) {
-                await interaction.respond([]);
-                return;
-            }
+            const chosen = candidates[0]!;
             const scope = await ScoreProvenanceService.resolveForTournamentGame(
-                resolved.game.tournament_id, gameName,
+                chosen.tournament_id, chosen.name, chosen.id,
             );
             const typed = focusedOption.value.toLowerCase();
 
@@ -215,8 +306,10 @@ export const submitscore: Command = {
             return;
         }
 
-        // Check cooldown (30 seconds)
-        const remaining = checkCooldown(interaction.user.id, 'submit-score', 30);
+        // Taken now, so two submits cannot run at once; a try that saves
+        // nothing gives most of it back in the `finally` below.
+        const remaining = checkCooldown(interaction.user.id, 'submit-score', COOLDOWN_SEC);
+        let didWork = false;
         if (remaining > 0) {
             await interaction.reply({ content: `Please wait ${remaining}s before submitting another score.`, ephemeral: true });
             return;
@@ -225,7 +318,7 @@ export const submitscore: Command = {
         await interaction.deferReply({ ephemeral: true });
 
         const term = getTerminology();
-        const gameName = interaction.options.getString('game', true);
+        const gameInput = interaction.options.getString('game', true);
         const score = interaction.options.getInteger('score', true);
         const photo = interaction.options.getAttachment('photo', true);
         let username = interaction.options.getString('username');
@@ -240,124 +333,117 @@ export const submitscore: Command = {
             interaction.user.id, excludeGlobalOption ?? undefined,
         );
 
-        // Validate score is a positive integer
-        if (score <= 0) {
-            await interaction.editReply('Score must be a positive number.');
-            return;
-        }
-
         const db = await getDatabase();
 
         try {
-            // Find the game ID and room, refusing when the game's room is
-            // suspended (S22 Phase 2, M1 fix — see resolveActiveSubmitGame).
-            const resolved = await resolveActiveSubmitGame(gameName);
-            if (!resolved.ok) {
-                if (resolved.reason === 'suspended') {
-                    await interaction.editReply('This room has been suspended pending review. Score submission is disabled.');
-                } else {
-                    // S23.1: the "linked to iScored" phrasing is gone — iScored
-                    // linkage is no longer a precondition for submitting.
-                    await interaction.editReply(`Could not find an active ${term.game} named '${gameName}'.`);
-                }
+            // Validate score is a positive integer
+            if (score <= 0) {
+                await interaction.editReply('Score must be a positive number.');
                 return;
             }
-            // `let`, not `const`: the Live Event gate below may re-point this
-            // at the round that actually owns the window (v2.135.0).
-            let game = resolved.game;
 
-            // Drift-audit fix: resolveActiveSubmitGame's name lookup isn't
-            // guild-scoped either (see its doc comment), so a game whose room
-            // is Discord-disabled/approval-gated or linked to a DIFFERENT
-            // guild than this interaction must also be rejected — see
-            // discordWriteTarget.ts. (Its 'suspended' branch is redundant
-            // with the check resolveActiveSubmitGame already made above, but
-            // harmless — this call is the one that also covers (b)/(c).)
-            if (game.game_room_id) {
-                const { validateDiscordWriteTarget, DISCORD_WRITE_NOT_A_MEMBER_MESSAGE } = await import('../../utils/discordWriteTarget.js');
-                const targetCheck = await validateDiscordWriteTarget(game.game_room_id, interaction.guildId, interaction.user?.id);
-                if (!targetCheck.allowed) {
-                    await interaction.editReply(
-                        targetCheck.denial === 'suspended'
-                            ? 'This room has been suspended pending review. Score submission is disabled.'
-                            : targetCheck.denial === 'not_a_member' ? DISCORD_WRITE_NOT_A_MEMBER_MESSAGE : "That game belongs to a room this server isn't linked to."
-                    );
-                    return;
-                }
+            // E1: which room and name the player means, from this server's
+            // open cards only. WHICH card is `resolveSubmissionGame`'s answer,
+            // once, after the event gate, as on the web.
+            const scope = await resolveGuildReadScope(interaction.guildId, interaction.user.id);
+            if (!scope) {
+                await interaction.editReply(DISCORD_GUILD_NOT_LINKED_MESSAGE);
+                return;
+            }
+            const pickedId = pickedGameId(gameInput);
+            const notFound = pickedId
+                ? `That ${term.game.toLowerCase()} is no longer active. Choose it from the list again.`
+                : `Could not find an active ${term.game} named '${gameInput}'.`;
+            const candidates = await findSubmitCandidates(scope, gameInput);
+            if (candidates.length === 0) {
+                await interaction.editReply(scope.notMemberOf.length > 0 ? `${notFound}\n${notMemberMessage(scope.notMemberOf)}` : notFound);
+                return;
+            }
+            const { game_room_id: roomId, name: gameName } = candidates[0]!;
+            if (candidates.some(c => c.game_room_id !== roomId)) {
+                await interaction.editReply(ambiguousNameReply(gameName, candidates));
+                return;
+            }
+
+            // Drift-audit fix — every Discord write re-checks its room
+            // (suspended, Discord off, another server's); see discordWriteTarget.ts.
+            const { validateDiscordWriteTarget, DISCORD_WRITE_NOT_A_MEMBER_MESSAGE } = await import('../../utils/discordWriteTarget.js');
+            const targetCheck = await validateDiscordWriteTarget(roomId, interaction.guildId, interaction.user.id);
+            if (!targetCheck.allowed) {
+                await interaction.editReply(
+                    targetCheck.denial === 'suspended'
+                        ? 'This room has been suspended pending review. Score submission is disabled.'
+                        : targetCheck.denial === 'not_a_member' ? DISCORD_WRITE_NOT_A_MEMBER_MESSAGE : "That game belongs to a room this server isn't linked to."
+                );
+                return;
             }
 
             // v2.49.0 (room-tier bans) — the initial ban check above (before
             // the game/room was known) can only see GLOBAL bans. Now that the
             // game's room is resolved, re-check room-aware so a room-scoped
             // ban also blocks this submission.
-            if (game.game_room_id) {
-                const roomBanCheck = await BanService.isIdentityBanned(interaction.user.id, game.game_room_id);
-                if (roomBanCheck.banned) {
-                    await interaction.editReply('This account is banned.');
-                    return;
-                }
+            const roomBanCheck = await BanService.isIdentityBanned(interaction.user.id, roomId);
+            if (roomBanCheck.banned) {
+                await interaction.editReply('This account is banned.');
+                return;
             }
 
             // v2.213.0 - a room whose JOIN_POLICY requires membership
             // ('discord_role', 'approval') refuses a non-member before any
             // write, same gate as the web submit routes.
-            if (game.game_room_id) {
-                const { RoomAccessService } = await import('../../services/RoomAccessService.js');
-                const access = await RoomAccessService.checkMayWrite(game.game_room_id, interaction.user.id);
-                if (!access.ok) {
-                    logDiscordScoreRefusal(interaction.user.id, game, gameName, score, 'membership', access.message, game.tournament_id);
-                    await interaction.editReply(access.message);
-                    return;
-                }
+            const { RoomAccessService } = await import('../../services/RoomAccessService.js');
+            const access = await RoomAccessService.checkMayWrite(roomId, interaction.user.id);
+            if (!access.ok) {
+                logDiscordScoreRefusal(interaction.user.id, roomId, null, gameName, score, 'membership', access.message);
+                await interaction.editReply(access.message);
+                return;
             }
 
-            // v2.135.0 (ADR 0017) — Live Event window enforcement. Placed after
-            // the room is known (the gate is room-scoped) and before ANY write.
-            //
-            // It also CORRECTS the resolved game: `resolveActiveSubmitGame`
-            // matches by name with no ordering, so when an event round and a
-            // rotation game share a table name the two could disagree about
-            // which competition this score belongs to. The gate's precedence
-            // rule is authoritative, so its round wins and the row is re-read to
-            // pick up the right `iscored_id` for the sync below.
-            if (game.game_room_id) {
-                const { checkEventSubmission } = await import('../../services/EventSubmissionGate.js');
-                const gate = await checkEventSubmission({
-                    roomId: game.game_room_id, gameName, userId: interaction.user.id,
-                });
-                if (!gate.ok) {
-                    logDiscordScoreRefusal(interaction.user.id, game, gameName, score, 'event', gate.message ?? null, game.tournament_id);
-                    await interaction.editReply(gate.message!);
-                    return;
-                }
-                if (gate.event && gate.event.gameId !== game.id) {
-                    const eventRow = await db.get<ResolvedSubmitGame>(`
-                        SELECT g.id, g.iscored_id, g.tournament_id, t.game_room_id
-                        FROM games g JOIN tournaments t ON g.tournament_id = t.id
-                        WHERE g.id = ?
-                    `, gate.event.gameId);
-                    if (eventRow) game = eventRow;
-                }
+            // v2.135.0 (ADR 0017) — Live Event window enforcement, before ANY
+            // write. A live round wins over a rotation card of the same name
+            // (the gate's precedence rule), exactly as on the web.
+            const { checkEventSubmission, checkAttemptLimitSubmission } = await import('../../services/EventSubmissionGate.js');
+            const gate = await checkEventSubmission({ roomId, gameName, userId: interaction.user.id });
+            if (!gate.ok) {
+                logDiscordScoreRefusal(interaction.user.id, roomId, null, gameName, score, 'event', gate.message ?? null);
+                await interaction.editReply(gate.message!);
+                return;
             }
+
+            // E1: the ONE resolution everything below uses. The web falls back
+            // to the longest-running card when no card id came with the score;
+            // here the player can say which, so an ambiguous name is asked back.
+            const resolved = gate.event ? null : await resolveSubmissionGame({ roomId, gameName, gameId: pickedId });
+            if (resolved?.ambiguous) {
+                await interaction.editReply(ambiguousNameReply(gameName, candidates));
+                return;
+            }
+            if (!gate.event && (resolved?.status !== 'ACTIVE' || (pickedId && resolved.id !== pickedId))) {
+                await interaction.editReply(notFound);
+                return;
+            }
+            const game = (await db.get<SubmitGame>(
+                `SELECT g.id, g.iscored_id, g.tournament_id, t.name AS tournament_name, t.game_room_id
+                   FROM games g JOIN tournaments t ON t.id = g.tournament_id
+                  WHERE g.id = ?`,
+                gate.event?.gameId ?? resolved!.id,
+            ))!;
 
             // v2.167.0 (ADR 0029) — a tournament that limits attempts takes
             // Castcade scores only; a typed score has no game start to count.
-            {
-                const { checkAttemptLimitSubmission } = await import('../../services/EventSubmissionGate.js');
-                const attemptGate = await checkAttemptLimitSubmission(game.tournament_id);
-                if (!attemptGate.ok) {
-                    logDiscordScoreRefusal(interaction.user.id, game, gameName, score, 'limited attempts', attemptGate.message, game.tournament_id);
-                    await interaction.editReply(attemptGate.message);
-                    return;
-                }
-                // v2.179.0 (W39, ADR 0033 §6) — invite-only: the roster's scores only.
-                const { TournamentEntryService } = await import('../../services/TournamentEntryService.js');
-                const rosterGate = await TournamentEntryService.checkRosterSubmission(game.tournament_id, interaction.user.id);
-                if (!rosterGate.ok) {
-                    logDiscordScoreRefusal(interaction.user.id, game, gameName, score, 'roster', rosterGate.message, game.tournament_id);
-                    await interaction.editReply(rosterGate.message);
-                    return;
-                }
+            const attemptGate = await checkAttemptLimitSubmission(game.tournament_id);
+            if (!attemptGate.ok) {
+                logDiscordScoreRefusal(interaction.user.id, roomId, game, gameName, score, 'limited attempts', attemptGate.message);
+                await interaction.editReply(attemptGate.message);
+                return;
+            }
+            // v2.179.0 (W39, ADR 0033 §6) — invite-only: the roster's scores only.
+            const { TournamentEntryService } = await import('../../services/TournamentEntryService.js');
+            const rosterGate = await TournamentEntryService.checkRosterSubmission(game.tournament_id, interaction.user.id);
+            if (!rosterGate.ok) {
+                logDiscordScoreRefusal(interaction.user.id, roomId, game, gameName, score, 'roster', rosterGate.message);
+                await interaction.editReply(rosterGate.message);
+                return;
             }
 
             // v2.53.0 (ADR 0016): resolve the engine + device scope for this
@@ -366,15 +452,15 @@ export const submitscore: Command = {
             // the web path unioned tags, so a room-tagged platform was
             // submittable on web and rejected here. Both surfaces now resolve
             // the same set.
-            const scope = await ScoreProvenanceService.resolveForTournamentGame(game.tournament_id, gameName);
-            if (scope.submittable.length === 0) {
+            const platformScope = await ScoreProvenanceService.resolveForTournamentGame(game.tournament_id, gameName, game.id);
+            if (platformScope.submittable.length === 0) {
                 await interaction.editReply(`No platforms are configured for **${gameName}**. Ask an admin to set them up.`);
                 return;
             }
 
             // Auto-fill each axis when only one option is valid, so the common
             // single-engine / single-device case stays a one-shot command.
-            const engineOptions = ScoreProvenanceService.enginesFor(scope);
+            const engineOptions = ScoreProvenanceService.enginesFor(platformScope);
             if (!engine) {
                 if (engineOptions.length === 1) {
                     engine = engineOptions[0];
@@ -385,7 +471,7 @@ export const submitscore: Command = {
                     return;
                 }
             }
-            const deviceOptions = ScoreProvenanceService.devicesFor(scope, engine!);
+            const deviceOptions = ScoreProvenanceService.devicesFor(platformScope, engine!);
             if (!device) {
                 if (deviceOptions.length === 1) {
                     device = deviceOptions[0];
@@ -397,9 +483,9 @@ export const submitscore: Command = {
                 }
             }
 
-            const provenance = ScoreProvenanceService.validate(scope, engine, device);
+            const provenance = ScoreProvenanceService.validate(platformScope, engine, device);
             if (!provenance.ok) {
-                logDiscordScoreRefusal(interaction.user.id, game, gameName, score, 'platform', provenance.error, game.tournament_id);
+                logDiscordScoreRefusal(interaction.user.id, roomId, game, gameName, score, 'platform', provenance.error);
                 await interaction.editReply(provenance.error);
                 return;
             }
@@ -407,29 +493,22 @@ export const submitscore: Command = {
             device = provenance.device;
             const platform = provenance.platform;
 
-            // Resolve username: explicit param > saved mapping > auto-map from Discord display name
+            // Past every "run it again" reply: from here the try counts.
+            didWork = true;
+
+            // Resolve username: explicit param > saved mapping > claim the Discord display name
+            let nameNote: string | null = null;
             if (!username) {
                 const mapping = await db.get('SELECT iscored_username FROM user_mappings WHERE discord_user_id = ?', interaction.user.id);
                 if (mapping) {
                     username = mapping.iscored_username;
                 } else {
-                    // Auto-map using Discord display name as iScored username
                     const member = await interaction.guild?.members.fetch(interaction.user.id).catch(() => null);
-                    username = member?.displayName || interaction.user.displayName;
-                    const inserted = await db.run(
-                        `INSERT INTO user_mappings (discord_user_id, iscored_username)
-                         VALUES (?, ?)
-                         ON CONFLICT(iscored_username) DO NOTHING`,
-                        interaction.user.id, username
+                    const claimed = await claimSubmitName(
+                        interaction.user.id, roomId, member?.displayName || interaction.user.displayName,
                     );
-                    // v2.127.0 — same alias-link effects every other
-                    // user_mappings writer runs. Gated on `changes` so the
-                    // DO NOTHING case (name already held) stays a no-op.
-                    if (inserted?.changes) {
-                        const { IdentityAliasEffectsService } = await import('../../services/IdentityAliasEffectsService.js');
-                        await IdentityAliasEffectsService.onAliasLinked(interaction.user.id, username);
-                    }
-                    logInfo(`Auto-mapped user: ${username} -> ${interaction.user.tag}`);
+                    username = claimed.username;
+                    nameNote = claimed.note;
                 }
             }
 
@@ -464,14 +543,14 @@ export const submitscore: Command = {
                         engine = COALESCE(NULLIF(excluded.engine, 'unknown'), submissions.engine, 'unknown'),
                         device = COALESCE(NULLIF(excluded.device, 'unknown'), submissions.device, 'unknown')`,
                     `${game.id}-${username!.toLowerCase()}`, game.id, interaction.user.id, username, score, photo.url, new Date().toISOString(),
-                    game.game_room_id || null, game.tournament_id || null, submittedByUserId, submittedByAnonymousName, platform,
+                    roomId, game.tournament_id, submittedByUserId, submittedByAnonymousName, platform,
                     engine, device,
                 );
 
                 // Log to score history
                 const { ScoreHistoryService } = await import('../../services/ScoreHistoryService.js');
                 const historyId = await ScoreHistoryService.log({
-                    gameName, gameRoomId: game.game_room_id!, gameId: game.id,
+                    gameName, gameRoomId: roomId, gameId: game.id,
                     username: username!, discordUserId: interaction.user.id,
                     score, photoUrl: photo.url, source: 'tournament',
                     tournamentId: game.tournament_id,
@@ -516,8 +595,9 @@ export const submitscore: Command = {
                 trackBackground(
                     import('../../services/LobbyFeedGenerator.js')
                         .then(({ LobbyFeedGenerator }) => LobbyFeedGenerator.onScoreSubmitted({
-                            gameRoomId: game.game_room_id!, gameName, username: username!,
+                            gameRoomId: roomId, gameName, username: username!,
                             score, discordUserId: interaction.user.id, source: 'tournament', historyId,
+                            tournamentId: game.tournament_id,
                         }))
                         .catch(() => {}),
                 );
@@ -526,7 +606,7 @@ export const submitscore: Command = {
                 try {
                     const { GlobalScoreService } = await import('../../services/GlobalScoreService.js');
                     const fanOut = await GlobalScoreService.fanOutFromRoomSubmission({
-                        gameRoomId: game.game_room_id!,
+                        gameRoomId: roomId,
                         gameName,
                         gameId: game.id,
                         playerId: interaction.user.id,
@@ -545,7 +625,7 @@ export const submitscore: Command = {
                     });
                     if (fanOut && !excludeGlobal) {
                         const { emitScoreNewGlobal } = await import('../../api/websocket.js');
-                        const room = await db.get('SELECT name, slug FROM game_rooms WHERE id = ?', game.game_room_id);
+                        const room = await db.get('SELECT name, slug FROM game_rooms WHERE id = ?', roomId);
                         emitScoreNewGlobal({
                             globalGameId: fanOut.globalGameId,
                             gameName: fanOut.gameName,
@@ -571,7 +651,7 @@ export const submitscore: Command = {
                 // it stays honest whether the sync ran, was skipped, or failed.)
                 try {
                     const { getIScoredCredsForRoom } = await import('../../utils/iscoredCreds.js');
-                    const creds = game.iscored_id ? await getIScoredCredsForRoom(game.game_room_id) : null;
+                    const creds = game.iscored_id ? await getIScoredCredsForRoom(roomId) : null;
                     if (!creds) {
                         logInfo(`iScored sync skipped for "${gameName}" (${game.iscored_id ? 'no creds for room' : 'game not linked to iScored'})`);
                     } else {
@@ -589,20 +669,17 @@ export const submitscore: Command = {
                 // Build web UI tip with room slug
                 let webTip = '';
                 try {
-                    const roomRow = await db.get(
-                        'SELECT gr.slug FROM game_rooms gr JOIN tournaments t ON t.game_room_id = gr.id JOIN games g ON g.tournament_id = t.id WHERE g.id = ?',
-                        game.id
-                    );
+                    const roomRow = await db.get('SELECT slug FROM game_rooms WHERE id = ?', roomId);
                     const publicUrl = process.env.PUBLIC_URL || 'https://arcaid.app';
                     if (roomRow?.slug) {
                         webTip = `\n> **Tip:** You can also submit scores and pick games at ${publicUrl}/${roomRow.slug}`;
                     }
                 } catch { /* non-critical */ }
 
-                await interaction.editReply(`Successfully submitted your score of **${score.toLocaleString()}** to **${gameName}**!${rankLine}${webTip}`);
+                await interaction.editReply(`Successfully submitted your score of **${score.toLocaleString()}** to **${gameName}** (${game.tournament_name})!${rankLine}${nameNote ? `\n> ${nameNote}` : ''}${webTip}`);
 
                 // Send rating follow-up (fire-and-forget, don't block the score confirmation)
-                sendRatingFollowUp(interaction, gameName, username!, game.game_room_id, engine).catch(err => {
+                sendRatingFollowUp(interaction, gameName, username!, roomId, engine).catch(err => {
                     logError('Error in rating follow-up:', err);
                 });
             } finally {
@@ -613,6 +690,8 @@ export const submitscore: Command = {
         } catch (error) {
             logError('Error in /submit-score:', error);
             await interaction.editReply('An error occurred while submitting your score.');
+        } finally {
+            if (!didWork) shortenCooldown(interaction.user.id, 'submit-score', COOLDOWN_SEC, RETRY_COOLDOWN_SEC);
         }
     },
 };
@@ -626,7 +705,7 @@ async function sendRatingFollowUp(
     interaction: ChatInputCommandInteraction,
     gameName: string,
     username: string,
-    gameRoomId: string | null,
+    gameRoomId: string,
     engine?: string,
 ) {
     const uniqueId = uuidv4().slice(0, 8);
@@ -689,28 +768,21 @@ async function sendRatingFollowUp(
         const rating = parseInt(ratingStr || '0', 10);
         if (rating < 1 || rating > 5) return;
 
-        // Save the rating. v2.86.0: ratings are room-scoped (migration 139) —
-        // skip the save if this game somehow has no room (RatingService now
-        // requires a roomId; BanService above tolerates null, RatingService
-        // does not).
+        // Save the rating.
         try {
-            if (gameRoomId) {
-                const { RatingService } = await import('../../services/RatingService.js');
-                const { PlatformUnsupportedError } = await import('../../utils/ratingTarget.js');
-                // C2.2 - the stars rate the ENGINE the score was just
-                // submitted on; a room-only game has no platform axis, so it
-                // falls back to the general rating.
-                const platform = engine && isCanonicalEngine(engine) ? engine.trim().toLowerCase() : '';
-                try {
-                    await RatingService.setRating(gameRoomId, gameName, interaction.user.id, rating, platform);
-                } catch (err) {
-                    if (!(err instanceof PlatformUnsupportedError) || platform === '') throw err;
-                    await RatingService.setRating(gameRoomId, gameName, interaction.user.id, rating, '');
-                }
-                logInfo(`Game rated: ${interaction.user.tag} gave ${gameName} ${rating} stars`);
-            } else {
-                logError('Skipping rating save: no game_room_id for game', gameName);
+            const { RatingService } = await import('../../services/RatingService.js');
+            const { PlatformUnsupportedError } = await import('../../utils/ratingTarget.js');
+            // C2.2 - the stars rate the ENGINE the score was just
+            // submitted on; a room-only game has no platform axis, so it
+            // falls back to the general rating.
+            const platform = engine && isCanonicalEngine(engine) ? engine.trim().toLowerCase() : '';
+            try {
+                await RatingService.setRating(gameRoomId, gameName, interaction.user.id, rating, platform);
+            } catch (err) {
+                if (!(err instanceof PlatformUnsupportedError) || platform === '') throw err;
+                await RatingService.setRating(gameRoomId, gameName, interaction.user.id, rating, '');
             }
+            logInfo(`Game rated: ${interaction.user.tag} gave ${gameName} ${rating} stars`);
         } catch (err) {
             logError('Error saving rating:', err);
         }
@@ -762,20 +834,16 @@ async function sendRatingFollowUp(
                 // Save the comment
                 try {
                     const { CommentService } = await import('../../services/CommentService.js');
-                    // Resolve game room ID for the comment
-                    const db = await getDatabase();
-                    const game = await db.get("SELECT g.id, t.game_room_id FROM games g JOIN tournaments t ON g.tournament_id = t.id WHERE g.name = ? COLLATE NOCASE", gameName);
-                    if (game?.game_room_id) {
-                        await CommentService.addComment(
-                            game.game_room_id,
-                            gameName,
-                            interaction.user.id,
-                            username,
-                            'tip',
-                            commentText,
-                        );
-                        logInfo(`Comment saved: ${username} on ${gameName}`);
-                    }
+                    // The room the score went to, never a lookup by game name.
+                    await CommentService.addComment(
+                        gameRoomId,
+                        gameName,
+                        interaction.user.id,
+                        username,
+                        'tip',
+                        commentText,
+                    );
+                    logInfo(`Comment saved: ${username} on ${gameName}`);
                 } catch (err) {
                     logError('Error saving comment:', err);
                 }
@@ -789,10 +857,12 @@ async function sendRatingFollowUp(
     });
 
     collector.on('end', async (collected) => {
-        // If no buttons were clicked, silently clean up
+        // No button clicked: take the buttons off the rating message. Without
+        // `message`, editReply would overwrite the score reply (E28).
         if (collected.size === 0) {
             await interaction.editReply({
-                content: `Successfully submitted your score to **${gameName}**!`,
+                message: followUp,
+                content: `You can rate **${gameName}** anytime on the web.`,
                 components: [],
             }).catch(() => {});
         }
@@ -805,22 +875,21 @@ async function sendRatingFollowUp(
  */
 function logDiscordScoreRefusal(
     userId: string,
-    game: { id: string; tournament_id: string | null; game_room_id: string | null },
+    roomId: string,
+    game: Pick<SubmitGame, 'id' | 'tournament_id'> | null,
     gameName: string,
     score: number,
     gate: string,
     message: string | null,
-    tournamentId: string | null,
 ): void {
-    if (!game.game_room_id) return;
     void ActivityLogService.record({
-        roomId: game.game_room_id,
+        roomId,
         category: 'score',
         eventType: 'score_refused',
         severity: 'problem',
         userId,
-        tournamentId,
-        gameId: game.id,
+        tournamentId: game?.tournament_id ?? null,
+        gameId: game?.id ?? null,
         gameName,
         source: 'discord',
         score,

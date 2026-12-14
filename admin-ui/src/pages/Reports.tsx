@@ -8,6 +8,7 @@ import ConfirmModal from '../components/ConfirmModal';
 import LoadingState from '../components/LoadingState';
 import { useToast } from '../components/Toast';
 import { parseServerDate, relativeTimeFrom } from '../lib/format';
+import { nameOrId } from '../lib/nameOrId';
 
 /**
  * S22 content moderation — super-admin Reports queue.
@@ -91,7 +92,12 @@ interface CommentReportRow {
   resolved_at: string | null;
   resolved_by: string | null;
   resolution: string | null;
+  /** D6 - the words as reported; the author may have edited or deleted them since. */
+  reported_body: string | null;
+  /** As it reads now; null once deleted. */
   comment_body: string | null;
+  comment_edited_at: string | null;
+  comment_deleted_at: string | null;
   comment_type: 'comment' | 'tip' | null;
   comment_display_name: string | null;
   comment_user_id: string | null;
@@ -128,7 +134,7 @@ interface BanRow {
 const timeAgo = relativeTimeFrom;
 
 function reporterLabel(r: ContentReportRow): string {
-  return r.reporter_display_name || r.reporter_username || r.reporter_user_id;
+  return nameOrId(r.reporter_display_name, r.reporter_username, r.reporter_user_id);
 }
 
 /**
@@ -155,14 +161,6 @@ function banStatus(b: BanRow): 'active' | 'expired' | 'lifted' {
   if (b.lifted_at) return 'lifted';
   if (b.expires_at && (parseServerDate(b.expires_at)?.getTime() ?? 0) <= Date.now()) return 'expired';
   return 'active';
-}
-
-/** v2.49.0 — resolved-name-or-raw-id fallback, mirrored across the Scores,
- *  Comments, and Bans tabs (each ships its own reporter/actor id + resolved
- *  display_name/username fields; the raw id is never the primary label,
- *  only a `title` tooltip / secondary line). */
-function nameOrId(displayName: string | null | undefined, username: string | null | undefined, id: string): string {
-  return displayName || username || id;
 }
 
 /** v2.49.0 — Bans tab scope column: "Global" or the owning room's name. */
@@ -705,10 +703,21 @@ export default function Reports() {
                         <span title={r.reporter_discord_id}>{nameOrId(r.reporter_display_name, r.reporter_username, r.reporter_discord_id)}</span>
                         {' '}· {timeAgo(r.created_at)}
                       </p>
-                      {r.comment_body ? (
-                        <p className="text-sm text-muted mt-1.5 bg-surface border border-border rounded px-2 py-1.5">"{r.comment_body}"</p>
-                      ) : (
-                        <p className="text-xs text-faint mt-1.5 italic">Comment no longer exists.</p>
+                      {(r.reported_body ?? r.comment_body) && (
+                        <p className="text-sm text-muted mt-1.5 bg-surface border border-border rounded px-2 py-1.5 whitespace-pre-wrap break-words">"{r.reported_body ?? r.comment_body}"</p>
+                      )}
+                      {r.reported_body && r.comment_body && r.comment_body !== r.reported_body && (
+                        <>
+                          <p className="text-xs text-faint mt-1.5">
+                            Its author edited it after this report{r.comment_edited_at && <> · {timeAgo(r.comment_edited_at)}</>}. It now reads:
+                          </p>
+                          <p className="text-sm text-muted mt-1 bg-surface border border-border rounded px-2 py-1.5 whitespace-pre-wrap break-words">"{r.comment_body}"</p>
+                        </>
+                      )}
+                      {!r.comment_body && (
+                        <p className="text-xs text-faint mt-1.5 italic">
+                          {r.comment_deleted_at ? `Its author deleted it ${timeAgo(r.comment_deleted_at)}. Nobody can see it.` : 'Comment no longer exists.'}
+                        </p>
                       )}
                       {r.reason && <p className="text-sm text-muted mt-1.5">Reason: "{r.reason}"</p>}
                       {showResolved && (

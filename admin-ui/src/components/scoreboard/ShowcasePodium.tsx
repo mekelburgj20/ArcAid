@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Plus, Minus, BadgeCheck, ChevronRight } from 'lucide-react';
-import { WitnessFlagMark } from '../WitnessBadge';
+import { Plus, Minus, ChevronRight } from 'lucide-react';
+import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { RankedEntry } from '../ScoreboardComponents';
 import { PlayerAvatar, playerName } from '../ScoreboardComponents';
 import PlayerNameLink from '../PlayerNameLink';
@@ -174,15 +174,7 @@ function PodiumSlot({
               )}
               {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
               <WitnessFlagMark witness={entry.witness} size={11} />
-              {entry.verified && (
-                <span
-                  style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--color-neon-green, #00ff88)', flexShrink: 0 }}
-                  title="Verified by an admin"
-                  aria-label="Verified score"
-                >
-                  <BadgeCheck size={11} />
-                </span>
-              )}
+              {entry.verified && <VerifiedMark size={11} />}
             </div>
 
             {/* Score + expand icon row.
@@ -437,15 +429,7 @@ function HoloStep({
             )}
             {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
             <WitnessFlagMark witness={entry.witness} size={10} />
-            {entry.verified && (
-              <span
-                style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--color-neon-green, #00ff88)', flexShrink: 0 }}
-                title="Verified by an admin"
-                aria-label="Verified score"
-              >
-                <BadgeCheck size={10} />
-              </span>
-            )}
+            {entry.verified && <VerifiedMark size={10} />}
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <span

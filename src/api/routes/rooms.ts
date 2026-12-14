@@ -39,6 +39,7 @@ import {
     ScoreImportPreviewSchema,
     ScoreImportCommitSchema,
     GameCommentSchema,
+    EditCommentSchema,
     PickGameSchema,
     ReorderQueueSchema,
     CardOrderSchema,
@@ -78,7 +79,7 @@ import {
 } from '../../utils/platformRules.js';
 import { deleteScorePhotoFiles } from '../../utils/scorePhotoCleanup.js';
 import {
-    checkPickQueueEligibility, pollPickedRefusal, findActiveTwin, getPlayerQueue, queueGameOnBehalf,
+    checkPickQueueEligibility, pollPickedRefusal, pollPickedStatusLine, findActiveTwin, getPlayerQueue, queueGameOnBehalf,
     PICK_QUEUE_MAX, compactQueue, cooldownDaysFromLastPlayed, cooldownDaysRemaining,
     notifyQueuedOnBehalf, queueOrderSql,
 } from '../../services/PickQueueService.js';
@@ -98,6 +99,7 @@ import { RoomScoresService } from '../../services/RoomScoresService.js';
 import { TournamentScoresService } from '../../services/TournamentScoresService.js';
 import { ScoreProvenanceService } from '../../services/ScoreProvenanceService.js';
 import { AuditService } from '../../services/AuditService.js';
+import { IdentityLinkService } from '../../services/IdentityLinkService.js';
 import { ActivityLogService, fmtScore } from '../../services/ActivityLogService.js';
 import { activityRequestContext } from '../../utils/activityRequestContext.js';
 import { AtGamesJoinService } from '../../services/AtGamesJoinService.js';
@@ -1141,7 +1143,7 @@ router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
         // Room default timezone: a cadence without its own zone falls back to
         // the room's ROOM_TIMEZONE before BOT_TIMEZONE (one lookup per request).
         const pickStatusRoomTz = await roomTimezone(roomId);
-        const tournaments = tournamentRows.map((t: any) => ({
+        const tournaments = await Promise.all(tournamentRows.map(async (t: any) => ({
             id: t.id,
             name: t.name,
             type: t.type,
@@ -1149,8 +1151,10 @@ router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
             max_active_games: t.max_active_games,
             platform_rules: t.platform_rules,
             poll_picks: !!t.poll_picks,
+            // A30: the same sentence Discord /view-queue shows (one source).
+            poll_status_line: t.poll_picks ? await pollPickedStatusLine(t.id) : null,
             nextRotationAt: nextRotationIso(t.cadence, undefined, pickStatusRoomTz),
-        }));
+        })));
 
         // Pick-award gate state (plan §5) — room-scoped, controls UI enablement.
         // v2.56.0: resolves as "any tournament in this room has winner-picks on".
@@ -2400,7 +2404,7 @@ router.get('/:roomId/stats/players', async (req, res) => {
 router.get('/:roomId/stats/player/:identifier', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
-        const identifier = decodeURIComponent(req.params.identifier as string);
+        const identifier = req.params.identifier as string;
         const roomId = req.params.roomId as string;
         const isProviderId = isProviderUserId(identifier);
         const stats = isProviderId
@@ -2460,7 +2464,7 @@ router.get('/:roomId/stats/games-activity', async (req, res) => {
 router.get('/:roomId/stats/enhanced/player/:identifier', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
-        const identifier = decodeURIComponent(req.params.identifier as string);
+        const identifier = req.params.identifier as string;
         const roomId = req.params.roomId as string;
         const isProviderId = isProviderUserId(identifier);
         const stats = isProviderId
@@ -2502,7 +2506,7 @@ router.get('/:roomId/stats/game/:name/players', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
         const { EventResultService } = await import('../../services/EventResultService.js');
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         const roomId = req.params.roomId as string;
         // v2.192.0 (W52): same rule as the stats route below - a score an event
         // under 'prevent' does not count never heads the Top Players list.
@@ -2522,7 +2526,7 @@ router.get('/:roomId/stats/game/:name/ladder', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
         const { EventResultService } = await import('../../services/EventResultService.js');
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         const roomId = req.params.roomId as string;
         const prevented = await EventResultService.preventedHistoryIds(roomId, gameName);
         res.json(await StatsService.getGameScoreLadder(gameName, roomId, prevented));
@@ -2539,7 +2543,7 @@ router.get('/:roomId/stats/game/:name/me', requireDiscordUser, async (req, res) 
     try {
         const { StatsService } = await import('../../services/StatsService.js');
         const { EventResultService } = await import('../../services/EventResultService.js');
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         const roomId = req.params.roomId as string;
         const prevented = await EventResultService.preventedHistoryIds(roomId, gameName);
         const stats = await StatsService.getViewerGameStats(gameName, roomId, req.user!.discordId!, prevented);
@@ -2550,12 +2554,59 @@ router.get('/:roomId/stats/game/:name/me', requireDiscordUser, async (req, res) 
     }
 });
 
+// B40.2 / B40.3 — the same game beyond this room: the Global board of the
+// catalogue game it is linked to, and the viewer's own rooms. `linked: false`
+// when the room's game has no catalogue link, so there is nothing to match by.
+// The answer depends on who asks (You, and which rooms count): no server cache,
+// and `no-store` for every cache after it.
+router.get('/:roomId/stats/game/:name/scope/global', optionalDiscordUser, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+        const { GameStatsScopeService } = await import('../../services/GameStatsScopeService.js');
+        const globalGameId = await GameStatsScopeService.linkedCatalogueGame(req.params.roomId as string, req.params.name as string);
+        if (!globalGameId) return res.json({ linked: false });
+        const boards = await GameStatsScopeService.globalBoards(globalGameId, req.user?.discordId ?? null);
+        res.json({ linked: true, globalGameId, boards });
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/stats/game/:name/scope/global):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+router.get('/:roomId/stats/game/:name/scope/my-rooms', requireDiscordUser, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+        const { GameStatsScopeService } = await import('../../services/GameStatsScopeService.js');
+        const globalGameId = await GameStatsScopeService.linkedCatalogueGame(req.params.roomId as string, req.params.name as string);
+        if (!globalGameId) return res.json({ linked: false });
+        const { rooms, boards } = await GameStatsScopeService.myRoomsBoards(globalGameId, req.user!.discordId!);
+        res.json({ linked: true, globalGameId, rooms, boards });
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/stats/game/:name/scope/my-rooms):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// B43 — which catalogue game this room's game IS, for the game page's links. The
+// Stats tab's Global scope uses the same rule (links only, never a name search),
+// so the page and the tab cannot open two different games. Null = no link.
+router.get('/:roomId/games/:gameName/catalogue-game', async (req, res) => {
+    try {
+        const { GameStatsScopeService } = await import('../../services/GameStatsScopeService.js');
+        const globalGameId = await GameStatsScopeService.linkedCatalogueGame(req.params.roomId as string, req.params.gameName as string);
+        res.json({ globalGameId });
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/games/:gameName/catalogue-game):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 // Per-game player stats
 router.get('/:roomId/stats/game/:name/player/:identifier', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
-        const gameName = decodeURIComponent(req.params.name as string);
-        const identifier = decodeURIComponent(req.params.identifier as string);
+        const gameName = req.params.name as string;
+        const identifier = req.params.identifier as string;
         const roomId = req.params.roomId as string;
         const stats = await StatsService.getPlayerGameStats(identifier, gameName, roomId);
         if (!stats) return res.status(404).json({ error: 'No stats found for this player and game' });
@@ -2570,10 +2621,12 @@ router.get('/:roomId/stats/game/:name/player/:identifier', async (req, res) => {
 // renders up to ~50 cards per page and each used to call the single-game route below
 // on mount, brushing the per-IP rate limiter (v2.18.1 incident, see CHANGELOG).
 // GET /:roomId/score-counts?gameIds=id1,id2,...  ->  { counts: { [gameId]: { [player]: count } } }
-// GET /:roomId/score-counts?gameNames=name1,name2,...  ->  { counts: { [gameName]: { [player]: count } } }
-// (both may be supplied together; response keys are the raw gameIds/gameNames the caller
-// sent, merged into one map). gameNames covers cards whose id is a catalogue id rather
+// GET /:roomId/score-counts?gameName=name1&gameName=name2  ->  { counts: { [gameName]: { [player]: count } } }
+// (both may be supplied together; response keys are the raw ids/names the caller
+// sent, merged into one map). gameName covers cards whose id is a catalogue id rather
 // than a games-table id (non-active games) — the caller falls back to name-keyed lookup.
+// One whole name each, so a name may hold a comma (B45). The older `gameNames=name1,name2`
+// stays for one release: a page the service worker still holds sends it.
 // Registered before the single-game route below for readability; the two paths don't
 // actually shadow each other (Express matches on path segments, not query strings, and
 // this route has no trailing /:gameId segment), so ordering isn't load-bearing here.
@@ -2585,12 +2638,14 @@ router.get('/:roomId/score-counts', async (req, res) => {
             rawGameIds.split(',').map(id => id.trim()).filter(id => id.length > 0)
         )).slice(0, 100);
         const rawGameNames = typeof req.query.gameNames === 'string' ? req.query.gameNames : '';
-        const gameNames = Array.from(new Set(
-            rawGameNames.split(',').map(name => name.trim()).filter(name => name.length > 0)
-        )).slice(0, 100);
+        const wholeNames = [req.query.gameName].flat().filter((n): n is string => typeof n === 'string' && n.length > 0);
+        const gameNames = Array.from(new Set([
+            ...wholeNames,
+            ...rawGameNames.split(',').map(name => name.trim()).filter(name => name.length > 0),
+        ])).slice(0, 100);
 
         if (gameIds.length === 0 && gameNames.length === 0) {
-            return res.status(400).json({ error: 'gameIds and/or gameNames query parameter is required (comma-separated)' });
+            return res.status(400).json({ error: 'gameIds and/or gameName query parameter is required' });
         }
 
         const db = await getDatabase();
@@ -2694,8 +2749,8 @@ router.get('/:roomId/score-counts/:gameId', async (req, res) => {
 router.get('/:roomId/score-history/:gameName/player/:identifier', async (req, res) => {
     try {
         const { ScoreHistoryService } = await import('../../services/ScoreHistoryService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
-        const identifier = decodeURIComponent(req.params.identifier as string);
+        const gameName = req.params.gameName as string;
+        const identifier = req.params.identifier as string;
         const roomId = req.params.roomId as string;
         const history = await ScoreHistoryService.getPlayerGameHistory(roomId, gameName, identifier);
         res.json(history);
@@ -2709,7 +2764,7 @@ router.get('/:roomId/score-history/:gameName/player/:identifier', async (req, re
 router.get('/:roomId/score-history/:gameName', async (req, res) => {
     try {
         const { ScoreHistoryService } = await import('../../services/ScoreHistoryService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const history = await ScoreHistoryService.getGameHistory(roomId, gameName);
         res.json(history);
@@ -3138,7 +3193,7 @@ router.get('/:roomId/stats/game/:name', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
         const { EventResultService } = await import('../../services/EventResultService.js');
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         const roomId = req.params.roomId as string;
         // v2.190.0 (W22): a score an event under 'prevent' does not count (the
         // witness saw it start before the round opened) never heads the page.
@@ -3167,7 +3222,7 @@ router.get('/:roomId/community-scores/recent', async (req, res) => {
 router.get('/:roomId/community-scores/:gameName', async (req, res) => {
     try {
         const { CommunityScoreService } = await import('../../services/CommunityScoreService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const leaderboard = await CommunityScoreService.getGameLeaderboard(roomId, gameName);
         res.json(leaderboard);
@@ -3184,7 +3239,7 @@ router.get('/:roomId/community-scores/:gameName/leaders', async (req, res) => {
     try {
         const { StatsService } = await import('../../services/StatsService.js');
         const { EventResultService } = await import('../../services/EventResultService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const limit = Math.min(parseInt(req.query.limit as string) || 5, 20);
         const prevented = await EventResultService.preventedHistoryIds(roomId, gameName);
@@ -3201,7 +3256,7 @@ router.post('/:roomId/community-scores/:gameName', writeLimiter, requireDiscordU
         const validationResult = validate(CommunityScoreSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
         const { CommunityScoreService } = await import('../../services/CommunityScoreService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const { score, photo_url } = validationResult.data;
 
@@ -3331,7 +3386,7 @@ router.post('/:roomId/submit-score/:gameName', writeLimiter, requireDiscordUser,
         const validationResult = validate(ScoreSubmissionSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
         const roomId = req.params.roomId as string;
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const { score } = validationResult.data;
         // v2.137.0 — an explicit choice wins; the account preference fills in
         // when the request says nothing (older clients, and anything without a
@@ -4060,26 +4115,20 @@ router.put('/:roomId/lobby/config', requireAuth, requireRoomAccess('roomId'), re
 router.get('/:roomId/games/:gameName/comments', optionalDiscordUser, async (req, res) => {
     try {
         const { CommentService } = await import('../../services/CommentService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const type = req.query.type as 'comment' | 'tip' | undefined;
         const comments = await CommentService.getComments(roomId, gameName, type);
-        // S11: never disclose other users' author ids. The delete route authorizes
-        // an anon author by their `x-user-id`, so exposing every row's user_id here
-        // let a stranger read an id and replay it to delete that comment. Mask each
-        // row to the caller: their own id survives (so the FE can show its delete
-        // control), everyone else's becomes null.
-        // M4 fix (S22 follow-ups adversarial review) — every pre-existing comment
-        // was stored under the anon x-user-id, so a logged-in author's own row
-        // won't match their discordId. Build a candidate identity set (both ids,
-        // filtered of empty/'anon') and treat a match against EITHER as "own" —
-        // otherwise logged-in users lose the delete control on their own old
-        // comments and see a Flag button on themselves instead.
-        const callerIds = [req.user?.discordId, req.headers['x-user-id'] as string | undefined]
-            .filter((id): id is string => !!id && id !== 'anon');
+        // S11: never disclose other users' author ids. The caller's own rows come
+        // back under the id they are signed in with, whichever of their linked
+        // logins wrote them (the FE shows Edit and Delete on those); everyone
+        // else's id is null. A comment from before login was required has no
+        // account behind it, so it is nobody's own (D6).
+        const callerId = req.user?.discordId;
+        const mine = callerId ? await IdentityLinkService.expandCandidates(callerId) : new Set<string>();
         const masked = (comments as any[]).map(c => ({
             ...c,
-            user_id: callerIds.includes(c.user_id) ? c.user_id : null,
+            user_id: mine.has(c.user_id) ? callerId : null,
         }));
         res.json(masked);
     } catch (error) {
@@ -4099,7 +4148,7 @@ router.post('/:roomId/games/:gameName/comments', guestContentLimiter, requireDis
         const validationResult = validate(GameCommentSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
         const { CommentService } = await import('../../services/CommentService.js');
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const userId = req.user!.discordId!;
         const { display_name, type, body } = validationResult.data;
@@ -4111,12 +4160,57 @@ router.post('/:roomId/games/:gameName/comments', guestContentLimiter, requireDis
     }
 });
 
+/**
+ * D6 — edit your own comment or tip. Runs everything the POST above runs (the
+ * room's view gate, login, both bans, the rate limit, the length limits) and
+ * changes the text only. The author alone, by account and its linked logins:
+ * an admin deletes, never rewrites someone's words.
+ */
+router.patch('/:roomId/games/:gameName/comments/:id', guestContentLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
+    try {
+        const roomId = req.params.roomId as string;
+        const commentId = parseInt(req.params.id as string, 10);
+        if (!Number.isFinite(commentId)) return res.status(400).json({ error: 'Invalid comment id' });
+        const validationResult = validate(EditCommentSchema, req.body);
+        if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
+        const { body } = validationResult.data;
+
+        const { CommentService } = await import('../../services/CommentService.js');
+        const comment = await CommentService.getCommentById(commentId);
+        if (!comment || comment.hidden_at || comment.game_room_id !== roomId) {
+            return res.status(404).json({ error: 'Comment not found' });
+        }
+        const actor = req.user!.discordId!;
+        if (!(await IdentityLinkService.expandCandidates(actor)).has(comment.user_id)) {
+            return res.status(403).json({ error: 'You can only edit your own comments' });
+        }
+        if (body === comment.body) return res.json({ success: true });
+        if (!await CommentService.editComment(commentId, body)) {
+            return res.status(404).json({ error: 'Comment not found' });
+        }
+
+        // Explicit audit write — auditMiddleware does NOT fire on router routes.
+        // The old text is not in it: an account deletion never reaches the audit log.
+        await AuditService.log({
+            actor,
+            action: 'comment.edit',
+            target_type: 'comment',
+            target_id: String(commentId),
+            details: JSON.stringify({ roomId, author: comment.user_id, type: comment.type, actor: 'self' }),
+            ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+            correlation_id: req.correlationId || '',
+        });
+        res.json({ success: true });
+    } catch (error) {
+        logError('API Error (PATCH rooms/:roomId/games/:gameName/comments/:id):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 // v2.86.0 — uses `optionalUser` (not `optionalDiscordUser`) so a
 // password/local-admin token (no discordId) still populates req.user and can
-// hit the super_admin/room_admin authz tiers below. The author-match tier
-// still reads the x-user-id header for legacy anon-authored rows (comments
-// posted before login became mandatory) — those authors keep delete rights
-// on their own old comments.
+// hit the super_admin/room_admin authz tiers below. A comment from before
+// login was required has no account, so only an admin can delete it (D6).
 router.delete('/:roomId/games/:gameName/comments/:id', guestContentLimiter, optionalUser, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
@@ -4131,41 +4225,32 @@ router.delete('/:roomId/games/:gameName/comments/:id', guestContentLimiter, opti
 
         // Tiered authz mirroring the score-history delete (rooms.ts:995):
         //   super_admin → any comment; room_admin → any comment in their room;
-        //   author → only their own. optionalDiscordUser populated
-        //   req.user for logged-in viewers; guests fall through with req.user
-        //   undefined and can only match as author via their anon x-user-id.
+        //   author → only their own, by account and its linked logins.
         const isSuper = req.user?.role === 'super_admin';
         const isRoomAdmin = req.user?.role === 'room_admin' && req.user.gameRoomIds.includes(roomId);
-        // M4 fix (S22 follow-ups adversarial review) — match against EITHER the
-        // logged-in discordId or the anon x-user-id (candidate set), same as the
-        // GET masking above: pre-existing comments were stored under the anon id,
-        // so a logged-in author must still be able to delete their own old rows.
-        // Never let the 'anon' sentinel (or an empty identity) authorize a delete —
-        // otherwise anyone sending `x-user-id: anon` could wipe every header-less
-        // comment. A real author always has a non-empty, non-sentinel id.
-        const callerIds = [req.user?.discordId, req.headers['x-user-id'] as string | undefined]
-            .filter((id): id is string => !!id && id !== 'anon');
-        const isAuthor = callerIds.includes(comment.user_id);
+        const callerId = req.user?.discordId;
+        const isAuthor = !!callerId && (await IdentityLinkService.expandCandidates(callerId)).has(comment.user_id);
         if (!isSuper && !isRoomAdmin && !isAuthor) {
             return res.status(403).json({ error: 'Not authorized' });
         }
-        await CommentService.deleteComment(commentId);
+        // An author's own delete keeps the row, hidden from everyone; an admin
+        // removing someone else's removes it for good.
+        if (isAuthor) await CommentService.softDeleteComment(commentId, callerId);
+        else await CommentService.deleteComment(commentId);
 
-        // Explicit audit write — auditMiddleware does NOT fire on router
-        // routes. Only when an admin acted on someone else's comment; a
-        // self-delete is mundane (mirrors the score-history delete pattern
-        // this route's authz is explicitly modeled on).
-        if ((isSuper || isRoomAdmin) && !isAuthor) {
-            await AuditService.log({
-                actor: req.user?.discordId || req.user?.username || 'admin',
-                action: 'comment.delete',
-                target_type: 'comment',
-                target_id: String(commentId),
-                details: JSON.stringify({ roomId, gameRoomId: comment.game_room_id, author: comment.user_id }),
-                ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
-                correlation_id: req.correlationId || '',
-            });
-        }
+        // Explicit audit write — auditMiddleware does NOT fire on router routes.
+        await AuditService.log({
+            actor: callerId || req.user?.username || 'admin',
+            action: 'comment.delete',
+            target_type: 'comment',
+            target_id: String(commentId),
+            details: JSON.stringify({
+                roomId, gameRoomId: comment.game_room_id, author: comment.user_id,
+                actor: isAuthor ? 'self' : isSuper ? 'super_admin' : 'room_admin',
+            }),
+            ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+            correlation_id: req.correlationId || '',
+        });
 
         res.json({ success: true });
     } catch (error) {
@@ -4324,7 +4409,7 @@ router.delete('/:roomId/games/:globalGameId/tags/:tag', requireAuth, requireRoom
     try {
         const roomId = req.params.roomId as string;
         const globalGameId = req.params.globalGameId as string;
-        const tag = decodeURIComponent(req.params.tag as string);
+        const tag = req.params.tag as string;
         await RoomGameTagsService.removeTag(roomId, globalGameId, tag);
         res.json({ success: true, tags: await RoomGameTagsService.getTagsForGame(roomId, globalGameId) });
     } catch (error) {
@@ -4991,7 +5076,7 @@ router.get('/:roomId/ratings/by-user/:userId', async (req, res) => {
 router.get('/:roomId/ratings/:gameName', optionalDiscordUser, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const userId = req.user?.discordId || (req.headers['x-user-id'] as string) || '';
         const info = await RatingService.getGameRating(roomId, gameName, userId || undefined);
         res.json(info);
@@ -5007,7 +5092,7 @@ router.get('/:roomId/ratings/:gameName', optionalDiscordUser, async (req, res) =
 router.post('/:roomId/ratings/:gameName', guestContentLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
-        const gameName = decodeURIComponent(req.params.gameName as string);
+        const gameName = req.params.gameName as string;
         const userId = req.user!.discordId!;
         const rating = Number(req.body?.rating);
         if (!rating || rating < 1 || rating > 5) return res.status(400).json({ error: 'Rating must be 1-5' });
@@ -6923,7 +7008,7 @@ router.patch('/:roomId/admin/games/:gameId/notes', requireAuth, requireRoomAcces
 // Get default catalogue style for a game in room's library
 router.get('/:roomId/game_library/:name/style', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
     try {
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         const style = await GameLibraryService.getRoomGameStyle(req.params.roomId as string, gameName);
         res.json({
             catalogueStyleId: style?.catalogue_style_id || null,
@@ -6941,7 +7026,7 @@ router.get('/:roomId/game_library/:name/style', requireAuth, requireRoomAccess('
 // Set default catalogue style for a game in room's library
 router.put('/:roomId/game_library/:name/style', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
     try {
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         const validationResult = validate(AssignStyleSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
 
@@ -6960,7 +7045,7 @@ router.put('/:roomId/game_library/:name/style', requireAuth, requireRoomAccess('
 // Clear default catalogue style for a game in room's library
 router.delete('/:roomId/game_library/:name/style', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
     try {
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
         await GameLibraryService.setRoomGameStyle(req.params.roomId as string, gameName, null, false);
         res.json({ success: true });
     } catch (error) {
@@ -7761,7 +7846,7 @@ router.get('/:roomId/identity/claims/me', requireDiscordUser, async (req, res) =
 router.delete('/:roomId/identity/aliases/:name', requireDiscordUser, requireNotBanned, async (req, res) => {
     try {
         const userId = req.user!.discordId!;
-        const name = decodeURIComponent(req.params.name as string);
+        const name = req.params.name as string;
         const { IdentityClaimService } = await import('../../services/IdentityClaimService.js');
         const removed = await IdentityClaimService.releaseAlias(userId, name);
         if (!removed) return res.status(404).json({ error: 'You do not hold that iScored name.' });
@@ -8462,7 +8547,7 @@ router.put('/:roomId/game_library/:name/framing', requireAuth, requireRoomAccess
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
         const { bgZoom, bgPosX, bgPosY } = validationResult.data;
         const roomId = req.params.roomId as string;
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
 
         const { StyleCatalogueService } = await import('../../services/StyleCatalogueService.js');
         await StyleCatalogueService.setLibraryFramingOnly(roomId, gameName, { bgZoom, bgPosX, bgPosY });
@@ -8480,7 +8565,7 @@ router.put('/:roomId/game_library/:name/image', requireAuth, requireRoomAccess('
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
         const { styleId, imageType, bgZoom, bgPosX, bgPosY } = validationResult.data;
         const roomId = req.params.roomId as string;
-        const gameName = decodeURIComponent(req.params.name as string);
+        const gameName = req.params.name as string;
 
         const { StyleCatalogueService } = await import('../../services/StyleCatalogueService.js');
         const result = await StyleCatalogueService.assignImageToLibrary(roomId, gameName, styleId, imageType);
@@ -8776,7 +8861,7 @@ router.delete('/:roomId/admin/games/:gameId/suppressions/:username', requireAuth
     try {
         const roomId = req.params.roomId as string;
         const gameId = req.params.gameId as string;
-        const username = decodeURIComponent(req.params.username as string);
+        const username = req.params.username as string;
         const db = await getDatabase();
 
         const game = await db.get(

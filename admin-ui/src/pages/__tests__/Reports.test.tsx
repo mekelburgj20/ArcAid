@@ -178,6 +178,31 @@ describe('Reports page', () => {
     expect(screen.getByText('Ban Player')).toBeInTheDocument();
   });
 
+  it('says "Deleted account" for a reporter who is gone, never the stored marker (D22)', async () => {
+    mockFetch({
+      roomsPending: [{
+        id: 1, target_type: 'room', target_key: 'room:r1', game_room_id: 'r1',
+        target_user_id: null, target_name: 'Sketchy Room', reporter_user_id: 'DELETED-1',
+        reason: 'Offensive name', created_at: new Date().toISOString(),
+        resolved_at: null, resolved_by: null, resolution: null,
+        room_name: 'Sketchy Room', room_slug: 'sketchy', reporter_display_name: null,
+        reporter_username: null, target_display_name: null, target_username: null,
+      }],
+      scoresPending: [{
+        id: 'sr-1', score_id: 'gs-1', reporter_discord_id: 'DELETED', reason: 'Impossible score',
+        created_at: new Date().toISOString(), resolved_at: null, resolved_by: null, resolution: null,
+        global_game_id: 'gg-1', player_id: 'discord-offender', iscored_username: 'Offender',
+        score: 999999999, origin_type: 'global', score_deleted_at: null, game_name: 'Some Pinball Machine',
+      }],
+    });
+
+    renderReports();
+    expect(await screen.findByText(/Reported by Deleted account/)).toBeInTheDocument();
+    screen.getByText('Scores').click();
+    expect(await screen.findByText('Deleted account')).toBeInTheDocument();
+    expect(screen.queryByText(/DELETED/)).not.toBeInTheDocument();
+  });
+
   it('empty state renders for the Rooms tab', async () => {
     mockFetch({});
     renderReports();

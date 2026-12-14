@@ -1,6 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { logError } from '../utils/logger.js';
 import { gameRunWindowByIdSql } from '../utils/gameRunWindow.js';
+import { roomCardRowsSql } from './RoomScoresService.js';
 
 /**
  * Submit-moment rank computation ("you are #N of M").
@@ -128,9 +129,7 @@ export class ScoreRankService {
      * Tournament-window rank: the population is score_history filtered by
      * `submitted_during_tournament_id` — character-for-character the filter
      * `LeaderboardService.queryRankedRows` renders (all sources, canonical
-     * partition). `submittedScore` is folded into the submitter's best so the
-     * result stays right even when the just-submitted row was deduped by
-     * ScoreHistoryService.log against an older out-of-window row.
+     * partition).
      */
     private static async computeTournamentWindowRank(args: {
         gameRoomId: string;
@@ -154,6 +153,33 @@ export class ScoreRankService {
         );
         const runClause = runGame ? `AND ${gameRunWindowByIdSql('score_history')}` : '';
         const runParams = runGame ? [runGame.id] : [];
+        return ScoreRankService.rankInHistory({
+            rows: `game_room_id = ?
+                      AND submitted_during_tournament_id = ?
+                      AND LOWER(game_name) = LOWER(?)
+                      AND orphaned_at IS NULL
+                      ${runClause}`,
+            rowParams: [gameRoomId, tournamentId, gameName, ...runParams],
+            partitionKey, submittedScore, excludeHistoryId,
+        });
+    }
+
+    /**
+     * Rank against the `score_history` rows the `rows` condition selects (one
+     * board's rows, `rowParams` in its order). `submittedScore` is folded into
+     * the submitter's best so the result stays right even when the
+     * just-submitted row was deduped by ScoreHistoryService.log against an
+     * older row outside the board.
+     */
+    private static async rankInHistory(args: {
+        rows: string;
+        rowParams: unknown[];
+        partitionKey: string;
+        submittedScore: number;
+        excludeHistoryId: number | null;
+    }): Promise<SubmitRankResult> {
+        const { rows, rowParams, partitionKey, submittedScore, excludeHistoryId } = args;
+        const db = await getDatabase();
         const row = await db.get<RankAggregateRow>(
             `
             WITH best_per_player AS (
@@ -163,11 +189,7 @@ export class ScoreRankService {
                         COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username)) AS player_key,
                         score
                     FROM score_history
-                    WHERE game_room_id = ?
-                      AND submitted_during_tournament_id = ?
-                      AND LOWER(game_name) = LOWER(?)
-                      AND orphaned_at IS NULL
-                      ${runClause}
+                    WHERE ${rows}
                 )
                 GROUP BY player_key
             ),
@@ -182,22 +204,18 @@ export class ScoreRankService {
                 (SELECT COUNT(*) + 1 FROM best_per_player WHERE best_score > (SELECT my_best FROM me)) AS my_rank,
                 (SELECT MIN(best_score) FROM best_per_player WHERE best_score > (SELECT my_best FROM me)) AS next_higher_score
             `,
-            gameRoomId, tournamentId, gameName, ...runParams,
+            ...rowParams,
             partitionKey, submittedScore, partitionKey,
         );
         const prevRow = await db.get<{ prev_best: number | null }>(
             `
             SELECT MAX(score) AS prev_best
             FROM score_history
-            WHERE game_room_id = ?
-              AND submitted_during_tournament_id = ?
-              AND LOWER(game_name) = LOWER(?)
-              AND orphaned_at IS NULL
-              ${runClause}
+            WHERE ${rows}
               AND COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username)) = ?
               AND (? IS NULL OR id <> ?)
             `,
-            gameRoomId, tournamentId, gameName, ...runParams, partitionKey,
+            ...rowParams, partitionKey,
             excludeHistoryId, excludeHistoryId,
         );
         return interpret(row, submittedScore, prevRow?.prev_best ?? null);
@@ -206,11 +224,9 @@ export class ScoreRankService {
     /**
      * ROOM / community path. `partitionKey` is the CANONICAL key the caller
      * already computed: submittedByUserId ?? ('iscored:' + iscoredUsername.toLowerCase()).
-     * `submittedScore` is the score just inserted. `excludeCommunityScoreId` is
-     * the community_scores.id (AUTOINCREMENT integer) of the row just inserted,
-     * used to exclude it when deriving previousBest.
+     * `submittedScore` is the score just inserted.
      *
-     * TWO boards, picked by whether the game is ACTIVE in a tournament:
+     * TWO boards, picked by where the game stands in the room:
      *
      * - **Tournament window** (v2.125.1): the score just logged carries
      *   `submitted_during_tournament_id` (ScoreHistoryService.log auto-resolves
@@ -218,27 +234,27 @@ export class ScoreRankService {
      *   looking at is `LeaderboardService.queryRankedRows` — score_history
      *   filtered by that window, ALL sources (`sync` rows included). The rank
      *   is computed against exactly that population. Pre-v2.125.1 this path
-     *   didn't exist: the union below excluded `source='sync'`, so on a board
+     *   didn't exist and `source='sync'` rows never counted, so on a board
      *   whose rivals all came from iScored (rtx_pinball's Jaws, 2026-08-21)
      *   the submitter was told "#1 of 1" while the card showed #4.
-     * - **Freeplay / no active tournament**: the two-source union the community
-     *   board renders — community_scores + tournament rows from score_history
-     *   (source='tournament'), MAX-per-canonical-partition.
+     * - **No active tournament** (a pinned board, B5, or free play, B45): the
+     *   card a player sees for the game is its Room Scores card (the game page
+     *   falls back to that one too; `LeaderboardService` lists no board for
+     *   it), so the rank counts that card's rows (`roomCardRowsSql`), synced
+     *   and cabinet rivals included.
      *
      * `tournamentId === undefined` resolves the window with the SAME query
      * ScoreHistoryService.log uses (so rank and row land on the same board);
-     * `null` forces the freeplay union.
+     * `null` means there is none, so the score lands on the Room Scores card.
      */
     static async computeRoomRank(args: {
         gameRoomId: string;
         gameName: string;
         partitionKey: string;
         submittedScore: number;
-        excludeCommunityScoreId?: number | null;
         /**
          * score_history.id of the row the submit just logged (null when
-         * ScoreHistoryService.log deduped). Excluded from previousBest on the
-         * tournament-window path.
+         * ScoreHistoryService.log deduped). Excluded from previousBest.
          */
         excludeHistoryId?: number | null;
         tournamentId?: string | null;
@@ -268,78 +284,12 @@ export class ScoreRankService {
                 });
             }
 
-            // Pass A — current board state INCLUDING the just-inserted row.
-            // This is what the user sees rendered, so rank/totalPlayers/gaps are
-            // computed against it.
-            const row = await db.get<RankAggregateRow>(
-                `
-                WITH merged AS (
-                    SELECT
-                        COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username)) AS player_key,
-                        score
-                    FROM community_scores
-                    WHERE game_room_id = ?
-                      AND LOWER(game_name) = LOWER(?)
-                      AND orphaned_at IS NULL
-
-                    UNION ALL
-
-                    SELECT
-                        COALESCE(sh.submitted_by_user_id, 'iscored:' || LOWER(sh.iscored_username)) AS player_key,
-                        sh.score
-                    FROM score_history sh
-                    WHERE sh.game_room_id = ?
-                      AND LOWER(sh.game_name) = LOWER(?)
-                      AND sh.source = 'tournament'
-                      AND sh.orphaned_at IS NULL
-                ),
-                best_per_player AS (
-                    SELECT player_key, MAX(score) AS best_score
-                    FROM merged
-                    GROUP BY player_key
-                )
-                SELECT
-                    (SELECT COUNT(*) FROM best_per_player) AS total_players,
-                    (SELECT best_score FROM best_per_player WHERE player_key = ?) AS my_best,
-                    (SELECT MAX(best_score) FROM best_per_player) AS top_score,
-                    (SELECT COUNT(*) + 1
-                       FROM best_per_player
-                      WHERE best_score > (SELECT best_score FROM best_per_player WHERE player_key = ?)
-                    ) AS my_rank,
-                    (SELECT MIN(best_score)
-                       FROM best_per_player
-                      WHERE best_score > (SELECT best_score FROM best_per_player WHERE player_key = ?)
-                    ) AS next_higher_score
-                `,
-                gameRoomId, gameName,
-                gameRoomId, gameName,
-                partitionKey, partitionKey, partitionKey,
-            );
-
-            // previousBest — the submitter's MAX EXCLUDING the just-inserted
-            // community_scores row. A scalar pass keyed on the canonical
-            // partition; the score_history branch is intentionally left intact
-            // (its rows are a different table/source).
-            const prevRow = await db.get<{ prev_best: number | null }>(
-                `
-                SELECT MAX(score) AS prev_best FROM (
-                    SELECT score FROM community_scores
-                      WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) AND orphaned_at IS NULL
-                        AND COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username)) = ?
-                        AND (? IS NULL OR id <> ?)
-                    UNION ALL
-                    SELECT score FROM score_history
-                      WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) AND source = 'tournament' AND orphaned_at IS NULL
-                        AND COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username)) = ?
-                )
-                `,
-                gameRoomId, gameName, partitionKey,
-                args.excludeCommunityScoreId ?? null, args.excludeCommunityScoreId ?? null,
-                gameRoomId, gameName, partitionKey,
-            );
-
-            const previousBest = prevRow?.prev_best ?? null;
-            return interpret(row, submittedScore, previousBest);
+            return await ScoreRankService.rankInHistory({
+                rows: roomCardRowsSql('LOWER(?)'),
+                rowParams: [gameRoomId, gameName],
+                partitionKey, submittedScore,
+                excludeHistoryId: args.excludeHistoryId ?? null,
+            });
         } catch (error) {
             logError('ScoreRankService.computeRoomRank error:', error);
             return { ...NULL_RESULT };

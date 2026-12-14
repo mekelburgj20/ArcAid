@@ -18,7 +18,7 @@ import { raSearchHandler, raImportHandler } from '../raCatalogueHandlers.js';
 import { validate } from '../validate.js';
 import { isAllowedImage } from '../uploadValidation.js';
 import { withUploadErrors } from '../uploadMiddleware.js';
-import { UpdatePreferencesSchema, UpdateGlobalScoreSharingSchema, SetRoomThemeSchema, SetPilePinnedSchema, PushSubscriptionSchema, PushUnsubscribeSchema, MAX_SCORE, PublicCreateRoomSchema, GlobalScoreSubmissionSchema, CreateThrowdownSchema, ThrowdownScoreSchema } from '../schemas.js';
+import { UpdatePreferencesSchema, UpdateGlobalScoreSharingSchema, SetRoomThemeSchema, SetPilePinnedSchema, PushSubscriptionSchema, PushUnsubscribeSchema, MAX_SCORE, PublicCreateRoomSchema, GlobalScoreSubmissionSchema, CreateThrowdownSchema, ThrowdownScoreSchema, EditCommentSchema } from '../schemas.js';
 import { SettingsService } from '../../services/SettingsService.js';
 import { GameRoomService } from '../../services/GameRoomService.js';
 import { GlobalGameService } from '../../services/GlobalGameService.js';
@@ -44,6 +44,7 @@ import { emitScoreNewGlobal, getIO } from '../websocket.js';
 import { getDatabase } from '../../database/database.js';
 import { getVersionInfo } from '../../utils/version.js';
 import { AuditService } from '../../services/AuditService.js';
+import { IdentityLinkService } from '../../services/IdentityLinkService.js';
 import { AccountDeletionService, LastSuperAdminError } from '../../services/AccountDeletionService.js';
 import { WebPushService } from '../../services/WebPushService.js';
 import { NotificationService, PREF_TYPE_KEYS, PLAY_REMINDER_HOUR_OPTIONS, WEB_PUSH_TYPES } from '../../services/NotificationService.js';
@@ -5281,9 +5282,9 @@ router.get('/global/ratings', async (req, res) => {
  * exposed every author's id to any caller, which the DELETE route trusted
  * for author-only authorization — a stranger could read an id here and
  * replay it there. Null out every row's `discord_user_id` except the
- * caller's own (when a Bearer token is present); the FE's delete-button gate
- * (`discordUser?.discordId === c.discord_user_id`) still works because the
- * caller's own id survives the mask.
+ * caller's own (when a Bearer token is present), which come back under the id
+ * they are signed in with, whichever of their linked logins wrote them; the FE
+ * shows Edit and Delete on those.
  */
 router.get('/global/games/:id/comments', optionalDiscordUser, async (req, res) => {
     try {
@@ -5291,9 +5292,10 @@ router.get('/global/games/:id/comments', optionalDiscordUser, async (req, res) =
         const type = req.query.type as 'comment' | 'tip' | undefined;
         const comments = await GlobalCommentService.getComments(globalGameId, type);
         const callerId = req.user?.discordId;
+        const mine = callerId ? await IdentityLinkService.expandCandidates(callerId) : new Set<string>();
         const masked = (comments as any[]).map(c => ({
             ...c,
-            discord_user_id: callerId && c.discord_user_id === callerId ? c.discord_user_id : null,
+            discord_user_id: mine.has(c.discord_user_id) ? callerId : null,
         }));
         res.json(masked);
     } catch (error) {
@@ -5312,7 +5314,7 @@ router.post('/global/games/:id/comments', writeLimiter, requireDiscordUser, requ
         if (!type || !['comment', 'tip'].includes(type)) {
             return res.status(400).json({ error: 'type must be "comment" or "tip"' });
         }
-        if (!body || typeof body !== 'string' || body.length < 1 || body.length > 500) {
+        if (typeof body !== 'string' || !body.trim() || body.length > 500) {
             return res.status(400).json({ error: 'body must be 1-500 characters' });
         }
         if (!display_name || typeof display_name !== 'string' || display_name.length < 1 || display_name.length > 50) {
@@ -5324,6 +5326,51 @@ router.post('/global/games/:id/comments', writeLimiter, requireDiscordUser, requ
         res.status(201).json(comment);
     } catch (error) {
         logError('API Error (POST /api/global/games/:id/comments):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/**
+ * PATCH /api/global/games/:id/comments/:commentId — edit your own comment or
+ * tip (D6): the POST's login, ban, rate and length checks, the text only, and
+ * the author alone (a super_admin deletes, never rewrites). Twin of the room
+ * route in rooms.ts.
+ */
+router.patch('/global/games/:id/comments/:commentId', writeLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
+    try {
+        const commentId = parseInt(req.params.commentId as string, 10);
+        if (!Number.isFinite(commentId)) return res.status(400).json({ error: 'Invalid comment id' });
+        const validationResult = validate(EditCommentSchema, req.body);
+        if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
+        const { body } = validationResult.data;
+
+        const comment = await GlobalCommentService.getCommentById(commentId);
+        if (!comment || comment.hidden_at || comment.global_game_id !== req.params.id) {
+            return res.status(404).json({ error: 'Comment not found' });
+        }
+        const actor = req.user!.discordId!;
+        if (!(await IdentityLinkService.expandCandidates(actor)).has(comment.discord_user_id)) {
+            return res.status(403).json({ error: 'You can only edit your own comments' });
+        }
+        if (body === comment.body) return res.json({ success: true });
+        if (!await GlobalCommentService.editComment(commentId, body)) {
+            return res.status(404).json({ error: 'Comment not found' });
+        }
+        // Explicit audit write — auditMiddleware does NOT fire on router routes.
+        await AuditService.log({
+            actor,
+            action: 'global_comment.edit',
+            target_type: 'global_comment',
+            target_id: String(commentId),
+            details: JSON.stringify({
+                globalGameId: comment.global_game_id, author: comment.discord_user_id, type: comment.type, actor: 'self',
+            }),
+            ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+            correlation_id: req.correlationId || '',
+        });
+        res.json({ success: true });
+    } catch (error) {
+        logError('API Error (PATCH /api/global/games/:id/comments/:commentId):', error);
         res.status(500).json({ error: 'Internal Server Error' });
     }
 });
@@ -5347,10 +5394,27 @@ router.delete('/global/games/:id/comments/:commentId', requireDiscordUser, requi
         if (!comment) return res.status(404).json({ error: 'Comment not found' });
         if (comment.global_game_id !== globalGameId) return res.status(404).json({ error: 'Comment not found' });
         const isSuper = req.user!.role === 'super_admin';
-        if (!isSuper && comment.discord_user_id !== req.user!.discordId) {
+        const actor = req.user!.discordId!;
+        const isAuthor = (await IdentityLinkService.expandCandidates(actor)).has(comment.discord_user_id);
+        if (!isSuper && !isAuthor) {
             return res.status(403).json({ error: 'Not authorized' });
         }
-        await GlobalCommentService.deleteComment(commentId);
+        // Same split as the room route: the author's own delete keeps the row,
+        // hidden from everyone; an admin's removes it for good.
+        if (isAuthor) await GlobalCommentService.softDeleteComment(commentId, actor);
+        else await GlobalCommentService.deleteComment(commentId);
+        // Explicit audit write — auditMiddleware does NOT fire on router routes.
+        await AuditService.log({
+            actor,
+            action: 'global_comment.delete',
+            target_type: 'global_comment',
+            target_id: String(commentId),
+            details: JSON.stringify({
+                globalGameId, author: comment.discord_user_id, actor: isAuthor ? 'self' : 'super_admin',
+            }),
+            ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+            correlation_id: req.correlationId || '',
+        });
         res.json({ success: true });
     } catch (error) {
         logError('API Error (DELETE /api/global/games/:id/comments/:commentId):', error);

@@ -6,6 +6,72 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.320.1] - 2026-12-13 - True ranks on free-play tables, and deleting an account reaches its Google login
+
+### Fixed
+- **"You are #N of M" on a free-play table left out players whose scores came from iScored or a cabinet** (B45). It now counts the table's Room Scores card, pinned or not.
+- **A game with a comma in its name lost its expand arrows** (B45).
+- **The green tick on a verified score, and "Launcher-signed", explained themselves only on hover** (B45). Tap or press Enter to read them.
+- **A Room Scores card could show the art of a different game with the same name** (B45). It now follows the game's own catalogue link, and shows no art when two games share the name and neither is linked.
+- **Deleting an account left behind what was written under a linked Google login,** such as comments, ratings and follows (D22). It also left the person's id on comment, content and catalogue reports they had filed.
+- **A comment made only of spaces could be posted** (D22).
+- **Dates on the Global game page could be a day out** (D22).
+
+## [2.320.0] - 2026-12-13 - Edit your own comments and tips
+
+### Added
+- **Edit a comment or tip you wrote** (D6), in place, on a room's game page and on the Global game page. An edited one says "edited" and when. Only its author can edit it; admins can still delete, never rewrite.
+
+### Changed
+- **Deleting your own comment hides it from everyone,** and the row goes for good when you delete your account (D6, migration 253). An admin's delete still removes it at once.
+- **A report keeps the words as they were reported,** and tells the moderator if the author has edited or deleted the comment since (D6).
+- **Comments written before login was required are read-only for players** (D6). An admin can still delete them.
+
+### Fixed
+- **The Delete button never appeared on your own comments on the Global game page** (D6).
+- **Pressing the button under a large text box could miss,** because the box shrank as you pressed (D6).
+
+## [2.319.3] - 2026-12-13 - Discord commands stay in their own server, and Wizard tables keep their download links
+
+### Fixed
+- **`/activate-game` and `/pick-game` could refuse with "not linked" because another server runs a tournament of the same name** (E28). They now look only at this server's rooms. When two of its rooms run tournaments with one name, the list says which room each is in, and a typed name is asked back instead of guessed.
+- **`/deactivate-game` was always refused in an approval room,** even for its members and admins (E28).
+- **`/deactivate-game` and `/force-maintenance` now refuse a tournament that belongs to no room,** such as a Throwdown (E28).
+- **A `/submit-score` that saved nothing made you wait 30 seconds to try again** (E28). It is now 5.
+- **The reply to `/submit-score` was overwritten after five minutes when nobody used the rating buttons** (E28).
+- **The nightly Wizard sync removed other download links from the tables it had added** (C22). It now replaces only its own link.
+
+## [2.319.2] - 2026-12-13 - The right rank on pinned tables, and reasons you can tap
+
+### Fixed
+- **"You are #N of M" after submitting on a pinned table left out players whose scores came from iScored or a cabinet** (B5). It now counts the same scores as the table's Room Scores card.
+- **A game's page could link to a different game of the same name on the Global Scoreboard** (B43). The link, the facts under "About this game", the owners line and the report button now follow the game's own catalogue link. A game with no link shows none of them.
+- **A game with a percent sign in its name failed to open** (B43).
+- **The warning sign on a score card, and "Quit" under Where your plays went, only explained themselves on hover** (B43). Tap or press Enter to read the reason.
+
+## [2.319.1] - 2026-12-13 - Discord: /submit-score lands on the right table
+
+### Fixed
+- **`/submit-score` could save a score to the wrong tournament** when two were running the same table (E1). The list now names the tournament beside each table, and the reply says where the score went. If you type a name that more than one tournament is running, it asks which, and saves nothing until you choose.
+- **`/submit-score` no longer takes a name without checking.** The first time you submit, your Discord name goes through the same check as claiming a name on the website. If a room admin has to confirm it, or another player already has it, your score is still saved and the reply tells you under which name.
+- **`/list-scores` failed with more than 10 active tables** (E2). It now answers in several messages.
+
+### Changed
+- Table suggestions in `/pick-game`, `/nominate-picker`, `/activate-game` and `/view-stats` answer faster (E2). A new table can take up to a minute to show.
+
+## [2.319.0] - 2026-12-13 - The Stats tab can count all your rooms, or the Global Scoreboard
+
+### Added
+- **A game's Stats tab has three choices: This room, My rooms and Global** (B40.2, B40.3). My rooms puts every room you have joined together, approval rooms included, and names the room each best was set in. Global counts shared scores only; scores synced from iScored are never on it. Each shows your rank, best, plays and trend, the score ladder and Top Players, one board per kind of table.
+- The choice is in the page's address, so a link opens what you were looking at. This room is still the default and is unchanged.
+- A game with no link to Arcaid's catalogue says so, because its scores cannot be matched with other rooms'.
+
+## [2.318.1] - 2026-12-13 - Closing a table keeps other tournaments' photos, and /view-queue explains a poll
+
+### Fixed
+- **Archiving a finished table deleted photos that were not its own** (A9). The clean-up went by the table's name and room, so the same table still running in another tournament of that room lost its score photos too. It now removes only the photos of the run that ended, and never a file another score still shows.
+- **`/view-queue` said "Your queue is empty" in a tournament picked by poll** (A30). It now says the tournament is picked by poll and what is next, or that a poll is open. The Picks page says the same.
+
 ## [2.318.0] - 2026-12-13 - Country, state and birth-decade boards
 
 ### Added

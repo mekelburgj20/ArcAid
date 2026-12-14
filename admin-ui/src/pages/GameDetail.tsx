@@ -6,6 +6,11 @@ import PlatformRatings from '../components/PlatformRatings';
 import { engineOptionsFor } from '../lib/engineOptions';
 import TableOwnersLine from '../components/TableOwnersLine';
 import Sparkline from '../components/Sparkline';
+import { MiniStat, ScoreLadder, TopPlayers, YouPanel, type ScoreLadderRung, type ViewerGameStats } from '../components/stats/GameStatsParts';
+import GameStatsScope from '../components/stats/GameStatsScope';
+import { STATS_SCOPES, readStatsScope, withStatsScope, type StatsScope } from '../lib/statsScope';
+import { RailTabs } from '../components/parts/Tabs';
+import { tabPanelProps } from '../components/parts/tabPanel';
 import SubmissionSheet from '../components/SubmissionSheet';
 import ShareButton from '../components/ShareButton';
 import PlayerNameLink from '../components/PlayerNameLink';
@@ -27,13 +32,14 @@ import { canDeleteRow, deleteConfirmText, deleteScoreHistory } from '../lib/scor
 import { canCorrectRow, correctScoreHistory } from '../lib/scoreCorrect';
 import CorrectScoreModal from '../components/CorrectScoreModal';
 import EntryNotice from '../components/EntryNotice';
-import { WitnessBadge, NOT_COUNTED_LABEL, NOT_COUNTED_TITLE, type WitnessVerdict } from '../components/WitnessBadge';
+import { WitnessBadge, VerifiedMark, NOT_COUNTED_LABEL, NOT_COUNTED_TITLE, type WitnessVerdict } from '../components/WitnessBadge';
 import { formatScore, scoreTitle, parseServerDate } from '../lib/format';
-import { Search, Trophy, TrendingUp, Target, Medal, Plus, Minus, Clock, Lightbulb, MessageCircle, Trash2, ChevronDown, ChevronUp, History, Download, Play, BookOpen, ExternalLink, Flag, BadgeCheck, Share2, Pencil } from 'lucide-react';
+import { Search, Trophy, TrendingUp, Target, Medal, Plus, Minus, Lightbulb, MessageCircle, Trash2, ChevronDown, ChevronUp, History, Download, Play, BookOpen, ExternalLink, Flag, BadgeCheck, Share2, Pencil } from 'lucide-react';
 import { SourceChip } from '../components/SourceChip';
 import ReportProblemModal from '../components/ReportProblemModal';
 import ReportContentModal from '../components/ReportContentModal';
 import ConfirmModal from '../components/ConfirmModal';
+import CommentCard from '../components/CommentCard';
 import ScorePhotoModal from '../components/ScorePhotoModal';
 import { useToast } from '../components/Toast';
 import { attemptsLeft, offBoardAttempts as offBoardAttemptsFor } from '../lib/attemptsLeft';
@@ -96,8 +102,6 @@ interface GameLeaderboard {
   rankings: RankedEntry[];
   /** Sprint 10 / v2.0.1 — surfaces cooldown banner state to SubmissionSheet. */
   gameStatus?: string;
-  /** Backend includes this so we can link to the rich global catalogue page. */
-  globalGameId?: string | null;
   /**
    * v2.166.0 (ADR 0027) — the tournament this board belongs to, so the page
    * can fetch its integrity verdicts and draw a chip per witnessed row.
@@ -143,33 +147,15 @@ interface PlayerGameStats {
   trend: Array<{ date: string; score: number; rank: number }>;
 }
 
-/** B40.1 — one engine's rungs on the room's ladder (each a real player's best). */
-interface ScoreLadderRung {
-  engine: string;
-  players: number;
-  median: number;
-  top25: number;
-  top10: number;
-  record: number;
-}
-
-/** B40.1 — the signed-in player's own numbers on this game in this room. */
-interface ViewerGameStats {
-  rank: number;
-  players: number;
-  best: number;
-  plays: number;
-  lastPlayed: string;
-  trend: Array<{ score: number; at: string }>;
-}
-
 interface GameComment {
   id: number;
-  user_id: string;
+  /** The viewer's id on their own rows, null on everyone else's. */
+  user_id: string | null;
   display_name: string;
   type: 'comment' | 'tip';
   body: string;
   created_at: string;
+  edited_at?: string | null;
 }
 
 interface ScoreHistoryEntry {
@@ -241,7 +227,7 @@ export default function GameDetail() {
   // F2/F6: ?tab=room|global echo straight through; the legacy ?tab=all-games
   // (pre-3-tab-unification links/bookmarks) maps onto the new Room Scores tab;
   // absent or ?tab=tournaments falls back to the default Tournaments tab (no param).
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const fromTab = searchParams.get('tab');
   const backToRoomHref =
     fromTab === 'room' || fromTab === 'global' ? `/${slug}?tab=${fromTab}`
@@ -260,6 +246,10 @@ export default function GameDetail() {
   const handleLogin = useCallback(() => {
     if (slug) loginWithDiscord(slug);
   }, [slug, loginWithDiscord]);
+  /** Log in and come back to this address, the chosen Stats scope included. */
+  const handleLoginHere = () => {
+    if (slug) loginWithDiscord(slug, window.location.pathname + window.location.search);
+  };
   // v2.86.0 — same admin detection `canDeleteScoreHistory`/`canVerifyScoreHistory`
   // use, applied to comment/tip moderation: super_admin or a room_admin of
   // THIS room can delete any comment, not just their own.
@@ -361,7 +351,11 @@ export default function GameDetail() {
   // (it renders only after the ratings fetch AND the page load resolve).
   useScrollToHash(!!ratingInfo && !loading);
   // B39: every game has the Leaderboard tab, so it is the one opening tab.
-  const [activeTab, setActiveTab] = useState<Tab>('leaderboard');
+  // A link to a Stats scope (`?stats=`) opens on Stats.
+  const [activeTab, setActiveTab] = useState<Tab>(() => readStatsScope(searchParams) === 'room' ? 'leaderboard' : 'stats');
+  const statsScope = readStatsScope(searchParams);
+  const setStatsScope = (next: StatsScope) =>
+    setSearchParams(prev => withStatsScope(prev, next), { replace: true });
   // Callback ref on the highlighted leaderboard row — scrolls it into view once
   // when it mounts (stable identity, so React only invokes it on mount/unmount).
   const highlightRowRef = useCallback((node: HTMLDivElement | null) => {
@@ -445,7 +439,7 @@ export default function GameDetail() {
             setLeaderboard(card);
             // Score counts keyed by name (fallback cards have no games-table
             // id to key the id-based score-counts endpoint on).
-            roomFetch(`/api/rooms/${rid}/score-counts?gameNames=${encodeURIComponent(gameName)}`)
+            roomFetch(`/api/rooms/${rid}/score-counts?gameName=${encodeURIComponent(gameName)}`)
               .then(r => r.ok ? r.json() : null)
               .then((data: { counts?: Record<string, Record<string, number>> } | null) => {
                 if (data?.counts?.[gameName]) setScoreCounts(data.counts[gameName]);
@@ -475,9 +469,27 @@ export default function GameDetail() {
   const [selectedEngine, setSelectedEngine] = useState<string | null>(null);
   const [filteredRankings, setFilteredRankings] = useState<RankedEntry[] | null>(null);
 
+  /**
+   * B43 — the catalogue game this room's game is LINKED to: the server's one
+   * rule, shared with the Stats tab's Global scope. Never the board card's own
+   * `globalGameId`, which may have been found by name and be another game of
+   * that name. No link = no Global Scoreboard link, no catalogue facts, no
+   * owners line and no report here; the Stats tab's Global scope says why.
+   */
+  const [linkedGame, setLinkedGame] = useState<{ subject: string; id: string | null } | null>(null);
+  const { load: loadLinkedGame } = useRetryingLoad(
+    () => roomFetch(`/api/rooms/${roomId}/games/${encodeURIComponent(name ?? '')}/catalogue-game`),
+    async res => {
+      const body: { globalGameId?: string | null } = await res.json();
+      setLinkedGame({ subject: `${roomId}|${name}`, id: body.globalGameId ?? null });
+    },
+    `${roomId}|${name}`,
+  );
+  const globalGameId = linkedGame?.subject === `${roomId}|${name}` ? linkedGame.id : null;
+
   // "About this game" — catalogue metadata (Table Authors, Downloads,
-  // Tutorials, References). Fetched once the leaderboard resolves the
-  // room-pinned game's globalGameId. Failure/absence just hides the section.
+  // Tutorials, References). Fetched once the link above is known.
+  // Failure/absence just hides the section.
   const [catalogueGame, setCatalogueGame] = useState<CatalogueGameInfo | null>(null);
 
   // Full game score history
@@ -494,7 +506,7 @@ export default function GameDetail() {
   const [playerLoading, setPlayerLoading] = useState(false);
   const [playerError, setPlayerError] = useState('');
 
-  // B40.1 — the Stats tab's room reads: the score ladder per engine, and the
+  // B40.1 — the Stats tab's reads for This room: the score ladder per engine, and the
   // signed-in viewer's own row (undefined = not loaded, null = no score here).
   const [ladder, setLadder] = useState<ScoreLadderRung[]>([]);
   const [myStats, setMyStats] = useState<{ key: string; stats: ViewerGameStats | null } | null>(null);
@@ -511,15 +523,6 @@ export default function GameDetail() {
   const [commentBody, setCommentBody] = useState('');
   const [commentType, setCommentType] = useState<'comment' | 'tip'>('comment');
   const [commentSubmitting, setCommentSubmitting] = useState(false);
-
-  // Anonymous user ID for comment ownership
-  const [userId] = useState(() => {
-    const stored = localStorage.getItem('arcaid-user-id');
-    if (stored) return stored;
-    const id = crypto.randomUUID();
-    localStorage.setItem('arcaid-user-id', id);
-    return id;
-  });
 
   // v2.47.0 (S22 follow-ups Workstream 2) — Flag-a-comment modal target.
   const [flagTarget, setFlagTarget] = useState<GameComment | null>(null);
@@ -539,6 +542,7 @@ export default function GameDetail() {
     if (!name || !roomId) return;
 
     loadStats();
+    loadLinkedGame();
 
     // v2.86.0 — room-scoped ratings (migration 139): read via raw fetch
     // against the room-prefixed endpoint, not api.ts's legacy `/ratings`
@@ -570,7 +574,7 @@ export default function GameDetail() {
         setDiscordEnabled(cfg.DISCORD_ENABLED !== 'false');
       })
       .catch(() => {});
-  }, [name, roomId, loadStats]);
+  }, [name, roomId, loadStats, loadLinkedGame]);
 
   // v2.147.0 — per-score share deep link (`?score=<score_history.id>`).
   // Silent on a miss (deleted score, stale bookmark, malformed id) — the page
@@ -684,13 +688,15 @@ export default function GameDetail() {
   // tab returning to the foreground, and a socket that died without saying
   // so. Reuses the page's own "a score changed" refresh so this can never
   // reload a different set of things than the live handlers do. See the hook.
-  useLiveRefresh(() => refreshScoresRef.current(), { enabled: !!roomId && !!name });
+  useLiveRefresh(() => {
+    refreshScoresRef.current();
+    if (activeTab === 'tips' && roomId && name) loadComments(roomId, name);
+  }, { enabled: !!roomId && !!name });
 
   // "About this game" — pull the full catalogue entity once the game's
   // globalGameId resolves. Public endpoint; failures are silent (section
   // just doesn't render).
   useEffect(() => {
-    const globalGameId = leaderboard?.globalGameId;
     if (!globalGameId) { setCatalogueGame(null); return; }
     let cancelled = false;
     fetch(`/api/global/games/${globalGameId}`)
@@ -698,16 +704,16 @@ export default function GameDetail() {
       .then((data: CatalogueGameInfo | null) => { if (!cancelled) setCatalogueGame(data); })
       .catch(() => { if (!cancelled) setCatalogueGame(null); });
     return () => { cancelled = true; };
-  }, [leaderboard?.globalGameId]);
+  }, [globalGameId]);
 
   // C3 - the catalogue platforms behind the per-platform rating rows. The
   // rating payload names the catalogue row it lives on; usually that is the
-  // same row "About this game" already fetched, otherwise (a rotation game
-  // the leaderboard carries no globalGameId for) fetch just its platforms.
+  // same row "About this game" already fetched, otherwise (ratings still find
+  // their row by name, C23.4.2) fetch just its platforms.
   const ratingCatalogueId = ratingInfo?.unified ? (ratingInfo.global_game_id ?? null) : null;
   const [ratingCataloguePlatforms, setRatingCataloguePlatforms] = useState<{ id: string; platforms: string[] } | null>(null);
   useEffect(() => {
-    if (!ratingCatalogueId || ratingCatalogueId === leaderboard?.globalGameId) return;
+    if (!ratingCatalogueId || ratingCatalogueId === globalGameId) return;
     let cancelled = false;
     fetch(`/api/global/games/${ratingCatalogueId}`)
       .then(r => r.ok ? r.json() : null)
@@ -716,16 +722,16 @@ export default function GameDetail() {
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [ratingCatalogueId, leaderboard?.globalGameId]);
+  }, [ratingCatalogueId, globalGameId]);
   const ratingEngines = useMemo(() => {
     if (!ratingCatalogueId) return [];
     // Still loading -> no offered engines yet (rows come from by_platform
     // alone), rather than flashing the full canonical list.
-    const platforms = ratingCatalogueId === leaderboard?.globalGameId
+    const platforms = ratingCatalogueId === globalGameId
       ? (catalogueGame ? (catalogueGame.platforms ?? []) : null)
       : (ratingCataloguePlatforms?.id === ratingCatalogueId ? ratingCataloguePlatforms.platforms : null);
     return platforms ? engineOptionsFor(platforms) : [];
-  }, [ratingCatalogueId, leaderboard?.globalGameId, catalogueGame, ratingCataloguePlatforms]);
+  }, [ratingCatalogueId, globalGameId, catalogueGame, ratingCataloguePlatforms]);
 
   // v2.166.0 (ADR 0027) — the verdict map, per tournament and again with
   // every score refresh (B35). A failure leaves the board exactly as it was.
@@ -869,22 +875,10 @@ export default function GameDetail() {
       .catch(() => {});
   };
 
-  // v2.47.0 (S22 follow-ups Workstream 2) — comment ownership check that
-  // covers both the anon localStorage id AND a logged-in Discord identity
-  // (needed now that `loadComments` sends the player token: the server masks
-  // `user_id` to the CALLER's identity, which for a logged-in viewer is
-  // `viewerClaims.discordId`, not the anon `userId`).
-  const isOwnComment = useCallback((c: GameComment) => (
-    c.user_id === userId || (!!viewerClaims?.discordId && c.user_id === viewerClaims.discordId)
-  ), [userId, viewerClaims]);
-
   const loadComments = (rid: string, gameName: string) => {
-    // v2.47.0 (S22 follow-ups Workstream 2) — send the player token when
-    // available, in addition to the anon x-user-id, so a logged-in viewer's
-    // own-comment mask/authorization resolves off their Discord identity too
-    // (the server prefers req.user?.discordId over x-user-id).
-    const authHeaders: Record<string, string> = { 'x-user-id': userId };
-    if (playerToken) authHeaders.Authorization = `Bearer ${playerToken}`;
+    // The player token tells the server whose comments are the viewer's own:
+    // those keep `user_id`, everyone else's come back null.
+    const authHeaders: Record<string, string> = playerToken ? { Authorization: `Bearer ${playerToken}` } : {};
     fetch(`/api/rooms/${rid}/games/${encodeURIComponent(gameName)}/comments?type=tip`, { headers: authHeaders })
       .then(r => r.ok ? r.json() : [])
       .then(setTips)
@@ -902,7 +896,7 @@ export default function GameDetail() {
     if (!trimmedName || !trimmedBody || !roomId || !name) return;
     setCommentSubmitting(true);
     try {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json', 'x-user-id': userId };
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (playerToken) headers.Authorization = `Bearer ${playerToken}`;
       const res = await fetch(`/api/rooms/${roomId}/games/${encodeURIComponent(name)}/comments`, {
         method: 'POST',
@@ -918,17 +912,25 @@ export default function GameDetail() {
     setCommentSubmitting(false);
   };
 
-  const handleDeleteComment = async (commentId: number) => {
-    if (!roomId || !name) return;
-    try {
-      const headers: Record<string, string> = { 'x-user-id': userId };
-      if (playerToken) headers.Authorization = `Bearer ${playerToken}`;
-      await fetch(`/api/rooms/${roomId}/games/${encodeURIComponent(name)}/comments/${commentId}`, {
-        method: 'DELETE',
-        headers,
-      });
-      loadComments(roomId, name);
-    } catch {}
+  const commentCard = (c: GameComment) => {
+    const own = !!viewerClaims?.discordId && c.user_id === viewerClaims.discordId;
+    const tip = c.type === 'tip';
+    return (
+      <CommentCard
+        key={c.id}
+        comment={c}
+        url={`/api/rooms/${roomId}/games/${encodeURIComponent(name!)}/comments/${c.id}`}
+        token={playerToken}
+        own={own}
+        canModerate={canModerateComments}
+        onFlag={viewerClaims?.discordId ? () => setFlagTarget(c) : undefined}
+        onChanged={() => { if (roomId && name) loadComments(roomId, name); }}
+        postedOn={parseServerDate(c.created_at)?.toLocaleDateString() ?? ''}
+        icon={tip ? <Lightbulb size={16} className="text-neon-amber flex-shrink-0 mt-0.5" /> : undefined}
+        metaBelow={tip}
+        className={tip ? 'border-neon-amber/20' : 'border-border'}
+      />
+    );
   };
 
   /** s20: opens the confirm modal; the actual delete runs in
@@ -1214,9 +1216,9 @@ export default function GameDetail() {
           {leaderboard && (
             <div className="flex items-center gap-3 flex-wrap">
               <p className="text-white/50 text-xs uppercase tracking-wider">{leaderboard.tournamentName}</p>
-              {leaderboard.globalGameId && (
+              {globalGameId && (
                 <Link
-                  to={`/games/${leaderboard.globalGameId}?from=${encodeURIComponent(slug || '')}${fromTab ? `&tab=${fromTab}` : ''}`}
+                  to={`/games/${globalGameId}?from=${encodeURIComponent(slug || '')}${fromTab ? `&tab=${fromTab}` : ''}`}
                   className="text-neon-cyan/70 hover:text-neon-cyan text-xs uppercase tracking-wider no-underline transition-colors"
                   title="Cross-room scores, wheel art, downloads, tutorials"
                 >
@@ -1263,8 +1265,8 @@ export default function GameDetail() {
             onRate={playerToken ? ((platform, n) => handleRate(n, platform)) : undefined}
           />
         )}
-        {leaderboard?.globalGameId && (
-          <TableOwnersLine globalGameId={leaderboard.globalGameId} playerToken={playerToken} />
+        {globalGameId && (
+          <TableOwnersLine globalGameId={globalGameId} playerToken={playerToken} />
         )}
         {/* Stat Cards — only when tournament data exists. B40.1: they count
             this room only, and say so; Avg Score went (an average of every
@@ -1979,31 +1981,7 @@ export default function GameDetail() {
                   <Lightbulb size={14} className="text-neon-amber" /> Pro Tips
                 </h2>
                 <div className="space-y-2">
-                  {tips.map(tip => (
-                    <div key={tip.id} className="bg-surface border border-neon-amber/20 rounded-lg px-4 py-3 flex items-start gap-3">
-                      <Lightbulb size={16} className="text-neon-amber flex-shrink-0 mt-0.5" />
-                      <div className="flex-1 min-w-0">
-                        <p className="text-sm text-primary">{tip.body}</p>
-                        <p className="text-xs text-faint mt-1">
-                          {tip.display_name} &middot; {parseServerDate(tip.created_at)?.toLocaleDateString() ?? ''}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        {/* v2.86.0 — admins (super_admin, or room_admin of
-                            this room) can moderate any tip, not just their own. */}
-                        {(isOwnComment(tip) || canModerateComments) && (
-                          <button onClick={() => handleDeleteComment(tip.id)} className="text-faint hover:text-neon-coral transition-colors">
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                        {!!viewerClaims?.discordId && !isOwnComment(tip) && !canModerateComments && (
-                          <button onClick={() => setFlagTarget(tip)} title="Report this tip" className="text-faint hover:text-neon-magenta transition-colors">
-                            <Flag size={14} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                  {tips.map(tip => commentCard(tip))}
                 </div>
               </div>
             )}
@@ -2015,31 +1993,7 @@ export default function GameDetail() {
               </h2>
               {comments.length > 0 ? (
                 <div className="space-y-2">
-                  {comments.map(comment => (
-                    <div key={comment.id} className="bg-surface border border-border rounded-lg px-4 py-3 flex items-start gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span className="text-sm font-medium text-primary">{comment.display_name}</span>
-                          <span className="text-xs text-faint">{parseServerDate(comment.created_at)?.toLocaleDateString() ?? ''}</span>
-                        </div>
-                        <p className="text-sm text-muted">{comment.body}</p>
-                      </div>
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        {/* v2.86.0 — admins (super_admin, or room_admin of
-                            this room) can moderate any comment, not just their own. */}
-                        {(isOwnComment(comment) || canModerateComments) && (
-                          <button onClick={() => handleDeleteComment(comment.id)} className="text-faint hover:text-neon-coral transition-colors">
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                        {!!viewerClaims?.discordId && !isOwnComment(comment) && !canModerateComments && (
-                          <button onClick={() => setFlagTarget(comment)} title="Report this comment" className="text-faint hover:text-neon-magenta transition-colors">
-                            <Flag size={14} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
+                  {comments.map(comment => commentCard(comment))}
                 </div>
               ) : (
                 <p className="text-muted text-sm text-center py-8">No comments yet. Be the first!</p>
@@ -2082,139 +2036,60 @@ export default function GameDetail() {
         )}
 
         {activeTab === 'stats' && (
-          <div className="space-y-6">
+          <RailTabs
+            label="Whose scores to count"
+            idPrefix="stats-scope"
+            tabs={STATS_SCOPES}
+            value={statsScope}
+            onChange={id => setStatsScope(id as StatsScope)}
+          />
+        )}
+
+        {/* B40.2, B40.3: another scope, game or viewer is another read, so the
+            key starts it from nothing and never shows the last one's numbers. */}
+        {activeTab === 'stats' && statsScope !== 'room' && roomId && name && (
+          <div {...tabPanelProps('stats-scope', statsScope)} className="mt-6">
+            <GameStatsScope
+              key={`${statsScope}|${roomId}|${name}|${viewerId}`}
+              scope={statsScope}
+              roomId={roomId}
+              gameName={name}
+              signedIn={!!viewerId}
+              version={integrityRefresh}
+              onLogin={handleLoginHere}
+              onSubmit={() => setSubmissionOpen(true)}
+            />
+          </div>
+        )}
+
+        {activeTab === 'stats' && statsScope === 'room' && (
+          <div {...tabPanelProps('stats-scope', 'room')} className="space-y-6 mt-6">
             <h2 className="font-display text-sm text-muted uppercase tracking-wider">In this room</h2>
 
             {/* B40.1 — You: the signed-in player's own numbers, found by their
                 account (never a typed name). */}
-            <section className="bg-surface border border-border rounded-lg p-5" aria-labelledby="you-panel" data-testid="you-panel">
-              <h3 id="you-panel" className="font-display font-bold text-sm text-primary mb-3">You</h3>
-              {!viewerId ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <p className="text-muted text-sm">Log in to see your rank, best score and trend on this game.</p>
-                  <button
-                    type="button"
-                    onClick={handleLogin}
-                    className="min-h-11 px-4 bg-neon-cyan/15 border border-neon-cyan/40 text-neon-cyan rounded-lg text-sm font-medium hover:bg-neon-cyan/25 transition-colors cursor-pointer"
-                  >
-                    Log in
-                  </button>
-                </div>
-              ) : mine === undefined ? (
-                <div className="h-16 rounded bg-raised/50 animate-pulse" role="status" aria-label="Loading your stats" />
-              ) : mine === null ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <p className="text-muted text-sm">You have no score on this game in this room yet. Post one and your rank shows here.</p>
-                  <button
-                    type="button"
-                    onClick={() => setSubmissionOpen(true)}
-                    className="flex items-center gap-1.5 min-h-11 px-4 bg-neon-green/15 border border-neon-green/40 text-neon-green rounded-lg text-sm font-medium hover:bg-neon-green/25 transition-colors cursor-pointer"
-                  >
-                    <Plus size={16} />
-                    Submit Score
-                  </button>
-                </div>
-              ) : (
-                <div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <MiniStat icon={<Medal size={14} />} label="Rank" value={`#${mine.rank} of ${mine.players}`} />
-                    <MiniStat icon={<TrendingUp size={14} />} label="Best" value={mine.best.toLocaleString()} />
-                    <MiniStat icon={<Target size={14} />} label="Plays" value={mine.plays.toString()} />
-                    <MiniStat icon={<Clock size={14} />} label="Last played" value={parseServerDate(mine.lastPlayed)?.toLocaleDateString() ?? '--'} />
-                  </div>
-                  {mine.trend.length >= 2 && (
-                    <div className="pt-3 mt-3 border-t border-border/30">
-                      <span className="text-faint text-xs uppercase tracking-wider block mb-2">
-                        Your last {mine.trend.length} scores, oldest first
-                      </span>
-                      <div className="bg-raised/50 rounded-lg p-3">
-                        <Sparkline data={mine.trend.map(t => t.score)} width={400} height={80} />
-                      </div>
-                      <div className="flex justify-between text-xs text-faint mt-1 px-1">
-                        <span>{parseServerDate(mine.trend[0].at)?.toLocaleDateString() ?? ''}</span>
-                        <span>{parseServerDate(mine.trend[mine.trend.length - 1].at)?.toLocaleDateString() ?? ''}</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
+            <YouPanel
+              signedIn={!!viewerId}
+              mine={mine}
+              onLogin={handleLogin}
+              onSubmit={() => setSubmissionOpen(true)}
+              loginText="Log in to see your rank, best score and trend on this game."
+              noneText="You have no score on this game in this room yet. Post one and your rank shows here."
+            />
 
-            {/* B40.1 — the score ladder, per engine (scores only compare on
-                one engine): each rung is a real player's best. */}
-            {ladder.length > 0 && (
-              <section className="bg-surface border border-border rounded-lg overflow-hidden" aria-labelledby="score-ladder" data-testid="score-ladder">
-                <div className="px-4 py-3 border-b border-border/50">
-                  <h3 id="score-ladder" className="font-display font-bold text-sm text-primary">Score ladder</h3>
-                  <p className="text-muted text-xs mt-0.5">The score you need to reach each rung, from each player's best in this room.</p>
-                </div>
-                <div className="divide-y divide-border/20">
-                  {ladder.map(r => (
-                    <div key={r.engine} className="px-4 py-3">
-                      <div className="flex items-baseline justify-between gap-3 mb-2">
-                        <span className="text-sm font-medium text-primary">{getEngineDisplay(r.engine)}</span>
-                        <span className="text-xs text-faint whitespace-nowrap">{r.players} player{r.players === 1 ? '' : 's'}</span>
-                      </div>
-                      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2">
-                        {([
-                          ['Median', r.median, 'text-primary'],
-                          ['Top 25%', r.top25, 'text-neon-cyan'],
-                          ['Top 10%', r.top10, 'text-neon-cyan'],
-                          ['Record', r.record, 'text-neon-amber'],
-                        ] as const).map(([label, value, color]) => (
-                          <div key={label} className="min-w-0">
-                            <dt className="text-xs text-faint uppercase tracking-wider">{label}</dt>
-                            <dd className={`font-display font-bold tabular-nums whitespace-nowrap ${color}`} title={scoreTitle(value)}>
-                              {formatScore(value)}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
+            <ScoreLadder ladder={ladder} from="from each player's best in this room" />
 
-            {/* Top Players */}
-            {gamePlayerRankings.length > 0 && (
-              <div className="bg-surface border border-border rounded-lg overflow-hidden">
-                <div className="px-4 py-3 border-b border-border/50">
-                  <h3 className="font-display font-bold text-sm text-primary">Top Players</h3>
-                </div>
-                <div className="divide-y divide-border/20">
-                  {gamePlayerRankings.map(p => (
-                    <button
-                      key={p.iscored_username}
-                      onClick={() => lookupPlayer(p.iscored_username)}
-                      className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-raised/50 transition-colors cursor-pointer text-left"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className={`font-display font-bold text-sm w-6 text-center flex-shrink-0 ${
-                          p.rank === 1 ? 'text-neon-amber' :
-                          p.rank === 2 ? 'text-neon-cyan' :
-                          p.rank === 3 ? 'text-neon-green' :
-                          'text-faint'
-                        }`}>
-                          {p.rank}
-                        </span>
-                        <span className={`text-sm truncate ${(playerName === p.iscored_username && playerStats) || (viewerId && p.player_key === viewerId) ? 'text-neon-cyan font-medium' : 'text-primary'}`}>
-                          {p.display_name || p.iscored_username}
-                        </span>
-                        {viewerId && p.player_key === viewerId && (
-                          <span className="text-xs text-neon-cyan flex-shrink-0">You</span>
-                        )}
-                      </div>
-                      <span className={`font-display font-bold text-sm flex-shrink-0 ${
-                        p.rank === 1 ? 'text-neon-amber' : 'text-primary'
-                      }`}>
-                        {p.best_score.toLocaleString()}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <TopPlayers
+              rows={gamePlayerRankings.map(p => ({
+                key: p.iscored_username,
+                rank: p.rank,
+                name: p.display_name || p.iscored_username,
+                best: p.best_score,
+                mine: !!viewerId && p.player_key === viewerId,
+                lit: playerName === p.iscored_username && !!playerStats,
+                onPress: () => lookupPlayer(p.iscored_username),
+              }))}
+            />
 
             {/* Player Lookup */}
             <div className="bg-surface border border-border rounded-lg p-5">
@@ -2455,7 +2330,7 @@ export default function GameDetail() {
 
         {/* v2.25.0 report-a-problem — gated on the catalogue mapping (reports
             file against the global entry). Discord login handled in-modal. */}
-        {leaderboard?.globalGameId && (
+        {globalGameId && (
           <div className="mt-6 text-right">
             <button
               onClick={() => setReportOpen(true)}
@@ -2509,9 +2384,9 @@ export default function GameDetail() {
         />
       )}
 
-      {reportOpen && leaderboard?.globalGameId && (
+      {reportOpen && globalGameId && (
         <ReportProblemModal
-          globalGameId={leaderboard.globalGameId}
+          globalGameId={globalGameId}
           gameName={stats?.gameName || name || ''}
           playerToken={playerToken}
           onClose={() => setReportOpen(false)}
@@ -2596,15 +2471,7 @@ function ScoreHistoryRow({ h, canDelete, onDelete, witness, quit, midnight, sign
         <QuitChip quit={quit ?? null} />
         <MidnightChip midnight={midnight ?? null} />
         <SignedChip signed={signed ?? null} />
-        {isVerified && (
-          <span
-            className="inline-flex items-center text-neon-green"
-            title={`Verified by an admin${h.verified_at ? ` on ${parseServerDate(h.verified_at)?.toLocaleDateString() ?? ''}` : ''}`}
-            aria-label="Verified score"
-          >
-            <BadgeCheck size={13} />
-          </span>
-        )}
+        {isVerified && <VerifiedMark size={13} on={parseServerDate(h.verified_at)?.toLocaleDateString()} />}
         {h.photo_url && (
           <a href={h.photo_url} target="_blank" rel="noopener noreferrer" className="text-[10px] text-neon-cyan/70 hover:text-neon-cyan no-underline" title="View proof">
             proof
@@ -2692,17 +2559,3 @@ function StatCard({ label, value, color }: { label: string; value: string; color
   );
 }
 
-function MiniStat({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
-  // Same length-aware ramp as StatCard — a Personal Best can be 12+ digits and
-  // these sit in a 4-column grid on phones.
-  const fontSize = value.length > 13 ? 'text-[11px]' : value.length > 10 ? 'text-xs' : value.length > 7 ? 'text-sm' : 'text-lg';
-  return (
-    <div className="bg-raised border border-border/50 rounded-lg p-3 text-center">
-      <div className="flex items-center justify-center gap-1 text-faint mb-1">
-        {icon}
-        <span className="text-[10px] uppercase tracking-wider">{label}</span>
-      </div>
-      <p className={`font-display font-bold ${fontSize} text-primary whitespace-nowrap tabular-nums`}>{value}</p>
-    </div>
-  );
-}

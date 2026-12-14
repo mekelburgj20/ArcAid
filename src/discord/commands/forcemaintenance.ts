@@ -63,6 +63,11 @@ export const forcemaintenance: Command = {
             // DIFFERENT, suspended room. Drift-audit fix: also rejects a room
             // that's Discord-disabled/approval-gated or linked to a DIFFERENT
             // guild — see discordWriteTarget.ts.
+            if (row && !row.game_room_id) {
+                // A Throwdown belongs to no room, so to no server (E28).
+                await interaction.editReply("That tournament belongs to a room this server isn't linked to.");
+                return;
+            }
             if (row?.game_room_id) {
                 const { validateDiscordWriteTarget, DISCORD_WRITE_NOT_A_MEMBER_MESSAGE } = await import('../../utils/discordWriteTarget.js');
                 const targetCheck = await validateDiscordWriteTarget(row.game_room_id, interaction.guildId, interaction.user?.id);

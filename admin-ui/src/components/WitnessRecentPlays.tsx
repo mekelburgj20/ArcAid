@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Globe, AlertTriangle, XCircle, Trash2, RefreshCw, ArrowRightLeft, EyeOff } from 'lucide-react';
 import { formatScore, scoreTitle } from '../lib/format';
-import { SIGNED_OTHER_GAME_TEXT, signedTitleFor } from '../lib/integrityBadge';
+import { QUIT_PLAY_TITLE, SIGNED_OTHER_GAME_TEXT, signedTitleFor } from '../lib/integrityBadge';
 import { midnightLabel } from '../lib/midnight';
+import ChipDetail from './ChipDetail';
 import { MidnightChip } from './IntegrityChip';
 import WitnessPrivatePlay from './WitnessPrivatePlay';
 import StandingsAppealStatus from './StandingsAppealStatus';
@@ -24,6 +25,9 @@ import { reasonLines, whenText, type PlayDestination, type RecentPlay } from '..
 export type { PlayDestination, RecentPlay } from '../lib/witnessPlays';
 
 const SHOWN = 8;
+
+/** A play's pressable chip (Quit, Launcher-signed): the `before:` box widens what a finger can hit, never the chip. */
+const PLAY_CHIP = "relative text-xs px-1.5 py-0.5 rounded before:absolute before:-inset-1 before:content-['']";
 
 function boardText(d: PlayDestination): string {
     const t = d.tournamentName ?? d.gameName ?? 'a tournament';
@@ -168,25 +172,34 @@ export default function WitnessRecentPlays({ playerToken }: { playerToken: strin
                 <ul className="divide-y divide-border border border-border rounded">
                     {shown.map(play => {
                         const why = reasonLines(play);
+                        const quitText = play.quitBall != null ? `Quit on ball ${play.quitBall}` : 'Quit';
                         return (
                             <li key={play.key} className="px-3 py-2">
                                 <div className="flex flex-wrap items-baseline gap-x-2">
                                     <span className="text-sm font-medium">{play.tableName}</span>
                                     <span className="text-sm tabular-nums" title={scoreTitle(play.score)}>{formatScore(play.score)}</span>
                                     {play.quit === true && (
-                                        <span className="text-xs px-1.5 py-0.5 rounded bg-raised text-muted" data-testid="play-quit">
-                                            {play.quitBall != null ? `Quit on ball ${play.quitBall}` : 'Quit'}
-                                        </span>
+                                        <ChipDetail
+                                            className={`${PLAY_CHIP} bg-raised text-muted`}
+                                            testId="play-quit"
+                                            heading={quitText}
+                                            detail={QUIT_PLAY_TITLE}
+                                            label="How it ended"
+                                        >
+                                            {quitText}
+                                        </ChipDetail>
                                     )}
                                     <MidnightChip midnight={midnightLabel(play.midnight)} testId="play-midnight" />
                                     {play.signedBy && (
-                                        <span
-                                            className="text-xs px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan"
-                                            data-testid="play-signed"
-                                            title={signedTitleFor(play.signedBy)}
+                                        <ChipDetail
+                                            className={`${PLAY_CHIP} bg-neon-cyan/10 text-neon-cyan`}
+                                            testId="play-signed"
+                                            heading="Launcher-signed"
+                                            detail={signedTitleFor(play.signedBy)}
+                                            label="Launcher record"
                                         >
                                             Launcher-signed
-                                        </span>
+                                        </ChipDetail>
                                     )}
                                     {!play.signedBy && play.signedOtherGame && (
                                         <span className="text-xs text-muted" data-testid="play-signed-other-game">

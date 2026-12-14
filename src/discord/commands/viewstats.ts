@@ -11,7 +11,7 @@ import {
     DISCORD_GUILD_NOT_LINKED_MESSAGE,
     notMemberMessage,
 } from '../../utils/discordRoomFilter.js';
-import { rankName } from '../../utils/searchRank.js';
+import { catalogueSnapshot, matchTyped } from '../autocompleteSnapshot.js';
 
 export const viewstats: Command = {
     data: new SlashCommandBuilder()
@@ -26,23 +26,11 @@ export const viewstats: Command = {
 
     async autocomplete(interaction) {
         const focused = interaction.options.getFocused();
-        const db = await getDatabase();
-
         // Suggest from the catalogue (all approved games).
-        const rows = await db.all(
-            `SELECT name FROM global_games WHERE status = 'approved' GROUP BY LOWER(name) ORDER BY name`
-        );
-        const filtered = rows
-            .map(r => r.name)
-            .filter(name => name.toLowerCase().includes(focused.toLowerCase()))
-            .sort((a, b) => {
-                const diff = rankName(a, focused) - rankName(b, focused);
-                return diff !== 0 ? diff : a.localeCompare(b);
-            })
-            .slice(0, 25);
+        const filtered = matchTyped(await catalogueSnapshot(), focused).slice(0, 25);
 
         await interaction.respond(
-            filtered.map(name => ({ name, value: name }))
+            filtered.map(({ name }) => ({ name, value: name }))
         );
     },
 

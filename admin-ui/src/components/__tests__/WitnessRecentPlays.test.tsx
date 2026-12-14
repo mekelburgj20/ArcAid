@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import WitnessRecentPlays, { type RecentPlay } from '../WitnessRecentPlays';
 
@@ -82,6 +82,15 @@ describe('WitnessRecentPlays', () => {
         expect(chips.map(c => c.textContent)).toEqual(['Quit on ball 2', 'Quit']);
     });
 
+    it('B43: a press on the Quit chip says what it means, without promising that this play counted', async () => {
+        stub([{ ...PLAYS[2], quit: true, quitBall: 2 }]);
+        render(<MemoryRouter><WitnessRecentPlays playerToken="tok" /></MemoryRouter>);
+        fireEvent.click(await screen.findByRole('button', { name: 'Quit on ball 2' }));
+        const text = await screen.findByTestId('chip-detail-text');
+        expect(text).toHaveTextContent('This game was quit before game over');
+        expect(text).not.toHaveTextContent('It still counts');
+    });
+
     it('W123: shows the midnight chip on a midnight game and nothing on the others', async () => {
         stub([
             { ...PLAYS[0], midnight: 'counted' },
@@ -107,6 +116,9 @@ describe('WitnessRecentPlays', () => {
             .toEqual(['Signed record covers a different game of this sitting']);
         expect(chips[0].textContent).toBe('Launcher-signed');
         expect(chips[0].getAttribute('title')).toMatch(/Legends Unchained launcher signed/);
+        // B45: a press says it too, for a screen with no hover.
+        fireEvent.click(screen.getByRole('button', { name: 'Launcher-signed' }));
+        expect(await screen.findByTestId('chip-detail-text')).toHaveTextContent('Legends Unchained launcher signed');
     });
 
     it('says so when there is nothing yet, and when the list cannot be read', async () => {

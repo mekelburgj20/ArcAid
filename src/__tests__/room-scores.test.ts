@@ -394,6 +394,49 @@ describe('GET /api/rooms/:roomId/room-scores', () => {
         expect(cardC.bgStyleId).toBeNull();
         expect(cardC.bgHasBg).toBeNull();
     });
+
+    it('(m) two catalogue games share a name: the card shows the linked one, and neither when nothing links it (B45)', async () => {
+        const app = await createTestApp();
+        const roomId = await createTestRoom();
+        const db = await getDatabase();
+        const catalogue = (id: string, name: string) => db.run(
+            `INSERT INTO global_games (id, name, manufacturer, display_name, type, status, image_url) VALUES (?, ?, ?, ?, 'pinball', 'approved', ?)`,
+            id, name, id, `${id} shown`, `https://img.test/${id}.png`,
+        );
+        const tId = await createTestTournament(roomId);
+        const card = async (gameName: string) => {
+            const res = await request(app).get(`/api/rooms/${roomId}/room-scores?search=${encodeURIComponent(gameName)}`);
+            const { globalGameId, imageUrl, displayName } = res.body.data.find((c: any) => c.gameName === gameName);
+            return [globalGameId, imageUrl, displayName];
+        };
+        const drawn = (id: string) => [id, `https://img.test/${id}.png`, `${id} shown`];
+        for (const [name, ids] of [
+            ['Live', ['live-a', 'live-b']], ['Past', ['past-a', 'past-b']], ['Listed', ['listed-a', 'listed-b']],
+            ['Tied', ['tied-a', 'tied-b']], ['Only', ['only-a']],
+        ] as const) {
+            for (const id of ids) await catalogue(id, name);
+            await insertScoreHistoryRow({ gameRoomId: roomId, gameName: name, iscoredUsername: 'P', score: 1 });
+        }
+
+        // Either of the two can be the linked one, whichever SQLite reads first.
+        for (const side of ['a', 'b']) {
+            const live = await createTestGame(tId, { name: 'Live' });
+            const past = await createTestGame(tId, { name: 'Past', status: 'COMPLETED' });
+            await db.run('UPDATE games SET game_room_id = ?, global_game_id = ? WHERE id = ?', roomId, `live-${side}`, live);
+            await db.run('UPDATE games SET game_room_id = ?, global_game_id = ? WHERE id = ?', roomId, `past-${side}`, past);
+            await db.run(
+                'INSERT OR REPLACE INTO game_room_game_library (game_room_id, game_name, global_game_id) VALUES (?, ?, ?)',
+                roomId, 'Listed', `listed-${side}`,
+            );
+            expect(await card('Live')).toEqual(drawn(`live-${side}`));
+            expect(await card('Past')).toEqual(drawn(`past-${side}`));
+            expect(await card('Listed')).toEqual(drawn(`listed-${side}`));
+            await db.run('DELETE FROM games');
+        }
+
+        expect(await card('Tied')).toEqual([null, null, null]);
+        expect(await card('Only')).toEqual(drawn('only-a'));
+    });
 });
 
 /**

@@ -176,7 +176,6 @@ export class CommunityScoreService {
                 gameName,
                 partitionKey,
                 submittedScore: score,
-                excludeCommunityScoreId: result.lastID,
                 excludeHistoryId: historyId,
                 // v2.155.2 — forward the SAME resolution `log()` above used
                 // (deliberately NOT `?? undefined`: `computeRoomRank` treats

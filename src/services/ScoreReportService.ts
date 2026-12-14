@@ -5,6 +5,7 @@ import { BanService } from './BanService.js';
 import { BanNotificationService } from './BanNotificationService.js';
 import { isDiscordUserId } from '../utils/identityProvider.js';
 import { deleteScorePhotoFiles } from '../utils/scorePhotoCleanup.js';
+import { visibleCommentSql } from '../utils/commentVisibility.js';
 import { logInfo, logError } from '../utils/logger.js';
 
 export type ReportResolution = 'dismissed' | 'deleted' | 'banned';
@@ -579,8 +580,11 @@ export class ScoreReportService {
         params: unknown[],
         action: BanContentAction,
     ): Promise<void> {
+        // A comment its author already deleted has nothing to hide (a lift would
+        // count it as restored); a 'delete' still takes it.
+        const shownOnly = action === 'hide' ? visibleCommentSql() : 'hidden_at IS NULL';
         const rows = await db.all<Array<{ id: number }>>(
-            `SELECT id FROM ${table} WHERE ${userColumn} IN (${placeholders}) AND hidden_at IS NULL ${extraClause}`,
+            `SELECT id FROM ${table} WHERE ${userColumn} IN (${placeholders}) AND ${shownOnly} ${extraClause}`,
             ...params,
         );
         for (const row of rows) {
