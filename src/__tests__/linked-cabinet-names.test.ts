@@ -14,8 +14,8 @@ import { WitnessTileService } from '../services/WitnessTileService.js';
 import { VpxScoreIngestService } from '../services/VpxScoreIngestService.js';
 
 /**
- * D28 - a cabinet paired under a Google login that was linked to a Discord
- * account later: its scores are the linked account's, under that account's name.
+ * D28 - a cabinet whose records name a Google login that is linked to a Discord
+ * account: its scores are the linked account's, under that account's name.
  */
 const GOOGLE = 'google:100000000000000000001';
 const ME = '123456789012345678';
@@ -62,11 +62,13 @@ beforeEach(async () => {
     await seedCatalogueGames('Bad Cats');
     await profile(GOOGLE, 'Google Name');
     await profile(ME, 'discord_name', 'Pinball Pat');
-    await pair(GOOGLE);
+    // Linking moves the device (D30, `device-records-follow-link.test.ts`), so this
+    // one is paired by the login afterwards: what the edges still have to resolve.
     await IdentityLinkService.createLink(GOOGLE, ME);
+    await pair(GOOGLE);
 });
 
-describe('a cabinet paired before the link', () => {
+describe('a cabinet under the Google login', () => {
     it('stores a Global play under the linked account and its name', async () => {
         await play(1000);
         expect(await globals()).toEqual([mine('Pinball Pat')]);
@@ -242,10 +244,5 @@ describe('migration 263: a stored name that is the player\'s own account id', ()
             `${gameId}-${GOOGLE}`, gameId, ME, GOOGLE, ME);
         await accountIdNames(await getDatabase());
         expect(await all('SELECT iscored_username AS n FROM submissions')).toEqual([{ n: GOOGLE }]);
-    });
-
-    it('is the last migration recorded on a fresh database', async () => {
-        const rows = await all('SELECT name FROM schema_migrations ORDER BY id DESC LIMIT 1');
-        expect(rows[0].name).toBe('263_account_id_names');
     });
 });

@@ -1494,9 +1494,8 @@ export class WitnessService {
      * with one person on it gets that person (`only`), as before. Also stamps
      * the device as sending a clock offset (ruling 5). Never throws.
      *
-     * D28 - a device paired by a Google login keeps naming that login after it is
-     * linked to Discord, when its profile, rooms and settings are the linked
-     * account's: so is the play.
+     * D28 - a play of a Google login is the account's it is linked to. Linking
+     * moves the device's rows too (D30); this is for one written since.
      */
     private static async attribute(
         deviceId: string,

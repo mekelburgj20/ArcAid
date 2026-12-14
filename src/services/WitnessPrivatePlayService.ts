@@ -24,6 +24,7 @@
 import { createHash } from 'crypto';
 import { getDatabase } from '../database/database.js';
 import { logWarn } from '../utils/logger.js';
+import { IdentityLinkService } from './IdentityLinkService.js';
 import type { PostBoard, VpxIngestResult, VpxScoreInput } from './VpxScoreIngestService.js';
 import type { RecentPlay } from './WitnessEvidenceService.js';
 
@@ -38,7 +39,7 @@ export interface PrivatePlayObservation {
     partial: boolean | null;
 }
 
-type Payload = { input: Omit<VpxScoreInput, 'target' | 'post' | 'move'>; observation: PrivatePlayObservation };
+export type Payload = { input: Omit<VpxScoreInput, 'target' | 'post' | 'move'>; observation: PrivatePlayObservation };
 
 interface PrivatePlayRow {
     id: number;
@@ -74,7 +75,7 @@ function sqliteUtc(epochSec: number): string {
 }
 
 /** One game of one player on one device. Never the table's name: a re-send may have resolved a better one. */
-function playKey(input: Payload['input']): string {
+export function playKey(input: Payload['input']): string {
     return createHash('sha256').update(JSON.stringify([
         input.deviceId, input.canonicalUserId, Math.floor(input.startedTs), Math.floor(input.endedTs), Math.floor(input.score),
     ])).digest('hex');
@@ -92,6 +93,11 @@ export class WitnessPrivatePlayService {
             if (!input.deviceId || !input.tableName || !Number.isFinite(score) || score <= 0) return;
             if (!Number.isFinite(input.startedTs) || !Number.isFinite(input.endedTs) || input.endedTs <= 0) return;
             const db = await getDatabase();
+            // D30 - one decided under a login linked since: its content is wiped, so only its old key knows it.
+            for (const login of await IdentityLinkService.getLinkForCanonical(input.canonicalUserId)) {
+                const key = playKey({ ...input, canonicalUserId: login.provider_user_id });
+                if (await db.get('SELECT 1 FROM witness_private_plays WHERE play_key = ?', key)) return;
+            }
             await db.run(
                 `INSERT OR IGNORE INTO witness_private_plays
                     (canonical_user_id, device_id, play_key, table_name, score, played_at, payload, created_ts)

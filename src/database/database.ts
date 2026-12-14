@@ -4267,6 +4267,11 @@ async function doInitDatabase(): Promise<Database> {
             const { accountIdNames } = await import('./migrations/accountIdNames.js');
             await accountIdNames(db);
         } },
+        // D30: Witness records of Google logins linked before linking moved them.
+        { name: '264_witness_records_follow_link', handler: async (db) => {
+            const { witnessRecordsFollowLink } = await import('./migrations/witnessRecordsFollowLink.js');
+            await witnessRecordsFollowLink(db);
+        } },
     ];
 
     for (const migration of migrations) {

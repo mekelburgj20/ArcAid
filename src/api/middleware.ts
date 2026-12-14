@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { verifyToken, TokenPayload } from './auth.js';
 import { RoomAccessService } from '../services/RoomAccessService.js';
 import { BanService } from '../services/BanService.js';
+import { IdentityLinkService } from '../services/IdentityLinkService.js';
 import { logError } from '../utils/logger.js';
 
 // Augment Express Request to include user
@@ -134,6 +135,21 @@ export function requireDiscordUser(req: Request, res: Response, next: NextFuncti
 
     req.user = payload;
     next();
+}
+
+/**
+ * `requireDiscordUser`, as the account the login is linked to (D30). Linking moves
+ * the Witness records at once, while a browser signed in with the Google login
+ * keeps its token for up to a day.
+ */
+export function requireLinkedUser(req: Request, res: Response, next: NextFunction): void {
+    requireDiscordUser(req, res, () => {
+        const user = req.user!;
+        IdentityLinkService.resolveCanonical(user.discordId!).then(discordId => {
+            req.user = { ...user, discordId };
+            next();
+        }, next);
+    });
 }
 
 /**

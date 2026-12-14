@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.324.4] - 2026-12-13 - Your cabinet follows when you link Google and Discord
+
+### Fixed
+- **Linking your Google login to Discord now brings your cabinet and Castcade devices along** (D30): the devices in Account Settings, where their scores go, games kept privately, waiting moves between players and log requests. If you linked before, yours are moved for you. Nothing needs pairing again.
+- **A cabinet score you deleted before linking stays deleted** when the cabinet sends it again (D30).
+
+### Internal
+- Migration 264 moves the device records of people who linked earlier. Tournament places and attempts move only where the linked account has none of its own for that tournament or table.
+
 ## [2.324.3] - 2026-12-13 - Small Discord fixes
 
 ### Changed
