@@ -17,7 +17,8 @@ import { buildGameAutocompleteChoices, parseGameChoice } from '../gameAutocomple
 import { tournamentChoices, chosenTournament, resolveTournamentOption } from '../tournamentChoice.js';
 import { resolveGuildReadScope } from '../../utils/discordRoomFilter.js';
 import { v4 as uuidv4 } from 'uuid';
-import { PICK_QUEUE_MAX, checkChosenCatalogueGame } from '../../services/PickQueueService.js';
+import { PICK_QUEUE_MAX, checkChosenCatalogueGame, checkPickQueueEligibility, pickInCooldown } from '../../services/PickQueueService.js';
+import { waitButtons } from '../../utils/cooldownOverrideButtons.js';
 import { RotationAuditService } from '../../services/RotationAuditService.js';
 import { PlayTableService } from '../../services/PlayTableService.js';
 import { resolveUserLabels } from '../../services/PlayerProfileResolver.js';
@@ -242,7 +243,36 @@ export const pickgame: Command = {
                 // Check eligibility
                 const isEligible = await engine.isGameEligible(tournament.id, gameName!, undefined, { globalGameId: chosen?.globalGameId ?? null });
                 if (!isEligible) {
-                    await interaction.editReply(`**${gameName}** has been played recently and is not eligible right now.`);
+                    // A6: say how long, and offer to let it wait (or, where
+                    // the host takes requests, to ask for an exception).
+                    const pick = {
+                        roomId: tournament.game_room_id, tournamentId: tournament.id, gameName: gameName!, forUserId: userId,
+                        globalGameId: chosen?.globalGameId ?? null,
+                    };
+                    const refusal = tournament.game_room_id ? await checkPickQueueEligibility(pick) : null;
+                    const outcome = refusal && !refusal.ok && refusal.reason === 'COOLDOWN' ? await pickInCooldown({ ...pick, refusal }) : null;
+                    if (outcome?.kind === 'activated') {
+                        await interaction.editReply(`An admin allowed **${outcome.gameName}** once, and it is live now in **${outcome.tournamentName}**.`);
+                        return;
+                    }
+                    if (outcome?.kind === 'refused' && outcome.code === 'ALREADY_ALLOWED') {
+                        await interaction.editReply(outcome.message);
+                        return;
+                    }
+                    const head = `**${gameName}** has been played recently and is not eligible right now.`;
+                    if (outcome?.kind !== 'refused' || !outcome.daysLeft) {
+                        await interaction.editReply(head);
+                        return;
+                    }
+                    const days = `${outcome.daysLeft} day${outcome.daysLeft === 1 ? '' : 's'}`;
+                    const buttons = waitButtons(pick, outcome.canAsk);
+                    await interaction.editReply({
+                        content: `${head} It can play in **${tournamentName}** again in ${days}. `
+                            + (buttons
+                                ? `You can queue it now: it waits at the front of your queue and never holds up your other picks.${outcome.canAsk ? ' You can also ask the room\'s admins to allow it once.' : ''}`
+                                : 'You can queue it to wait on the room\'s Picks page.'),
+                        ...(buttons ? { components: buttons as any } : {}),
+                    });
                     return;
                 }
 

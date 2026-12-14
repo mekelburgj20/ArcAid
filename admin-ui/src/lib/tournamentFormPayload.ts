@@ -78,6 +78,8 @@ export interface Tournament {
   sanctioned_rules?: string | null;
   /** W123.2 (migration 234) — midnight games are kept off the board. 1 = on. */
   refuse_midnight?: number | null;
+  /** A6 (migration 268): players may ask an admin to allow a game in cooldown once. 1 = on. */
+  cooldown_overrides_enabled?: number | null;
   /** Limited attempts (migration 186, ADR 0029). null = unlimited. */
   max_attempts?: number | null;
   /** W38 (migration 193) — players press Start attempts first. 1 = on. */
@@ -199,6 +201,7 @@ export function toPayload(state: TournamentFormState, extra: Record<string, any>
     // W123.2 (ADR 0050): always sent, in both modes and both formats, so
     // unticking the box switches it off.
     refuse_midnight: state.refuseMidnight,
+    cooldown_overrides_enabled: state.cooldownExceptions,
     // Limited attempts (ADR 0029): always sent; null = unlimited, so blanking
     // the field switches the limit off.
     max_attempts: state.maxAttempts ?? null,
@@ -283,6 +286,7 @@ export function tournamentToFormState(t: Tournament, roomTimezone: string = DEFA
     integrityMode: integrityModeFromRow(t),
     sanctionedRules: sanctionedRulesFromRow(t.sanctioned_rules),
     refuseMidnight: t.refuse_midnight === 1,
+    cooldownExceptions: t.cooldown_overrides_enabled === 1,
     maxAttempts: typeof t.max_attempts === 'number' && t.max_attempts >= 1 ? t.max_attempts : null,
     requireAttemptStart: t.require_attempt_start === 1,
     practiceGames: typeof t.practice_games === 'number' && Number.isInteger(t.practice_games) && t.practice_games >= 0

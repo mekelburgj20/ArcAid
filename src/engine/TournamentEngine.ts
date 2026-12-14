@@ -31,7 +31,7 @@ import { resolveSubmissionPlayerId, resolveLeaderboardPlaces, resolveStrippedLea
 import { accountSettingsUrl, tournamentRunUrl } from '../utils/publicLinks.js';
 import { resolvePick, MAX_PLACES } from './pickResolution.js';
 import { tournamentUrlSlug } from '../utils/tournamentSlug.js';
-import { QUEUE_ORDER_SQL } from '../utils/queueOrder.js';
+import { QUEUE_LEAVE_SET_SQL, QUEUE_ORDER_SQL } from '../utils/queueOrder.js';
 import { gameRunWindowSql } from '../utils/gameRunWindow.js';
 import { resolveTournamentTimezone, serverTimezone } from '../utils/roomTimezone.js';
 import { applyLibraryDefaults } from '../utils/gameLibraryDefaults.js';
@@ -111,6 +111,11 @@ export function queueSourceForPlace(placeIndex: number): RotationSource {
     if (placeIndex <= 0) return 'winner_queue';
     if (placeIndex === 1) return 'runner_up_queue';
     return 'third_place_queue';
+}
+
+/** The rotation log's mark on a pick that started on a one-time cooldown exception (A6). */
+export function usedExceptionDetail(row: { cooldown_override_granted_at?: string | null }): { cooldownException?: true } {
+    return row.cooldown_override_granted_at ? { cooldownException: true } : {};
 }
 
 /** v2.167.0 — game ids whose skipped final sync was already logged (once per game per process). */
@@ -305,7 +310,7 @@ export class TournamentEngine {
         const res = await db.run(
             `UPDATE games SET status = 'ACTIVE', start_date = ?, end_date = NULL,
                     iscored_id = COALESCE(?, iscored_id), style_id = COALESCE(?, style_id),
-                    queue_order = NULL, queue_held_at = NULL,
+                    ${QUEUE_LEAVE_SET_SQL},
                     picked_vps_table_id = COALESCE(?, picked_vps_table_id)
               WHERE id = ? AND status = 'QUEUED'`,
             game.startDate!.toISOString(), game.iscoredId ?? null, game.styleId ?? null, chosen?.vpsTableId ?? null, queued.id,
@@ -327,7 +332,10 @@ export class TournamentEngine {
             queueOwner: audit?.queueOwner ?? queued.picker_discord_id ?? null,
             gameId: queued.id,
             gameName: queued.name,
-            details: { completedExisting: completeExisting, iscoredId: game.iscoredId ?? queued.iscored_id ?? null, promotedQueued: true },
+            details: {
+                completedExisting: completeExisting, iscoredId: game.iscoredId ?? queued.iscored_id ?? null, promotedQueued: true,
+                ...usedExceptionDetail(queued),
+            },
         });
 
         return {
@@ -455,8 +463,12 @@ export class TournamentEngine {
      * between them just leaves a benign gap at position 1 (nothing landed
      * there), which `compactQueue` self-heals the next time this player's
      * queue is touched (delete, or the next queue insert's own shift+insert).
+     *
+     * `opts.waiting` (A6): the game is in cooldown and the player chose to let
+     * it wait, so the row enters already on hold instead of being stamped when
+     * a rotation first reaches it.
      */
-    public async queueGame(tournamentId: string, gameName: string, styleId?: string, iscoredId?: string, pickerDiscordId?: string, chosen?: PickedCatalogueGame): Promise<Game> {
+    public async queueGame(tournamentId: string, gameName: string, styleId?: string, iscoredId?: string, pickerDiscordId?: string, chosen?: PickedCatalogueGame, opts?: { waiting?: boolean }): Promise<Game> {
         const db = await getDatabase();
 
         await db.run(
@@ -481,16 +493,17 @@ export class TournamentEngine {
 
         const qTournament = await db.get('SELECT game_room_id FROM tournaments WHERE id = ?', tournamentId);
         await db.run(
-            'INSERT INTO games (id, tournament_id, name, iscored_id, style_id, status, picker_discord_id, queue_order, game_room_id, picked_vps_table_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            `INSERT INTO games (id, tournament_id, name, iscored_id, style_id, status, picker_discord_id, queue_order, game_room_id, picked_vps_table_id, queue_held_at, queue_wait_chosen)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             game.id, game.tournamentId, game.name, game.iscoredId, game.styleId, game.status, pickerDiscordId || null, queueOrder, qTournament?.game_room_id ?? null,
-            chosen?.vpsTableId ?? null
+            chosen?.vpsTableId ?? null, opts?.waiting ? new Date().toISOString() : null, opts?.waiting ? 1 : 0
         );
         await rememberCatalogueEntry(game.id, chosen);
         // G14 (ADR 0037) - a pick entering the queue is a lifecycle row.
         void ActivityLogService.record({
             roomId: qTournament?.game_room_id ?? null, category: 'lifecycle', eventType: 'pick_queued',
             userId: pickerDiscordId ?? null, tournamentId, gameId: game.id, gameName,
-            summary: `${gameName} queued as a pick`,
+            summary: opts?.waiting ? `${gameName} queued as a pick, waiting for its cooldown` : `${gameName} queued as a pick`,
         });
 
         return game;
@@ -1394,20 +1407,10 @@ export class TournamentEngine {
                 // once the cooldown clears. Pre-v2.126.0 this branch DELETEd —
                 // which is also what made the 2026-08-20 stale-snapshot bug
                 // destructive rather than merely wrong.
-                const stillEligible = await this.isGameEligible(tournamentId, queuedRow.name, undefined, { globalGameId: queuedRow.global_game_id });
-                if (!stillEligible) {
-                    if (!queuedRow.queue_held_at) {
-                        // Guarded on `status = 'QUEUED'` so a stale view of the
-                        // row can never stamp something that has since gone
-                        // ACTIVE underneath us.
-                        await db.run(
-                            `UPDATE games SET queue_held_at = ? WHERE id = ? AND status = 'QUEUED'`,
-                            new Date().toISOString(), queuedRow.id,
-                        );
-                        logInfo(`   -> Holding queued game "${queuedRow.name}" (cooldown) — it keeps its place and goes first once eligible.`);
-                    } else {
-                        logInfo(`   -> Queued game "${queuedRow.name}" is still on hold (cooldown).`);
-                    }
+                // A one-time exception (A6) counts as eligible here too.
+                if (!(await this.isQueuedRowEligible(queuedRow))) {
+                    if (!queuedRow.queue_held_at) await this.holdQueuedRow(queuedRow);
+                    else logInfo(`   -> Queued game "${queuedRow.name}" is still on hold (cooldown).`);
                     continue;
                 }
 
@@ -1429,12 +1432,12 @@ export class TournamentEngine {
                 }
 
                 const finalId = newIscoredId ?? queuedRow.iscored_id ?? null;
-                // `queue_order` and `queue_held_at` are both cleared on
-                // promotion: an ACTIVE row is no longer in anybody's queue, and
-                // leftover positions/holds are what let a stale snapshot
-                // mistake it for a queued row.
+                // The queue columns are cleared on promotion
+                // (`QUEUE_LEAVE_SET_SQL`): an ACTIVE row is no longer in
+                // anybody's queue, and leftover positions/holds are what let a
+                // stale snapshot mistake it for a queued row.
                 await db.run(
-                    'UPDATE games SET status = ?, start_date = ?, iscored_id = COALESCE(?, iscored_id), queue_order = NULL, queue_held_at = NULL WHERE id = ?',
+                    `UPDATE games SET status = ?, start_date = ?, iscored_id = COALESCE(?, iscored_id), ${QUEUE_LEAVE_SET_SQL} WHERE id = ?`,
                     'ACTIVE', new Date().toISOString(), finalId, queuedRow.id
                 );
                 await rememberCatalogueEntry(queuedRow.id);
@@ -1449,7 +1452,7 @@ export class TournamentEngine {
                     queueOwner: queuedRow.picker_discord_id ?? null,
                     gameId: queuedRow.id,
                     gameName: queuedRow.name,
-                    details: { slotsAvailableBefore: slotsAvailable, maxSlots, iscoredId: finalId },
+                    details: { slotsAvailableBefore: slotsAvailable, maxSlots, iscoredId: finalId, ...usedExceptionDetail(queuedRow) },
                 }).catch(() => {});
                 await this.afterQueueConsumed(tournamentId, queuedRow.picker_discord_id);
 
@@ -2115,13 +2118,13 @@ export class TournamentEngine {
             }
 
             const finalIscoredId = newIscoredId ?? queuedRow.iscored_id ?? null;
-            // `queue_order` (and `queue_held_at`) are cleared on promotion —
-            // see the extra-slot promotion below. A row that keeps its position
+            // The queue columns are cleared on promotion
+            // (`QUEUE_LEAVE_SET_SQL`). A row that keeps its position
             // after going ACTIVE reads as still-queued to anything ordering by
             // `queue_order` (prod carried exactly such a row out of the
             // 2026-08-20 incident).
             await db.run(
-                'UPDATE games SET status = ?, start_date = ?, iscored_id = COALESCE(?, iscored_id), queue_order = NULL, queue_held_at = NULL WHERE id = ?',
+                `UPDATE games SET status = ?, start_date = ?, iscored_id = COALESCE(?, iscored_id), ${QUEUE_LEAVE_SET_SQL} WHERE id = ?`,
                 'ACTIVE', new Date().toISOString(), finalIscoredId, queuedRow.id
             );
             await rememberCatalogueEntry(queuedRow.id);
@@ -2141,6 +2144,7 @@ export class TournamentEngine {
                     winnerId,
                     iscoredId: finalIscoredId,
                     reason: announceExtraForQueue,
+                    ...usedExceptionDetail(queuedRow),
                 },
             }).catch(() => {});
             await this.afterQueueConsumed(tournamentId, queuedRow.picker_discord_id ?? queueOwnerId);
@@ -2450,16 +2454,20 @@ export class TournamentEngine {
     }
 
     /**
-     * True when the tournament has a real QUEUED table waiting (placeholders
-     * excluded — the fill loop skips them too). Guards the "No <Table> Queued"
-     * embed, which is only true when the queue is genuinely empty.
+     * True when the tournament has a QUEUED table that can start now
+     * (placeholders excluded — the fill loop skips them too). Guards the "No
+     * <Table> Queued" embed. A pick waiting for its cooldown does not count:
+     * nothing would start, and the post is what tells a moderator (A6).
      */
     private async hasRealQueuedGame(db: any, tournamentId: string): Promise<boolean> {
-        const row = await db.get(
-            `SELECT 1 FROM games WHERE tournament_id = ? AND status = 'QUEUED' AND name != '[Pending Pick]' LIMIT 1`,
+        const rows = await db.all(
+            `SELECT * FROM games WHERE tournament_id = ? AND status = 'QUEUED' AND name != '[Pending Pick]'`,
             tournamentId,
         );
-        return !!row;
+        for (const row of rows) {
+            if (await this.isQueuedRowEligible(row, { quiet: true })) return true;
+        }
+        return false;
     }
 
     /**
@@ -2581,19 +2589,129 @@ export class TournamentEngine {
             tournamentId, playerId,
         );
         for (const row of rows) {
-            if (await this.isGameEligible(tournamentId, row.name, undefined, { globalGameId: row.global_game_id })) return row;
-            if (!row.queue_held_at) {
-                // Constrained to QUEUED rows so this walker can never stamp a
-                // row that changed status underneath it (same defensive shape
-                // the 2026-08-20 delete carried).
-                await db.run(
-                    `UPDATE games SET queue_held_at = ? WHERE id = ? AND status = 'QUEUED'`,
-                    new Date().toISOString(), row.id,
-                );
-                logInfo(`   -> Holding queued game "${row.name}" (cooldown) — it keeps its place and goes first once eligible.`);
-            }
+            if (await this.isQueuedRowEligible(row)) return row;
+            if (!row.queue_held_at) await this.holdQueuedRow(row);
         }
         return null;
+    }
+
+    /**
+     * THE test every consumer of a queued row runs (A6): may this row start
+     * now? Its cooldown is over, or an admin allowed it once. An exception
+     * never starts a table beside its own live round: it waits for that to end.
+     */
+    public async isQueuedRowEligible(
+        row: { tournament_id: string; name: string; global_game_id?: string | null; cooldown_override_granted_at?: string | null },
+        opts?: { quiet?: boolean },
+    ): Promise<boolean> {
+        if (row.cooldown_override_granted_at) {
+            const db = await getDatabase();
+            const twin = await db.get(
+                `SELECT 1 FROM games WHERE tournament_id = ? AND status = 'ACTIVE' AND LOWER(name) = LOWER(?)`,
+                row.tournament_id, row.name,
+            );
+            return !twin;
+        }
+        return this.isGameEligible(row.tournament_id, row.name, undefined, { quiet: opts?.quiet, globalGameId: row.global_game_id ?? null });
+    }
+
+    /**
+     * Put a queued row the rotation reached during its cooldown on hold, and
+     * tell its player (`pickHeld`, opt-in). Guarded on `status = 'QUEUED'` and
+     * on no earlier hold, so a stale view can never stamp a row that has since
+     * gone ACTIVE, and the player hears about one hold once.
+     */
+    private async holdQueuedRow(row: any): Promise<void> {
+        const db = await getDatabase();
+        const res = await db.run(
+            `UPDATE games SET queue_held_at = ? WHERE id = ? AND status = 'QUEUED' AND queue_held_at IS NULL`,
+            new Date().toISOString(), row.id,
+        );
+        if (res.changes !== 1) return;
+        logInfo(`   -> Holding queued game "${row.name}" (cooldown) — it keeps its place and goes first once eligible.`);
+        void trackBackground(import('../services/CooldownOverrideService.js')
+            .then(({ CooldownOverrideService }) => CooldownOverrideService.notifyHeld(row.id))
+            .catch(err => logError('Could not tell the player about a held pick (continuing):', err)));
+    }
+
+    /**
+     * A6: start a pick an admin allowed once, when its player holds an open
+     * pick and a slot is free. This is the web pick's own path (the placeholder
+     * goes, the game goes live, its iScored board follows, the channel hears),
+     * on the player's queued row instead of a new one.
+     *
+     * `'waiting'` = it stays queued and plays at the player's next turn.
+     * Waits for a running rotation first, so it never fills the same slot.
+     */
+    public async startGrantedPick(gameId: string, actor: string, source: RotationSource): Promise<'started' | 'waiting'> {
+        const db = await getDatabase();
+        const peek = await db.get('SELECT tournament_id FROM games WHERE id = ?', gameId);
+        if (!peek?.tournament_id) return 'waiting';
+        await this.maintenanceLocks.get(peek.tournament_id)?.catch(() => {});
+
+        const row = await db.get(
+            `SELECT * FROM games WHERE id = ? AND status = 'QUEUED' AND cooldown_override_granted_at IS NOT NULL`, gameId);
+        if (!row?.picker_discord_id || !(await this.isQueuedRowEligible(row, { quiet: true }))) return 'waiting';
+        const tournament = await db.get('SELECT * FROM tournaments WHERE id = ? AND is_active = 1', row.tournament_id);
+        if (!tournament) return 'waiting';
+
+        const slot = await db.get(
+            `SELECT * FROM games WHERE tournament_id = ? AND status = 'QUEUED' AND name = '[Pending Pick]' AND picker_discord_id = ?
+              ORDER BY picker_designated_at ASC, rowid ASC LIMIT 1`,
+            row.tournament_id, row.picker_discord_id,
+        );
+        if (!slot) return 'waiting';
+        const live = (await this.getActiveGames(row.tournament_id)).length
+            + await this.countPendingPickSlots(row.tournament_id, row.picker_discord_id);
+        if (live >= (tournament.max_active_games ?? 1)) return 'waiting';
+
+        // Claim the open pick first: of this and a pick made in the same
+        // moment, only one finds it there.
+        const claimed = await db.run(`DELETE FROM games WHERE id = ? AND status = 'QUEUED' AND name = '[Pending Pick]'`, slot.id);
+        if (claimed.changes !== 1) return 'waiting';
+        const started = await db.run(
+            `UPDATE games SET status = 'ACTIVE', start_date = ?, ${QUEUE_LEAVE_SET_SQL} WHERE id = ? AND status = 'QUEUED'`,
+            new Date().toISOString(), row.id,
+        );
+        if (started.changes !== 1) {
+            // The pick was removed in between: the player keeps their turn.
+            await db.run(
+                `INSERT INTO games (id, tournament_id, name, status, picker_discord_id, picker_type, picker_designated_at, reminder_count, won_game_id, game_room_id)
+                 VALUES (?, ?, '[Pending Pick]', 'QUEUED', ?, ?, ?, ?, ?, ?)`,
+                slot.id, slot.tournament_id, slot.picker_discord_id, slot.picker_type, slot.picker_designated_at,
+                slot.reminder_count ?? 0, slot.won_game_id, slot.game_room_id,
+            );
+            return 'waiting';
+        }
+        logInfo(`   -> Started "${row.name}" on a one-time cooldown exception (open pick).`);
+        await rememberCatalogueEntry(row.id);
+        await applyLibraryDefaults(db, tournament.game_room_id, row.id, row.name);
+
+        const logBase = { gameRoomId: tournament.game_room_id, tournamentId: tournament.id, tournamentName: tournament.name, actor };
+        await RotationAuditService.log({
+            ...logBase, eventType: 'placeholder_deleted', gameId: slot.id, gameName: '[Pending Pick]',
+            details: { reason: 'repurposed', picker: row.picker_discord_id, pickedGame: row.name },
+        });
+        await RotationAuditService.log({
+            ...logBase, eventType: 'game_activated', source, queueOwner: row.picker_discord_id, gameId: row.id, gameName: row.name,
+            details: { iscoredId: row.iscored_id ?? null, ...usedExceptionDetail(row) },
+        });
+        await this.afterQueueConsumed(tournament.id, row.picker_discord_id);
+
+        const { getIScoredCredsForRoom } = await import('../utils/iscoredCreds.js');
+        const creds = tournament.game_room_id ? await getIScoredCredsForRoom(tournament.game_room_id) : null;
+        if (creds && !row.iscored_id) {
+            const { createIScoredBoardAfterActivation } = await import('./iscoredBoardAfterActivation.js');
+            void createIScoredBoardAfterActivation({
+                roomId: tournament.game_room_id, tournamentId: tournament.id, tournamentType: tournament.type,
+                gameId: row.id, gameName: row.name, styleId: row.style_id ?? undefined, creds,
+            });
+        }
+        void trackBackground(this.announceGameActivated({
+            tournamentId: tournament.id, gameName: row.name, pickerId: row.picker_discord_id,
+            wonGameId: slot.won_game_id ?? null, gameId: row.id,
+        }).catch(err => logWarn('Failed to announce an allowed pick:', err)));
+        return 'started';
     }
 
     /**

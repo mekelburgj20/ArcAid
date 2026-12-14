@@ -266,6 +266,11 @@ export class IdentityLinkService {
                 await db.run(`DELETE FROM ${table} WHERE ${column} = ?`, googleUserId);
             }
 
+            // --- Requests for a cooldown exception (A6): asked, and answered.
+            for (const column of ['requester_user_id', 'resolved_by']) {
+                await db.run(`UPDATE cooldown_override_requests SET ${column} = ? WHERE ${column} = ?`, discordUserId, googleUserId);
+            }
+
             // --- Witness devices and what they reported (D30).
             await WitnessAccountLinkService.moveRecords(db, googleUserId, discordUserId);
 

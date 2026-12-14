@@ -134,6 +134,8 @@ const NOTIF_TYPES: { key: string; label: string; helper: string }[] = [
   { key: 'standingsFlag', label: 'Score Not Verified', helper: 'When a new Arcaid Witness score of yours was not verified and earns no points in the Witness only standings, and why.' },
   { key: 'appealDecision', label: 'Appeal Decided', helper: 'When the Arcaid team has decided your appeal of a score that was not verified.' },
   { key: 'friendPassed', label: 'Passed by a Player You Follow', helper: 'When someone you follow beats your score on a Global Scoreboard table. One message a day at most, around noon US Central time.' },
+  { key: 'pickHeld', label: 'Pick On Hold', helper: "When a game you queued has to wait because it was played recently, and when an admin answers your request to allow it once." },
+  { key: 'overrideRequest', label: 'Exception Requests (admins)', helper: 'For room admins: when a player asks you to allow a queued game once before its cooldown ends.' },
 ];
 
 // PushManager.subscribe wants the VAPID public key as raw bytes, but the

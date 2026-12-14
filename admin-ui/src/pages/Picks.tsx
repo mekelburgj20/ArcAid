@@ -30,6 +30,7 @@ import Button from '../components/parts/Button';
 import TournamentRail from '../components/picks/TournamentRail';
 import { buildRailItems, rotationText } from '../components/picks/railItems';
 import QueueList from '../components/picks/QueueList';
+import CooldownPickDialog from '../components/picks/CooldownPickDialog';
 import IfIWinPanel from '../components/picks/IfIWinPanel';
 import { PickGameCard, PickGameRow } from '../components/picks/PickGameRow';
 import { pickTimeSpan } from '../components/picks/pickTime';
@@ -38,7 +39,7 @@ import { useHoverPreview } from '../components/picks/useHoverPreview';
 import {
   makerLine, ownersLine, ratingLine, statusLine, tableLine, typeLine, useGameInfo, type VpsTable,
 } from '../components/picks/gameInfo';
-import type { DispositionKind, GameAvailabilityEntry, PendingPick, QueuedGame } from '../components/picks/types';
+import { isWaiting, type DispositionKind, type GameAvailabilityEntry, type PendingPick, type QueuedGame } from '../components/picks/types';
 import '../components/picks/picks.css';
 
 /**
@@ -138,6 +139,8 @@ interface PickStatusData {
     poll_picks?: boolean;
     /** Pick by poll: how it is picked and what is next, in the server's words (same as /view-queue). */
     poll_status_line?: string | null;
+    /** A6: players may ask an admin to allow a game in cooldown once. */
+    cooldown_overrides_enabled?: boolean;
   }>;
 }
 
@@ -204,6 +207,10 @@ export default function Picks() {
   const hover = useHoverPreview();
   /** The phone card whose picture was tapped: its preview is open inside it. */
   const [tapKey, setTapKey] = useState<string | null>(null);
+  /** A6: the game in cooldown being queued to wait. */
+  const [waitTarget, setWaitTarget] = useState<{
+    tournamentId: string; gameName: string; label: string | null; globalGameId: string | null; table: VpsTable | null; daysLeft: number;
+  } | null>(null);
   /** The table chooser, for a game with two or more VPS tables. */
   const [chooser, setChooser] = useState<{ game: GameAvailabilityEntry; tables: VpsTable[]; initialTableId: string | null } | null>(null);
 
@@ -419,7 +426,9 @@ export default function Picks() {
    * A51.4: `table` is the VPS table the pick names (it must be one of the
    * game's); none means any of its tables.
    */
-  const submitPick = async (tournamentId: string, gameName: string, globalGameId: string | null, table: VpsTable | null) => {
+  const submitPick = async (
+    tournamentId: string, gameName: string, globalGameId: string | null, table: VpsTable | null, onCooldown?: 'wait' | 'ask',
+  ) => {
     if (!roomId || !playerToken) return;
     const res = await fetch(`/api/rooms/${roomId}/pick-game`, {
       method: 'POST',
@@ -432,14 +441,24 @@ export default function Picks() {
         gameName,
         ...(globalGameId ? { globalGameId } : {}),
         ...(globalGameId && table ? { vpsTableId: table.vpsTableId } : {}),
+        ...(onCooldown ? { onCooldown } : {}),
       }),
     });
     const result = await res.json();
+    if (!res.ok && result.code === 'COOLDOWN' && !onCooldown) {
+      // It went into cooldown after the list was read: offer to let it wait.
+      setPickTarget(null);
+      setChooser(null);
+      setWaitTarget({ tournamentId, gameName, label: null, globalGameId, table, daysLeft: result.daysLeft ?? 1 });
+      loadLibrary();
+      return;
+    }
     if (!res.ok) throw new Error(result.error || 'Pick failed');
 
     dialogClosed();
     setPickTarget(null);
     setChooser(null);
+    setWaitTarget(null);
     const withTable = table ? `, ${tableLine(table)}` : '';
     if (result.status === 'activated') {
       toast(`${result.gameName} is now active for ${result.tournamentName}!`, 'success');
@@ -456,7 +475,12 @@ export default function Picks() {
       const ownRows = (fresh?.queuedGames ?? []).filter(g => g.tournament_id === tournamentId);
       const pos = ownRows.findIndex(g => g.game_name === result.gameName) + 1;
       const landed = ownRows.find(g => g.game_name === result.gameName);
-      if (pos > 0) {
+      if (result.status === 'waiting') {
+        const wait = `${result.gameName} is queued for ${result.tournamentName} and waits for its cooldown (${result.daysLeft} day${result.daysLeft === 1 ? '' : 's'} left).`;
+        const asked = result.asked ? ' The room\'s admins have your request.' : result.askError ? ` No request was sent: ${result.askError}` : '';
+        toast(result.askError ? result.askError : `${result.gameName} queued, waiting for its cooldown`, result.askError ? 'info' : 'success');
+        setNotice({ tournamentId, text: wait + asked });
+      } else if (pos > 0) {
         toast(`${result.gameName} queued #${pos} for ${result.tournamentName}`, 'success');
         setNotice({ tournamentId, text: `Queued #${pos} for ${result.tournamentName}: ${result.gameName}${withTable}.` });
       } else {
@@ -477,6 +501,23 @@ export default function Picks() {
 
   const handlePickConfirm = (tournamentId: string) =>
     submitPick(tournamentId, pickTarget ?? '', pickTargetId, pickTable);
+
+  /** A6: ask the room's admins to let a waiting pick play once. */
+  const [askingId, setAskingId] = useState<string | null>(null);
+  const handleAsk = async (row: QueuedGame) => {
+    if (!roomId || !playerToken) return;
+    setAskingId(row.id);
+    try {
+      const res = await fetch(`/api/rooms/${roomId}/queue/${row.id}/ask-exception`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${playerToken}` },
+      });
+      if (res.ok) toast(`Asked the room's admins to allow ${row.game_name} once`, 'success');
+      else toast((await res.json()).error || 'Could not send the request', 'error');
+      fetchPickStatus();
+    } catch { toast('Could not send the request', 'error'); }
+    setAskingId(null);
+  };
 
   const handleDeleteQueued = async (gameId: string) => {
     if (!roomId || !playerToken) return;
@@ -658,6 +699,13 @@ export default function Picks() {
    * when one was named); a game with one or none goes straight to the Pick
    * window, as before. The tables are fetched here when no preview has yet.
    */
+  const openWait = (g: GameAvailabilityEntry, table: VpsTable | null) => {
+    if (!selectedTournamentId) return;
+    setWaitTarget({
+      tournamentId: selectedTournamentId, gameName: g.name, label: g.disambiguation ?? null,
+      globalGameId: g.global_game_id ?? null, table, daysLeft: g.daysUntilAvailable,
+    });
+  };
   const startPick = async (g: GameAvailabilityEntry, tableId: string | null = null) => {
     const seq = pickRequests.next();
     hover.close();
@@ -677,9 +725,11 @@ export default function Picks() {
       setChooser({ game: g, tables, initialTableId: tableId });
       return;
     }
+    const named = tableId ? tables.find(t => t.vpsTableId === tableId) ?? null : null;
+    if (!g.available) { openWait(g, named); return; }
     setPickTarget(g.name);
     setPickTargetId(gid);
-    setPickTable(tableId ? tables.find(t => t.vpsTableId === tableId) ?? null : null);
+    setPickTable(named);
   };
   const pickGame = (g: GameAvailabilityEntry) => { void startPick(g); };
   const isPending = (g: GameAvailabilityEntry) =>
@@ -773,7 +823,7 @@ export default function Picks() {
     : isPoll
       ? 'Vote in the Lobby'
       : queueRows.length > 0
-        ? `${queueRows.length} queued · next: ${queueRows[0]!.game_name}`
+        ? `${queueRows.length} queued · next: ${(queueRows.find(q => !isWaiting(q)) ?? queueRows[0]!).game_name}`
         : 'Nothing queued yet';
 
   const loginBack = () => `/${slug}/picks${window.location.search || ''}`;
@@ -928,7 +978,9 @@ export default function Picks() {
                     <p className="pk-line mt-1.5">
                       For <span className="text-primary">{selectedName}</span>. {paused
                         ? 'Paused: nothing rotates until the host starts it again. Drag or use the arrows to reorder.'
-                        : 'The top game plays at the next rotation; a new pick goes on top. Drag or use the arrows to reorder.'}
+                        : queueRows.some(isWaiting)
+                          ? 'The first game that is not on hold plays at the next rotation. Drag or use the arrows to reorder.'
+                          : 'The top game plays at the next rotation; a new pick goes on top. Drag or use the arrows to reorder.'}
                     </p>
                     {!pickStatus ? (
                       <div className="mt-2"><SkeletonRows count={2} label="Loading your queue" /></div>
@@ -941,6 +993,8 @@ export default function Picks() {
                         highlightRowId={highlightRowId}
                         onReorder={ids => { if (selectedTournamentId) commitReorder(selectedTournamentId, ids); }}
                         onRemove={handleDeleteQueued}
+                        onAsk={handleAsk}
+                        askingId={askingId}
                       />
                     ) : (
                       <div className="mt-2.5 flex flex-col gap-1 rounded-lg border border-neon-cyan/25 bg-neon-cyan/5 p-3.5" data-testid="picks-queue-empty">
@@ -1070,7 +1124,7 @@ export default function Picks() {
                         game={game}
                         slug={slug || ''}
                         owned={isOwned(game)}
-                        canPick={canPickHere && game.available}
+                        canPick={canPickHere}
                         turn={isTurn}
                         onPick={pickGame}
                         pending={isPending(game)}
@@ -1089,7 +1143,7 @@ export default function Picks() {
                         game={game}
                         slug={slug || ''}
                         owned={isOwned(game)}
-                        canPick={canPickHere && game.available}
+                        canPick={canPickHere}
                         turn={isTurn}
                         onPick={pickGame}
                         pending={isPending(game)}
@@ -1115,7 +1169,7 @@ export default function Picks() {
         // A51.4: the pop-up stays on this page; its Pick goes through the
         // chooser (two or more tables) or the Pick window, like a row's.
         const info = infoView(quickView.global_game_id);
-        const pickable = canPickHere && quickView.available;
+        const pickable = canPickHere;
         return (
           <GameQuickView
             lb={{
@@ -1139,7 +1193,7 @@ export default function Picks() {
               tables: quickView.global_game_id ? info.tables : [],
               hasRom: info.hasRom,
               tablesFailed: info.tablesFailed,
-              pickLabel: isTurn ? 'Pick and start' : 'Pick this game',
+              pickLabel: !quickView.available ? 'Queue and wait' : isTurn ? 'Pick and start' : 'Pick this game',
               onPickGame: pickable ? (openTableId) => { void startPick(quickView, openTableId); } : undefined,
               onPickTable: pickable ? (tableId) => { void startPick(quickView, tableId); } : undefined,
             }}
@@ -1158,14 +1212,30 @@ export default function Picks() {
           tables={chooser.tables}
           initialTableId={chooser.initialTableId}
           tournament={{ id: selectedTournamentId, name: selectedName }}
-          turn={isTurn}
-          onConfirm={(vpsTableId) => submitPick(
-            selectedTournamentId,
-            chooser.game.name,
-            chooser.game.global_game_id ?? null,
-            chooser.tables.find(t => t.vpsTableId === vpsTableId) ?? null,
-          )}
+          turn={isTurn && chooser.game.available}
+          waits={!chooser.game.available}
+          onConfirm={async (vpsTableId) => {
+            const table = chooser.tables.find(t => t.vpsTableId === vpsTableId) ?? null;
+            if (!chooser.game.available) { setChooser(null); openWait(chooser.game, table); return; }
+            await submitPick(selectedTournamentId, chooser.game.name, chooser.game.global_game_id ?? null, table);
+          }}
           onClose={() => { dialogClosed(); setChooser(null); }}
+        />
+      )}
+
+      {/* A6: a game in cooldown can be queued to wait, and an exception asked for. */}
+      {waitTarget && waitTarget.tournamentId === selectedTournamentId && selectedName && (
+        <CooldownPickDialog
+          key={`${waitTarget.globalGameId ?? waitTarget.gameName}|${waitTarget.table?.vpsTableId ?? ''}`}
+          gameName={waitTarget.label ? `${waitTarget.gameName} (${waitTarget.label})` : waitTarget.gameName}
+          tableLine={waitTarget.table ? tableLine(waitTarget.table) : null}
+          daysLeft={waitTarget.daysLeft}
+          tournamentName={selectedName}
+          turn={isTurn}
+          ask={!statusTournaments.find(t => t.id === selectedTournamentId)?.cooldown_overrides_enabled ? 'no'
+            : queueRows.filter(q => q.exception?.state === 'pending').length >= 2 ? 'full' : 'yes'}
+          onConfirm={(choice) => submitPick(waitTarget.tournamentId, waitTarget.gameName, waitTarget.globalGameId, waitTarget.table, choice)}
+          onClose={() => { dialogClosed(); setWaitTarget(null); }}
         />
       )}
 
