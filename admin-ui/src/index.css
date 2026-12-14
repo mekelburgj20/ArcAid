@@ -2543,7 +2543,8 @@ select option {
 }
 .part-field__input::placeholder { color: var(--color-faint); opacity: 1; }
 .part-field__input::-webkit-search-cancel-button { -webkit-appearance: none; display: none; }
-textarea.part-field__input { display: block; min-height: 96px; padding: 10px 12px; resize: vertical; line-height: 1.5; }
+/* With :focus, or the rule above shrinks a focused text area: pressing the button under it then moves that button away and the press is lost. */
+textarea.part-field__input, .part-field textarea.part-field__input:focus { display: block; min-height: 96px; padding: 10px 12px; resize: vertical; line-height: 1.5; }
 .part-field__input--score { min-height: 54px; font-family: var(--font-display); font-size: 24px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
 .part-field__input:disabled { cursor: not-allowed; }
 .part-field__select { padding-right: 38px; cursor: pointer; }
