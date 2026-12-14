@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.326.4] - 2026-12-14 - Faster server tests
+
+### Internal
+- **The server tests run in about a third of the time** (X34). Each test starts from a copy of one freshly migrated database instead of rebuilding it. `db-template.test.ts` proves the copy equals a real build.
+
 ## [2.326.3] - 2026-12-14 - Readable cards and phone boards
 
 ### Fixed
