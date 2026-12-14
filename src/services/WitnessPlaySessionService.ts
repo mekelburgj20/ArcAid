@@ -35,6 +35,7 @@ import { getDatabase } from '../database/database.js';
 import { DELETED_USER_SENTINEL, isDeletedUserId } from '../utils/identityProvider.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 import { ActivityLogService } from './ActivityLogService.js';
+import { LOGINS_OF_SQL } from './IdentityLinkService.js';
 
 type Db = Awaited<ReturnType<typeof getDatabase>>;
 
@@ -227,11 +228,17 @@ export class WitnessPlaySessionService {
         }
     }
 
-    /** Who a game start was credited to, by its key. */
+    /** Who a game start was credited to, by its key: the id the device has them under. */
     private static async starterOf(db: Db, deviceId: string, attemptKey: string): Promise<string | undefined> {
-        return (await db.get<{ canonical_user_id: string }>(
+        const starter = (await db.get<{ canonical_user_id: string }>(
             `SELECT canonical_user_id FROM attempts WHERE device_id = ? AND attempt_key = ? ORDER BY id LIMIT 1`,
             deviceId, attemptKey,
+        ))?.canonical_user_id;
+        return starter && (await db.get<{ canonical_user_id: string }>(
+            `SELECT canonical_user_id FROM witness_device_players
+              WHERE device_id = ? AND canonical_user_id IN ${LOGINS_OF_SQL}
+              ORDER BY removed_at IS NOT NULL, canonical_user_id = ? DESC LIMIT 1`,
+            deviceId, starter, starter, starter,
         ))?.canonical_user_id;
     }
 

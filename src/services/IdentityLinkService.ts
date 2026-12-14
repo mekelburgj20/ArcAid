@@ -32,6 +32,12 @@ export interface IdentityLink {
     created_at: string;
 }
 
+/**
+ * `IN ${LOGINS_OF_SQL}`: every id a person's rows may carry. Two params, both the
+ * canonical id. For rows linking does not re-key (a Witness device's players).
+ */
+export const LOGINS_OF_SQL = `(SELECT ? UNION SELECT provider_user_id FROM user_identity_links WHERE canonical_user_id = ?)`;
+
 export class IdentityLinkService {
     /**
      * Resolve `userId` to its canonical identity if a link exists, else return
@@ -246,6 +252,17 @@ export class IdentityLinkService {
             await db.run(`UPDATE community_scores SET submitted_by_user_id = ? WHERE submitted_by_user_id = ?`, discordUserId, googleUserId);
             await db.run(`UPDATE global_scores SET player_id = ? WHERE player_id = ?`, discordUserId, googleUserId);
             await db.run(`UPDATE global_scores SET submitted_by_user_id = ? WHERE submitted_by_user_id = ?`, discordUserId, googleUserId);
+
+            // --- Tournaments (D28): the place and the used attempts come along, or
+            // linking halfway would be a fresh set. Where both have a row, the
+            // snowflake's stays.
+            for (const [table, column] of [
+                ['tournament_participants', 'user_id'], ['tournament_roster', 'user_id'],
+                ['attempts', 'canonical_user_id'], ['attempt_starts', 'canonical_user_id'], ['attempt_pauses', 'canonical_user_id'],
+            ]) {
+                await db.run(`UPDATE OR IGNORE ${table} SET ${column} = ? WHERE ${column} = ?`, discordUserId, googleUserId);
+                await db.run(`DELETE FROM ${table} WHERE ${column} = ?`, googleUserId);
+            }
 
             // --- sessions: plain column, PK is the session id — no conflict
             // possible. Rewriting so the google login's refresh chain (and any

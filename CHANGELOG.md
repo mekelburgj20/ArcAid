@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.324.1] - 2026-12-13 - Cabinet scores after linking Google and Discord
+
+### Fixed
+- **If you linked your Google login to Discord after pairing a cabinet, its scores did not reach your rooms** (D28). They went to the Global Scoreboard only, with an account number stored as the name. They now count as yours everywhere.
+- **Your "share to Global" choice was not followed for those scores** (D28). It is now.
+- **Linking accounts during a tournament keeps your place and the attempts you have used** (D28).
+
+### Internal
+- Migration 263 gives older Global scores that were stored under an account id their player's name.
+
 ## [2.324.0] - 2026-12-13 - Message the room
 
 ### Added

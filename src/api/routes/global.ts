@@ -1783,7 +1783,7 @@ router.get('/witness/tile', witnessIngestLimiter, requireWitnessDevice('GET /api
         // W131.2 (ADR 0045) - the tile shows the boards, attempts and routing of
         // whoever is playing now, and who that is.
         const playing = await witnessPlayingAs(auth.deviceId, req, { now: false });
-        const tileFor = { ...auth, canonicalUserId: playing.userId ?? auth.canonicalUserId };
+        const tileFor = { ...auth, canonicalUserId: await IdentityLinkService.resolveCanonical(playing.userId ?? auth.canonicalUserId) };
         res.json({
             ok: true,
             ...(await WitnessTileService.build(tileFor, req.query.v, { manual: req.query.manual, build: req.query.b })),
