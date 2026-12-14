@@ -37,9 +37,10 @@ describe('EventLobbyRoster', () => {
         expect(screen.getByText('No Witness device')).toBeTruthy();
         // The open table is shown so the host can see what is in the way.
         expect(screen.getByText('Attack from Mars (Williams 1995)')).toBeTruthy();
-        // The viewer's own row is marked; an unresolved id still renders as itself.
+        // The viewer's own row is marked; a player with no name reads as "A player", never their id (D29).
         expect(screen.getByText('(you)')).toBeTruthy();
-        expect(screen.getByText('4444')).toBeTruthy();
+        expect(screen.getByText('A player')).toBeTruthy();
+        expect(screen.queryByText('4444')).toBeNull();
     });
 
     it('words the best device by its type and draws one titled dot per device (W19)', () => {

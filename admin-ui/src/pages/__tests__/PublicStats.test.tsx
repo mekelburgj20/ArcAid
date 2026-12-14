@@ -8,6 +8,7 @@ import { RoomContext } from '../../contexts/RoomContext';
 
 const PLAYERS = [
   { discord_user_id: '111111111111111111', iscored_username: 'PeteG', display_name: 'Pete', games_played: 4, wins: 2, avg_finish_position: 1.5, top5_rate: 1, champion_streak: 1, avatar_hash: 'petehash', avatar_url: null },
+  { discord_user_id: '222222222222222222', iscored_username: null, display_name: null, games_played: 1, wins: 0, avg_finish_position: 4, top5_rate: 0, champion_streak: 0, avatar_hash: null, avatar_url: null },
   { discord_user_id: 'iscored:anon', iscored_username: 'Anon', display_name: null, games_played: 1, wins: 0, avg_finish_position: 3, top5_rate: 1, champion_streak: 0, avatar_hash: null, avatar_url: null },
 ];
 const GAMES = [
@@ -54,6 +55,14 @@ describe('PublicStats — avatars and table art', () => {
     const avatar = await screen.findByAltText('Pete');
     expect(avatar.getAttribute('src')).toContain('petehash');
     expect(screen.getByText('Anon')).toBeInTheDocument();
+  });
+
+  it('a player with no name reads as "A player", never an id or a piece of one (D29)', async () => {
+    renderStats();
+    await screen.findByAltText('Pete');
+    expect(screen.getByText('A player')).toBeInTheDocument();
+    expect(screen.queryByText(/User 2222/)).toBeNull();
+    expect(screen.queryByText('222222222222222222')).toBeNull();
   });
 
   it('the Games list shows each table\'s art, or its initials', async () => {

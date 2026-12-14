@@ -624,8 +624,8 @@ describe('Pick delegation — announcement labels', () => {
         expect(await label('U-alias')).toBe('AliasOnly');
     });
 
-    it('only reaches the raw id when the player is genuinely unknown', async () => {
-        expect(await label('U-nothing-known')).toBe('U-nothing-known');
+    it('reads "A player", never the raw id, when the player is genuinely unknown (D29)', async () => {
+        expect(await label('U-nothing-known')).toBe('A player');
     });
 
     it('a nominate hand-off names both people, never a snowflake', async () => {

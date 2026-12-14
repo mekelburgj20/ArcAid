@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.324.2] - 2026-12-13 - Names instead of account numbers, the rest
+
+### Fixed
+- **The remaining places that could show an account number now show a name** (D29): the member picker, picking for somebody else, an event's check-in list and standings, identity claims, Compare players, Stats, and the bot's posts about picks. Somebody with no name shows as "A player".
+- **The Discord post to a nominated picker follows the room's mentions setting** (D29). It used to @-mention them even with mentions off.
+- **Changing a shared cabinet's default player shows in Room Admin, Activity** (D29).
+
 ## [2.324.1] - 2026-12-13 - Cabinet scores after linking Google and Discord
 
 ### Fixed

@@ -379,6 +379,10 @@ export class WitnessPlaySessionService {
             throw new WitnessPlaySessionError('NOT_ON_DEVICE', 'That person is not on this device');
         }
         await db.run(`UPDATE witness_devices SET default_player = ? WHERE atgames_unique_id = ?`, targetUserId, deviceId);
+        void ActivityLogService.recordForDevice(deviceId, targetUserId, {
+            category: 'device', eventType: 'device_default_player_set', actorUserId: ownerId,
+            summary: 'Default player changed on a shared Witness device',
+        });
     }
 
     /**
