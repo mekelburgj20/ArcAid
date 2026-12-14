@@ -98,6 +98,9 @@ import { RatingService } from '../../services/RatingService.js';
 import { normalizeRatingPlatform, PlatformUnsupportedError } from '../../utils/ratingTarget.js';
 import { RoomScoresService } from '../../services/RoomScoresService.js';
 import { TournamentScoresService } from '../../services/TournamentScoresService.js';
+import {
+    TableScoreRemovalService, RemovalRefusedError, RemovalStoppedError, removalCountsText, type RemovalPreview, type RemovalTarget,
+} from '../../services/TableScoreRemovalService.js';
 import { ScoreProvenanceService } from '../../services/ScoreProvenanceService.js';
 import { AuditService } from '../../services/AuditService.js';
 import { IdentityLinkService } from '../../services/IdentityLinkService.js';
@@ -9671,8 +9674,117 @@ router.delete('/:roomId/admin/game-states/:gameId', requireAuth, requireRoomAcce
     }
 });
 
-// Remove a game from leaderboard (retains scores/history for player records)
+const NOT_NAME_ONLY = 'This room has no scores to remove under that name, or one of its games still uses it.';
+
+// B22 — what "Also delete every score" / "Remove this table" would delete, exactly.
+router.get('/:roomId/admin/games/:gameId/score-removal', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
+    try {
+        const preview = await TableScoreRemovalService.preview(req.params.roomId as string, { gameId: req.params.gameId as string });
+        if (!preview) return res.status(404).json({ error: 'Game not found in this room' });
+        res.json(preview);
+    } catch (error) {
+        logError('API Error (GET admin/games/:gameId/score-removal):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+router.get('/:roomId/admin/name-only-table', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
+    try {
+        const name = typeof req.query.name === 'string' ? req.query.name : '';
+        const preview = await TableScoreRemovalService.preview(req.params.roomId as string, { name });
+        if (!preview) return res.status(404).json({ error: NOT_NAME_ONLY });
+        res.json(preview);
+    } catch (error) {
+        logError('API Error (GET admin/name-only-table):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/** The one activity row and one audit row of a removal that did not finish. */
+async function recordStoppedRemoval(req: Request, target: RemovalTarget, gameName: string | null, deleted: number, total: number): Promise<void> {
+    const roomId = req.params.roomId as string;
+    await ActivityLogService.record({
+        roomId, category: 'admin', eventType: 'table_scores_delete_stopped', severity: 'problem', gameName,
+        summary: `Removing ${gameName ?? 'a table'} stopped part way: ${deleted} of ${total} scores deleted`,
+        details: { scoresDeleted: deleted, scoresTotal: total },
+    });
+    await AuditService.log({
+        actor: req.user!.discordId || req.user!.username || req.user!.localAdminId || 'admin',
+        action: 'table.scores_delete', target_type: 'game', target_id: target.gameId ?? target.name ?? '',
+        details: JSON.stringify({ roomId, gameName, stopped: true, scoresDeleted: deleted, scoresTotal: total }),
+        ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+        correlation_id: req.correlationId || '',
+    });
+}
+
+/** Past this the caller is told it is still running (Cloudflare gives up on a request after 100 s). */
+const REMOVAL_ANSWER_MS = 45_000;
+
+/**
+ * B22 — delete a table's scores for a route, answering 202 when it takes long
+ * (the work carries on; check `res.headersSent` afterwards). A refusal or a
+ * stop is answered here and returns null. A stop writes its audit and activity
+ * row; a finished removal's are the caller's.
+ */
+async function removeTableScores(
+    req: Request, res: Response, target: RemovalTarget,
+): Promise<RemovalPreview | null> {
+    const roomId = req.params.roomId as string;
+    const actor = req.user!.discordId || req.user!.username || req.user!.localAdminId || 'admin';
+    const timer = setTimeout(() => {
+        ActivityLogService.suppressAdminRow();
+        if (!res.headersSent) res.status(202).json({ stillRunning: true });
+    }, REMOVAL_ANSWER_MS);
+    try {
+        return await TableScoreRemovalService.remove(roomId, target, typeof req.query.check === 'string' ? req.query.check : '', actor);
+    } catch (err) {
+        if (err instanceof RemovalRefusedError) {
+            res.status(err.status).json({ error: err.message });
+            return null;
+        }
+        if (!(err instanceof RemovalStoppedError)) throw err;
+        const gameName = target.name ?? (await (await getDatabase()).get('SELECT name FROM games WHERE id = ?', target.gameId))?.name ?? null;
+        await recordStoppedRemoval(req, target, gameName, err.deleted, err.total);
+        if (!res.headersSent) res.status(500).json({ error: err.message });
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+// B22 — delete every score of a table whose game is already gone from the room.
+router.delete('/:roomId/admin/name-only-table', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
+    try {
+        const roomId = req.params.roomId as string;
+        const name = typeof req.query.name === 'string' ? req.query.name : '';
+        const removed = await removeTableScores(req, res, { name });
+        if (!removed) return;
+        const { check: _check, ...counts } = removed;
+        await ActivityLogService.record({
+            roomId, category: 'admin', eventType: 'table_scores_deleted', gameName: removed.gameName,
+            summary: `Every score on ${removed.gameName} deleted: ${removalCountsText(removed)}`,
+            details: { ...counts },
+        });
+        await AuditService.log({
+            actor: req.user!.discordId || req.user!.username || req.user!.localAdminId || 'admin',
+            action: 'table.scores_delete',
+            target_type: 'game',
+            target_id: removed.gameName,
+            details: JSON.stringify({ roomId, ...counts }),
+            ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+            correlation_id: req.correlationId || '',
+        });
+        if (!res.headersSent) res.json({ success: true, removed: counts });
+    } catch (error) {
+        logError('API Error (DELETE admin/name-only-table):', error);
+        if (!res.headersSent) res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+// Remove a game from leaderboard. Scores/history are retained for player
+// records unless `?scores=delete` (B22), which deletes the game's own first.
 router.delete('/:roomId/admin/games/:gameId', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
+    let removed: RemovalPreview | null = null;
     try {
         const roomId = req.params.roomId as string;
         const gameId = req.params.gameId as string;
@@ -9684,6 +9796,12 @@ router.delete('/:roomId/admin/games/:gameId', requireAuth, requireRoomAccess('ro
             WHERE g.id = ? AND t.game_room_id = ?
         `, gameId, roomId);
         if (!game) return res.status(404).json({ error: 'Game not found in this room' });
+
+        // Before iScored and the games row, so a stop part way leaves the game to try again on.
+        if (req.query.scores === 'delete') {
+            removed = await removeTableScores(req, res, { gameId });
+            if (!removed) return;
+        }
 
         // Clean up on iScored if the game has an iScored ID.
         // Like the sibling game-states delete, this route's PURPOSE is the local
@@ -9736,8 +9854,9 @@ router.delete('/:roomId/admin/games/:gameId', requireAuth, requireRoomAccess('ro
         const { LeaderboardService } = await import('../../services/LeaderboardService.js');
         await LeaderboardService.invalidate(gameId);
 
+        // With its scores gone too, the rotation row below is the one activity row.
         const { RoomEventService } = await import('../../services/RoomEventService.js');
-        await RoomEventService.log(roomId, 'game_removed', {
+        if (!removed) await RoomEventService.log(roomId, 'game_removed', {
             gameName: game.name,
             status: game.status,
             hadIScored: !!game.iscored_id,
@@ -9756,7 +9875,8 @@ router.delete('/:roomId/admin/games/:gameId', requireAuth, requireRoomAccess('ro
                 route: 'remove_from_leaderboard',
                 previousStatus: game.status,
                 iscoredStatus,
-                scoresRetained: true,
+                scoresRetained: !removed,
+                ...(removed ? { scoresDeleted: removalCountsText(removed) } : {}),
             },
         });
 
@@ -9766,20 +9886,26 @@ router.delete('/:roomId/admin/games/:gameId', requireAuth, requireRoomAccess('ro
             action: 'game.remove',
             target_type: 'game',
             target_id: gameId,
-            details: JSON.stringify({ roomId, gameName: game.name, status: game.status, scoresRetained: true }),
+            details: JSON.stringify({
+                roomId, gameName: game.name, status: game.status, scoresRetained: !removed,
+                ...(removed ? { scores: removed.scores, players: removed.players, photos: removed.photos, globalCopies: removed.globalCopies, kept: removed.kept } : {}),
+            }),
             ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
             correlation_id: req.correlationId || '',
         });
 
-        logInfo(`Admin removed game from leaderboard: ${game.name} (status: ${game.status}, room: ${roomId}, scores retained)`);
-        res.json({
+        logInfo(`Admin removed game from leaderboard: ${game.name} (status: ${game.status}, room: ${roomId}, scores ${removed ? 'deleted' : 'retained'})`);
+        if (!res.headersSent) res.json({
             success: true,
             iscoredStatus,
             ...(iscoredStatus === 'skipped' ? { message: ISCORED_DELETES_DISABLED_MESSAGE } : {}),
         });
     } catch (error: any) {
         logError('API Error (DELETE admin/games/:gameId):', error);
-        res.status(500).json({ error: 'Internal Server Error' });
+        if (removed) await recordStoppedRemoval(req, { gameId: req.params.gameId as string }, removed.gameName, removed.scores, removed.scores);
+        if (!res.headersSent) {
+            res.status(500).json({ error: removed ? 'The scores were deleted, but the game could not be removed. Try again.' : 'Internal Server Error' });
+        }
     }
 });
 

@@ -5,6 +5,8 @@ import ScoreCardGrid from './ScoreCardGrid';
 import GameQuickView from './GameQuickView';
 import SubmissionSheet from './SubmissionSheet';
 import LoadFailedNotice from './LoadFailedNotice';
+import RemoveTableDialog from './RemoveTableDialog';
+import { useToast } from './Toast';
 import type { GameLeaderboard, RankedEntry } from './ScoreboardComponents';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import { useRetryingLoad } from '../hooks/useRetryingLoad';
@@ -30,6 +32,8 @@ interface RoomScoreCard extends GameLeaderboard {
   playerCount: number;
   totalScores: number;
   viewerEntry?: RankedEntry | null;
+  /** No game in the room has this name any more (B22). */
+  nameOnly?: boolean;
 }
 
 interface RoomScoresViewProps {
@@ -75,7 +79,11 @@ export default function RoomScoresView({ roomId, slug, config, roomName, viewerU
   // v2.13.12-style quick-view modal, owned here (not by ScoreCardGrid — see F1).
   const [quickViewLb, setQuickViewLb] = useState<GameLeaderboard | null>(null);
 
+  // B22: the name-only card whose scores an admin is removing.
+  const [removeTarget, setRemoveTarget] = useState<GameLeaderboard | null>(null);
+
   const { playerToken } = useViewerAuth();
+  const { toast } = useToast();
 
   // Debounce search
   useEffect(() => {
@@ -274,7 +282,26 @@ export default function RoomScoresView({ roomId, slug, config, roomName, viewerU
           // /api/me/global-scores instead).
           roomId={roomId}
           onScoreDeleted={load}
+          onRemoveTable={isRoomAdmin && (quickViewLb as RoomScoreCard).nameOnly ? () => {
+            setRemoveTarget(quickViewLb);
+            setQuickViewLb(null);
+          } : undefined}
           onClose={() => setQuickViewLb(null)}
+        />
+      )}
+
+      {removeTarget && playerToken && (
+        <RemoveTableDialog
+          roomId={roomId}
+          gameName={removeTarget.gameName}
+          title={removeTarget.displayName || removeTarget.gameName}
+          playerToken={playerToken}
+          onClose={() => setRemoveTarget(null)}
+          onRemoved={message => {
+            toast(message, 'success');
+            setRemoveTarget(null);
+            load();
+          }}
         />
       )}
 

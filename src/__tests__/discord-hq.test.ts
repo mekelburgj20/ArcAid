@@ -255,6 +255,18 @@ describe('GET/PUT /api/me/notification-settings', () => {
         expect(res.body.nudge).toBeNull();
     });
 
+    it('shows Appeal Decided as on until the player turns it off, and keeps their no', async () => {
+        const app = await createGlobalApp();
+        const token = playerToken('hq-appeal');
+        const read = async () => (await request(app).get('/api/me/notification-settings').set('Authorization', `Bearer ${token}`)).body.prefs;
+        expect(await read()).toEqual({ appealDecision: true });
+        expect((await NotificationService.getPrefs('hq-appeal')).appealDecision).toBe(true);
+        await request(app).put('/api/me/notification-settings').set('Authorization', `Bearer ${token}`)
+            .send({ prefs: { appealDecision: false } });
+        expect((await read()).appealDecision).toBe(false);
+        expect((await NotificationService.getPrefs('hq-appeal')).appealDecision).toBe(false);
+    });
+
     it('renders prefs written by the Discord command, and vice versa (one storage, two surfaces)', async () => {
         const app = await createGlobalApp();
         // Discord-command side: the slash command writes through mergePrefs.
