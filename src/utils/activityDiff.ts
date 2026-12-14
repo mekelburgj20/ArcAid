@@ -45,7 +45,6 @@ export const SETTING_LABELS: Record<string, string> = {
     DISCORD_ENABLED: 'Discord integration',
     DISCORD_MENTIONS_ENABLED: 'Discord @mentions',
     DISCORD_GUILD_ID: 'Discord server (guild) ID',
-    DISCORD_ADMIN_ROLE_ID: 'Discord admin role',
     DISCORD_ANNOUNCEMENT_CHANNEL_ID: 'Default announcement channel',
     DISCORD_ANNOUNCE_ROUTES: 'Announcement channels by kind',
     DISCORD_COMMAND_POLICY: 'Slash-command policy',

@@ -599,18 +599,23 @@ export async function withHoldFacts<T extends {
 
 /** A pick that can start now: not held, its cooldown over, or allowed once (A6). */
 export async function hasReadyPick(tournamentId: string, playerId: string): Promise<boolean> {
+    return (await countPicks(tournamentId, playerId)).ready > 0;
+}
+
+/** How many of a player's queued picks can start now, and how many wait on hold. */
+export async function countPicks(tournamentId: string, playerId: string): Promise<{ ready: number; onHold: number }> {
     const db = await getDatabase();
     const rows = await db.all(
         `SELECT tournament_id, name, global_game_id, queue_held_at, cooldown_override_granted_at FROM games
          WHERE tournament_id = ? AND status = 'QUEUED' AND picker_discord_id = ? AND name != '[Pending Pick]'`,
         tournamentId, playerId,
     );
-    if (rows.some((r: any) => !r.queue_held_at)) return true;
     const engine = TournamentEngine.getInstance();
+    let ready = 0;
     for (const row of rows) {
-        if (await engine.isQueuedRowEligible(row, { quiet: true })) return true;
+        if (!row.queue_held_at || await engine.isQueuedRowEligible(row, { quiet: true })) ready++;
     }
-    return false;
+    return { ready, onHold: rows.length - ready };
 }
 
 /**

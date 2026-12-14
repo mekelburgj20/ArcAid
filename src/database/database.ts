@@ -4299,6 +4299,11 @@ async function doInitDatabase(): Promise<Database> {
             const { cooldownOverrides } = await import('./migrations/cooldownOverrides.js');
             await cooldownOverrides(db);
         } },
+        // A53: picks left behind under a Google login that was linked to Discord.
+        { name: '269_picks_follow_link', handler: async (db) => {
+            const { picksFollowLink } = await import('./migrations/picksFollowLink.js');
+            await picksFollowLink(db);
+        } },
     ];
 
     for (const migration of migrations) {

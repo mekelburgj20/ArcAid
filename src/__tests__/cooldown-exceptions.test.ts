@@ -41,6 +41,7 @@ import { PickAlertService } from '../services/PickAlertService.js';
 import { PickDispositionService } from '../services/PickDispositionService.js';
 import { PICK_QUEUE_MAX, getPlayerQueue, queueAndWait } from '../services/PickQueueService.js';
 import { CooldownOverrideService } from '../services/CooldownOverrideService.js';
+import { GameRoomService } from '../services/GameRoomService.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { NotificationService } from '../services/NotificationService.js';
 import { TournamentService } from '../services/TournamentService.js';
@@ -531,9 +532,23 @@ describe('closing a request', () => {
         expect((await requests())[0]).toMatchObject({ status: 'expired', close_reason: 'turned_off' });
         await closed('turned_off');
     });
-    it('the tournament or the room is deleted: the requests go with it', async () => {
+    it('the tournament is deleted: the requests go with it', async () => {
         await TournamentService.delete(tournamentId);
         expect(await requests()).toHaveLength(0);
+    });
+    it('the room is deleted: every request of it goes, open or answered, and no other room\'s', async () => {
+        const db = await getDatabase();
+        await ask(await waiting('Gorgar', OTHER), OTHER);
+        await decide((await requests()).find(r => r.requester_user_id === OTHER)!.id, 'denied');
+        const otherRoom = await createTestRoom('other-room', 'Other Room');
+        const otherTournament = await createTestTournament(otherRoom, { name: 'Elsewhere' });
+        await db.run(
+            `INSERT INTO cooldown_override_requests (id, game_room_id, tournament_id, game_name, requester_user_id, days_remaining_at_request, requested_at)
+             VALUES ('elsewhere', ?, ?, 'Taxi', ?, 5, ?)`, otherRoom, otherTournament, PLAYER, ago(0));
+        expect(await requests()).toHaveLength(3);
+        await GameRoomService.delete(roomId);
+        expect((await requests()).map(r => r.id)).toEqual(['elsewhere']);
+        expect(await db.all('PRAGMA foreign_key_check')).toEqual([]);
     });
     it('an unused exception is taken back once the cooldown has ended by itself', async () => {
         await decide((await requests())[0].id, 'approved');

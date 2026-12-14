@@ -875,8 +875,9 @@ export const ScoreImportCommitSchema = z.object({
     rows: z.array(ScoreImportRowSchema).min(1).max(500),
 });
 
+/** The bound is for storage, not `PICK_QUEUE_MAX`: two joined queues can be longer than that (A53). */
 export const ReorderQueueSchema = z.object({
-    gameIds: z.array(z.string().min(1)).min(1).max(20),
+    gameIds: z.array(z.string().min(1)).min(1).max(200),
 });
 
 /**
