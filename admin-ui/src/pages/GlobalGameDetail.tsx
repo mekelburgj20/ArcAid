@@ -22,7 +22,8 @@ import ProvenanceTags from '../components/ProvenanceTags';
 import { SourceChip } from '../components/SourceChip';
 import ScoreHistoryChart from '../components/ScoreHistoryChart';
 import { resolveProvenance } from '../lib/provenanceDisplay';
-import { getCardCategoryLabel, getLegacyPlatformLabel, UNSPECIFIED_CATEGORY } from '../lib/scoreProvenance';
+import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
+import BoardCategoryTabs from '../components/BoardCategoryTabs';
 import { formatScore } from '../lib/format';
 import { getPortal } from '../lib/portal';
 import { toCatalogueUrl } from '../lib/catalogueImage';
@@ -806,58 +807,8 @@ export default function GlobalGameDetail() {
             signIn={wantsSignIn ? { onDiscord: handleLogin, onGoogle: handleGoogleLogin } : null}
           />
 
-          {/* v2.63.0 (ADR 0016) — one board per fidelity category.
-
-              Cards for different categories share this page, but their SCORES
-              must not share a table: a VPX run and a Pinball FX run are not the
-              same contest, and the combined list this page used to show was
-              that claim made in the most visible place on the site.
-
-              There is deliberately NO "All" tab. On the room GameDetail an
-              "All" engine view is defensible — the rows there carry per-row
-              engine tags, so the mixing is visible. Here the rows are a RANKED
-              board with ranks 1..n, and a rank across mixed engines means
-              nothing at all. */}
-          {categories.length > 1 ? (
-            <div className="flex flex-wrap gap-1.5 mb-3">
-              {categories.map(({ category, score_count }) => {
-                const label = getCardCategoryLabel(category) ?? category;
-                const isActive = category === activeCategory;
-                const isUnspecified = category === UNSPECIFIED_CATEGORY;
-                return (
-                  <button
-                    key={category}
-                    type="button"
-                    onClick={() => selectCategory(category)}
-                    aria-pressed={isActive}
-                    /* The unspecified bucket is a real board, not a footnote —
-                       it is the majority of production scores — but its title
-                       says why it has no fidelity band rather than implying
-                       one. */
-                    title={isUnspecified
-                      ? "These scores don't say which game engine produced them, so they can't be compared with the rest."
-                      : `${label} scores — ${score_count} on this board.`}
-                    className="min-h-11 min-w-11 inline-flex items-center justify-center cursor-pointer"
-                  >
-                    <span className={`text-xs px-3 py-1 rounded-full border transition-colors ${
-                      isActive
-                        ? 'bg-neon-cyan/20 border-neon-cyan text-neon-cyan'
-                        : 'border-border text-muted hover:text-primary hover:border-border/80'
-                    }`}>
-                      {label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : activeCategory ? (
-            /* Exactly one board. No selector to offer, but the board still
-               gets named — otherwise a single-category game would be the only
-               place on the site where a leaderboard doesn't say what it ranks. */
-            <div className="mb-3 text-xs text-muted" data-testid="single-category-label">
-              {getCardCategoryLabel(activeCategory) ?? activeCategory} scores
-            </div>
-          ) : null}
+          {/* One board per fidelity category, never an "All". */}
+          <BoardCategoryTabs categories={categories} active={activeCategory} onSelect={selectCategory} />
 
           {reportMessage && (
             <div className={`mb-3 text-sm ${reportMessage.type === 'success' ? 'text-green-400' : 'text-red-400'}`}>
