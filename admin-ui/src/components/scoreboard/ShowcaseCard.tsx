@@ -318,10 +318,10 @@ export default function ShowcaseCard({
                 padding: '4px 12px',
                 borderRadius: tBadge ? 4 : (theme.badgeBorder ? 4 : 6),
                 background: cardBgFill
-                  ? (tBadge ? tBadge.bg.replace('0.15', '0.5') : 'rgba(0,0,0,0.6)')
+                  ? (tBadge ? `linear-gradient(${tBadge.bg}, ${tBadge.bg}), rgba(0,0,0,0.7)` : 'rgba(0,0,0,0.6)')
                   : (tBadge?.bg ?? theme.badgeBg),
                 border: tBadge ? `1px solid ${tBadge.border}` : (theme.badgeBorder || 'none'),
-                color: tBadge?.text ?? theme.badgeColor,
+                color: tBadge?.onDark ?? theme.badgeColor,
                 fontSize: 10,
                 letterSpacing: 2,
                 textTransform: 'uppercase' as const,

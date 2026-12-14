@@ -452,6 +452,11 @@ function tigerAudit(src) {
  * button, an outlined button, and the tournament tag on a card (plain, and the
  * Arcade card's pill over the darkest and the brightest art). An avatar's
  * initial is `deep` on any of the seven accents.
+ *
+ * Two more sets that no accent rule covers: a cyan label on a pale cyan fill
+ * (`.text-neon-cyan` beside a `bg-neon-cyan/…`, index.css) and the tournament
+ * chips and tags, which keep fixed hues: the ranking card's over `deep`, the
+ * Showcase card's over the glass card and over the brightest art.
  */
 const EMERALD_500 = parseColor('oklch(69.6% 0.17 162.48)');
 const AMBER_500 = parseColor('oklch(76.9% 0.188 70.08)');
@@ -464,6 +469,16 @@ const CHIPS = [
   ['green chip', '--color-chip-green', '--color-neon-green', BUTTON_FILL],
   ['quit chip', '--color-muted', '--color-raised', 1],
 ];
+/** [fill, grounds]: at rest up to 20% anywhere, 25% as hovered. */
+const CYAN_FILLS = [[0.2, ['deep', 'surface', 'raised']], [0.25, ['deep', 'surface']]];
+/** [ink, fill]: `TAG_COLORS` in lib/tournamentColors.ts at 12%. */
+const TOURNEY_CHIPS = [['gold', '#FFD700'], ['sky', '#00BFFF'], ['violet', '#AA00FF'], ['green', '#00FF88']];
+const TOURNEY_FILL = 0x1f / 255;
+/** [ink, fill]: `TOURNAMENT_BADGE_COLORS` in ScoreboardComponents.tsx at 15%. */
+const SHOWCASE_TAGS = [['dg', '#EC4899'], ['wg', '#3B82F6'], ['wg-vr', '#A855F7'], ['mg', '#FB923C']];
+const SHOWCASE_TAG_FILL = 0.15;
+/** White art under the card's 55% black and the tag's own 70% (ShowcaseCard.tsx). */
+const SHOWCASE_ART = [1, 1, 1].map((v) => v * 0.45 * 0.3);
 /** The Arcade tag's inks: pinned is not a link, so it is not judged. */
 const ARCADE_TAGS = ['dg', 'wg', 'wg-vr', 'mg', 'none'];
 /** The veil over the art where the tag sits (`--sb-art-scrim-top` down to 30%). */
@@ -520,6 +535,17 @@ function markAudit(src) {
         const pill = overlay(veil, overlay(veil, rgb, ARCADE_VEIL[theme.scheme]), pillAlpha);
         judge('Arcade tag', ink, `${tag} on ${art}`, pill);
         judge('Arcade tag hover', brighten(ink, hover), `${tag} on ${art}`, brighten(pill, hover));
+      }
+    }
+    for (const [alpha, on] of CYAN_FILLS) {
+      for (const g of on) judge('cyan label', color('--color-chip-cyan'), `${alpha * 100}% on ${g}`, overlay(color('--color-neon-cyan'), grounds[g], alpha));
+    }
+    for (const [ink, hex] of TOURNEY_CHIPS) {
+      judge('tournament chip', color(`--sb-tourney-${ink}`), ink, overlay(parseColor(hex), grounds.deep, TOURNEY_FILL));
+    }
+    for (const [tag, hex] of SHOWCASE_TAGS) {
+      for (const [on, bg] of [['the card', overlay(SHOWCASE, grounds.deep, SHOWCASE_ALPHA)], ['bright art', SHOWCASE_ART]]) {
+        judge('Showcase tag', color(`--sb-on-dark-tag-${tag}`), `${tag} on ${on}`, overlay(parseColor(hex), bg, SHOWCASE_TAG_FILL));
       }
     }
     for (const accent of ACCENTS.slice(0, 7)) {

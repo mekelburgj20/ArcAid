@@ -17,6 +17,19 @@ const TAG_COLORS: Record<string, string> = {
   'custom': '#00FF88',
 };
 
+/** The same hues as text: an `--sb-tourney-*` token, which a light theme deepens. */
+const INKS: Record<string, string> = {
+  '#FFD700': 'var(--sb-tourney-gold)',
+  '#00BFFF': 'var(--sb-tourney-sky)',
+  '#AA00FF': 'var(--sb-tourney-violet)',
+  '#00FF88': 'var(--sb-tourney-green)',
+};
+
+/** Returns the chip's ink; a type with no colour of its own reads as muted. */
+export function getTournamentInk(type?: string | null): string {
+  return INKS[getTournamentColorHex(type)] ?? 'var(--color-muted)';
+}
+
 /** Returns the chip color for a tournament type/tag string. */
 export function getTournamentColorHex(type?: string | null): string {
   if (!type) return '#888888';
