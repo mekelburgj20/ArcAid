@@ -1,10 +1,9 @@
 import { ChatInputCommandInteraction, SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
 import { Command } from './index.js';
-import { getDatabase } from '../../database/database.js';
 import { TournamentEngine } from '../../engine/TournamentEngine.js';
 import { logError } from '../../utils/logger.js';
-import { rankName } from '../../utils/searchRank.js';
-import { resolveGuildReadScope, buildGuildScopedRoomSqlFilter } from '../../utils/discordRoomFilter.js';
+import { resolveGuildReadScope } from '../../utils/discordRoomFilter.js';
+import { resolveTournamentOption, tournamentChoices } from '../tournamentChoice.js';
 
 export const forcemaintenance: Command = {
     data: new SlashCommandBuilder()
@@ -29,59 +28,38 @@ export const forcemaintenance: Command = {
             await interaction.respond([]);
             return;
         }
-
-        const db = await getDatabase();
-        const focused = interaction.options.getFocused();
-        const { sql: scopeFilter, params: scopeParams } = buildGuildScopedRoomSqlFilter('t.game_room_id', scope);
-        const rows = await db.all(
-            `SELECT t.id, t.name FROM tournaments t WHERE t.is_active = 1 ${scopeFilter}`,
-            ...scopeParams,
-        );
-        const filtered = rows
-            .filter((r: any) => r.name.toLowerCase().includes(focused.toLowerCase()))
-            .sort((a: any, b: any) => {
-                const diff = rankName(a.name, focused) - rankName(b.name, focused);
-                return diff !== 0 ? diff : a.name.localeCompare(b.name);
-            })
-            .slice(0, 25);
-        await interaction.respond(filtered.map((r: any) => ({ name: r.name, value: r.id })));
+        await interaction.respond(await tournamentChoices(scope, interaction.options.getFocused()));
     },
 
     async execute(interaction: ChatInputCommandInteraction) {
+        const picked = await resolveTournamentOption(interaction);
+        if (!picked.tournament) {
+            await interaction.reply({ content: picked.message, ephemeral: true });
+            return;
+        }
+        const { id, name, game_room_id: roomId, is_active: isActive } = picked.tournament;
         await interaction.deferReply({ ephemeral: true });
-        const tournamentId = interaction.options.getString('tournament', true);
-        const engine = TournamentEngine.getInstance();
 
         try {
-            const db = await getDatabase();
-            const row = await db.get('SELECT name, game_room_id FROM tournaments WHERE id = ?', tournamentId);
-            const name = row?.name || tournamentId;
-
-            // S22 Phase 2 (v2.44.0, M1 fix) — autocomplete lists ALL active
-            // tournaments regardless of the invoking guild, so the guild-level
-            // suspension gate can't catch a tournament belonging to a
-            // DIFFERENT, suspended room. Drift-audit fix: also rejects a room
-            // that's Discord-disabled/approval-gated or linked to a DIFFERENT
-            // guild — see discordWriteTarget.ts.
-            if (row && !row.game_room_id) {
-                // A Throwdown belongs to no room, so to no server (E28).
-                await interaction.editReply("That tournament belongs to a room this server isn't linked to.");
+            // Drift-audit fix — every Discord write re-checks its room
+            // (suspended, Discord off, another server's); see discordWriteTarget.ts.
+            const { validateDiscordWriteTarget, DISCORD_WRITE_NOT_A_MEMBER_MESSAGE } = await import('../../utils/discordWriteTarget.js');
+            const targetCheck = await validateDiscordWriteTarget(roomId, interaction.guildId, interaction.user?.id);
+            if (!targetCheck.allowed) {
+                await interaction.editReply(
+                    targetCheck.denial === 'suspended'
+                        ? `**${name}**'s room has been suspended pending review. Maintenance is disabled.`
+                        : targetCheck.denial === 'not_a_member' ? DISCORD_WRITE_NOT_A_MEMBER_MESSAGE : "That tournament belongs to a room this server isn't linked to."
+                );
                 return;
             }
-            if (row?.game_room_id) {
-                const { validateDiscordWriteTarget, DISCORD_WRITE_NOT_A_MEMBER_MESSAGE } = await import('../../utils/discordWriteTarget.js');
-                const targetCheck = await validateDiscordWriteTarget(row.game_room_id, interaction.guildId, interaction.user?.id);
-                if (!targetCheck.allowed) {
-                    await interaction.editReply(
-                        targetCheck.denial === 'suspended'
-                            ? `**${name}**'s room has been suspended pending review. Maintenance is disabled.`
-                            : targetCheck.denial === 'not_a_member' ? DISCORD_WRITE_NOT_A_MEMBER_MESSAGE : "That tournament belongs to a room this server isn't linked to."
-                    );
-                    return;
-                }
+            // The list offers running ones only, but a name can be typed.
+            if (isActive !== 1) {
+                await interaction.editReply(`**${name}** is not running, so nothing was rotated.`);
+                return;
             }
 
-            await engine.runMaintenance(tournamentId);
+            await TournamentEngine.getInstance().runMaintenance(id);
             await interaction.editReply(`Maintenance for **${name}** has been manually triggered and completed.`);
         } catch (error) {
             logError('Error in force-maintenance command:', error);

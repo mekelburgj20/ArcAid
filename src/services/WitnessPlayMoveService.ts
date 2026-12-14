@@ -5,6 +5,7 @@ import { integrityEvidenceOf } from '../utils/sanctionedRules.js';
 import { isSelfCorrectionLocked } from '../utils/scoreCorrectionPolicy.js';
 import { ActivityLogService } from './ActivityLogService.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
+import { escapeMd } from '../utils/runRecapText.js';
 import type { DbRow } from './WitnessEvidenceService.js';
 import type { VpxScoreInput } from './VpxScoreIngestService.js';
 
@@ -738,7 +739,7 @@ export class WitnessPlayMoveService {
             const { resolveUserLabels } = await import('./PlayerProfileResolver.js');
             const labels = await resolveUserLabels([move.from_user_id, move.to_user_id]);
             const asker = move.initiated_by;
-            const askerName = labels[asker] ?? 'A player on your device';
+            const askerName = escapeMd(labels[asker] ?? 'A player on your device');
             const plays = plural(count, 'play', 'plays');
             const text = asker === move.from_user_id
                 ? `**${askerName}** says ${plays} credited to ${askerName} on your shared Arcaid Witness device ${count === 1 ? 'was' : 'were'} yours.`
@@ -748,7 +749,7 @@ export class WitnessPlayMoveService {
             await NotificationService.notify({
                 userId: answererOf(move), type: 'witnessPlayMove',
                 message: `${text}\nAccept or decline in Account Settings: ${url}`,
-                pushUrl: url, pushBody: text.replace(/\*\*/g, ''),
+                pushUrl: url,
             });
         } catch (err) {
             logWarn(`Witness play move #${move.id}: request notification not sent (${err instanceof Error ? err.message : String(err)})`);
@@ -760,10 +761,10 @@ export class WitnessPlayMoveService {
             const { resolveUserLabels } = await import('./PlayerProfileResolver.js');
             const labels = await resolveUserLabels([move.from_user_id, move.to_user_id]);
             const answerer = answererOf(move);
-            const who = labels[answerer] ?? 'The other player';
+            const who = escapeMd(labels[answerer] ?? 'The other player');
             const plays = plural(count, 'play', 'plays');
             const text = move.status === 'accepted'
-                ? `**${who}** agreed: ${plays} moved to ${labels[move.to_user_id] ?? 'the player who played them'}.`
+                ? `**${who}** agreed: ${plays} moved to ${escapeMd(labels[move.to_user_id] ?? 'the player who played them')}.`
                 : move.status === 'declined'
                 ? `**${who}** declined to move ${plays}; they stay where they are.`
                 : `Your request to move ${plays} expired: ${move.reason ?? 'nobody answered'}`;
@@ -771,7 +772,7 @@ export class WitnessPlayMoveService {
             const { NotificationService } = await import('./NotificationService.js');
             await NotificationService.notify({
                 userId: move.initiated_by, type: 'witnessPlayMove',
-                message: `${text}\n${url}`, pushUrl: url, pushBody: text.replace(/\*\*/g, ''),
+                message: `${text}\n${url}`, pushUrl: url,
             });
         } catch (err) {
             logWarn(`Witness play move #${move.id}: decision notification not sent (${err instanceof Error ? err.message : String(err)})`);

@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.324.3] - 2026-12-13 - Small Discord fixes
+
+### Changed
+- **`/arcaid-notifications` suggests its choices as you type** (E30), so new kinds of alerts fit on the list.
+
+### Fixed
+- **`/submit-score` no longer saves a score under a name that is not allowed** (E30). It says so and links to where you set a display name, as the website does. A blocked server nickname gives way to your Discord name.
+- **A player's or game's name can no longer add a link, a ping or broken bold to the bot's messages** (E30).
+- **Two tournaments with the same name are told apart** in `/list-scores`, `/check-in` and `/force-maintenance` (E30): the list shows each one's room, and a typed name that fits both is asked about.
+
 ## [2.324.2] - 2026-12-13 - Names instead of account numbers, the rest
 
 ### Fixed

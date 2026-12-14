@@ -7,7 +7,6 @@ import { FriendsService } from '../services/FriendsService.js';
 import { GlobalScoreService } from '../services/GlobalScoreService.js';
 import { IdentityLinkService } from '../services/IdentityLinkService.js';
 import { NotificationService, WEB_PUSH_TYPES } from '../services/NotificationService.js';
-import { notifications } from '../discord/commands/notifications.js';
 
 /**
  * B32.4 - "You've been passed": one message a day at most, about players you
@@ -364,11 +363,8 @@ describe('beside the other alerts', () => {
         expect(passed()).toBe(1);
     });
 
-    it('is an opt-in type with web push, in the Discord menu, which holds at most 25 choices', async () => {
+    it('is an opt-in type with web push', async () => {
         expect((await NotificationService.getPrefs(STRANGER)).friendPassed).toBe(false);
         expect(WEB_PUSH_TYPES.has('friendPassed')).toBe(true);
-        const choices = (notifications.data.toJSON() as any).options[0].choices;
-        expect(choices.map((c: any) => c.value)).toContain('friendPassed');
-        expect(choices.length).toBeLessThanOrEqual(25);
     });
 });

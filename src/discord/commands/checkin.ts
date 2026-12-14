@@ -5,6 +5,7 @@ import { logError } from '../../utils/logger.js';
 import { BanService } from '../../services/BanService.js';
 import { EventService } from '../../services/EventService.js';
 import { resolveGuildReadScope, DISCORD_GUILD_NOT_LINKED_MESSAGE, notMemberMessage } from '../../utils/discordRoomFilter.js';
+import { candidateList, choicesAmong, matchTournaments, type NamedTournament } from '../tournamentChoice.js';
 
 /**
  * `/check-in` — join a Live Event's roster from Discord (v2.135.0, ADR 0017).
@@ -19,10 +20,7 @@ import { resolveGuildReadScope, DISCORD_GUILD_NOT_LINKED_MESSAGE, notMemberMessa
  * cross-room leak — see CLAUDE.md.
  */
 
-interface OpenEventRow {
-    id: string;
-    name: string;
-    game_room_id: string;
+interface OpenEventRow extends NamedTournament {
     checkin_opens_at: string | null;
     first_start: string | null;
 }
@@ -37,10 +35,11 @@ async function openEventsForScope(roomIds: string[]): Promise<OpenEventRow[]> {
     const db = await getDatabase();
     const placeholders = roomIds.map(() => '?').join(',');
     return db.all<OpenEventRow[]>(
-        `SELECT t.id, t.name, t.game_room_id, t.checkin_opens_at,
+        `SELECT t.id, t.name, t.type, t.game_room_id, gr.name AS room_name, t.checkin_opens_at,
                 (SELECT MIN(g.scheduled_start_at) FROM games g
                   WHERE g.tournament_id = t.id AND g.round_no IS NOT NULL) AS first_start
            FROM tournaments t
+           JOIN game_rooms gr ON gr.id = t.game_room_id
           WHERE t.game_room_id IN (${placeholders})
             AND t.format = 'event'
             AND t.is_active = 1
@@ -53,6 +52,10 @@ async function openEventsForScope(roomIds: string[]): Promise<OpenEventRow[]> {
 const isOpenNow = (event: OpenEventRow, now: number) =>
     (!event.checkin_opens_at || now >= Date.parse(event.checkin_opens_at))
     && (!event.first_start || now < Date.parse(event.first_start));
+
+/** The private reply when several events fit: ask, never guess (E30). */
+const whichEvent = (lead: string, events: OpenEventRow[]) =>
+    `${lead}\n${candidateList(events)}\nRun \`/check-in\` again and choose the event from the list that opens as you type.`;
 
 export const checkin: Command = {
     data: new SlashCommandBuilder()
@@ -68,14 +71,10 @@ export const checkin: Command = {
         try {
             const scope = await resolveGuildReadScope(interaction.guildId, interaction.user?.id);
             if (!scope) return interaction.respond([]);
-            const typed = interaction.options.getFocused().toLowerCase();
             const now = Date.now();
-            const options = (await openEventsForScope(scope.roomIds))
-                .filter(e => isOpenNow(e, now))
-                .filter(e => e.name.toLowerCase().includes(typed))
-                .slice(0, 25)
-                .map(e => ({ name: e.name, value: e.id }));
-            await interaction.respond(options);
+            await interaction.respond(choicesAmong(
+                await openEventsForScope(scope.roomIds), interaction.options.getFocused(), e => isOpenNow(e, now),
+            ));
         } catch {
             await interaction.respond([]);
         }
@@ -102,9 +101,14 @@ export const checkin: Command = {
             let event: OpenEventRow | undefined;
 
             if (requested) {
-                // Autocomplete supplies the id, but a player can type free text.
-                event = all.find(e => e.id === requested)
-                    ?? all.find(e => e.name.toLowerCase() === requested.toLowerCase());
+                // The one open for check-in wins over another of its name, as the list shows.
+                const fits = matchTournaments(all, requested);
+                const openFits = fits.filter(e => isOpenNow(e, now));
+                if (openFits.length > 1) {
+                    await interaction.editReply(whichEvent('More than one event fits that name, so you are not checked in yet:', openFits));
+                    return;
+                }
+                event = openFits[0] ?? fits[0];
                 if (!event) {
                     await interaction.editReply(`No event called "${requested}" here.`);
                     return;
@@ -120,9 +124,7 @@ export const checkin: Command = {
                 );
                 return;
             } else {
-                await interaction.editReply(
-                    `More than one event is open. Re-run \`/check-in\` with \`event:\` set to one of: ${open.map(e => e.name).join(', ')}.`,
-                );
+                await interaction.editReply(whichEvent('More than one event is open:', open));
                 return;
             }
 

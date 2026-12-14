@@ -7,6 +7,7 @@ import { SettingsService } from './SettingsService.js';
 import { WebPushService, type WebPushPayload } from './WebPushService.js';
 import { DiscordReachabilityService } from './DiscordReachabilityService.js';
 import { trackBackground } from '../utils/backgroundTasks.js';
+import { plainMd } from '../utils/runRecapText.js';
 
 /** Notification preference keys — all default to false (opt-in only). */
 export interface NotificationPrefs {
@@ -180,12 +181,11 @@ const PUSH_TITLES: Partial<Record<NotificationType, string>> = {
 
 /**
  * Reduce a Discord-markdown DM message to a push notification body: strip
- * bold/code markers and drop everything past the first line (deep links ride
+ * the markdown and drop everything past the first line (deep links ride
  * the payload's `url` field, not the text).
  */
 function toPushBody(message: string): string {
-    const firstLine = message.replace(/\*\*/g, '').replace(/`/g, '').split('\n')[0] ?? '';
-    return firstLine.trim();
+    return plainMd(message.split('\n')[0] ?? '').trim();
 }
 
 /**

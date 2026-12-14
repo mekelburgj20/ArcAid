@@ -6,6 +6,7 @@ import { getNextRunTime } from '../utils/cronUtils.js';
 import { roomTimezonesFor, resolveTimezone } from '../utils/roomTimezone.js';
 import { parseTournamentRules } from '../utils/platformRules.js';
 import { formatUserMention } from '../utils/discord.js';
+import { escapeMd } from '../utils/runRecapText.js';
 import { NEUTRAL_PLAYER_LABEL, resolveUserLabels } from '../services/PlayerProfileResolver.js';
 import { ActiveGameRow, listActiveGamesForScope } from './activeGames.js';
 
@@ -285,7 +286,7 @@ async function renderLeaders(scope: GuildReadScope, rooms: CalloutRoom[]): Promi
             lines.push(`${prefix}**${row.game_name}**: no scores yet — first one takes it.`);
             continue;
         }
-        const who = top.display_name || top.iscored_username;
+        const who = escapeMd(top.display_name || top.iscored_username);
         lines.push(`${prefix}**${row.game_name}**: ${who} — ${top.score.toLocaleString('en-US')}`);
     }
     lines.push(roomUrl(first.slug));

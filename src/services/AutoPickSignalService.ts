@@ -8,6 +8,7 @@ import {
 } from '../utils/autoPickRanking.js';
 import { resolveUserLabels } from './PlayerProfileResolver.js';
 import { catalogueLinkFor } from './CatalogueEntryResolver.js';
+import { escapeMd } from '../utils/runRecapText.js';
 
 /**
  * Loads the signals `rankAutoPick` (src/utils/autoPickRanking.ts) ranks on, in
@@ -176,11 +177,11 @@ export class AutoPickSignalService {
         return affected;
     }
 
-    /** "A, B and C" for a Tier 1 pick — resolved labels, "a member" when none. */
+    /** "A, B and C" for a Tier 1 pick, for a Discord embed — resolved labels, "a member" when none. */
     static async queueCredit(contributors: AutoPickContributor[] | undefined): Promise<string> {
         const ids = (contributors ?? []).map(c => c.userId);
         const names = await resolveUserLabels(ids);
-        return formatQueueCredit(ids.map(id => names[id] || UNLABELLED_CONTRIBUTOR));
+        return formatQueueCredit(ids.map(id => escapeMd(names[id] || UNLABELLED_CONTRIBUTOR)));
     }
 
     /** The `details.autoPick` audit block (raw ids; resolved at read). */
