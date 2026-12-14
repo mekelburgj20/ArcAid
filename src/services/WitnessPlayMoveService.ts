@@ -4,6 +4,7 @@ import { isMidnightGame } from '../utils/midnightRule.js';
 import { integrityEvidenceOf } from '../utils/sanctionedRules.js';
 import { isSelfCorrectionLocked } from '../utils/scoreCorrectionPolicy.js';
 import { ActivityLogService } from './ActivityLogService.js';
+import { IdentityLinkService } from './IdentityLinkService.js';
 import type { DbRow } from './WitnessEvidenceService.js';
 import type { VpxScoreInput } from './VpxScoreIngestService.js';
 
@@ -190,7 +191,7 @@ export class WitnessPlayMoveService {
         const { WitnessService } = await import('./WitnessService.js');
         const target = await WitnessService.getDeviceTarget(deviceId, toUserId);
         return {
-            canonicalUserId: toUserId,
+            canonicalUserId: await IdentityLinkService.resolveCanonical(toUserId),
             deviceType: device?.device_type === 'desktop' ? 'desktop' : 'atgames',
             playDevice,
             tableName: first.table_name,
@@ -288,8 +289,8 @@ export class WitnessPlayMoveService {
         }
         const first = rows[0]!;
         const attempt = await db.get(
-            'SELECT 1 FROM attempts WHERE device_id = ? AND canonical_user_id = ? AND score = ? AND ended_ts = ? LIMIT 1',
-            deviceId, fromId, first.score, sqliteSeconds(first.played_at),
+            'SELECT 1 FROM attempts WHERE device_id = ? AND canonical_user_id IN (?, ?) AND score = ? AND ended_ts = ? LIMIT 1',
+            deviceId, fromId, await IdentityLinkService.resolveCanonical(fromId), first.score, sqliteSeconds(first.played_at),
         );
         if (attempt) return LOCKED_TEXT;
 
@@ -495,7 +496,7 @@ export class WitnessPlayMoveService {
         if (input.target?.nowhere) throw new Error('the receiver now sends scores nowhere');
         const result = await VpxScoreIngestService.ingest(input);
         const first = play.rows[0]!;
-        const keyArgs = [move.id, move.device_id, move.to_user_id, first.played_at, first.score, first.table_name] as const;
+        const keyArgs = [move.id, move.device_id, input.canonicalUserId, first.played_at, first.score, first.table_name] as const;
 
         // W72 - the launcher's signed record was checked once, when the play arrived.
         const signed = play.rows.find(r => r.signature_ok != null);

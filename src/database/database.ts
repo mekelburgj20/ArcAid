@@ -4262,6 +4262,11 @@ async function doInitDatabase(): Promise<Database> {
                 await db.exec(`ALTER TABLE global_scores ADD COLUMN on_global_since TEXT`);
             }
         } },
+        // D28: Global scores whose stored name is their player's account id.
+        { name: '263_account_id_names', handler: async (db) => {
+            const { accountIdNames } = await import('./migrations/accountIdNames.js');
+            await accountIdNames(db);
+        } },
     ];
 
     for (const migration of migrations) {
