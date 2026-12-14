@@ -69,6 +69,8 @@ Stats services include pinned-game scores in casual metrics (times-played, last-
 - `admin-ui/src/components/scoreboard/{Banner,Showcase,Minimal}Card.tsx` — "Pinned" chip when `isPinned`
 - `src/__tests__/pinEndpoint.test.ts` — pin creates `tournament_id=NULL`, unique index rejects double-pin, unpin unlinks scores
 
+> **2026-12-13 (B49):** a pinned game does not reach the room board, whose query filters on the tournament's room. It is listed in Game States, and its scores are free play. The admin wording now says so.
+
 ## Consequences
 
 - **Easier:** All scoreboard / submission / leaderboard / fan-out code paths handle pinned games for free — they never branched on tournament presence in the first place. The only feature work was admin UI, the partial unique index, the cascade-on-unpin, and the "Pinned" chip. iScored mirroring reuses the existing `createGameWithIScoredSync` helper; pin eligibility piggybacks on the existing ACTIVE-status protection. Score history survives unpin via the cascade-to-NULL pattern that's symmetric with orphan cleanup.

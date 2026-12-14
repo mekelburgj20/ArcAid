@@ -573,8 +573,8 @@ export class ScoreHistoryService {
     private static async recomputeBest(gameId: string, row: DeletableScoreRow): Promise<void> {
         const db = await getDatabase();
         const submissionId = `${gameId}-${row.iscored_username.toLowerCase()}`;
-        const best = await db.get<{ score: number; created_at: string }>(
-            `SELECT sh.score, sh.created_at
+        const best = await db.get<{ score: number; created_at: string; photo_url: string | null }>(
+            `SELECT sh.score, sh.created_at, sh.photo_url
              FROM games g
              JOIN score_history sh ON sh.game_room_id IS ?
                 AND LOWER(sh.iscored_username) = LOWER(?)
@@ -585,15 +585,20 @@ export class ScoreHistoryService {
             row.game_room_id, row.iscored_username, row.id, gameId,
         );
         if (best) {
-            await db.run('UPDATE submissions SET score = ?, timestamp = ? WHERE id = ?', best.score, best.created_at, submissionId);
+            // The photo goes with its score (B49); one on a best that stays is kept.
+            await db.run(
+                `UPDATE submissions SET score = ?, timestamp = ?,
+                    photo_url = CASE WHEN score = ? AND photo_url IS NOT ? THEN photo_url ELSE ? END
+                 WHERE id = ?`,
+                best.score, best.created_at, best.score, row.photo_url, best.photo_url, submissionId);
         } else {
             await db.run('DELETE FROM submissions WHERE id = ?', submissionId);
         }
     }
 
     /**
-     * A score typed after a card closed is free play, but the submit paths also
-     * put it in that closed card's `submissions`. So when a score on no card is
+     * A score typed after a card closed is free play, but until B49 the submit
+     * paths also put it in that closed card's `submissions`. So when a score on no card is
      * deleted or corrected, a closed card still holding exactly that number,
      * with no score of its own behind it, is recomputed. Open cards never are.
      */
@@ -997,10 +1002,10 @@ export class ScoreHistoryService {
         return copy?.id ?? null;
     }
 
-    /** For a CORRECTION: the one Global copy to change, or null when it is not clear which. */
+    /** For a CORRECTION: the one Global copy to change, or null when it is not clear which or another score rests on it (B49). */
     private static async findFannedOutGlobalScoreId(row: DeletableScoreRow): Promise<string | null> {
         const { copies } = await this.globalCopies(row);
-        return copies.length === 1 ? copies[0]!.id : null;
+        return copies.length === 1 ? this.findDeletableGlobalCopyId(row) : null;
     }
 
     private static async globalCopies(row: DeletableScoreRow): Promise<{

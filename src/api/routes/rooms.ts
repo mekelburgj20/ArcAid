@@ -3527,9 +3527,12 @@ router.post('/:roomId/submit-score/:gameName', writeLimiter, requireDiscordUser,
         // lookup, which used to run independently of ScoreHistoryService.log's
         // and could disagree with it (see SubmissionGameResolver.ts).
         const db = await getDatabase();
+        //
+        // B49: only an OPEN card takes the score (a late one is free play). The
+        // rotation close crowned a closed card's winner from this table.
         const activeGame = gate.event
             ? { id: gate.event.gameId, tournament_id: gate.event.tournamentId }
-            : resolvedGame;
+            : (resolvedGame?.status === 'ACTIVE' ? resolvedGame : null);
         if (activeGame) {
             const submissionId = `${activeGame.id}-${effectiveUsername.toLowerCase()}`;
             const existing = await db.get('SELECT score FROM submissions WHERE id = ?', submissionId);
@@ -3571,7 +3574,7 @@ router.post('/:roomId/submit-score/:gameName', writeLimiter, requireDiscordUser,
             persistentPhotoPath,
             platform,
             // v2.155.2 — mirror onto the SAME game the score was written to.
-            gameId: activeGame?.id ?? null,
+            gameId: activeGame?.id ?? resolvedGame?.id ?? null,
         }));
 
         // Identity P2 — offer the claim when the name this score landed under
@@ -3744,7 +3747,7 @@ router.post('/:roomId/freeplay-score', writeLimiter, requireDiscordUser, require
             score,
         }).catch(() => {});
 
-        // v2.0.3: if this room has an ACTIVE/COMPLETED tournament game matching
+        // v2.0.3: if this room has an ACTIVE tournament game matching
         // this name, upsert into submissions too so the Tournament card
         // reflects the score. Matches the behavior of /submit-score — the path
         // a user takes to submit shouldn't change whether the score counts
@@ -3754,9 +3757,12 @@ router.post('/:roomId/freeplay-score', writeLimiter, requireDiscordUser, require
         // v2.155.1: `activeGame` is now the SAME `resolvedGame` resolved above
         // — replaces this route's own independent name lookup (see
         // SubmissionGameResolver.ts / the /submit-score site's comment).
+        //
+        // B49: only an OPEN card takes the score (a late one is free play). The
+        // rotation close crowned a closed card's winner from this table.
         const activeGame = gate.event
             ? { id: gate.event.gameId, tournament_id: gate.event.tournamentId }
-            : resolvedGame;
+            : (resolvedGame?.status === 'ACTIVE' ? resolvedGame : null);
         if (activeGame) {
             const submissionId = `${activeGame.id}-${effectiveUsername.toLowerCase()}`;
             const existing = await db.get('SELECT score FROM submissions WHERE id = ?', submissionId);
@@ -3795,7 +3801,7 @@ router.post('/:roomId/freeplay-score', writeLimiter, requireDiscordUser, require
             persistentPhotoPath,
             platform,
             // v2.155.2 — mirror onto the SAME game the score was written to.
-            gameId: activeGame?.id ?? null,
+            gameId: activeGame?.id ?? resolvedGame?.id ?? null,
         }));
 
         // Identity P2 — see the submit-score handler's note.
@@ -4787,8 +4793,11 @@ router.post('/:roomId/game_library/import-csv-commit', requireAuth, requireRoomA
 //     `submitted_by_user_id` is NULL; `fanOutFromRoomSubmission`'s guest gate
 //     would drop them anyway, but the import path never calls it at all.
 //   - NO iScored sync, NO lobby-feed events, NO score toasts — a bulk import
-//     must not spam the feed. One `leaderboard:updated` per affected game at
-//     the end instead.
+//     must not spam the feed. One `leaderboard:updated` for the room at the
+//     end instead.
+//   - NO card. An old score belongs to no running or finished card of the same
+//     table, so it gets no game id and no `submissions` row, which is where the
+//     rotation close takes its winner from (B49).
 // ---------------------------------------------------------------------------
 
 type ScoreImportBucket = 'ok' | 'needs_review' | 'error';
@@ -4923,7 +4932,6 @@ router.post('/:roomId/scores/import-csv-commit', requireAuth, requireRoomAccess(
 
         const counts = { imported: 0, skipped: 0, errors: 0 };
         const errors: Array<{ index: number; error: string }> = [];
-        const touchedGameIds = new Set<string>();
 
         for (let i = 0; i < validationResult.data.rows.length; i++) {
             try {
@@ -4935,48 +4943,9 @@ router.post('/:roomId/scores/import-csv-commit', requireAuth, requireRoomAccess(
                 }
                 const r = outcome.resolved;
 
-                // A `games` row exists only when this catalogue game is
-                // currently pinned or in a tournament for this room. When it
-                // is, keep `submissions` (best-per-player-per-game, keyed on
-                // games.id) consistent with the new history row. When it isn't,
-                // score_history alone is the correct and complete write — the
-                // same shape freeplay/community submissions have.
-                const gameRow = await db.get(
-                    `SELECT g.id FROM games g
-                     LEFT JOIN tournaments t ON t.id = g.tournament_id
-                     WHERE LOWER(g.name) = LOWER(?)
-                       AND COALESCE(t.game_room_id, g.game_room_id) = ?
-                     ORDER BY CASE g.status WHEN 'ACTIVE' THEN 0 ELSE 1 END, g.created_at DESC
-                     LIMIT 1`,
-                    r.gameName, roomId,
-                );
-
-                if (gameRow?.id) {
-                    await db.run(
-                        `INSERT INTO submissions (
-                            id, game_id, discord_user_id, iscored_username, score, photo_url, timestamp,
-                            submitted_from_room_id, submitted_during_tournament_id, submitted_by_user_id,
-                            submitted_by_anonymous_name, merged_from_anonymous_identity_id, platform,
-                            engine, device
-                         )
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, NULL, ?, ?, ?)
-                         ON CONFLICT(id) DO UPDATE SET
-                            score = MAX(score, excluded.score),
-                            photo_url = COALESCE(excluded.photo_url, submissions.photo_url),
-                            platform = COALESCE(excluded.platform, submissions.platform),
-                            engine = COALESCE(NULLIF(excluded.engine, 'unknown'), submissions.engine, 'unknown'),
-                            device = COALESCE(NULLIF(excluded.device, 'unknown'), submissions.device, 'unknown')`,
-                        `${gameRow.id}-${r.playerName.toLowerCase()}`, gameRow.id, 'SYSTEM',
-                        r.playerName, r.score, r.photoUrl, r.createdAt || new Date().toISOString(),
-                        roomId, r.playerName, r.platform, r.engine, r.device,
-                    );
-                    touchedGameIds.add(gameRow.id);
-                }
-
-                await ScoreHistoryService.log({
+                const historyId = await ScoreHistoryService.log({
                     gameName: r.gameName,
                     gameRoomId: roomId,
-                    gameId: gameRow?.id,
                     username: r.playerName,
                     score: r.score,
                     photoUrl: r.photoUrl ?? undefined,
@@ -4993,15 +4962,10 @@ router.post('/:roomId/scores/import-csv-commit', requireAuth, requireRoomAccess(
 
                 // Backdating: ScoreHistoryService.log always stamps
                 // created_at = now. When the CSV supplied a date, correct the
-                // row we just wrote so the history reads chronologically.
-                if (r.createdAt) {
-                    await db.run(
-                        `UPDATE score_history SET created_at = ?
-                         WHERE id = (SELECT MAX(id) FROM score_history
-                                     WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?)
-                                       AND LOWER(iscored_username) = LOWER(?) AND score = ?)`,
-                        r.createdAt, roomId, r.gameName, r.playerName, r.score,
-                    );
+                // row we just wrote so the history reads chronologically. No id
+                // = already imported, and nothing else may be re-dated.
+                if (r.createdAt && historyId !== null) {
+                    await db.run('UPDATE score_history SET created_at = ? WHERE id = ?', r.createdAt, historyId);
                 }
 
                 counts.imported++;
@@ -5011,15 +4975,11 @@ router.post('/:roomId/scores/import-csv-commit', requireAuth, requireRoomAccess(
             }
         }
 
-        // One broadcast per affected game (no per-row toasts — see the block
+        // One broadcast for the room (no per-row toasts — see the block
         // comment above).
-        if (touchedGameIds.size > 0) {
-            const { LeaderboardService } = await import('../../services/LeaderboardService.js');
+        if (counts.imported > 0) {
             const { emitLeaderboardUpdated } = await import('../websocket.js');
-            for (const gameId of touchedGameIds) {
-                await LeaderboardService.invalidate(gameId);
-                emitLeaderboardUpdated(roomId, { gameId });
-            }
+            emitLeaderboardUpdated(roomId, { gameId: '' });
         }
 
         // Explicit audit write — auditMiddleware does NOT fire on router routes.
@@ -9629,13 +9589,7 @@ router.delete('/:roomId/admin/game-states/:gameId', requireAuth, requireRoomAcce
         await db.run('UPDATE global_scores SET origin_game_id = NULL WHERE origin_game_id = ?', gameId);
         await db.run('DELETE FROM games WHERE id = ?', gameId);
 
-        const { RoomEventService } = await import('../../services/RoomEventService.js');
-        await RoomEventService.log(roomId, 'game_deleted', {
-            gameName: game.name,
-            status: game.status,
-            deletedFromIScored: parsed.deleteFromIScored && !!game.iscored_id && deletesAllowed,
-            iscoredStatus,
-        });
+        // The one activity row for this (it mirrors into the activity log).
         // A `[Pending Pick]` row deleted here is the admin cancelling a
         // reserved slot ("Clean Phantoms"), which the trail records as a
         // placeholder removal rather than a game deletion.

@@ -681,7 +681,7 @@ export default function Help() {
           <p className="text-muted text-sm mb-2">Each game row offers:</p>
           <ul className="list-disc list-inside text-sm text-primary space-y-1 mb-4">
             <li><strong>Activate</strong> &mdash; Start the game in a tournament (created on iScored, appears on your leaderboard)</li>
-            <li><strong>Pin</strong> &mdash; Pin a standalone game to your scoreboard without a tournament</li>
+            <li><strong>Pin</strong> &mdash; Keep a game in the room without a tournament. It is listed in Game States, not on the Leaderboard, and its scores are free play</li>
             <li><strong>Tag</strong> &mdash; Add per-room platform tags (also available as a bulk action)</li>
             <li><strong>Style</strong> &mdash; Choose or upload card art for the game</li>
           </ul>
@@ -693,7 +693,7 @@ export default function Help() {
             <li>Select multiple games for the <strong>bulk action bar</strong> (Tag, Activate, Pin)</li>
           </ul>
           <p className="text-muted text-sm">
-            Games come from the shared catalogue, so a room can't delete catalogue entries &mdash; use Tags and Pins to curate what your room shows.
+            Games come from the shared catalogue, so a room can't delete catalogue entries &mdash; use Tags to sort them, and activate the ones you want on your Leaderboard.
           </p>
         </NeonCard>
 

@@ -6,6 +6,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.324.5] - 2026-12-14 - Score fixes
+
+### Fixed
+- **Importing old scores from a CSV file no longer puts them on a running tournament's card** (B49), where one could have won the round. They show in Room Scores.
+- **A score entered after a card closes is free play** (B49), and can no longer change that card's winner. Event rounds keep their grace time.
+- **Entering a score again after deleting it puts it back on the Global Scoreboard** (B49).
+- **Banning a player, or lifting the ban, updates the room's boards right away** (B49).
+- **Correcting one of two equal scores leaves the Global Scoreboard showing the other** (B49).
+- **A deleted score's photo goes with it** (B49).
+- **Pinning a game says what it does** (B49): the game is kept in Game States, and it does not appear on the room's board.
+
+### Internal
+- A deleting ban writes no iScored tombstone for Witness and AtGames scores (ADR 0024). Deleting a game on Game States writes one activity row, not two.
+
 ## [2.324.4] - 2026-12-13 - Your cabinet follows when you link Google and Discord
 
 ### Fixed
