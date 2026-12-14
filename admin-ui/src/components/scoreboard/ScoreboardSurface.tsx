@@ -494,6 +494,9 @@ export default function ScoreboardSurface({
     ) : renderCard(lb);
   };
 
+  /** The compact list has no card, so its slot paints nothing (`tigerBacking.ts`). */
+  const rankingOnPage = newConfig.rankingsStyle === 'compact' ? { 'data-on-page': '' } : {};
+
   /** Same idea as `renderSlotContent`, for the inline-rankings render sites
    *  (grid/vertical/horizontal). RankingsRow/RankingsColumn (the
    *  top/left/right/bottom, non-inline positions) take `renderUnderCard`
@@ -834,7 +837,7 @@ export default function ScoreboardSurface({
             >
               {renderBoard('grid')}
               {inlineRankings && rankingGroups.map(({ group, rankings }) => (
-                <div key={`rank-${group.id}`} className={`scoreboard-card-slot${slotFillClass}`} style={{ overflow: 'visible', minWidth: 0, marginBottom: cardMarginBottom || undefined }}>
+                <div key={`rank-${group.id}`} {...rankingOnPage} className={`scoreboard-card-slot${slotFillClass}`} style={{ overflow: 'visible', minWidth: 0, marginBottom: cardMarginBottom || undefined }}>
                   {renderRankingSlot(group, rankings)}
                 </div>
               ))}
@@ -846,7 +849,7 @@ export default function ScoreboardSurface({
             <div className="scoreboard-vertical-layout flex flex-col items-center" style={{ gap: useNewCards ? newConfig.cardSpacing : 20 }}>
               {renderBoard('vertical')}
               {inlineRankings && rankingGroups.map(({ group, rankings }) => (
-                <div key={`rank-${group.id}`} className={`scoreboard-card-slot${slotFillClass}`} style={{ width: `min(${cardWidth}px, calc(100vw - 2rem))`, maxWidth: '100%', marginBottom: cardMarginBottom || undefined }}>
+                <div key={`rank-${group.id}`} {...rankingOnPage} className={`scoreboard-card-slot${slotFillClass}`} style={{ width: `min(${cardWidth}px, calc(100vw - 2rem))`, maxWidth: '100%', marginBottom: cardMarginBottom || undefined }}>
                   {renderRankingSlot(group, rankings)}
                 </div>
               ))}
@@ -859,7 +862,7 @@ export default function ScoreboardSurface({
               <div className={`flex pb-2 px-4 sm:px-6 ${useNewCards ? '' : 'gap-3 sm:gap-5'} ${isBanner ? 'scoreboard-banner-scroll' : ''}`} style={useNewCards ? { gap: newConfig.cardSpacing } : undefined}>
                 {renderBoard('horizontal')}
                 {inlineRankings && rankingGroups.map(({ group, rankings }) => (
-                  <div key={`rank-${group.id}`} className="flex-shrink-0 scoreboard-card-slot" style={{ width: `min(${cardWidth}px, calc(100vw - 2rem))`, marginBottom: cardMarginBottom || undefined }}>
+                  <div key={`rank-${group.id}`} {...rankingOnPage} className="flex-shrink-0 scoreboard-card-slot" style={{ width: `min(${cardWidth}px, calc(100vw - 2rem))`, marginBottom: cardMarginBottom || undefined }}>
                     {renderRankingSlot(group, rankings)}
                   </div>
                 ))}

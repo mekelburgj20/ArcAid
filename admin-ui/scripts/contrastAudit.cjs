@@ -456,7 +456,11 @@ function tigerAudit(src) {
  * Two more sets that no accent rule covers: a cyan label on a pale cyan fill
  * (`.text-neon-cyan` beside a `bg-neon-cyan/…`, index.css) and the tournament
  * chips and tags, which keep fixed hues: the ranking card's over `deep`, the
- * Showcase card's over the glass card and over the brightest art.
+ * Showcase card's over the glass card and over the brightest art. The same
+ * inks name the groups on the rankings ticker, straight on `deep`.
+ *
+ * Last, every ink a ranking card or a classic card draws over its picture, at
+ * the brightest grey `CardPicture` lets through.
  */
 const EMERALD_500 = parseColor('oklch(69.6% 0.17 162.48)');
 const AMBER_500 = parseColor('oklch(76.9% 0.188 70.08)');
@@ -474,6 +478,12 @@ const CYAN_FILLS = [[0.2, ['deep', 'surface', 'raised']], [0.25, ['deep', 'surfa
 /** [ink, fill]: `TAG_COLORS` in lib/tournamentColors.ts at 12%. */
 const TOURNEY_CHIPS = [['gold', '#FFD700'], ['sky', '#00BFFF'], ['violet', '#AA00FF'], ['green', '#00FF88']];
 const TOURNEY_FILL = 0x1f / 255;
+/** `PICTURE_CEILING` in lib/pictureTone.ts (themeContrast.test.ts holds them equal). */
+const PICTURE = [0.245, 0.245, 0.245];
+/** The viewer's own row on a classic card: `bg-neon-cyan/10`. */
+const VIEWER_TINT = 0.1;
+/** The classic card's quiet text, `text-white/60`. */
+const SOFT_WHITE = 0.6;
 /** [ink, fill]: `TOURNAMENT_BADGE_COLORS` in ScoreboardComponents.tsx at 15%. */
 const SHOWCASE_TAGS = [['dg', '#EC4899'], ['wg', '#3B82F6'], ['wg-vr', '#A855F7'], ['mg', '#FB923C']];
 const SHOWCASE_TAG_FILL = 0.15;
@@ -542,6 +552,18 @@ function markAudit(src) {
     }
     for (const [ink, hex] of TOURNEY_CHIPS) {
       judge('tournament chip', color(`--sb-tourney-${ink}`), ink, overlay(parseColor(hex), grounds.deep, TOURNEY_FILL));
+      judge('rankings ticker', color(`--sb-tourney-${ink}`), ink, grounds.deep);
+    }
+    // A light theme's pictured card is an island in the default dark tokens, judged as that theme.
+    if (theme.scheme === 'dark') {
+      const firstOnPicture = overlay(color('--color-neon-amber'), PICTURE, FIRST_ROW_TINT);
+      const viewerRow = overlay(color('--color-neon-cyan'), PICTURE, VIEWER_TINT);
+      for (const token of ['--color-primary', '--color-muted', '--color-neon-cyan', '--color-neon-amber', '--color-neon-green']) {
+        judge('text on a picture', color(token), token.replace('--color-', ''), PICTURE);
+      }
+      for (const token of ['--color-muted', '--color-neon-amber']) judge('text on a picture', color(token), `${token.replace('--color-', '')}, first row`, firstOnPicture);
+      judge('text on a picture', color('--color-neon-cyan'), 'viewer row', viewerRow);
+      judge('text on a picture', overlay([1, 1, 1], PICTURE, SOFT_WHITE), 'soft white', PICTURE);
     }
     for (const [tag, hex] of SHOWCASE_TAGS) {
       for (const [on, bg] of [['the card', overlay(SHOWCASE, grounds.deep, SHOWCASE_ALPHA)], ['bright art', SHOWCASE_ART]]) {
@@ -659,7 +681,9 @@ function main() {
   console.log(`${'theme'.padEnd(18)}  ${names.map((n) => n.padEnd(22)).join('  ')}`);
   for (const theme of new Set(marks.rows.map((r) => r.theme))) {
     const cells = names.map((n) => {
-      const worst = marks.rows.filter((r) => r.theme === theme && r.mark === n).reduce((a, b) => (a.ratio <= b.ratio ? a : b));
+      const judged = marks.rows.filter((r) => r.theme === theme && r.mark === n);
+      if (!judged.length) return '-'.padEnd(22);
+      const worst = judged.reduce((a, b) => (a.ratio <= b.ratio ? a : b));
       return `${fmt(worst.ratio)} ${worst.on}${worst.fail ? ' FAIL' : ''}`.padEnd(22);
     });
     console.log(`${theme.padEnd(18)}  ${cells.join('  ')}`);
@@ -677,6 +701,6 @@ function main() {
 if (require.main === module) main();
 
 module.exports = {
-  auditCss, floorAudit, tigerAudit, markAudit, parseFloorRules, parseThemes, parseColor, contrast, resolveValue,
+  auditCss, floorAudit, tigerAudit, markAudit, PICTURE, parseFloorRules, parseThemes, parseColor, contrast, resolveValue,
   AA, BGS, TEXT, ACCENTS, FLOOR_STEPS, FLOOR_CAP, FLOOR_TEXT,
 };

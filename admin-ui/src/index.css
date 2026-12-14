@@ -585,6 +585,10 @@
   --sb-art-btn-border: rgba(255, 255, 255, 0.15);
 }
 
+/* A card with a picture behind its text (CardPicture): the faint ink would need
+   a near-black scrim, so it draws in the muted one. */
+.sb-on-picture { --color-faint: var(--color-muted); }
+
 .sb-on-art .sb-art-text {
   text-shadow: 0 1px 4px rgba(0, 0, 0, 0.85), 0 0 2px rgba(0, 0, 0, 0.6);
 }
@@ -3721,6 +3725,8 @@ a.part-row__name::after, button.part-row__name::after { content: ""; position: a
 /* Read here, where it is the page's yellow, not inside a card's own tokens. */
 .tiger-floor ~ * { --tiger-page: var(--color-deep); }
 .tiger-floor ~ footer { background-color: var(--color-deep); }
+/* A card an admin made see-through (Card Transparency) shows the page colour, never a stripe. */
+.tiger-floor ~ * [data-see-through] { background-color: var(--tiger-page); }
 .tiger-floor ~ [data-tiger-fill],
 .tiger-floor ~ * [data-tiger-fill] { background-color: var(--tiger-fill) !important; }
 .tiger-floor ~ * [data-tiger-icon] {
