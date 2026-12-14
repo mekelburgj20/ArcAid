@@ -191,6 +191,18 @@
   --sb-arcade-neon-mg: #fb923c;
   --sb-arcade-neon-pinned: #22d3ee;
   --sb-arcade-neon-none: #97a2b5;
+  /* Ink of the tournament chips on a ranking card: the Discord embed hues
+     (lib/tournamentColors.ts), each read on 12% of itself over `deep`. The
+     purple is lifted; the light themes deepen all four. */
+  --sb-tourney-gold: #ffd700;
+  --sb-tourney-sky: #00bfff;
+  --sb-tourney-violet: #c77dff;
+  --sb-tourney-green: #00ff88;
+  /* Ink of the tournament tag on a Showcase card, dark under every theme. */
+  --sb-on-dark-tag-dg: #f472b6;
+  --sb-on-dark-tag-wg: #60a5fa;
+  --sb-on-dark-tag-wg-vr: #c084fc;
+  --sb-on-dark-tag-mg: #fb923c;
   /* How much of the neon the resting frame carries, and the bloom around it.
      Both are dialled back in light polarity below — a 72%-saturated frame
      plus a 26% bloom on a pale page reads as a rendering artefact rather
@@ -482,6 +494,10 @@
   --sb-ticker-edge: rgba(255, 255, 255, 0.06);
   --sb-ticker-score-fg: #fbbf24;
   --sb-title-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  --sb-tourney-gold: #ffd700;
+  --sb-tourney-green: #00ff88;
+  --sb-tourney-sky: #00bfff;
+  --sb-tourney-violet: #c77dff;
 }
 
 /*
@@ -620,7 +636,7 @@
   --color-neon-blue: oklch(49% 0.138 250);
   --color-witness: var(--color-neon-green);
   --color-flagged: var(--color-neon-amber);
-  --color-chip-cyan: oklch(47.5% 0.16 255);
+  --color-chip-cyan: oklch(43.5% 0.16 255);
   --color-chip-green: oklch(46% 0.11 158);
   --color-primary: oklch(25% 0.045 262);
   --color-muted: oklch(42% 0.035 258);
@@ -670,7 +686,7 @@
   --color-neon-blue: oklch(46% 0.1 255);
   --color-witness: var(--color-neon-green);
   --color-flagged: var(--color-neon-amber);
-  --color-chip-cyan: oklch(47.5% 0.13 48);
+  --color-chip-cyan: oklch(43.5% 0.13 48);
   --color-chip-green: oklch(45.5% 0.11 140);
   --color-primary: oklch(28% 0.028 58);
   --color-muted: oklch(42% 0.032 55);
@@ -698,6 +714,7 @@
   --color-neon-purple: oklch(39% 0.19 295);
   --color-neon-coral: oklch(40% 0.155 32);
   --color-neon-blue: oklch(39% 0.17 258);
+  --color-chip-cyan: oklch(36% 0.12 235);
   --color-witness: var(--color-neon-green);
   --color-flagged: var(--color-neon-amber);
   --color-primary: oklch(32% 0.17 262);
@@ -745,6 +762,10 @@
   /* The dark default's green and amber: these marks sit on a dark card. */
   --sb-on-dark-ok: oklch(84% 0.17 160);
   --sb-on-dark-warn: oklch(86% 0.15 88);
+  --sb-tourney-gold: oklch(45% 0.1 85);
+  --sb-tourney-sky: oklch(44.5% 0.11 235);
+  --sb-tourney-violet: oklch(44.5% 0.25 305);
+  --sb-tourney-green: oklch(44% 0.11 155);
 
   /* Art scrims fade toward the light surface, so overlaid text is dark-on-light
      rather than white-on-black-band sitting in a light page. */
@@ -1002,7 +1023,7 @@
   --color-neon-blue: oklch(81% 0.06 249);
   --color-witness: oklch(82% 0.16 163);
   --color-flagged: oklch(86.5% 0.16 88);
-  --color-chip-cyan: oklch(86.5% 0.06 217);
+  --color-chip-cyan: oklch(91% 0.045 217);
   --color-chip-purple: oklch(87.5% 0.05 285);
   --color-chip-green: oklch(87% 0.09 131);
   --color-primary: #eceff4;
@@ -2310,6 +2331,12 @@ select option {
    pinch-zoom outright. */
 @media (pointer: coarse) {
   input, select, textarea { font-size: 16px; }
+}
+
+/* A cyan label on a pale cyan fill takes the chip's ink, which is read on that
+   fill. Same weight as the utility it replaces, so a hover colour still wins. */
+@layer utilities {
+  .text-neon-cyan:where([class*='bg-neon-cyan/']) { color: var(--color-chip-cyan); }
 }
 
 /* The keyboard focus ring, everywhere (G23, 2026-11-25): a 2 px cyan outline for keyboard focus only. In the base layer, so a utility such as `focus:outline-none` (a page that draws its own ring) still wins. The parts add a faint halo (see "Shared parts, G23"). */

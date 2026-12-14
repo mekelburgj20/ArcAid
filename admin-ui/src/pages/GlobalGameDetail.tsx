@@ -826,22 +826,23 @@ export default function GlobalGameDetail() {
           ) : (
             <div className="rounded-lg border border-border bg-surface overflow-hidden">
               {/* On a phone the score takes the line under the name: beside it, the
-                  name column was a few letters wide. */}
-              <table className="w-full text-sm max-[480px]:block">
-                <thead className="bg-deep border-b border-border max-[480px]:block">
-                  <tr className="text-left text-xs text-muted uppercase tracking-wide max-[480px]:grid max-[480px]:grid-cols-[2.5rem_minmax(0,1fr)_5.5rem]">
-                    <th className="px-2 sm:px-3 py-2 w-8 sm:w-12">#</th>
-                    <th className="px-2 sm:px-3 py-2 max-[480px]:col-start-2 max-[480px]:row-start-1">Player</th>
-                    <th className="px-2 sm:px-3 py-2 text-right max-[480px]:col-start-2 max-[480px]:row-start-1">Score</th>
+                  name column was a few letters wide. A grid is not a table to a
+                  screen reader, hence the roles. */}
+              <table role="table" className="w-full text-sm max-[480px]:block">
+                <thead role="rowgroup" className="bg-deep border-b border-border max-[480px]:block">
+                  <tr role="row" className="text-left text-xs text-muted uppercase tracking-wide max-[480px]:grid max-[480px]:grid-cols-[2.5rem_minmax(0,1fr)_5.5rem]">
+                    <th role="columnheader" className="px-2 sm:px-3 py-2 w-8 sm:w-12">#</th>
+                    <th role="columnheader" className="px-2 sm:px-3 py-2 max-[480px]:col-start-2 max-[480px]:row-start-1">Player</th>
+                    <th role="columnheader" className="px-2 sm:px-3 py-2 text-right max-[480px]:col-start-2 max-[480px]:row-start-1">Score</th>
                     {/* v2.58.0 (ADR 0016): one column, two facts — the engine
                         that produced the score and the device it ran on. */}
-                    <th className="px-2 sm:px-3 py-2 hidden sm:table-cell">Engine / Device</th>
-                    <th className="px-2 sm:px-3 py-2 hidden sm:table-cell">Room</th>
-                    <th className="px-2 sm:px-3 py-2 hidden md:table-cell">Date</th>
-                    <th className="px-2 sm:px-3 py-2 w-10 max-[480px]:hidden"></th>
+                    <th role="columnheader" className="px-2 sm:px-3 py-2 hidden sm:table-cell">Engine / Device</th>
+                    <th role="columnheader" className="px-2 sm:px-3 py-2 hidden sm:table-cell">Room</th>
+                    <th role="columnheader" className="px-2 sm:px-3 py-2 hidden md:table-cell">Date</th>
+                    <th role="columnheader" className="px-2 sm:px-3 py-2 w-10 max-[480px]:col-start-3 max-[480px]:row-start-1"><span className="sr-only">Actions</span></th>
                   </tr>
                 </thead>
-                <tbody className="max-[480px]:block">
+                <tbody role="rowgroup" className="max-[480px]:block">
                   {rankings.map(entry => {
                     const isExpanded = !!entry.player_key && expandedKey === entry.player_key;
                     const playerLabel = entry.display_name || entry.iscored_username;
@@ -854,11 +855,12 @@ export default function GlobalGameDetail() {
                         semantics; buttons and links inside the row stop
                         propagation so they never toggle it. */}
                     <tr
+                      role="row"
                       className={`max-[480px]:grid max-[480px]:grid-cols-[2.5rem_minmax(0,1fr)_5.5rem] max-[480px]:items-center border-b border-border/50 last:border-0 hover:bg-deep/30 ${entry.player_key ? 'cursor-pointer' : ''} ${isExpanded ? 'bg-deep/30' : ''}`}
                       onClick={() => togglePlayerHistory(entry.player_key)}
                     >
-                      <td className="px-2 sm:px-3 py-2 max-[480px]:row-span-2 font-mono text-muted">{entry.rank}</td>
-                      <td className="px-2 sm:px-3 py-2 max-[480px]:pb-0">
+                      <td role="cell" className="px-2 sm:px-3 py-2 max-[480px]:row-span-2 font-mono text-muted">{entry.rank}</td>
+                      <td role="cell" className="px-2 sm:px-3 py-2 max-[480px]:pb-0">
                         <div className="flex items-center gap-2">
                           <PlayerAvatar
                             username={entry.display_name || entry.iscored_username}
@@ -874,7 +876,7 @@ export default function GlobalGameDetail() {
                           </span>
                         </div>
                       </td>
-                      <td className="px-2 sm:px-3 py-2 max-[480px]:col-start-2 max-[480px]:row-start-2 max-[480px]:pt-1 text-right font-mono font-semibold text-neon-cyan">
+                      <td role="cell" className="px-2 sm:px-3 py-2 max-[480px]:col-start-2 max-[480px]:row-start-2 max-[480px]:pt-1 text-right font-mono font-semibold text-neon-cyan">
                         {/* v2.157.0 — the score opens this player's score-over-
                             time chart (inside the expanded area). */}
                         <button
@@ -889,7 +891,7 @@ export default function GlobalGameDetail() {
                           {formatScore(entry.score)}
                         </button>
                       </td>
-                      <td className="px-2 sm:px-3 py-2 text-xs hidden sm:table-cell">
+                      <td role="cell" className="px-2 sm:px-3 py-2 text-xs hidden sm:table-cell">
                         {/* The em-dash fallback only fires for a payload with
                             no provenance keys at all (a pre-P3 cached blob).
                             A recorded-but-unknown engine renders "Unspecified"
@@ -898,7 +900,7 @@ export default function GlobalGameDetail() {
                           ? <ProvenanceTags entry={entry} />
                           : <span className="text-faint">—</span>}
                       </td>
-                      <td className="px-2 sm:px-3 py-2 text-xs text-muted hidden sm:table-cell" onClick={e => e.stopPropagation()}>
+                      <td role="cell" className="px-2 sm:px-3 py-2 text-xs text-muted hidden sm:table-cell" onClick={e => e.stopPropagation()}>
                         {entry.origin_type === 'global' ? (
                           <span>Global</span>
                         ) : entry.origin_room_slug ? (
@@ -913,10 +915,10 @@ export default function GlobalGameDetail() {
                           <span>—</span>
                         )}
                       </td>
-                      <td className="px-2 sm:px-3 py-2 text-xs text-muted hidden md:table-cell">
+                      <td role="cell" className="px-2 sm:px-3 py-2 text-xs text-muted hidden md:table-cell">
                         {formatDate(entry.submitted_at)}
                       </td>
-                      <td className="px-2 sm:px-3 py-2 max-[480px]:col-start-3 max-[480px]:row-start-1 max-[480px]:row-span-2 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                      <td role="cell" className="px-2 sm:px-3 py-2 max-[480px]:col-start-3 max-[480px]:row-start-1 max-[480px]:row-span-2 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
                         {/* m4: explicit flex + gap so the padded (p-4 -m-2,
                             44px-ish) hit areas of the proof link and the two
                             icon buttons no longer overlap each other.
@@ -972,8 +974,8 @@ export default function GlobalGameDetail() {
                       </td>
                     </tr>
                     {isExpanded && (
-                      <tr className="border-b border-border/50 bg-deep/50 max-[480px]:block" data-testid="player-history">
-                        <td colSpan={7} className="px-3 py-3 max-[480px]:block">
+                      <tr role="row" className="border-b border-border/50 bg-deep/50 max-[480px]:block" data-testid="player-history">
+                        <td role="cell" colSpan={7} className="px-3 py-3 max-[480px]:block">
                           {historyLoading ? (
                             <p className="text-faint text-xs py-2">Loading history...</p>
                           ) : playerScores.length === 0 ? (
@@ -1024,7 +1026,7 @@ export default function GlobalGameDetail() {
                                             href={h.photo_url}
                                             target="_blank"
                                             rel="noopener noreferrer"
-                                            className="text-xs text-neon-cyan/70 hover:text-neon-cyan no-underline"
+                                            className="text-xs text-neon-cyan hover:brightness-(--sb-chip-hover) no-underline"
                                             title="View proof"
                                           >
                                             proof

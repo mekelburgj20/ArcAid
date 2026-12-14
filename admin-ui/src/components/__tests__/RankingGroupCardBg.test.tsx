@@ -78,7 +78,7 @@ describe('RankingGroupCard background gating', () => {
     });
   });
 
-  /** The image sits under a fixed black scrim, so its text takes the dark tokens under a light theme (G41). */
+  /** Under a light theme the text takes the dark tokens on a fixed black scrim, and on a Showcase card (always dark). */
   describe('the dark-token island', () => {
     const island = (polarity: 'light' | 'dark', props: Partial<Parameters<typeof RankingGroupCard>[0]>, bg = 'style-busy-1' as string | null) => {
       const { container } = render(
@@ -88,7 +88,7 @@ describe('RankingGroupCard background gating', () => {
       );
       const el = container.querySelector('.sb-theme-scope.sb-on-art');
       // The element that holds the art, so nothing beside the card is recoloured.
-      if (el) expect(el.querySelector(':scope > [style*="style-busy-1"]')).toBeTruthy();
+      if (el && bg && props.rankingsStyle !== 'sidebar') expect(el.querySelector(':scope > [style*="style-busy-1"]')).toBeTruthy();
       return !!el;
     };
     const ART = [
@@ -96,14 +96,29 @@ describe('RankingGroupCard background gating', () => {
       { rankingsStyle: 'match', scoreboardStyle: 'minimal' }, { rankingsStyle: 'plaque', scoreboardStyle: 'banner' },
     ] as const;
 
-    it.each(ART)('is on under a light theme only, and only with an image (%o)', (props) => {
+    it.each(ART)('is on under a light theme only, and without an image only on a Showcase card (%o)', (props) => {
       expect(island('light', props)).toBe(true);
       expect(island('dark', props)).toBe(false);
-      expect(island('light', props, null)).toBe(false);
+      expect(island('light', props, null)).toBe(props.scoreboardStyle === 'showcase');
     });
 
     it.each(['compact', 'sidebar'] as const)('stays off %s, which paints no image', (rankingsStyle) => {
       expect(island('light', { rankingsStyle, scoreboardStyle: 'banner' })).toBe(false);
+    });
+
+    it.each(['plaque', 'sidebar'] as const)('is on for a Showcase %s without an image', (rankingsStyle) => {
+      expect(island('light', { rankingsStyle, scoreboardStyle: 'showcase' }, null)).toBe(true);
+      expect(island('dark', { rankingsStyle, scoreboardStyle: 'showcase' }, null)).toBe(false);
+    });
+
+    it('leaves a Showcase compact list on the page, with the page ink on its title', () => {
+      const title = () => render(
+        <ThemePolarityContext.Provider value="light">
+          <RankingGroupCard group={BASE_GROUP} rankings={RANKINGS} rankingsStyle="compact" scoreboardStyle="showcase" />
+        </ThemePolarityContext.Provider>,
+      ).getByText('Overall').style.color;
+      expect(title()).toBe('var(--color-primary)');
+      expect(island('light', { rankingsStyle: 'compact', scoreboardStyle: 'showcase' }, null)).toBe(false);
     });
   });
 

@@ -17,7 +17,7 @@ import { AnonymousAvatarIcon } from '../assets/icons/ThemedIcons';
 // ShowcaseThemeConfig imported via SHOWCASE_THEMES lookup in RankingGroupCard
 import { SHOWCASE_THEMES, DEFAULT_SHOWCASE_THEME } from '../lib/scoreboardThemes';
 import { formatScore, parseServerDate } from '../lib/format';
-import { getTournamentColorHex } from '../lib/tournamentColors';
+import { getTournamentColorHex, getTournamentInk } from '../lib/tournamentColors';
 import { resolveAvatarUrl } from '../lib/avatar';
 import { roomFetch } from '../lib/roomFetch';
 import { ThemePolarityContext } from '../lib/themePolarity';
@@ -190,11 +190,12 @@ export const TOURNAMENT_COLORS: Record<string, string> = {
 
 export const RANKINGS_TOP_N = 10;
 
-export const TOURNAMENT_BADGE_COLORS: Record<string, { bg: string; text: string; border: string }> = {
-  DG:       { bg: 'rgba(236,72,153,0.15)', text: '#ec4899', border: 'rgba(236,72,153,0.3)' },
-  'WG-VPXS': { bg: 'rgba(59,130,246,0.15)', text: '#3b82f6', border: 'rgba(59,130,246,0.3)' },
-  'WG-VR':  { bg: 'rgba(168,85,247,0.15)', text: '#a855f7', border: 'rgba(168,85,247,0.3)' },
-  MG:       { bg: 'rgba(251,146,60,0.15)', text: '#fb923c', border: 'rgba(251,146,60,0.3)' },
+/** `onDark` is the same hue light enough to read on a card that is always dark. */
+export const TOURNAMENT_BADGE_COLORS: Record<string, { bg: string; text: string; border: string; onDark: string }> = {
+  DG:       { bg: 'rgba(236,72,153,0.15)', text: '#ec4899', border: 'rgba(236,72,153,0.3)', onDark: 'var(--sb-on-dark-tag-dg)' },
+  'WG-VPXS': { bg: 'rgba(59,130,246,0.15)', text: '#3b82f6', border: 'rgba(59,130,246,0.3)', onDark: 'var(--sb-on-dark-tag-wg)' },
+  'WG-VR':  { bg: 'rgba(168,85,247,0.15)', text: '#a855f7', border: 'rgba(168,85,247,0.3)', onDark: 'var(--sb-on-dark-tag-wg-vr)' },
+  MG:       { bg: 'rgba(251,146,60,0.15)', text: '#fb923c', border: 'rgba(251,146,60,0.3)', onDark: 'var(--sb-on-dark-tag-mg)' },
 };
 
 export const METHOD_LABELS: Record<string, { label: string; scoreLabel: string }> = {
@@ -348,7 +349,7 @@ export function PlayerAvatar({ username, discordUserId, avatarHash, avatarUrl, s
   return (
     <div
       className={`rounded-full flex-shrink-0 flex items-center justify-center text-deep font-bold ${bgColor}`}
-      style={{ width: size, height: size, fontSize: size * 0.45 }}
+      style={{ width: size, height: size, fontSize: Math.max(size * 0.45, Math.min(12, size * 0.6)) }}
     >
       {letter}
     </div>
@@ -1023,9 +1024,10 @@ function TournamentChips({ tournaments, compact = false, justify = 'center' }: {
               lineHeight: 1.5,
               padding: '1px 7px',
               borderRadius: 999,
-              color: hex,
+              color: getTournamentInk(t.type),
               border: `1px solid ${hex}73`,   // ~45% alpha
-              background: `${hex}1f`,          // ~12% alpha
+              // Its own ground, so the ink reads the same over a picture.
+              background: `linear-gradient(${hex}1f, ${hex}1f), var(--color-deep)`,
               whiteSpace: 'nowrap',
               maxWidth: 130,
               overflow: 'hidden',
@@ -1045,7 +1047,7 @@ function TournamentChips({ tournaments, compact = false, justify = 'center' }: {
           borderRadius: 999,
           color: 'var(--color-faint)',
           border: '1px solid rgba(128,128,128,0.3)',
-          background: 'rgba(128,128,128,0.12)',
+          background: 'linear-gradient(rgba(128,128,128,0.12), rgba(128,128,128,0.12)), var(--color-deep)',
         }}>
           +{overflow}
         </span>
@@ -1079,7 +1081,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
   const fullStandingsLink = slug && rankings.length > 0 ? (
     <Link
       to={`/${slug}/rankings/${group.id}`}
-      className="text-neon-cyan/70 hover:text-neon-cyan no-underline transition-colors whitespace-nowrap"
+      className="text-neon-cyan hover:brightness-(--sb-chip-hover) no-underline transition-colors whitespace-nowrap"
     >
       Full standings &rarr;
     </Link>
@@ -1097,9 +1099,11 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
   // (owner call — those are chrome-less/dense layouts, not image cards).
   const effectiveRankBgId = (group.bg_style_id && group.bg_has_bg !== 0) ? group.bg_style_id : null;
   const rankBgUrl = effectiveRankBgId ? `/api/styles/images/backgrounds/${effectiveRankBgId}.png` : null;
-  // The same island as GameCard's, for the two treatments that paint the image.
-  const onArt = useContext(ThemePolarityContext) === 'light' && rankBgUrl && (rankingsStyle === 'match' || rankingsStyle === 'plaque')
-    ? ' sb-theme-scope sb-on-art' : '';
+  // The same island as GameCard's, for the two treatments that paint the image
+  // and for a Showcase card, dark under every theme. Compact has no card.
+  const onLightPage = useContext(ThemePolarityContext) === 'light';
+  const darkCard = (rankBgUrl && (rankingsStyle === 'match' || rankingsStyle === 'plaque')) || (showcaseTheme && rankingsStyle !== 'compact');
+  const onArt = onLightPage && darkCard ? ' sb-theme-scope sb-on-art' : '';
 
   const rankColor = (rank: number) =>
     rank === 1 ? 'text-neon-amber' : rank === 2 ? 'text-neon-cyan' : rank === 3 ? 'text-neon-green' : 'text-faint';
@@ -1130,7 +1134,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
                 <span className={`text-sm font-bold tabular-nums flex-shrink-0 whitespace-nowrap ${entry.rank === 1 ? 'text-neon-amber' : 'text-primary'}`}>
                   {scoreDisplay(entry)}
                 </span>
-                <span className="text-xs text-faint truncate min-w-0">Games: {entry.games_played}</span>
+                <span className={`text-xs truncate min-w-0 ${entry.rank === 1 ? 'text-muted' : 'text-faint'}`}>Games: {entry.games_played}</span>
               </div>
             </div>
           </div>
@@ -1276,7 +1280,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
               padding: '6px 12px 8px',
               textAlign: 'center',
               borderTop: `1px solid ${tokens.border}55`,
-              fontSize: 10,
+              fontSize: 12,
               letterSpacing: '0.18em',
               textTransform: 'uppercase',
               color: 'var(--color-muted)',
@@ -1306,12 +1310,13 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
               borderBottom: `1px solid ${tokens.border}33`,
             }}>
               <span style={{
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: 700,
                 textTransform: 'uppercase',
                 letterSpacing: '0.18em',
-                color: tokens.titleColor,
-                textShadow: tokens.titleShadow,
+                // Straight on the page: a Showcase theme's white title needs a dark one.
+                color: onLightPage ? 'var(--color-primary)' : tokens.titleColor,
+                textShadow: onLightPage ? undefined : tokens.titleShadow,
                 opacity: 0.85,
               }}>
                 {group.name}
@@ -1362,8 +1367,9 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
               marginTop: 10,
               paddingTop: 6,
               borderTop: `1px solid ${tokens.border}22`,
-              fontSize: 10,
-              letterSpacing: '0.12em',
+              fontSize: 12,
+              // Spaced, the two do not fit on one line at the narrowest width.
+              letterSpacing: gameCardW < 300 ? '0.02em' : '0.12em',
               textTransform: 'uppercase',
               color: 'var(--color-faint)',
               display: 'flex',
@@ -1388,7 +1394,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
         return n.toString();
       };
       return outerWrap(
-        <div className="scoreboard-card-slot" style={{
+        <div className={`scoreboard-card-slot${onArt}`} style={{
           width: gameCardW,
           maxWidth: '100%',
           position: 'relative',
@@ -1411,7 +1417,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
             position: 'relative',
           }}>
             <div style={{
-              fontSize: 9,
+              fontSize: 12,
               fontWeight: 700,
               letterSpacing: '0.22em',
               textTransform: 'uppercase',
@@ -1450,12 +1456,12 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
                     gap: 6,
                     padding: '3px 10px',
                   }}>
-                    <span className={`font-display font-bold ${rankColor(entry.rank)}`} style={{ width: 14, fontSize: 11, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
+                    <span className={`font-display font-bold ${rankColor(entry.rank)}`} style={{ width: 14, fontSize: 12, fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
                       {entry.rank}
                     </span>
                     <span style={{
                       flex: 1,
-                      fontSize: 11,
+                      fontSize: 12,
                       color: 'var(--color-secondary)',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -1464,7 +1470,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
                       {playerName(entry)}
                     </span>
                     <span style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: 700,
                       color: entry.rank === 1 ? 'var(--color-neon-amber)' : 'var(--color-primary)',
                       fontVariantNumeric: 'tabular-nums',
@@ -1479,7 +1485,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
             <div style={{
               padding: '6px 10px',
               borderTop: `1px solid ${tokens.border}44`,
-              fontSize: 9,
+              fontSize: 12,
               letterSpacing: '0.12em',
               textTransform: 'uppercase',
               color: 'var(--color-faint)',
@@ -1541,13 +1547,13 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
             }}>
               OVERALL RANKINGS
             </h2>
-            <p style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--color-muted)' }}>
+            <p style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--color-muted)' }}>
               {group.name}
             </p>
             <TournamentChips tournaments={group.tournaments} />
           </div>
           <div className="flex-1">{rankingRows(`1px solid ${border}22`)}</div>
-          <div className={`px-3 py-2 relative flex flex-wrap gap-x-2 ${fullStandingsLink ? 'justify-between' : 'justify-center'}`} style={{ borderTop: `1px solid ${border}33`, fontSize: 10, color: 'var(--color-faint)' }}>
+          <div className={`px-3 py-2 relative flex flex-wrap gap-x-2 ${fullStandingsLink ? 'justify-between' : 'justify-center'}`} style={{ borderTop: `1px solid ${border}33`, fontSize: 12, color: 'var(--color-faint)' }}>
             {fullStandingsLink}
             <span>{rankings.length} player{rankings.length !== 1 ? 's' : ''} &middot; {methodInfo.label}</span>
           </div>
@@ -1588,12 +1594,12 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
           <div className="px-5 pt-4 pb-3 relative" style={{ borderBottom: '1px solid rgba(var(--border-rgb, 128,128,128), 0.1)' }}>
             <h3 className="font-display font-bold leading-tight text-primary" style={{ fontSize: '1rem' }}>OVERALL RANKINGS</h3>
             <div className="flex items-center gap-3 mt-1">
-              <span className="text-[11px] uppercase tracking-wider text-muted">{group.name}</span>
+              <span className="text-xs uppercase tracking-wider text-muted">{group.name}</span>
             </div>
             <TournamentChips tournaments={group.tournaments} justify="flex-start" />
           </div>
           <div className="flex-1">{rankingRows('1px solid rgba(var(--border-rgb, 128,128,128), 0.1)')}</div>
-          <div className={`px-3 py-2 text-[10px] text-faint relative flex flex-wrap gap-x-2 ${fullStandingsLink ? 'justify-between' : 'justify-center'}`} style={{ borderTop: '1px solid rgba(var(--border-rgb, 128,128,128), 0.1)' }}>
+          <div className={`px-3 py-2 text-xs text-faint relative flex flex-wrap gap-x-2 ${fullStandingsLink ? 'justify-between' : 'justify-center'}`} style={{ borderTop: '1px solid rgba(var(--border-rgb, 128,128,128), 0.1)' }}>
             {fullStandingsLink}
             <span>{rankings.length} player{rankings.length !== 1 ? 's' : ''} &middot; {methodInfo.label}</span>
           </div>
@@ -1620,11 +1626,11 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
         )}
         <div className="px-4 py-3 text-center border-b border-border/30 relative">
           <h3 className="font-display font-bold leading-tight" style={{ fontSize: '0.875rem' }}>OVERALL RANKINGS</h3>
-          <p className="text-[11px] uppercase tracking-wider mt-0.5 text-muted">{group.name}</p>
+          <p className="text-xs uppercase tracking-wider mt-0.5 text-muted">{group.name}</p>
           <TournamentChips tournaments={group.tournaments} />
         </div>
         <div className="flex-1 relative">{rankingRows('1px solid rgba(var(--border-rgb, 128,128,128), 0.1)')}</div>
-        <div className={`border-t border-border/30 px-3 py-2 text-[10px] text-faint relative flex flex-wrap gap-x-2 ${fullStandingsLink ? 'justify-between' : 'justify-center'}`}>
+        <div className={`border-t border-border/30 px-3 py-2 text-xs text-faint relative flex flex-wrap gap-x-2 ${fullStandingsLink ? 'justify-between' : 'justify-center'}`}>
           {fullStandingsLink}
           <span>{rankings.length} player{rankings.length !== 1 ? 's' : ''} &middot; {methodInfo.label}</span>
         </div>
