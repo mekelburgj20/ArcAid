@@ -1520,15 +1520,6 @@ export default function Settings() {
                           </p>
                           <p className="text-xs text-faint mt-1">Contact your server admin to rename this room.</p>
                         </div>
-                      ) : (key === 'SCOREBOARD_CARD_OPACITY' || key === 'SCOREBOARD_BG_OPACITY' || key === 'SCOREBOARD_GLASS_OPACITY') ? (
-                        <div className="flex items-center gap-3 flex-1">
-                          <input type="range" min="0" max="100" step="5"
-                            value={Math.round((parseFloat(value || '1') * 100))}
-                            onChange={e => handleChange(key, String(parseInt(e.target.value, 10) / 100))}
-                            className="flex-1 accent-neon-cyan cursor-pointer"
-                          />
-                          <span className="text-sm text-muted w-12 text-right">{Math.round((parseFloat(value || '1') * 100))}%</span>
-                        </div>
                       ) : key === 'KIOSK_ZOOM' ? (
                         <input
                           type="number"

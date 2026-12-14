@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
-import QRCode from 'qrcode';
+import { qrPath } from '../../lib/qrPath';
 import type { CabinetBoardRow } from '../../lib/cabinetFrameTypes';
 
 import { artStyle, nameOf } from './helpers';
@@ -142,19 +142,7 @@ export function ArtCard({ artUrl, children }: { artUrl: string | null; children:
 
 /** A real QR for `text`, drawn as one SVG path of the kit's canvas colour on an ice plate. */
 export function QrCode({ text, size }: { text: string; size: number }) {
-    const qr = useMemo(() => {
-        try {
-            const q = QRCode.create(text, { errorCorrectionLevel: 'M' });
-            const n = q.modules.size;
-            let d = '';
-            for (let y = 0; y < n; y++) {
-                for (let x = 0; x < n; x++) if (q.modules.get(y, x)) d += `M${x} ${y}h1v1h-1z`;
-            }
-            return { n, d };
-        } catch {
-            return null;
-        }
-    }, [text]);
+    const qr = useMemo(() => qrPath(text), [text]);
     if (!qr) return null;
     return (
         <svg className="cf-qr" width={size} height={size} viewBox={`0 0 ${qr.n} ${qr.n}`} shapeRendering="crispEdges" role="img" aria-label="QR code to pair this cabinet">

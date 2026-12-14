@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { deriveScoreboardConfig, getCardWidth, normalizeQrPosition, deriveQrOffsetPx, qrEdgeMetrics, DEFAULT_QR_OFFSET_PX } from '../scoreboardConfig';
+import { deriveScoreboardConfig, deriveCardProps, qrBoxSize, getCardWidth, normalizeQrPosition, deriveQrOffsetPx, qrEdgeMetrics, DEFAULT_QR_OFFSET_PX } from '../scoreboardConfig';
 
 // S21 — first coverage for scoreboardConfig.ts. Covers the mobileScale
 // opt-in-densifier default flip (0.85 -> 1.0), the new kioskZoom fallback
@@ -231,17 +231,23 @@ describe('deriveScoreboardConfig', () => {
       expect(deriveQrOffsetPx({ SCOREBOARD_QR_OFFSET_PX: '0' })).toBe(0);
     });
 
+    it('adds the white border to the size, and draws one too small to render at its natural size', () => {
+      expect(qrBoxSize(100)).toBe(122);
+      expect(qrBoxSize(39)).toBe(48);
+      expect([16, 30, 38].map(qrBoxSize)).toEqual([180, 180, 180]);
+    });
+
     it('splits a negative offset into overlap-inside and hang-outside', () => {
-      const m = qrEdgeMetrics(30, true, 'bottom-center', -10);
+      const m = qrEdgeMetrics(100, true, 'bottom-center', -10);
       expect(m.peek).toBe(10);     // sits inside the card
-      expect(m.outside).toBe(20);  // hangs past the edge
+      expect(m.outside).toBe(112);  // hangs past the edge
       expect(m.footerExtra).toBe(14);
     });
 
     it('treats a positive offset as a gap with nothing inside the card', () => {
-      const m = qrEdgeMetrics(30, true, 'bottom-center', 12);
+      const m = qrEdgeMetrics(100, true, 'bottom-center', 12);
       expect(m.peek).toBe(0);
-      expect(m.outside).toBe(42);
+      expect(m.outside).toBe(134);
       expect(m.footerExtra).toBe(0);
     });
 
@@ -256,8 +262,33 @@ describe('deriveScoreboardConfig', () => {
     });
 
     it('never lets the overlap exceed the QR itself', () => {
-      expect(qrEdgeMetrics(20, true, 'bottom-center', -500).peek).toBe(20);
+      expect(qrEdgeMetrics(100, true, 'bottom-center', -500).peek).toBe(122);
       expect(qrEdgeMetrics(20, true, 'bottom-center', -500).outside).toBe(0);
     });
+  });
+});
+
+describe('stored opacities', () => {
+  const glass = (v?: string) => deriveCardProps(v === undefined ? {} : { SCOREBOARD_GLASS_OPACITY: v }).glassOpacity;
+
+  it('reads the glass panel as its slider stored it, 60 when unset', () => {
+    for (let v = 0; v <= 100; v += 5) expect(glass(String(v))).toBe(v);
+    for (const v of [undefined, '', 'abc']) expect(glass(v)).toBe(60);
+  });
+
+  it('reads a 0 to 1 glass value on the scale of the other opacities', () => {
+    expect(['0.05', '0.2', '0.95', '1'].map(glass)).toEqual([5, 20, 95, 100]);
+    expect(['-5', '250'].map(glass)).toEqual([0, 100]);
+  });
+
+  it('reads the card and background opacities as their slider stored them', () => {
+    for (const v of ['0', '0.35', '1']) {
+      expect(deriveCardProps({ SCOREBOARD_CARD_OPACITY: v }).cardOpacity).toBe(Number(v));
+      expect(deriveCardProps({ SCOREBOARD_BG_OPACITY: v }).bgOpacity).toBe(Number(v));
+      expect(deriveScoreboardConfig({ SCOREBOARD_BG_OPACITY: v }).bgOpacity).toBe(Number(v));
+    }
+    expect(deriveCardProps({}).cardOpacity).toBeUndefined();
+    expect(deriveScoreboardConfig({}).bgOpacity).toBe(1);
+    expect(deriveScoreboardConfig({ SCOREBOARD_BG_OPACITY: '80' }).bgOpacity).toBe(1);
   });
 });
