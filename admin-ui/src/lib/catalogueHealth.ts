@@ -66,7 +66,7 @@ export const CHECK_TEXT: Record<HealthCheckKey, { label: string; about: string }
   },
   no_id_unused: {
     label: 'No source id, nothing uses it',
-    about: 'No source vouches for the row (no id, Wizard folder or Steam table names it) and no score, room game, rating, My Tables entry or pin holds it.',
+    about: 'No source vouches for the row (no id, Wizard folder or Steam table names it) and no score, room game, rating, My Tables entry or pin holds it. Video and arcade games typed in by hand are left out: none has a source.',
   },
   no_id_used: {
     label: 'No source id, in use',
@@ -74,7 +74,7 @@ export const CHECK_TEXT: Record<HealthCheckKey, { label: string; about: string }
   },
   review_waiting: {
     label: 'New games waiting for review over a week',
-    about: 'Provisional games an import made more than seven days ago that nobody has kept or merged yet. See New games to review below.',
+    about: 'Provisional games (a pinball table an import made, or a video or arcade game a room added by hand) that nobody has kept or merged in seven days. See New games to review below.',
   },
   room_games_tied: {
     label: 'Live room games whose name more than one row holds',

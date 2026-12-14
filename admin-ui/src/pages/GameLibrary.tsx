@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import Papa from 'papaparse';
 import { api } from '../lib/api';
 import { useOptionalRoom } from '../contexts/RoomContext';
@@ -10,11 +10,9 @@ import StarRating from '../components/StarRating';
 import RatingBadge from '../components/RatingBadge';
 import CardStyleEditorSheet from '../components/scoreboard/CardStyleEditorSheet';
 import GameInfoModal from '../components/GameInfoModal';
-import RAGameSearch, { type RAImportResult } from '../components/RAGameSearch';
+import AddGamePanel, { type ReadyGame } from '../components/addGame/AddGamePanel';
 import PlatformChips from '../components/PlatformChips';
-import PlatformPicker from '../components/PlatformPicker';
 import RoomProposals from '../components/RoomProposals';
-import { Select, TextInput } from '../components/parts/Field';
 import { getPlatformDisplay, normalizePlatformList } from '../lib/platforms';
 // ADR 0016 catalogue phase §6 — `global_games.platforms` is an ENGINE list, so
 // catalogue chips render through the provenance helper the rest of the app
@@ -22,10 +20,9 @@ import { getPlatformDisplay, normalizePlatformList } from '../lib/platforms';
 // matters while a deploy is mid-rollout and rows exist in either shape). Room
 // TAGS stay on `getPlatformDisplay`: they are free-form strings on the old
 // axis, not engines, and folding them would claim a meaning they don't have.
-import { getLegacyPlatformLabel, isCanonicalEngine } from '../lib/scoreProvenance';
+import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
 import {
-  CATALOGUE_TYPES, CATALOGUE_TYPE_LABELS, catalogueTypeLabel, isCatalogueType,
-  modeForCatalogueType, parseCatalogueType, type CatalogueType,
+  catalogueTypeLabel, parseCatalogueType, type CatalogueType,
 } from '../lib/catalogueType';
 import { rankName } from '../lib/searchRank';
 
@@ -54,8 +51,6 @@ interface GameRow {
   image_url?: string | null;
 }
 
-interface AddForm { name: string; type: CatalogueType; platforms: string[] }
-const emptyAddForm: AddForm = { name: '', type: 'pinball', platforms: [] };
 const ROWS_PER_PAGE = 100;
 
 const inputClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors";
@@ -398,8 +393,6 @@ export default function GameLibrary() {
   const [loading, setLoading] = useState(true);
   const [importing, setImporting] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [newGame, setNewGame] = useState<AddForm>({ ...emptyAddForm });
   // Bumped after a proposal is sent, so the room's own list reads again.
   const [proposalsVersion, setProposalsVersion] = useState(0);
   const [search, setSearch] = useState('');
@@ -408,12 +401,14 @@ export default function GameLibrary() {
   const [platformFilter, setPlatformFilter] = useState<Set<string>>(new Set());
   const [communityRatings, setCommunityRatings] = useState<Record<string, { avg_rating: number; rating_count: number }>>({});
   const [userRatings, setUserRatings] = useState<Record<string, number>>({});
-  const [activateTarget, setActivateTarget] = useState<string | null>(null);
+  // Which game a dialog is for. The id says WHICH of two games with one name
+  // (arcade and pinball "Galaga") the admin meant (C20.2.1).
+  const [activateTarget, setActivateTarget] = useState<{ name: string; id?: string } | null>(null);
   const [tournaments, setTournaments] = useState<TournamentOption[]>([]);
   const [activatingFor, setActivatingFor] = useState<string | null>(null);
 
   // v2.4.0 — Pin to scoreboard
-  const [pinTarget, setPinTarget] = useState<string | null>(null);
+  const [pinTarget, setPinTarget] = useState<{ name: string; id?: string } | null>(null);
   const [pinOnIScored, setPinOnIScored] = useState(true);
   const [pinSubmitting, setPinSubmitting] = useState(false);
 
@@ -454,23 +449,10 @@ export default function GameLibrary() {
   const [bulkActivateOpen, setBulkActivateOpen] = useState(false);
   const [bulkPinOpen, setBulkPinOpen] = useState(false);
 
-  // proposalCheck holds the response from POST /game_library/proposals so the
-  // UI can render an inline "is this in the catalogue?" preview before submit.
-  // After step 2 the only commit path is submit_to_global — exact/possible
-  // matches just inform the user without presenting a "link existing" action.
-  // `status` says whether a match is in the catalogue (`approved`), waiting for
-  // approval (`pending`) or turned down (`rejected`).
   type GlobalGameLite = {
     id: string; name: string; manufacturer?: string | null; year?: number | null; type: string; platforms?: string;
     status?: string; from_this_room?: boolean;
   };
-  const [proposalCheck, setProposalCheck] = useState<{
-    input: AddForm;
-    exact: GlobalGameLite | null;
-    possible: GlobalGameLite[];
-  } | null>(null);
-  const [proposalCommitting, setProposalCommitting] = useState(false);
-
   // CSV preview/commit flow. Post step 2: only submit_to_global decisions
   // matter; auto_link rows (already in catalogue) are skipped on commit.
   type PreviewBucket = 'auto_link' | 'auto_submit' | 'needs_review' | 'waiting' | 'refused';
@@ -514,60 +496,6 @@ export default function GameLibrary() {
       toast('Failed to add platform', 'error');
     }
   };
-
-  // Autocomplete for add-game name field
-  const [suggestions, setSuggestions] = useState<Array<{ name: string; mode: string; platforms: string }>>([]);
-  const [showSuggestions, setShowSuggestions] = useState(false);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const nameInputRef = useRef<HTMLDivElement>(null);
-
-  const searchLibrary = useCallback(async (query: string) => {
-    if (query.length < 2) { setSuggestions([]); setShowSuggestions(false); return; }
-    try {
-      const results = await api.get<Array<{ name: string; mode: string; platforms: string }>>(`${prefix}/game_library/search?q=${encodeURIComponent(query)}`);
-      setSuggestions(results);
-      setShowSuggestions(results.length > 0);
-    } catch {
-      setSuggestions([]);
-      setShowSuggestions(false);
-    }
-  }, [prefix]);
-
-  const handleNameChange = (value: string) => {
-    setNewGame(prev => ({ ...prev, name: value }));
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => searchLibrary(value), 300);
-  };
-
-  const selectSuggestion = (s: { name: string; mode: string; platforms: string }) => {
-    // The search's `mode` is the catalogue type.
-    const type = isCatalogueType(s.mode) ? s.mode : 'pinball';
-    setNewGame({ name: s.name, type, platforms: parsePlatforms(s.platforms).filter(p => isCanonicalEngine(p)) });
-    setShowSuggestions(false);
-  };
-
-  // An arcade game runs on Arcade unless the admin says otherwise, and a chip
-  // they can see and remove beats a game that reads "Unspecified".
-  const changeType = (type: CatalogueType) => {
-    setNewGame(prev => ({
-      ...prev,
-      type,
-      platforms: type === 'arcade' && prev.platforms.length === 0 ? ['arcade']
-        : prev.type === 'arcade' && prev.platforms.join() === 'arcade' ? []
-        : prev.platforms,
-    }));
-  };
-
-  // Close suggestions when clicking outside
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (nameInputRef.current && !nameInputRef.current.contains(e.target as Node)) {
-        setShowSuggestions(false);
-      }
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, []);
 
   const fetchGames = async () => {
     try {
@@ -620,14 +548,14 @@ export default function GameLibrary() {
     setActivatingFor(tournamentId);
     try {
       const result = await api.post<{ iscoredStatus?: 'pending' | 'skipped' }>(
-        `${prefix}/tournaments/${tournamentId}/activate-game`, { gameName: activateTarget },
+        `${prefix}/tournaments/${tournamentId}/activate-game`, { gameName: activateTarget.name, globalGameId: activateTarget.id },
       );
       // The iScored board is built after the response (F10); a failure shows
       // on Room Admin -> Activity.
       toast(
         result?.iscoredStatus === 'pending'
-          ? `${activateTarget} activated! Its iScored board is being created.`
-          : `${activateTarget} activated!`,
+          ? `${activateTarget.name} activated! Its iScored board is being created.`
+          : `${activateTarget.name} activated!`,
         'success',
       );
       setActivateTarget(null);
@@ -644,14 +572,14 @@ export default function GameLibrary() {
     try {
       const result = await api.post<{ iscoredStatus: 'created' | 'failed' | 'skipped' }>(
         `/rooms/${room.roomId}/games/pin`,
-        { gameName: pinTarget, createOnIScored: pinOnIScored },
+        { gameName: pinTarget.name, globalGameId: pinTarget.id, createOnIScored: pinOnIScored },
       );
       if (result.iscoredStatus === 'failed') {
-        toast(`${pinTarget} pinned locally (iScored mirror failed — retry from Game States)`, 'success');
+        toast(`${pinTarget.name} pinned locally (iScored mirror failed — retry from Game States)`, 'success');
       } else if (result.iscoredStatus === 'skipped' && pinOnIScored) {
-        toast(`${pinTarget} pinned (iScored skipped — check room credentials)`, 'success');
+        toast(`${pinTarget.name} pinned (iScored skipped — check room credentials)`, 'success');
       } else {
-        toast(`${pinTarget} pinned to leaderboard`, 'success');
+        toast(`${pinTarget.name} pinned to leaderboard`, 'success');
       }
       setPinTarget(null);
       setPinOnIScored(true);
@@ -862,68 +790,14 @@ export default function GameLibrary() {
     URL.revokeObjectURL(url);
   };
 
-  // Add Game runs the proposals dedup preview before submit. After step 2
-  // there's only one commit path (submit_to_global); exact/possible matches
-  // are informational so the user can cancel rather than create a duplicate.
-  const handleAddGame = async () => {
-    if (!newGame.name.trim()) { toast('Game name required', 'error'); return; }
-    if (!room) { toast('Room context required', 'error'); return; }
-    setSaving(true);
-    try {
-      const input: AddForm = { ...newGame, name: newGame.name.trim() };
-      const result = await api.post<{ exact: GlobalGameLite | null; possible: GlobalGameLite[] }>(
-        `${prefix}/game_library/proposals`,
-        input,
-      );
-      setProposalCheck({ input, ...result });
-    } catch (err: any) {
-      toast(err.message || 'Could not check the catalogue', 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
-
   /**
-   * Contract §4 — an RA import IS the add. The game is `status='approved'` the
-   * moment the request returns (demand is the approval gate), so there is no
-   * proposal to file: close the add form, refresh the library, and land the new
-   * row selected so the admin's next click is Activate/Pin rather than a hunt
-   * through the list. `setSearch` is what actually brings the row on screen —
-   * the table is paginated and a fresh import can land on any page.
+   * C20.2.1: a game picked or added in the panel can be used now. The list is
+   * searched for it, so it is on screen whatever page it sorts to, with its
+   * Activate and Pin buttons.
    */
-  const handleRAImported = (result: RAImportResult) => {
-    const name = result.game?.name || 'Game';
-    toast(
-      result.action === 'updated'
-        ? `${name} was already in the catalogue — enriched it from RetroAchievements`
-        : `${name} imported from RetroAchievements`,
-      'success',
-    );
-    setProposalCheck(null);
-    setNewGame({ ...emptyAddForm });
-    setShowAddForm(false);
-    setSearch(name);
-    if (result.game?.id) setSelectedIds(new Set([result.game.id]));
+  const handleGameReady = (game: ReadyGame) => {
+    setSearch(game.name);
     fetchGames();
-  };
-
-  const commitProposal = async () => {
-    if (!proposalCheck || !room) return;
-    setProposalCommitting(true);
-    try {
-      await api.post(`${prefix}/game_library/submit_to_global`, proposalCheck.input);
-      toast(`${proposalCheck.input.name} sent. It is waiting for approval.`, 'success');
-      setProposalCheck(null);
-      setNewGame({ ...emptyAddForm });
-      setShowAddForm(false);
-      setSuggestions([]);
-      // Not in the library until approved: it shows in the room's proposals.
-      setProposalsVersion(v => v + 1);
-    } catch (err: any) {
-      toast(err.message || 'Failed to submit game', 'error');
-    } finally {
-      setProposalCommitting(false);
-    }
   };
 
   // v2.5.1: alias-fold + dedupe before building the filter pill row, so
@@ -1170,14 +1044,14 @@ export default function GameLibrary() {
   const handleBulkActivate = async (tournamentId: string) => {
     if (!room || selectedIds.size === 0) return;
     const idToName = new Map(games.filter(g => g.id).map(g => [g.id!, g.name]));
-    const names = [...selectedIds].map(id => idToName.get(id)).filter((n): n is string => !!n);
+    const picked = [...selectedIds].flatMap(id => idToName.has(id) ? [{ id, name: idToName.get(id)! }] : []);
     let ok = 0, fail = 0;
-    const queue = [...names];
+    const queue = [...picked];
     const worker = async () => {
       while (queue.length) {
-        const name = queue.shift()!;
+        const g = queue.shift()!;
         try {
-          await api.post(`${prefix}/tournaments/${tournamentId}/activate-game`, { gameName: name });
+          await api.post(`${prefix}/tournaments/${tournamentId}/activate-game`, { gameName: g.name, globalGameId: g.id });
           ok++;
         } catch {
           fail++;
@@ -1195,14 +1069,14 @@ export default function GameLibrary() {
   const handleBulkPin = async (createOnIScored: boolean) => {
     if (!room || selectedIds.size === 0) return;
     const idToName = new Map(games.filter(g => g.id).map(g => [g.id!, g.name]));
-    const names = [...selectedIds].map(id => idToName.get(id)).filter((n): n is string => !!n);
+    const picked = [...selectedIds].flatMap(id => idToName.has(id) ? [{ id, name: idToName.get(id)! }] : []);
     let ok = 0, fail = 0;
-    const queue = [...names];
+    const queue = [...picked];
     const worker = async () => {
       while (queue.length) {
-        const name = queue.shift()!;
+        const g = queue.shift()!;
         try {
-          await api.post(`${prefix}/games/pin`, { gameName: name, createOnIScored });
+          await api.post(`${prefix}/games/pin`, { gameName: g.name, globalGameId: g.id, createOnIScored });
           ok++;
         } catch {
           fail++;
@@ -1223,7 +1097,7 @@ export default function GameLibrary() {
         <h1 className="font-display text-2xl font-bold">Game Library</h1>
         <div className="flex flex-wrap gap-2 items-center">
           <NeonButton onClick={() => setShowAddForm(!showAddForm)}>
-            {showAddForm ? 'Cancel' : 'Add Game'}
+            {showAddForm ? 'Close' : 'Add Game'}
           </NeonButton>
           <label htmlFor="csv-upload" className="cursor-pointer">
             <input type="file" accept=".csv" onChange={handleFileUpload} className="hidden" id="csv-upload" disabled={importing} />
@@ -1325,165 +1199,16 @@ export default function GameLibrary() {
         </NeonCard>
       )}
 
-      {showAddForm && (
-        <NeonCard glowColor="cyan" className="mb-6 border-l-2 border-l-neon-cyan" title="Add New Game">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
-            <div ref={nameInputRef} className="relative min-w-0">
-              <TextInput
-                id="add-game-name"
-                label="Game name"
-                value={newGame.name}
-                onChange={e => handleNameChange(e.target.value)}
-                onFocus={() => { if (suggestions.length > 0) setShowSuggestions(true); }}
-                autoComplete="off"
-              />
-              {showSuggestions && suggestions.length > 0 && (
-                <div className="absolute z-50 left-0 right-0 mt-1 bg-surface border border-border rounded shadow-lg max-h-48 overflow-y-auto">
-                  {suggestions.map(s => (
-                    <button
-                      key={s.name}
-                      type="button"
-                      className="w-full text-left px-3 py-2 text-sm text-primary hover:bg-raised transition-colors flex items-center justify-between gap-2"
-                      onClick={() => selectSuggestion(s)}
-                    >
-                      <span className="min-w-0 break-words">{s.name}</span>
-                      <span className="text-xs text-faint text-right">{parsePlatforms(s.platforms).map(p => getLegacyPlatformLabel(p)).join(', ') || catalogueTypeLabel(s.mode)}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-              {/* Stays put while the list above is open (the list covers it).
-                  Drawn only once the list closed, it pushed the buttons down
-                  between a click's press and release, and the click was lost. */}
-              {newGame.name.length >= 2 && suggestions.length > 0 && (
-                <p className="text-xs text-neon-amber mt-1">
-                  Similar game found: {suggestions[0].name}{parsePlatforms(suggestions[0].platforms).length > 0 ? ` (${parsePlatforms(suggestions[0].platforms).map(p => getLegacyPlatformLabel(p)).join(', ')})` : ''}
-                </p>
-              )}
-            </div>
-            <Select id="add-game-type" label="Type" value={newGame.type} onChange={e => changeType(e.target.value as CatalogueType)}>
-              {CATALOGUE_TYPES.map(t => <option key={t} value={t}>{CATALOGUE_TYPE_LABELS[t]}</option>)}
-            </Select>
-            <PlatformPicker
-              id="add-game-platforms"
-              type={newGame.type}
-              value={newGame.platforms}
-              onChange={platforms => setNewGame(prev => ({ ...prev, platforms }))}
-            />
-          </div>
-          <NeonButton onClick={handleAddGame} disabled={saving}>
-            {saving ? 'Checking…' : 'Check catalogue'}
-          </NeonButton>
-
-          {/* Contract §4 — the demand-driven catalogue. A video/arcade game
-              that isn't in Arcaid yet almost certainly IS on RetroAchievements;
-              picking it here is the approval gate, and the import is instant,
-              so the admin never has to file a proposal and wait. Pinball is not
-              on RA, so the section stays out of the way for `mode === pinball`. */}
-          {room && modeForCatalogueType(newGame.type) === 'videogame' && (
-            <div className="mt-4">
-              <RAGameSearch
-                basePath={`/rooms/${room.roomId}/ra-catalogue`}
-                authMode="admin"
-                query={newGame.name}
-                canImport
-                actionLabel="Import"
-                showEligibility
-                showConfigHint
-                onImported={handleRAImported}
-              />
-            </div>
-          )}
-        </NeonCard>
-      )}
-
-      {/* Proposal result panel — rendered after Add Game ran a dedup check.
-          The catalogue IS the library, so exact / possible matches are
-          informational; the only commit path left is submit_to_global. */}
-      {proposalCheck && (
-        <NeonCard glowColor="cyan" className="mb-4 border-l-2 border-l-neon-cyan" title={
-          proposalCheck.exact?.status === 'pending' ? 'Waiting for approval' :
-          proposalCheck.exact?.status === 'rejected' ? 'Turned down' :
-          proposalCheck.exact ? 'Already in the catalogue' :
-          proposalCheck.possible.length > 0 ? 'Possible duplicates' :
-          'New game — submit to catalogue?'
-        }>
-          {proposalCheck.exact ? (
-            <>
-              <p className="text-sm text-muted mb-3">
-                <span className="text-primary font-medium">{proposalCheck.input.name}</span>{' '}
-                {proposalCheck.exact.status === 'pending'
-                  ? (proposalCheck.exact.from_this_room ? 'is waiting for approval. This room proposed it:' : 'is waiting for approval. Another room proposed it:')
-                  : proposalCheck.exact.status === 'rejected'
-                    ? 'was proposed before and an Arcaid admin turned it down:'
-                    : 'is already in the catalogue:'}
-              </p>
-              <div className="bg-raised/50 px-3 py-2 rounded text-sm mb-3">
-                <span className="text-primary font-medium">{proposalCheck.exact.name}</span>
-                {(proposalCheck.exact.manufacturer || proposalCheck.exact.year) && (
-                  <span className="text-faint ml-2">
-                    ({[proposalCheck.exact.manufacturer, proposalCheck.exact.year].filter(Boolean).join(', ')})
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-faint mb-3">
-                {proposalCheck.exact.status === 'pending' ? 'Once approved, it appears in the library below for every room.'
-                  : proposalCheck.exact.status === 'rejected' ? 'It cannot be proposed again from here. Contact Arcaid if you think it belongs in the catalogue.'
-                  : 'You can pin or activate it from the table below — no submission needed.'}
-              </p>
-              <NeonButton variant="ghost" onClick={() => setProposalCheck(null)} disabled={proposalCommitting}>
-                Close
-              </NeonButton>
-            </>
-          ) : proposalCheck.possible.length > 0 ? (
-            <>
-              <p className="text-sm text-muted mb-3">
-                These existing entries have similar names — confirm none of them match before submitting{' '}
-                <span className="text-primary font-medium">{proposalCheck.input.name}</span> as a new entry.
-              </p>
-              <div className="space-y-2 mb-3">
-                {proposalCheck.possible.map(p => (
-                  <div key={p.id} className="bg-raised/50 px-3 py-2 rounded text-sm">
-                    <span className="text-primary font-medium">{p.name}</span>
-                    {(p.manufacturer || p.year) && (
-                      <span className="text-faint ml-2">
-                        ({[p.manufacturer, p.year].filter(Boolean).join(', ')})
-                      </span>
-                    )}
-                    {p.status === 'pending' && <span className="text-neon-amber ml-2">Waiting for approval</span>}
-                    {p.status === 'rejected' && <span className="ink-danger ml-2">Turned down</span>}
-                  </div>
-                ))}
-              </div>
-              <div className="flex gap-2 flex-wrap pt-2 border-t border-border/30">
-                <NeonButton variant="secondary" onClick={commitProposal} disabled={proposalCommitting}>
-                  None of these — submit as new
-                </NeonButton>
-                <div className="flex-1" />
-                <NeonButton variant="ghost" onClick={() => setProposalCheck(null)} disabled={proposalCommitting}>
-                  Cancel
-                </NeonButton>
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="text-sm text-muted mb-3">
-                No catalogue match for{' '}
-                <span className="text-primary font-medium">{proposalCheck.input.name}</span>.
-                Submit it for review — once approved by a super-admin, it'll be visible to all rooms.
-              </p>
-              <div className="flex gap-2 flex-wrap">
-                <NeonButton onClick={commitProposal} disabled={proposalCommitting}>
-                  Submit to global catalogue
-                </NeonButton>
-                <div className="flex-1" />
-                <NeonButton variant="ghost" onClick={() => setProposalCheck(null)} disabled={proposalCommitting}>
-                  Cancel
-                </NeonButton>
-              </div>
-            </>
-          )}
-        </NeonCard>
+      {showAddForm && room && (
+        <AddGamePanel
+          roomId={room.roomId}
+          onReady={handleGameReady}
+          onSent={() => setProposalsVersion(v => v + 1)}
+          onActivate={setActivateTarget}
+          onPin={g => { setPinTarget(g); setPinOnIScored(true); }}
+          onStartOver={() => setSearch('')}
+          onClose={() => setShowAddForm(false)}
+        />
       )}
 
       {room && <RoomProposals roomId={room.roomId} refresh={proposalsVersion} />}
@@ -1771,8 +1496,8 @@ export default function GameLibrary() {
                       )}
                       <td className="px-4 py-3 text-right">
                         <div className="flex justify-end gap-1 flex-wrap">
-                          {room && <NeonButton variant="ghost" onClick={() => setActivateTarget(g.name)} className="text-xs px-2 py-1">Activate</NeonButton>}
-                          {room && <NeonButton variant="ghost" onClick={() => { setPinTarget(g.name); setPinOnIScored(true); }} className="text-xs px-2 py-1">Pin</NeonButton>}
+                          {room && <NeonButton variant="ghost" onClick={() => setActivateTarget({ name: g.name, id: g.id })} className="text-xs px-2 py-1">Activate</NeonButton>}
+                          {room && <NeonButton variant="ghost" onClick={() => { setPinTarget({ name: g.name, id: g.id }); setPinOnIScored(true); }} className="text-xs px-2 py-1">Pin</NeonButton>}
                           {room && <NeonButton variant="ghost" onClick={() => setTagTarget(g)} className="text-xs px-2 py-1">Tag</NeonButton>}
                           {room && (
                             <NeonButton
@@ -1935,7 +1660,7 @@ export default function GameLibrary() {
           <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-sm">
             <h2 className="font-display text-lg font-bold mb-2">Activate Game</h2>
             <p className="text-muted text-sm mb-4">
-              Activate <span className="text-primary font-medium">{activateTarget}</span> for which tournament?
+              Activate <span className="text-primary font-medium">{activateTarget.name}</span> for which tournament?
             </p>
             <div className="space-y-2 mb-4">
               {tournaments.map(t => (
@@ -1963,7 +1688,7 @@ export default function GameLibrary() {
           <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-sm">
             <h2 className="font-display text-lg font-bold mb-2">Pin to Leaderboard</h2>
             <p className="text-muted text-sm mb-4">
-              Pin <span className="text-primary font-medium">{pinTarget}</span> to the leaderboard as a standalone
+              Pin <span className="text-primary font-medium">{pinTarget.name}</span> to the leaderboard as a standalone
               game. It will appear with a "Pinned" chip and stay active until you unpin it. Rankings (max_10 etc.)
               ignore pinned games.
             </p>

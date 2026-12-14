@@ -1572,13 +1572,24 @@ router.get('/catalogue/health', async (_req, res) => {
 // C23.3.3 (ADR 0053 decision 3): New games to review. Provisional games (an
 // import no VPS id anchors, from Steam / AtGames / Wizard / FX) are usable at
 // once; the owner keeps each one or merges it into the right game. Rules in
-// CatalogueReviewService; the game search is Old Wizard Rows' target search.
+// CatalogueReviewService. C20.2.1: also video and arcade games a room typed in.
 router.get('/catalogue/review', async (_req, res) => {
     try {
         const { CatalogueReviewService } = await import('../../services/CatalogueReviewService.js');
         res.json(await CatalogueReviewService.list());
     } catch (error) {
         logError('API Error (GET /api/admin/catalogue/review):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/** "Find another game" on a review card: approved games of the reviewed game's own kind. */
+router.get('/catalogue/review/targets', async (req, res) => {
+    try {
+        const { CatalogueReviewService } = await import('../../services/CatalogueReviewService.js');
+        res.json({ games: await CatalogueReviewService.searchTargets(String(req.query.q ?? ''), String(req.query.type ?? 'pinball')) });
+    } catch (error) {
+        logError('API Error (GET /api/admin/catalogue/review/targets):', error);
         res.status(500).json({ error: 'Internal Server Error' });
     }
 });

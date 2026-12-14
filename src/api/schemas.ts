@@ -737,6 +737,41 @@ export const GameProposalSchema = z.object({
     platforms: z.array(z.string().min(1)).optional(),
 });
 
+/** A value a multipart form sends as text. */
+const formYear = z.preprocess(
+    v => v === '' || v === null || v === undefined ? undefined : Number(v),
+    z.number({ message: 'The year must be a number' }).int().min(1900, 'The year must be 1900 or later').max(2100, 'The year is too far ahead').optional(),
+);
+const formText = (max: number) => z.string().trim().max(max).optional();
+
+/**
+ * C20.2.1 - POST /:roomId/game_library/add: the game picked in the Add a game
+ * search. JSON, or multipart when a picture comes along.
+ */
+export const AddGameSchema = z.object({
+    source: z.enum(['catalogue', 'arcade', 'ra', 'igdb']),
+    key: z.coerce.string().min(1).max(100),
+    /** Arcade list: which of the game's names was picked. */
+    title: formText(200),
+    /** Arcade list: take RetroAchievements' picture of this game id. */
+    raPictureKey: formText(20),
+});
+
+/** C20.2.1 - POST /:roomId/game_library/add/by-hand: a game no list has. */
+export const AddGameByHandSchema = z.object({
+    name: z.string().trim().min(1, 'Type the name of the game').max(200),
+    type: z.enum(CATALOGUE_TYPES),
+    manufacturer: formText(100),
+    year: formYear,
+    /** A multipart form sends the list as a JSON string. */
+    platforms: z.preprocess(v => {
+        if (typeof v !== 'string') return v;
+        try { return JSON.parse(v); } catch { return v; }
+    }, z.array(z.string().min(1).max(60)).max(40).optional()),
+    /** The admin saw the games of the same name and says this is another one. */
+    confirmed: z.preprocess(v => v === true || v === 'true', z.boolean()),
+});
+
 /**
  * Bulk CSV preview body. Client parses CSV in-browser and posts the row
  * list as JSON. Cap at 500 rows so a malicious client can't trigger

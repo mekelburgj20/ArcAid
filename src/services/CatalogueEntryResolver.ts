@@ -65,8 +65,23 @@ export async function resolveCatalogueEntry(opts: {
     gameName: string;
     gameId?: string | null;
     tournamentId?: string | null;
+    /**
+     * C20.2.1: the row the page itself offered, when the caller lets a person
+     * name one (admin activation). Believed only as an approved row of that
+     * very name; anything else falls through to the chain below.
+     */
+    globalGameId?: string | null;
 }): Promise<CatalogueEntryMatch | null> {
     const db = await getDatabase();
+
+    if (opts.globalGameId) {
+        const named = await db.get<Row>(
+            `SELECT ${ROW_COLUMNS} FROM global_games gg
+              WHERE gg.id = ? AND gg.status = 'approved' AND LOWER(gg.name) = LOWER(?)`,
+            opts.globalGameId, opts.gameName,
+        );
+        if (named) return { entry: toEntry(named), via: 'linked' };
+    }
 
     // 1. The game row's own link. The name must still agree, so a link can
     //    never outlive the game it was made for.
