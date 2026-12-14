@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import SubmissionSheet from '../components/SubmissionSheet';
+import RoomMessageToast from '../components/RoomMessageToast';
 import { getPortal } from '../lib/portal';
 import { roomFetch } from '../lib/roomFetch';
 
@@ -68,6 +69,8 @@ export default function ScoreSubmit() {
     }
 
     return (
+        <>
+        <RoomMessageToast roomId={roomId} />
         <SubmissionSheet
             target={{ kind: 'tournament', roomId, gameName, gameStatus, requirePhoto, gameId }}
             roomSlug={slug}
@@ -82,5 +85,6 @@ export default function ScoreSubmit() {
                 navigate(`/${slug}/games/${encodeURIComponent(gameName)}?highlight=${encodeURIComponent(highlight)}`);
             }}
         />
+        </>
     );
 }

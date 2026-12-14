@@ -60,11 +60,12 @@ import {
     SeasonPollPositionSchema,
     SeasonCandidatesQuerySchema,
     AddGameSchema, AddGameByHandSchema,
+    RoomMessageSchema,
 } from '../schemas.js';
 import { SeasonPollService, SeasonPollError, type SeasonTournamentRow } from '../../services/SeasonPollService.js';
 import { SeasonConfigError, TournamentFormatLockedError } from '../../services/TournamentService.js';
 import { RotationAuditService } from '../../services/RotationAuditService.js';
-import { writeLimiter, pickLimiter, pickAlertsLimiter, guestContentLimiter, authLimiter, addGameSearchLimiter } from '../rateLimit.js';
+import { writeLimiter, pickLimiter, pickAlertsLimiter, guestContentLimiter, authLimiter, addGameSearchLimiter, roomMessageLimiter } from '../rateLimit.js';
 import { isAllowedImage } from '../uploadValidation.js';
 import { withUploadErrors } from '../uploadMiddleware.js';
 import { TournamentEngine } from '../../engine/TournamentEngine.js';
@@ -10388,6 +10389,30 @@ router.post('/:roomId/admin/game-states/iscored-reconcile', requireAuth, require
     } catch (error: any) {
         logError('API Error (POST game-states/iscored-reconcile):', error);
         res.status(500).json({ error: error.message || 'Internal Server Error' });
+    }
+});
+
+// B2.2 - a live message: shown at once on every public page of this room that
+// is open now, kept nowhere but the activity log. `reached` = open pages.
+router.post('/:roomId/admin/room-message',
+    requireAuth, requireRoomAccess('roomId'), requireNotBanned, roomMessageLimiter, async (req, res) => {
+    try {
+        const parsed = RoomMessageSchema.safeParse(req.body);
+        // The dialog shows this as it is, so no field name in front.
+        if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]!.message });
+        const roomId = req.params.roomId as string;
+        const { message } = parsed.data;
+        const { emitRoomMessage } = await import('../websocket.js');
+        const reached = await emitRoomMessage(roomId, message);
+        void ActivityLogService.record({
+            roomId, category: 'admin', eventType: 'admin_action',
+            summary: `Sent a message to the room: "${message.replace(/\n/g, ' ')}"`,
+            details: { message, reached },
+        });
+        res.json({ reached });
+    } catch (error) {
+        logError('API Error (POST rooms/:roomId/admin/room-message):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
     }
 });
 

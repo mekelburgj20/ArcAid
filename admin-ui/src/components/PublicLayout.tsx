@@ -4,6 +4,7 @@ import { RoomNoticeSlotContext, type RoomNoticeSlotApi } from './roomNoticeSlotC
 import { Link, Outlet, useParams, useLocation } from 'react-router-dom';
 import EventBanner from './EventBanner';
 import WitnessScoresGoTo from './WitnessScoresGoTo';
+import RoomMessageToast from './RoomMessageToast';
 import { Monitor, Gamepad2, BarChart3, Trophy, MessageSquare, Users, UserPlus } from 'lucide-react';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import { usePickAwardEnabled } from '../hooks/usePickAwardEnabled';
@@ -578,6 +579,8 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
                 RoomJoinGate has resolved, so a gated/suspended/loading room
                 never shows it. See docs/contracts/first-login-tutorial-contract.md. */}
             <TourController />
+            {/* B2.2 - a host's live message, on whichever room page is open. */}
+            {resolvedRoomId && <RoomMessageToast roomId={resolvedRoomId} />}
             {/* v2.72.0 (Discord HQ) — "we couldn't DM you" / "set up
                 notifications" nudge. Renders nothing for guests, for users
                 with no pending nudge, and in Discord-connected rooms. */}

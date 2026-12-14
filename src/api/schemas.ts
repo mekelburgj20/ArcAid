@@ -1156,3 +1156,14 @@ export const CreateSigningKeySchema = z.object({
     valid_from: z.string().trim().max(40).optional().nullable(),
     note: z.string().trim().max(500).optional().nullable(),
 });
+
+// B2.2 - POST /api/rooms/:roomId/admin/room-message. Plain text; blank lines go,
+// and the line cap keeps a tall message off the kiosk's board.
+export const ROOM_MESSAGE_MAX = 200;
+const ROOM_MESSAGE_LINES = 4;
+export const RoomMessageSchema = z.object({
+    message: z.string()
+        .transform(s => s.trim().replace(/\s*[\r\n]\s*/g, '\n'))
+        .pipe(z.string().min(1, 'Write a message first').max(ROOM_MESSAGE_MAX, `Keep it to ${ROOM_MESSAGE_MAX} characters`)
+            .refine(s => s.split('\n').length <= ROOM_MESSAGE_LINES, `Keep it to ${ROOM_MESSAGE_LINES} lines`)),
+});

@@ -73,7 +73,7 @@ const LOOK: Record<ToastType, { tone: 'cyan' | 'ice' | 'pink'; label: string }> 
 };
 
 /** The Arcaid triangle, double-lined like the logo's and tilted like the ones on the Witness background. */
-function Emblem() {
+export function Emblem() {
   return (
     <svg className="arc-toast__emblem" viewBox="0 0 32 32" aria-hidden="true">
       <polygon className="arc-toast__emblem-outer" points="13.1,3.3 29.3,21.3 5.6,26.4" />

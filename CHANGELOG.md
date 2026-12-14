@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.324.0] - 2026-12-13 - Message the room
+
+### Added
+- **Message the room** (B2.2): Room Admin -> Leaderboard. Type up to 200 characters and it shows at once on every page of your room that is open, the kiosk included, for 20 seconds.
+  - Nobody has to tap anything, and you are told how many open pages got it.
+  - It is not posted to Discord and is not shown to people who open a page later. It is kept in Activity.
+  - In a room that approves its members, only members and admins get it.
+
 ## [2.323.1] - 2026-12-13 - Herb format, by name
 
 ### Changed

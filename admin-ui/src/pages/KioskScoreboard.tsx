@@ -10,6 +10,7 @@ import { getPortalPatiently } from '../lib/portal';
 import { useRetryingLoad } from '../hooks/useRetryingLoad';
 import { relativeTimeFrom } from '../lib/format';
 import { roomFetch } from '../lib/roomFetch';
+import RoomMessageBanner from '../components/RoomMessageBanner';
 
 /**
  * v2.90.0 — kiosk migration onto the shared `ScoreboardSurface` (the same
@@ -351,6 +352,9 @@ export default function KioskScoreboard() {
           )
         }
       />
+
+      {/* B2.2 - a host's live message, above the ticker (the score toast has the top). */}
+      {roomId && <RoomMessageBanner roomId={roomId} />}
 
       {/* Lobby feed ticker */}
       {tickerItems.length > 0 && (

@@ -844,6 +844,14 @@ export default function Help() {
           <p className="text-muted text-sm">
             Leaderboards update in real-time via WebSocket &mdash; scores appear within seconds of being submitted.
           </p>
+
+          <SubHeading>Message the Room</SubHeading>
+          <p className="text-muted text-sm">
+            Press <strong>Message the room</strong> at the top of the page to put a short message on every page of your room that is
+            open right now: the scoreboard, the kiosk, the Lobby and the other room pages. For example, &ldquo;Finals start in 10
+            minutes at the Medieval Madness machine.&rdquo; It shows for 20 seconds and goes away by itself. It is not posted to
+            Discord, and somebody who opens a page later does not see it. The message is kept in <strong>Activity</strong>.
+          </p>
         </NeonCard>
 
         {/* ------------------------------------------------------------------ */}
