@@ -3,7 +3,7 @@ import { Command } from './index.js';
 import { getDatabase } from '../../database/database.js';
 import { logError } from '../../utils/logger.js';
 import { roomPicksUrl } from '../../utils/publicLinks.js';
-import { queueOrderSql, cooldownDaysRemaining } from '../../services/PickQueueService.js';
+import { queueOrderSql, cooldownDaysRemaining, pollPickedStatusLine } from '../../services/PickQueueService.js';
 import {
     resolveGuildReadScope,
     buildGuildScopedRoomSqlFilter,
@@ -97,8 +97,20 @@ export const viewqueue: Command = {
 
             const links = await buildRoomLinks(scope);
 
+            // A poll-picked tournament has no personal queue: its winner is
+            // queued with no picker, so it never appears in `rows`. Say how it
+            // is picked and what is next instead of "Your queue is empty" (A30).
+            const pollTournaments = await db.all(`
+                SELECT t.id FROM tournaments t
+                WHERE t.poll_picks = 1 AND t.is_active = 1 ${scopeFilter}
+                ORDER BY t.name COLLATE NOCASE ASC
+            `, ...params) as Array<{ id: string }>;
+            const pollLines = (await Promise.all(pollTournaments.map(p => pollPickedStatusLine(p.id))))
+                .filter((l): l is string => !!l);
+
             if (rows.length === 0) {
-                await interaction.editReply(['Your queue is empty.', ...links].join('\n\n'));
+                const head = pollLines.length > 0 ? pollLines.join('\n') : 'Your queue is empty.';
+                await interaction.editReply([head, ...links].join('\n\n'));
                 return;
             }
 
@@ -126,6 +138,7 @@ export const viewqueue: Command = {
             }
 
             sections.push(lines.join('\n'));
+            if (pollLines.length > 0) sections.push(pollLines.join('\n'));
             await interaction.editReply([...sections, ...links].join('\n\n'));
         } catch (error) {
             logError('Error in view-queue command:', error);

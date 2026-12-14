@@ -6,7 +6,7 @@ import {
 } from '../utils/platformRules.js';
 import { RoomGameTagsService } from './RoomGameTagsService.js';
 import { PickAwardGate } from './PickAwardGate.js';
-import { QUEUE_ORDER_SQL } from '../utils/queueOrder.js';
+import { QUEUE_ORDER_SQL, queueOrderSql } from '../utils/queueOrder.js';
 import { roomLobbyUrl } from '../utils/publicLinks.js';
 
 /**
@@ -57,6 +57,46 @@ export async function pollPickedRefusal(tournamentId: string): Promise<string | 
     if (!row || !row.poll_picks) return null;
     const where = row.slug ? ` Vote in the Lobby: ${roomLobbyUrl(row.slug)}` : '';
     return `**${row.name}** picks its tables by community poll.${where}`;
+}
+
+/**
+ * What a poll-picked tournament says about its queue, in plain words (A30).
+ * ONE source for the facts and the wording: Discord `/view-queue` and the
+ * Picks page banner both show this line, so they cannot disagree. Null when
+ * the tournament is not poll-picked.
+ *
+ * "Next up" is the first QUEUED row by the shared queue order, whoever queued
+ * it (a poll's winner has no picker; an admin may also queue on behalf). The
+ * week is the slot of the poll that queued it (`result_queued_game_id`).
+ */
+export async function pollPickedStatusLine(tournamentId: string): Promise<string | null> {
+    const db = await getDatabase();
+    const t = await db.get(
+        'SELECT name, poll_picks FROM tournaments WHERE id = ?', tournamentId,
+    ) as { name: string; poll_picks: number | null } | undefined;
+    if (!t || !t.poll_picks) return null;
+    const head = `${t.name} is picked by poll.`;
+
+    const next = await db.get(
+        `SELECT g.id, g.name FROM games g
+          WHERE g.tournament_id = ? AND g.status = 'QUEUED' AND g.name != '[Pending Pick]'
+          ORDER BY ${queueOrderSql('g')} LIMIT 1`,
+        tournamentId,
+    ) as { id: string; name: string } | undefined;
+    if (next) {
+        const poll = await db.get(
+            'SELECT slot_no FROM season_polls WHERE tournament_id = ? AND result_queued_game_id = ?',
+            tournamentId, next.id,
+        ) as { slot_no: number } | undefined;
+        return `${head} Next up: ${next.name}${poll ? `, from the week ${poll.slot_no} poll` : ''}.`;
+    }
+
+    const open = await db.get(
+        "SELECT slot_no FROM season_polls WHERE tournament_id = ? AND status = 'open' ORDER BY slot_no LIMIT 1",
+        tournamentId,
+    ) as { slot_no: number } | undefined;
+    if (open) return `${head} Nothing is queued yet; the week ${open.slot_no} poll is open now, so vote in the Lobby.`;
+    return `${head} Nothing is queued yet; the next poll has not opened.`;
 }
 
 /** Re-exported so queue call sites have one import for "the queue rules". */
