@@ -11,6 +11,7 @@ import LoadingState from '../components/LoadingState';
 import ConfirmModal from '../components/ConfirmModal';
 import CorrectScoreModal from '../components/CorrectScoreModal';
 import RemoveTableDialog from '../components/RemoveTableDialog';
+import RoomMessageButton from '../components/RoomMessageButton';
 import { isWitnessedScore } from '../lib/provenanceDisplay';
 import NeonButton from '../components/NeonButton';
 import GameQuickView from '../components/GameQuickView';
@@ -708,6 +709,7 @@ export default function Leaderboard() {
               </button>
             </span>
           )}
+          <RoomMessageButton roomId={room.roomId} />
           <NeonButton
             variant={displayPanelOpen ? 'secondary' : 'ghost'}
             className="text-xs"

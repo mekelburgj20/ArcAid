@@ -23,6 +23,20 @@ export const writeLimiter = rateLimit({
     message: { error: 'Too many requests. Please slow down.' },
 });
 
+/**
+ * Live room messages (B2.2): 5 per minute per ROOM, whichever admin sends, so
+ * a room's screens can never be buried. Mounted after `requireRoomAccess`, so
+ * a stranger's refused tries never use up the room's count.
+ */
+export const roomMessageLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: (req: any) => `room-message:${req.params.roomId}`,
+    message: { error: 'This room has had 5 messages in the last minute. Wait a moment, then send it again.' },
+});
+
 /** Pick/queue game: 5 requests per minute per IP */
 export const pickLimiter = rateLimit({
     windowMs: 60 * 1000,

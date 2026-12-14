@@ -2395,6 +2395,24 @@ select option {
   .arc-toast::before, .arc-toast::after, .arc-toast__emblem { animation: none; }
 }
 
+/* A host's live message on the kiosk (B2.2, components/RoomMessageBanner.tsx):
+   the Arcaid toast, sized to be read across a room. Along the bottom, above the
+   ticker, because the kiosk's score toast has the top. vmax, so a TV hung
+   upright gets the same letters. Never taps, never blocks one. */
+.room-message {
+  position: fixed; z-index: 60; left: 2vw; right: 2vw; pointer-events: none;
+  bottom: calc(46px + max(0px, env(safe-area-inset-bottom)) + 2vh);
+}
+.room-message .arc-toast {
+  grid-template-columns: auto minmax(0, 1fr); align-items: center; border-radius: 12px;
+  column-gap: 2.2vmax; padding: 1.6vmax 2.2vmax 1.8vmax; animation: room-message-in .4s ease-out both;
+}
+.room-message .arc-toast__emblem { width: 6vmax; height: 6vmax; margin: 0; }
+.room-message .arc-toast__label { font-size: clamp(16px, 1.35vmax, 40px); }
+.room-message .arc-toast__msg { margin-top: .4vmax; font-size: clamp(24px, 2.7vmax, 84px); line-height: 1.25; font-weight: 600; }
+@keyframes room-message-in { from { opacity: 0; transform: translateY(24px); } }
+@media (prefers-reduced-motion: reduce) { .room-message .arc-toast { animation: none; } }
+
 /* ─── Shared parts on themed pages (G21; components/parts/) ────────────────
    The 'theme' skin of the shared parts: the panel, group, jump list, page
    title and jump layout that room and admin pages draw in the site's own

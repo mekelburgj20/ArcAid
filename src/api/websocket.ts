@@ -116,6 +116,18 @@ export function initWebSocket(httpServer: HttpServer): SocketServer {
             socket.leave(`room:${roomId}`);
         });
 
+        // Live room messages (B2.2). A channel of its own, not `room:<id>`:
+        // every board page leaves `room:<id>` when it unmounts, and the socket
+        // is shared, so the layout would drop out on each navigation.
+        socket.on('join:messages', async (roomId: string) => {
+            if (!(await canJoinRoomChannel(socket, roomId))) return;
+            socket.join(`messages:${roomId}`);
+        });
+
+        socket.on('leave:messages', (roomId: string) => {
+            socket.leave(`messages:${roomId}`);
+        });
+
         // Castcade match relay (W8.4, ADR 0039): the `match:*` events. They
         // need a paired Witness device in the handshake; a socket that never
         // emits one is unaffected.
@@ -211,6 +223,27 @@ export function emitLeaderboardUpdated(roomId: string, data: { gameId: string })
 export function emitSettingsUpdated(roomId: string) {
     if (!io) return;
     io.to(`room:${roomId}`).emit('settings:updated', {});
+}
+
+/**
+ * B2.2 - a room admin's live message, to every public page of the room that is
+ * open now (the room's layout, the kiosk and the score page join
+ * `messages:<id>`). Nothing is kept: a page opened later never gets it.
+ * Each socket is checked again here, not only when it joined, so a member
+ * removed since, or a page opened before the room went private, is left out.
+ * Returns how many open pages got it.
+ */
+export async function emitRoomMessage(roomId: string, message: string): Promise<number> {
+    if (!io) return 0;
+    const server = io;
+    const ids = [...(server.sockets.adapter.rooms.get(`messages:${roomId}`) ?? [])];
+    const sent = await Promise.all(ids.map(async id => {
+        const socket = server.sockets.sockets.get(id);
+        if (!socket || !(await canJoinRoomChannel(socket, roomId))) return false;
+        socket.emit('room:message', { roomId, message });
+        return true;
+    }));
+    return sent.filter(Boolean).length;
 }
 
 /**
