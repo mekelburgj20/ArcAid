@@ -4196,6 +4196,28 @@ async function doInitDatabase(): Promise<Database> {
                 decade_changed_at TEXT
             )`);
         } },
+        // D6: a player edits or deletes their own comment or tip. `deleted_at` is
+        // the AUTHOR's delete (an admin's removes the row); every reader goes
+        // through `src/utils/commentVisibility.ts`. A report keeps the words it
+        // was filed about, and whose they were so an account deletion clears them.
+        { name: '253_own_comments', handler: async (db) => {
+            const add = async (table: string, columns: string[]) => {
+                const have = new Set((await db.all<Array<{ name: string }>>(`PRAGMA table_info(${table})`)).map(c => c.name));
+                for (const col of columns) {
+                    if (!have.has(col)) await db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} TEXT`);
+                }
+            };
+            await add('game_comments', ['edited_at', 'deleted_at', 'deleted_by']);
+            await add('global_game_comments', ['edited_at', 'deleted_at', 'deleted_by']);
+            await add('comment_reports', ['reported_body', 'reported_user_id']);
+            // No comment could be edited before this, so its text now is what was reported.
+            await db.run(
+                `UPDATE comment_reports SET
+                    reported_body = (SELECT c.body FROM game_comments c WHERE c.id = comment_id),
+                    reported_user_id = (SELECT c.user_id FROM game_comments c WHERE c.id = comment_id)
+                  WHERE reported_body IS NULL`,
+            );
+        } },
     ];
 
     for (const migration of migrations) {

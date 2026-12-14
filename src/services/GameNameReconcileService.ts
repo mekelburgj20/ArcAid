@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { getDatabase } from '../database/database.js';
 import { normalizeGameName } from '../utils/catalogueUtils.js';
+import { COMMENT_STANDS_SQL } from '../utils/commentVisibility.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 import { ActivityLogService } from './ActivityLogService.js';
 
@@ -192,7 +193,8 @@ export class GameNameReconcileService {
                FROM community_scores GROUP BY game_room_id, game_name`,
         )) add(r.room, r.name, 'communityScores', r.n, { last: r.last });
         for (const r of await db.all<Array<{ room: string; name: string; n: number }>>(
-            `SELECT game_room_id AS room, game_name AS name, COUNT(*) AS n FROM game_comments GROUP BY game_room_id, game_name`,
+            `SELECT game_room_id AS room, game_name AS name, COUNT(*) AS n FROM game_comments
+              WHERE ${COMMENT_STANDS_SQL} GROUP BY game_room_id, game_name`,
         )) add(r.room, r.name, 'comments', r.n);
 
         const rooms = new Map((await db.all<Array<{ id: string; name: string; slug: string }>>(
@@ -256,7 +258,7 @@ export class GameNameReconcileService {
         const count = async (sql: string) => ((await db.get<{ n: number }>(sql, roomId, from))?.n ?? 0);
         const scores = await count(`SELECT COUNT(*) AS n FROM score_history WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?)`);
         const communityScores = await count(`SELECT COUNT(*) AS n FROM community_scores WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?)`);
-        const comments = await count(`SELECT COUNT(*) AS n FROM game_comments WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?)`);
+        const comments = await count(`SELECT COUNT(*) AS n FROM game_comments WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) AND ${COMMENT_STANDS_SQL}`);
         const libraryFrom = await db.all<Array<{ game_name: string }>>(
             `SELECT game_name FROM game_room_game_library WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?)`, roomId, from,
         );

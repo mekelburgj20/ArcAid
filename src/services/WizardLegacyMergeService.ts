@@ -1,6 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { GlobalGameService, isVirtualOnlyManufacturer } from './GlobalGameService.js';
 import { normalizeGameName } from '../utils/catalogueUtils.js';
+import { COMMENT_STANDS_SQL } from '../utils/commentVisibility.js';
 import { frontFormOf } from '../utils/sortFormName.js';
 import { isReadmeEraWizardRow, wizardFolderSlugs } from '../utils/wizardLegacy.js';
 import { logInfo, logWarn } from '../utils/logger.js';
@@ -404,7 +405,7 @@ export class WizardLegacyMergeService {
         );
         await grouped(
             `SELECT global_game_id AS id, COUNT(*) AS n FROM global_game_comments
-              WHERE global_game_id IN (${marks}) GROUP BY global_game_id`,
+              WHERE global_game_id IN (${marks}) AND ${COMMENT_STANDS_SQL} GROUP BY global_game_id`,
             (c, r) => { c.comments = r.n; },
         );
         await grouped(
