@@ -91,6 +91,7 @@ const AUDIT_ACTION_PHRASE: Record<string, string> = {
     'game.deactivate': 'deactivated a game',
     'game.delete': 'deleted a game',
     'game.remove': 'removed a game from the leaderboard',
+    'table.scores_delete': 'deleted every score on a table',
     'game_state.iscored_recreate': 're-created a game on iScored',
     'score.correct': 'corrected a score',
     'score.delete': 'deleted a score',

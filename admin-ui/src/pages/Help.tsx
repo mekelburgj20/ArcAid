@@ -810,8 +810,12 @@ export default function Help() {
             <li><strong>Notes</strong> (sticky note icon) &mdash; Add notes shown to players via the info icon (e.g., table version, special rules). Highlighted when notes exist</li>
             <li><strong>Style</strong> &mdash; Choose or upload background/identifier art for the card. Highlighted when a style is applied</li>
             <li><strong>Scores</strong> &mdash; Open the Manage Scores modal to review and remove individual submissions (see below)</li>
-            <li><strong>Delete</strong> (trash icon) &mdash; Remove the game from the leaderboard and iScored entirely. Player scores and history are retained for stats. Use this for games that were accidentally created or should no longer appear</li>
+            <li><strong>Delete</strong> (trash icon) &mdash; Remove the game from the leaderboard and iScored entirely. Use this for games that were accidentally created or should no longer appear. Player scores and history are retained for stats, unless you tick <strong>Also delete every score and photo</strong>: you see exactly what goes first, and it cannot be undone. Scores on the same table from another tournament, another run or free play always stay</li>
           </ul>
+
+          <p className="text-muted text-sm mb-4">
+            A table you removed without its scores stays in <strong>Room Scores</strong> as a card with only its name and scores. Signed in as a room admin, press the card's name and use <strong>Remove this table</strong> to delete those scores too.
+          </p>
 
           <SubHeading>Score Management</SubHeading>
           <p className="text-muted text-sm mb-3">

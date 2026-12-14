@@ -62,6 +62,14 @@ export const PREF_TYPE_KEYS: readonly NotificationType[] = [
 ];
 
 /**
+ * The types that are on until the player turns them off; every other type is
+ * off. A stored choice always wins. The settings read merges these in, so the
+ * page shows what is really in force. `appealDecision` (owner 2026-12-13): the
+ * player asked, so they get the answer.
+ */
+export const DEFAULT_ON_PREFS: Partial<NotificationPrefs> = { appealDecision: true };
+
+/**
  * The `notification_prefs` key holding how long after a table goes live the
  * "you haven't played it yet" reminder waits. NOT a NotificationType (it is a
  * setting, not an opt-in), so it is not in PREF_TYPE_KEYS and Enable/Disable
@@ -433,7 +441,7 @@ export class NotificationService {
     }
 
     /**
-     * Load notification preferences for a user. Returns all-false defaults if not set.
+     * Load notification preferences for a user: what they chose, else the default (off, except DEFAULT_ON_PREFS).
      */
     static async getPrefs(userId: string): Promise<NotificationPrefs> {
         const { prefs } = await this.getPrefsWithExplicit(userId);
@@ -469,6 +477,7 @@ export class NotificationService {
             witnessPlayMove: false,
             standingsFlag: false,
             appealDecision: false,
+            ...DEFAULT_ON_PREFS,
         };
         try {
             const db = await getDatabase();

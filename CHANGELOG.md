@@ -6,6 +6,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.322.0] - 2026-12-13 - Remove a game together with its scores
+
+### Added
+- **"Also delete every score and photo" on Remove game** (B22), off by default. The dialog first shows how many scores, players, photos and Global Scoreboard copies go, and how many scores stay.
+  - Only that game's own scores go. Scores under the same name from another tournament, another run, free play or another game with that name stay.
+  - If anything changed after the dialog opened, nothing is deleted and it asks again.
+  - A deleted score does not come back from iScored or a cabinet.
+- **"Remove this table" on Room Scores**, for room admins, in the pop-up of a card whose name no game in the room has. It deletes the scores filed under it.
+
+### Changed
+- **The "Appeal Decided" alert is on by default** (owner). Players who already chose keep their choice.
+
 ## [2.321.3] - 2026-12-13 - After an account is deleted
 
 ### Fixed

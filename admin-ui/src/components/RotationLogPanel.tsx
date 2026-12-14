@@ -176,7 +176,7 @@ function describe(e: RotationEvent, names: Names = {}, timeZone: string = DEFAUL
         + `${d.iscoredStatus ? ` (iScored: ${txt(d.iscoredStatus)})` : ''}.`;
     case 'game_deleted':
       return `${game} deleted${d.previousStatus ? ` (was ${txt(d.previousStatus)})` : ''}`
-        + `${d.scoresRetained ? ', scores kept' : ''}.`;
+        + `${d.scoresRetained ? ', scores kept' : d.scoresDeleted ? ` with ${txt(d.scoresDeleted)}` : ''}.`;
     case 'cleanup_action':
       return `Cleanup (${txt(d.mode, 'unknown mode')}) archived ${txt(d.archived, '0')}`
         + ` of ${txt(d.considered, '0')} completed game(s).`;
