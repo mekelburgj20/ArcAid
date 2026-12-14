@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.323.0] - 2026-12-13 - You've been passed
+
+### Added
+- **An alert when a player you follow beats your score** (B32.4, migration 260) on a Global Scoreboard table. It is off until you turn it on: "Passed by a Player You Follow" in Account Settings, or `/arcaid-notifications`.
+  - One message a day at most, around noon US Central, on Discord and as a browser notification. It names the player, the table and by how much.
+  - Only what is still true is sent. If you took the lead back, or the score was deleted, you hear nothing.
+  - A pass the Rank Dethroned alert already told you about is left out.
+
 ## [2.322.3] - 2026-12-13 - Discord scores go under your own name
 
 ### Changed

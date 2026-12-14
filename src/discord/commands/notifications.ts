@@ -20,6 +20,7 @@ const PREF_LABELS: Record<NotificationType, string> = {
     witnessPlayMove: 'Witness Play Moves',
     standingsFlag: 'Score Not Verified',
     appealDecision: 'Appeal Decided',
+    friendPassed: 'Passed by a Player You Follow',
 };
 
 /** Choice value -> hours for the "Not Played Yet" delay choices. */
@@ -54,6 +55,7 @@ export const notifications: Command = {
                     { name: 'Toggle: Witness Play Moves', value: 'witnessPlayMove' },
                     { name: 'Toggle: Score Not Verified', value: 'standingsFlag' },
                     { name: 'Toggle: Appeal Decided', value: 'appealDecision' },
+                    { name: 'Toggle: Passed by a Player You Follow', value: 'friendPassed' },
                     { name: 'Not Played Yet delay: 24 hours', value: 'play_delay_24' },
                     { name: 'Not Played Yet delay: 48 hours', value: 'play_delay_48' },
                     { name: 'Not Played Yet delay: 72 hours', value: 'play_delay_72' },

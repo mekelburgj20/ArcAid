@@ -1005,7 +1005,7 @@ export default function Help() {
                 <tr><Td><Code>/list-winners</Code></Td><Td>Hall of fame showing recent tournament winners</Td><Td className="text-muted">See who has been winning lately</Td></tr>
                 <tr><Td><Code>/view-queue</Code></Td><Td>Shows the games in your own pick queue</Td><Td className="text-muted">See what you have lined up if you win</Td></tr>
                 <tr><Td><Code>/pick-game</Code></Td><Td>Choose the next game when it is your turn to pick. Also handles your pick itself &mdash; <Code>forfeit:True</Code> passes it to the runner-up, <Code>pass-pick:@user</Code> hands it to someone else, <Code>clear:True</Code> resets your saved choice. Run with no options for a status check</Td><Td className="text-muted">It is your turn to pick, or you want to set/check what happens to your NEXT win</Td></tr>
-                <tr><Td><Code>/arcaid-notifications</Code></Td><Td>Manage your notification preferences &mdash; opt in/out of Discord DMs per type (tournament win, turn to pick, dethroned, etc.)</Td><Td className="text-muted">Turn DM alerts on or off</Td></tr>
+                <tr><Td><Code>/arcaid-notifications</Code></Td><Td>Manage your notification preferences &mdash; opt in/out of Discord DMs per type (tournament win, turn to pick, dethroned, passed by a player you follow, etc.)</Td><Td className="text-muted">Turn DM alerts on or off</Td></tr>
                 <tr><Td><Code>/ping</Code></Td><Td>Replies with Pong! A quick connectivity test</Td><Td className="text-muted">Check the bot is online</Td></tr>
               </tbody>
             </table>
