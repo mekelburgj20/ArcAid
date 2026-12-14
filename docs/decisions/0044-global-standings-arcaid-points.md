@@ -1,5 +1,5 @@
 ---
-status: accepted (decisions 1, 2, 3, 4 and 8 built in B32.2; upheld appeals, 5 and 6 are not)
+status: accepted (decisions 1, 2, 3, 4 and 8 built in B32.2, upheld appeals and 5 in B32.3; 6 is not)
 date: 2026-11-27
 deciders: owner (rulings 2026-11-26/27)
 supersedes:

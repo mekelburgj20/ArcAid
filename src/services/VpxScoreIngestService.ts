@@ -1801,6 +1801,14 @@ export class VpxScoreIngestService {
         } catch (err) {
             logWarn(`VPX ingest: evidence trail not written (${err instanceof Error ? err.message : String(err)})`);
         }
+        // B32.3 - a score this report has just put on the Global Scoreboard, now
+        // that its evidence is written: its player hears, once, if it fails the
+        // Arcaid standard. A repeat of an older score is not an arrival.
+        if (extra.globalScoreId && !extra.outcome.endsWith('duplicate')) {
+            const scoreId = extra.globalScoreId;
+            trackBackground(import('./StandingsAppealService.js')
+                .then(({ StandingsAppealService }) => StandingsAppealService.onScoreArrived(scoreId)).catch(() => {}));
+        }
     }
 
     /**
