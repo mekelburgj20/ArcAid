@@ -376,7 +376,7 @@ These commands are available to all members in your Discord server.
 | `/join` | Join the room linked to this server. Open rooms join at once; Discord-role rooms check your roles; approval rooms send a request or auto-approve you. | First time in a server, to become a room member |
 | `/list-active` | Shows all currently active games across your tournaments | Check what games are currently running |
 | `/list-scores` | Shows the leaderboard for active games. Optional `@user` filter and pagination | See who's winning the current round |
-| `/submit-score` | Submit a score with a photo to iScored. The first time, it claims your Discord name as your player name; a room admin may have to confirm it | After playing a game, submit your score |
+| `/submit-score` | Submit a score with a photo to iScored. It is saved under your own player name, as on the website; you cannot type a name. The first time, your Arcaid or Discord name becomes your player name, and a room admin may have to confirm it | After playing a game, submit your score |
 | `/view-stats` | Look up historical stats for any game (with autocomplete) | See all-time records for a specific game |
 | `/my-stats` | Personal stats card: wins, win rate, average score, best score, recent games | Check your own performance |
 | `/list-winners` | Hall of fame showing recent tournament winners | See who's been winning lately |

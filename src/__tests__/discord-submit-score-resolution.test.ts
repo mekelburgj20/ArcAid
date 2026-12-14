@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import { setupTestDb, createTestRoom, createTestTournament, createTestGame } from './helpers.js';
 import { getDatabase } from '../database/database.js';
+import { shortenCooldown } from '../utils/cooldown.js';
 import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 import { submitscore, findSubmitCandidates, SUBMIT_CHOICE_PREFIX } from '../discord/commands/submitscore.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
@@ -435,7 +436,7 @@ describe('/submit-score: the name a first-time player submits under', () => {
         const userId = nextUser();
         const { reply } = await submit({ game: GAME }, { userId, displayName: 'Bob', score: 9000 });
         expect(reply).toContain('Successfully submitted');
-        expect(reply).toContain('linked to another player');
+        expect(reply).toContain('belongs to another player');
         expect(reply).toContain('**Bob_2**');
         expect(await db.all('SELECT id, discord_user_id AS u, score FROM submissions ORDER BY score')).toEqual([
             { id: `${f.gameId}-bob`, u: 'holder-1', score: 100 },
@@ -448,17 +449,89 @@ describe('/submit-score: the name a first-time player submits under', () => {
         expect((await claimSubmitName(userId, f.roomId, 'Bob')).username).toBe('Bob_2');
     });
 
-    it('at the cap (names held on a linked login): no fourth name, the score goes under the first one', async () => {
+    // E29: the player never chooses the name, as on the website. An outdated
+    // Discord client can still send the old `username` option.
+    it('the command offers no username option, and one sent anyway is ignored (E29)', async () => {
+        const f = await oneGame();
+        const db = await getDatabase();
+        await giveAlias('holder-1', 'Bob');
+        await db.run(
+            `INSERT INTO submissions (id, game_id, discord_user_id, submitted_by_user_id, iscored_username, score, timestamp)
+             VALUES (?, ?, 'holder-1', 'holder-1', 'Bob', 100, datetime('now'))`, `${f.gameId}-bob`, f.gameId,
+        );
+        const userId = nextUser();
+        await giveAlias(userId, 'Mine');
+
+        for (const username of ['Bob', 'Nobody Yet']) {
+            await submit({ game: GAME, username }, { userId, score: 9000 });
+            shortenCooldown(userId, 'submit-score', 30, 0);
+        }
+        expect(await db.all('SELECT id, discord_user_id AS u, score FROM submissions ORDER BY score')).toEqual([
+            { id: `${f.gameId}-bob`, u: 'holder-1', score: 100 },
+            { id: `${f.gameId}-mine`, u: userId, score: 9000 },
+        ]);
+        expect(await db.all('SELECT DISTINCT iscored_username AS n FROM score_history')).toEqual([{ n: 'Mine' }]);
+        expect(submitscore.data.toJSON().options!.map(o => o.name)).not.toContain('username');
+    });
+
+    it('several linked names: the one they use in this room, else the oldest (E29)', async () => {
+        const f = await oneGame();
+        const db = await getDatabase();
+        const [first, second] = [nextUser(), nextUser()];
+        for (const u of [first, second]) for (const n of ['Old', 'New']) {
+            await db.run('INSERT INTO user_mappings (discord_user_id, iscored_username, created_at) VALUES (?, ?, ?)',
+                u, `${n}-${u}`, n === 'Old' ? '2026-01-01' : '2026-02-01');
+        }
+        await db.run(`INSERT INTO room_members (user_id, room_id, source, display_name) VALUES (?, ?, 'self_join', ?)`, second, f.roomId, `New-${second}`);
+        await submit({ game: GAME }, { userId: first });
+        await submit({ game: GAME }, { userId: second });
+        expect((await db.all('SELECT iscored_username AS n FROM submissions ORDER BY rowid')).map(r => r.n))
+            .toEqual([`Old-${first}`, `New-${second}`]);
+    });
+
+    it('a server nickname set to a name another player uses in the room is not a way in (E29)', async () => {
+        const f = await oneGame();
+        const db = await getDatabase();
+        await db.run(`INSERT INTO room_members (user_id, room_id, source, display_name) VALUES ('web-1', ?, 'self_join', 'Carla')`, f.roomId);
+        const userId = nextUser();
+        const { reply } = await submit({ game: GAME }, { userId, displayName: 'carla' });
+        expect(reply).toContain('belongs to another player');
+        expect(reply).toContain('**carla_2**');
+        expect(await db.all('SELECT id FROM submissions')).toEqual([{ id: `${f.gameId}-carla_2` }]);
+        expect(await claims(userId)).toEqual([]);
+    });
+
+    it('with no linked name, a new nickname does not change the name scores are saved under (E29)', async () => {
+        const f = await oneGame();
+        const userId = nextUser();
+        for (const displayName of ['Nick', 'Somebody Else']) {
+            await submit({ game: GAME }, { userId, displayName });
+            shortenCooldown(userId, 'submit-score', 30, 0);
+        }
+        const db = await getDatabase();
+        expect(await db.all('SELECT id FROM submissions')).toEqual([{ id: `${f.gameId}-nick` }]);
+        expect((await claims(userId)).map(c => c.name)).toEqual(['Nick']);
+    });
+
+    it('a name they already use on the website is the one used here, and is linked (E29)', async () => {
+        const f = await oneGame();
+        const userId = nextUser();
+        await (await getDatabase()).run('INSERT INTO user_profiles (discord_user_id, username, display_name) VALUES (?, ?, ?)', userId, 'zed99', 'Zed');
+        await submit({ game: GAME }, { userId, displayName: 'Nick' });
+        expect(await (await getDatabase()).all('SELECT id FROM submissions')).toEqual([{ id: `${f.gameId}-zed` }]);
+        expect(await aliases(userId)).toEqual(['Zed']);
+    });
+
+    it('a name held on a linked login counts as theirs: no new name is claimed (E29)', async () => {
         const f = await oneGame();
         const userId = nextUser();
         const db = await getDatabase();
         await db.run('INSERT INTO user_identity_links (provider_user_id, canonical_user_id) VALUES (?, ?)', 'google:77', userId);
-        for (const n of ['One', 'Two', 'Three']) await giveAlias('google:77', n);
+        for (const n of ['One', 'Two']) await giveAlias('google:77', n);
 
-        const { reply } = await submit({ game: GAME }, { userId, displayName: 'Four' });
-        expect(reply).toContain('3 linked names');
-        expect(reply).toContain('**One**');
+        await submit({ game: GAME }, { userId, displayName: 'Four' });
         expect(await aliases(userId)).toEqual([]);
+        expect(await claims(userId)).toEqual([]);
         expect(await db.all('SELECT id FROM submissions')).toEqual([{ id: `${f.gameId}-one` }]);
     });
 
