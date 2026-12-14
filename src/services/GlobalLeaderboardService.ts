@@ -43,6 +43,17 @@ export function playerPartitionExpr(alias: string): string {
     return `COALESCE(${alias}.submitted_by_user_id, 'iscored:' || LOWER(COALESCE(${alias}.iscored_username, ${alias}.discord_user_id)))`;
 }
 
+/** Order of one game's boards: most scores first, then the taxonomy's own order. */
+export function biggestBoardFirst(
+    a: { category: string; score_count: number }, b: { category: string; score_count: number },
+): number {
+    const place = (category: string) => {
+        const i = CARD_CATEGORY_ORDER.indexOf(category);
+        return i === -1 ? CARD_CATEGORY_ORDER.length : i;
+    };
+    return b.score_count - a.score_count || place(a.category) - place(b.category);
+}
+
 /**
  * Stable identity for one scoreboard card — v2.59.0 (ADR 0016 P4).
  *
@@ -694,19 +705,34 @@ export class GlobalLeaderboardService {
             GROUP BY category
         `, globalGameId, ...roomParams, ...slice.params);
 
-        const rank = (category: string) => {
-            const i = CARD_CATEGORY_ORDER.indexOf(category);
-            return i === -1 ? CARD_CATEGORY_ORDER.length : i;
-        };
-
         return rows
             .filter((row: any) => row.category != null)
             .map((row: any) => ({
                 category: String(row.category),
                 score_count: row.score_count ?? 0,
             }))
-            .sort((a, b) =>
-                b.score_count - a.score_count || rank(a.category) - rank(b.category));
+            .sort(biggestBoardFirst);
+    }
+
+    /**
+     * Each player's best on each ENGINE of one game's Global board (B40.2), for
+     * the score ladder: the board's own rows and player rule, before the
+     * best-per-player collapse picks one engine.
+     */
+    static async getEngineBests(globalGameId: string): Promise<Array<{ engine: string; best: number }>> {
+        const db = await getDatabase();
+        return db.all(`
+            SELECT LOWER(COALESCE(NULLIF(TRIM(gs.engine), ''), '${UNKNOWN}')) AS engine, MAX(gs.score) AS best
+            FROM (
+                SELECT player_id AS discord_user_id, submitted_by_user_id, iscored_username, engine, score
+                FROM global_scores
+                WHERE global_game_id = ?
+                  AND deleted_at IS NULL
+                  AND orphaned_at IS NULL
+                  AND exclude_from_global = 0
+            ) gs
+            GROUP BY 1, ${playerPartitionExpr('gs')}
+        `, globalGameId);
     }
 
     /**

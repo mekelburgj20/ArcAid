@@ -6,6 +6,11 @@ import PlatformRatings from '../components/PlatformRatings';
 import { engineOptionsFor } from '../lib/engineOptions';
 import TableOwnersLine from '../components/TableOwnersLine';
 import Sparkline from '../components/Sparkline';
+import { MiniStat, ScoreLadder, TopPlayers, YouPanel, type ScoreLadderRung, type ViewerGameStats } from '../components/stats/GameStatsParts';
+import GameStatsScope from '../components/stats/GameStatsScope';
+import { STATS_SCOPES, readStatsScope, withStatsScope, type StatsScope } from '../lib/statsScope';
+import { RailTabs } from '../components/parts/Tabs';
+import { tabPanelProps } from '../components/parts/tabPanel';
 import SubmissionSheet from '../components/SubmissionSheet';
 import ShareButton from '../components/ShareButton';
 import PlayerNameLink from '../components/PlayerNameLink';
@@ -29,7 +34,7 @@ import CorrectScoreModal from '../components/CorrectScoreModal';
 import EntryNotice from '../components/EntryNotice';
 import { WitnessBadge, NOT_COUNTED_LABEL, NOT_COUNTED_TITLE, type WitnessVerdict } from '../components/WitnessBadge';
 import { formatScore, scoreTitle, parseServerDate } from '../lib/format';
-import { Search, Trophy, TrendingUp, Target, Medal, Plus, Minus, Clock, Lightbulb, MessageCircle, Trash2, ChevronDown, ChevronUp, History, Download, Play, BookOpen, ExternalLink, Flag, BadgeCheck, Share2, Pencil } from 'lucide-react';
+import { Search, Trophy, TrendingUp, Target, Medal, Plus, Minus, Lightbulb, MessageCircle, Trash2, ChevronDown, ChevronUp, History, Download, Play, BookOpen, ExternalLink, Flag, BadgeCheck, Share2, Pencil } from 'lucide-react';
 import { SourceChip } from '../components/SourceChip';
 import ReportProblemModal from '../components/ReportProblemModal';
 import ReportContentModal from '../components/ReportContentModal';
@@ -143,26 +148,6 @@ interface PlayerGameStats {
   trend: Array<{ date: string; score: number; rank: number }>;
 }
 
-/** B40.1 — one engine's rungs on the room's ladder (each a real player's best). */
-interface ScoreLadderRung {
-  engine: string;
-  players: number;
-  median: number;
-  top25: number;
-  top10: number;
-  record: number;
-}
-
-/** B40.1 — the signed-in player's own numbers on this game in this room. */
-interface ViewerGameStats {
-  rank: number;
-  players: number;
-  best: number;
-  plays: number;
-  lastPlayed: string;
-  trend: Array<{ score: number; at: string }>;
-}
-
 interface GameComment {
   id: number;
   user_id: string;
@@ -241,7 +226,7 @@ export default function GameDetail() {
   // F2/F6: ?tab=room|global echo straight through; the legacy ?tab=all-games
   // (pre-3-tab-unification links/bookmarks) maps onto the new Room Scores tab;
   // absent or ?tab=tournaments falls back to the default Tournaments tab (no param).
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const fromTab = searchParams.get('tab');
   const backToRoomHref =
     fromTab === 'room' || fromTab === 'global' ? `/${slug}?tab=${fromTab}`
@@ -260,6 +245,10 @@ export default function GameDetail() {
   const handleLogin = useCallback(() => {
     if (slug) loginWithDiscord(slug);
   }, [slug, loginWithDiscord]);
+  /** Log in and come back to this address, the chosen Stats scope included. */
+  const handleLoginHere = () => {
+    if (slug) loginWithDiscord(slug, window.location.pathname + window.location.search);
+  };
   // v2.86.0 — same admin detection `canDeleteScoreHistory`/`canVerifyScoreHistory`
   // use, applied to comment/tip moderation: super_admin or a room_admin of
   // THIS room can delete any comment, not just their own.
@@ -361,7 +350,11 @@ export default function GameDetail() {
   // (it renders only after the ratings fetch AND the page load resolve).
   useScrollToHash(!!ratingInfo && !loading);
   // B39: every game has the Leaderboard tab, so it is the one opening tab.
-  const [activeTab, setActiveTab] = useState<Tab>('leaderboard');
+  // A link to a Stats scope (`?stats=`) opens on Stats.
+  const [activeTab, setActiveTab] = useState<Tab>(() => readStatsScope(searchParams) === 'room' ? 'leaderboard' : 'stats');
+  const statsScope = readStatsScope(searchParams);
+  const setStatsScope = (next: StatsScope) =>
+    setSearchParams(prev => withStatsScope(prev, next), { replace: true });
   // Callback ref on the highlighted leaderboard row — scrolls it into view once
   // when it mounts (stable identity, so React only invokes it on mount/unmount).
   const highlightRowRef = useCallback((node: HTMLDivElement | null) => {
@@ -494,7 +487,7 @@ export default function GameDetail() {
   const [playerLoading, setPlayerLoading] = useState(false);
   const [playerError, setPlayerError] = useState('');
 
-  // B40.1 — the Stats tab's room reads: the score ladder per engine, and the
+  // B40.1 — the Stats tab's reads for This room: the score ladder per engine, and the
   // signed-in viewer's own row (undefined = not loaded, null = no score here).
   const [ladder, setLadder] = useState<ScoreLadderRung[]>([]);
   const [myStats, setMyStats] = useState<{ key: string; stats: ViewerGameStats | null } | null>(null);
@@ -2082,139 +2075,60 @@ export default function GameDetail() {
         )}
 
         {activeTab === 'stats' && (
-          <div className="space-y-6">
+          <RailTabs
+            label="Whose scores to count"
+            idPrefix="stats-scope"
+            tabs={STATS_SCOPES}
+            value={statsScope}
+            onChange={id => setStatsScope(id as StatsScope)}
+          />
+        )}
+
+        {/* B40.2, B40.3: another scope, game or viewer is another read, so the
+            key starts it from nothing and never shows the last one's numbers. */}
+        {activeTab === 'stats' && statsScope !== 'room' && roomId && name && (
+          <div {...tabPanelProps('stats-scope', statsScope)} className="mt-6">
+            <GameStatsScope
+              key={`${statsScope}|${roomId}|${name}|${viewerId}`}
+              scope={statsScope}
+              roomId={roomId}
+              gameName={name}
+              signedIn={!!viewerId}
+              version={integrityRefresh}
+              onLogin={handleLoginHere}
+              onSubmit={() => setSubmissionOpen(true)}
+            />
+          </div>
+        )}
+
+        {activeTab === 'stats' && statsScope === 'room' && (
+          <div {...tabPanelProps('stats-scope', 'room')} className="space-y-6 mt-6">
             <h2 className="font-display text-sm text-muted uppercase tracking-wider">In this room</h2>
 
             {/* B40.1 — You: the signed-in player's own numbers, found by their
                 account (never a typed name). */}
-            <section className="bg-surface border border-border rounded-lg p-5" aria-labelledby="you-panel" data-testid="you-panel">
-              <h3 id="you-panel" className="font-display font-bold text-sm text-primary mb-3">You</h3>
-              {!viewerId ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <p className="text-muted text-sm">Log in to see your rank, best score and trend on this game.</p>
-                  <button
-                    type="button"
-                    onClick={handleLogin}
-                    className="min-h-11 px-4 bg-neon-cyan/15 border border-neon-cyan/40 text-neon-cyan rounded-lg text-sm font-medium hover:bg-neon-cyan/25 transition-colors cursor-pointer"
-                  >
-                    Log in
-                  </button>
-                </div>
-              ) : mine === undefined ? (
-                <div className="h-16 rounded bg-raised/50 animate-pulse" role="status" aria-label="Loading your stats" />
-              ) : mine === null ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <p className="text-muted text-sm">You have no score on this game in this room yet. Post one and your rank shows here.</p>
-                  <button
-                    type="button"
-                    onClick={() => setSubmissionOpen(true)}
-                    className="flex items-center gap-1.5 min-h-11 px-4 bg-neon-green/15 border border-neon-green/40 text-neon-green rounded-lg text-sm font-medium hover:bg-neon-green/25 transition-colors cursor-pointer"
-                  >
-                    <Plus size={16} />
-                    Submit Score
-                  </button>
-                </div>
-              ) : (
-                <div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                    <MiniStat icon={<Medal size={14} />} label="Rank" value={`#${mine.rank} of ${mine.players}`} />
-                    <MiniStat icon={<TrendingUp size={14} />} label="Best" value={mine.best.toLocaleString()} />
-                    <MiniStat icon={<Target size={14} />} label="Plays" value={mine.plays.toString()} />
-                    <MiniStat icon={<Clock size={14} />} label="Last played" value={parseServerDate(mine.lastPlayed)?.toLocaleDateString() ?? '--'} />
-                  </div>
-                  {mine.trend.length >= 2 && (
-                    <div className="pt-3 mt-3 border-t border-border/30">
-                      <span className="text-faint text-xs uppercase tracking-wider block mb-2">
-                        Your last {mine.trend.length} scores, oldest first
-                      </span>
-                      <div className="bg-raised/50 rounded-lg p-3">
-                        <Sparkline data={mine.trend.map(t => t.score)} width={400} height={80} />
-                      </div>
-                      <div className="flex justify-between text-xs text-faint mt-1 px-1">
-                        <span>{parseServerDate(mine.trend[0].at)?.toLocaleDateString() ?? ''}</span>
-                        <span>{parseServerDate(mine.trend[mine.trend.length - 1].at)?.toLocaleDateString() ?? ''}</span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
+            <YouPanel
+              signedIn={!!viewerId}
+              mine={mine}
+              onLogin={handleLogin}
+              onSubmit={() => setSubmissionOpen(true)}
+              loginText="Log in to see your rank, best score and trend on this game."
+              noneText="You have no score on this game in this room yet. Post one and your rank shows here."
+            />
 
-            {/* B40.1 — the score ladder, per engine (scores only compare on
-                one engine): each rung is a real player's best. */}
-            {ladder.length > 0 && (
-              <section className="bg-surface border border-border rounded-lg overflow-hidden" aria-labelledby="score-ladder" data-testid="score-ladder">
-                <div className="px-4 py-3 border-b border-border/50">
-                  <h3 id="score-ladder" className="font-display font-bold text-sm text-primary">Score ladder</h3>
-                  <p className="text-muted text-xs mt-0.5">The score you need to reach each rung, from each player's best in this room.</p>
-                </div>
-                <div className="divide-y divide-border/20">
-                  {ladder.map(r => (
-                    <div key={r.engine} className="px-4 py-3">
-                      <div className="flex items-baseline justify-between gap-3 mb-2">
-                        <span className="text-sm font-medium text-primary">{getEngineDisplay(r.engine)}</span>
-                        <span className="text-xs text-faint whitespace-nowrap">{r.players} player{r.players === 1 ? '' : 's'}</span>
-                      </div>
-                      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2">
-                        {([
-                          ['Median', r.median, 'text-primary'],
-                          ['Top 25%', r.top25, 'text-neon-cyan'],
-                          ['Top 10%', r.top10, 'text-neon-cyan'],
-                          ['Record', r.record, 'text-neon-amber'],
-                        ] as const).map(([label, value, color]) => (
-                          <div key={label} className="min-w-0">
-                            <dt className="text-xs text-faint uppercase tracking-wider">{label}</dt>
-                            <dd className={`font-display font-bold tabular-nums whitespace-nowrap ${color}`} title={scoreTitle(value)}>
-                              {formatScore(value)}
-                            </dd>
-                          </div>
-                        ))}
-                      </dl>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
+            <ScoreLadder ladder={ladder} from="from each player's best in this room" />
 
-            {/* Top Players */}
-            {gamePlayerRankings.length > 0 && (
-              <div className="bg-surface border border-border rounded-lg overflow-hidden">
-                <div className="px-4 py-3 border-b border-border/50">
-                  <h3 className="font-display font-bold text-sm text-primary">Top Players</h3>
-                </div>
-                <div className="divide-y divide-border/20">
-                  {gamePlayerRankings.map(p => (
-                    <button
-                      key={p.iscored_username}
-                      onClick={() => lookupPlayer(p.iscored_username)}
-                      className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-raised/50 transition-colors cursor-pointer text-left"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className={`font-display font-bold text-sm w-6 text-center flex-shrink-0 ${
-                          p.rank === 1 ? 'text-neon-amber' :
-                          p.rank === 2 ? 'text-neon-cyan' :
-                          p.rank === 3 ? 'text-neon-green' :
-                          'text-faint'
-                        }`}>
-                          {p.rank}
-                        </span>
-                        <span className={`text-sm truncate ${(playerName === p.iscored_username && playerStats) || (viewerId && p.player_key === viewerId) ? 'text-neon-cyan font-medium' : 'text-primary'}`}>
-                          {p.display_name || p.iscored_username}
-                        </span>
-                        {viewerId && p.player_key === viewerId && (
-                          <span className="text-xs text-neon-cyan flex-shrink-0">You</span>
-                        )}
-                      </div>
-                      <span className={`font-display font-bold text-sm flex-shrink-0 ${
-                        p.rank === 1 ? 'text-neon-amber' : 'text-primary'
-                      }`}>
-                        {p.best_score.toLocaleString()}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
+            <TopPlayers
+              rows={gamePlayerRankings.map(p => ({
+                key: p.iscored_username,
+                rank: p.rank,
+                name: p.display_name || p.iscored_username,
+                best: p.best_score,
+                mine: !!viewerId && p.player_key === viewerId,
+                lit: playerName === p.iscored_username && !!playerStats,
+                onPress: () => lookupPlayer(p.iscored_username),
+              }))}
+            />
 
             {/* Player Lookup */}
             <div className="bg-surface border border-border rounded-lg p-5">
@@ -2692,17 +2606,3 @@ function StatCard({ label, value, color }: { label: string; value: string; color
   );
 }
 
-function MiniStat({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
-  // Same length-aware ramp as StatCard — a Personal Best can be 12+ digits and
-  // these sit in a 4-column grid on phones.
-  const fontSize = value.length > 13 ? 'text-[11px]' : value.length > 10 ? 'text-xs' : value.length > 7 ? 'text-sm' : 'text-lg';
-  return (
-    <div className="bg-raised border border-border/50 rounded-lg p-3 text-center">
-      <div className="flex items-center justify-center gap-1 text-faint mb-1">
-        {icon}
-        <span className="text-[10px] uppercase tracking-wider">{label}</span>
-      </div>
-      <p className={`font-display font-bold ${fontSize} text-primary whitespace-nowrap tabular-nums`}>{value}</p>
-    </div>
-  );
-}
