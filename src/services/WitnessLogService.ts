@@ -223,6 +223,11 @@ export class WitnessLogService {
         return path.join(WitnessLogService.root, `${id}.tar`);
     }
 
+    /** Account deletion removed these requests in its own transaction: their files go after it. Never throws. */
+    static async deleteFiles(ids: string[]): Promise<void> {
+        for (const id of ids) if (isLogRequestId(id)) await WitnessLogService.unlinkQuiet(id);
+    }
+
     private static async unlinkQuiet(id: string): Promise<void> {
         try {
             await fs.promises.unlink(WitnessLogService.filePath(id));
