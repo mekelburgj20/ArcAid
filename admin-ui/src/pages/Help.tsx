@@ -1079,6 +1079,7 @@ export default function Help() {
                 <tr><Td><strong>Game Detail</strong></Td><Td><Code>/your_slug/games/GameName</Code></Td><Td>Game-specific stats, records, community rating</Td></tr>
                 <tr><Td><strong>Kiosk Leaderboard</strong></Td><Td><Code>/your_slug/kiosk</Code></Td><Td>Full-screen auto-scrolling leaderboard for TV displays</Td></tr>
                 <tr><Td><strong>Score Submit</strong></Td><Td><Code>/your_slug/submit/:gameId</Code></Td><Td>Standalone score submission page (linked from QR codes on cards)</Td></tr>
+                <tr><Td><strong>Submit a Photo</strong></Td><Td><Code>/share</Code></Td><Td>Submit a score from a photo the player already took (not room-specific; see below)</Td></tr>
                 <tr><Td><strong>Global Scoreboard</strong></Td><Td><Code>/scoreboard</Code></Td><Td>Cross-room aggregate leaderboard spanning all Arcaid rooms (not room-specific)</Td></tr>
                 <tr><Td><strong>Global Standings</strong></Td><Td><Code>/standings</Code></Td><Td>Every player ranked by Arcaid Points across the tables on the Global Scoreboard (not room-specific)</Td></tr>
                 <tr><Td><strong>Friends</strong></Td><Td><Code>/friends</Code></Td><Td>Your Arcaid friends / social page (Discord login required)</Td></tr>
@@ -1089,6 +1090,23 @@ export default function Help() {
             The <strong>Picks</strong> page (<Code>/your_slug/picks</Code>) is where the round winner chooses the next
             game &mdash; it shows which games are eligible (past the cooldown period) and the pending pick.
           </Tip>
+
+          <SubHeading>Submit a photo you already took</SubHeading>
+          <p className="text-muted text-sm mb-2">
+            A player can start from the photo instead of the game. Arcaid shows the photo, asks which room and table it is for (or
+            the Global Scoreboard), and opens the usual score form with the photo in it. The photo stays on the player&rsquo;s
+            device until the score is submitted.
+          </p>
+          <ul className="list-disc list-inside text-sm text-primary space-y-1 mb-4">
+            <li><strong>Any phone or computer</strong> &mdash; open the menu under your picture and press <strong>Submit a photo</strong>, then take, choose or paste it</li>
+            <li><strong>iPhone</strong> &mdash; in Photos, press Share, then Copy Photo; in Arcaid press <strong>Paste a photo</strong></li>
+            <li><strong>Android</strong> &mdash; with Arcaid installed on the phone, share the photo from the gallery and pick Arcaid</li>
+            <li><strong>Computer</strong> &mdash; copy a picture and press Ctrl+V on any Arcaid page, outside a text box</li>
+          </ul>
+          <p className="text-muted text-sm mt-2 mb-4">
+            A table that takes scores from Arcaid Witness only (Sanctioned or Limited attempts) is listed with the reason, and cannot
+            be picked.
+          </p>
 
           <SubHeading>{ARCAID_POINTS_TITLE}</SubHeading>
           <ArcaidPointsExplainer />

@@ -3398,6 +3398,21 @@ router.post('/:roomId/community-scores/:gameName', writeLimiter, requireDiscordU
 // guest flow that was its only caller. `RoomNameClaimService.checkAvailability`
 // survives as a service method.
 
+// B19 - the room's open tables for the photo page (`/share`), each with whether
+// it takes a typed score from this player and, if not, why. Registered after
+// `roomVisibilityGate`, so an approval room answers its members only.
+router.get('/:roomId/submit-targets', requireDiscordUser, async (req, res) => {
+    try {
+        const { SubmitTargetsService } = await import('../../services/SubmitTargetsService.js');
+        res.json(await SubmitTargetsService.listForRoom(
+            req.params.roomId as string, req.user!.discordId!, req.user ?? null,
+        ));
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/submit-targets):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 // Score submission with photo upload (public, rate-limited)
 // v2.79.0 (login mandate) — every submitter must be logged in (Discord or Google).
 router.post('/:roomId/submit-score/:gameName', writeLimiter, requireDiscordUser, requireNotBanned, withUploadErrors(roomAssetUpload.single('photo')), async (req, res) => {

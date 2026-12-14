@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { LayoutGrid, User as UserIcon, Users, Settings2, Settings as SettingsIcon, LogOut, ChevronDown, Link2, BookmarkPlus, BookmarkCheck, BarChart3 } from 'lucide-react';
+import { LayoutGrid, User as UserIcon, Users, Settings2, Settings as SettingsIcon, LogOut, ChevronDown, Link2, BookmarkPlus, BookmarkCheck, BarChart3, Camera } from 'lucide-react';
 import { isGoogleUserId } from '../lib/identityProvider';
 
 interface DiscordUser {
@@ -205,6 +205,17 @@ export default function UserMenu({ user, hasAdminToken, slug, roomMembership, on
             >
               <BarChart3 size={14} />
               My Stats
+            </Link>
+            {/* B19: a score photo you already took; `/share` asks which game. */}
+            <Link
+              role="menuitem"
+              tabIndex={-1}
+              to="/share"
+              onClick={() => setOpen(false)}
+              className={menuItemClass}
+            >
+              <Camera size={14} />
+              Submit a photo
             </Link>
             <Link
               role="menuitem"

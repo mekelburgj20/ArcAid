@@ -412,9 +412,19 @@ Your game room has several public pages that anyone can visit — no login requi
 | **Player List** | `arcaid.app/your_slug/players` | All players with stats, clickable for detail |
 | **Player Detail** | `arcaid.app/your_slug/players/Name` | Individual player stats, win rate, history |
 | **Game Detail** | `arcaid.app/your_slug/games/GameName` | Game-specific stats, records, rating |
+| **Submit a Photo** | `arcaid.app/share` | Submit a score from a photo you already took (see below) |
 | **Game Availability** | `arcaid.app/your_slug/games` | Which games are available vs. on cooldown, with a random picker |
 
 The **Game Availability** page is particularly useful for players who need to pick the next game — it shows which games are eligible (past the cooldown period) and includes a fun pinball-themed random picker.
+
+**Submit a photo you already took** — A player can start from the photo instead of the game. Arcaid shows the photo, asks which room and table it is for (or the Global Scoreboard), and opens the usual score form with the photo in it. The photo stays on the player's device until the score is submitted.
+
+- **Any phone or computer:** open the menu under your picture, press **Submit a photo**, then take, choose or paste it.
+- **iPhone:** in Photos, press Share, then Copy Photo; in Arcaid press **Paste a photo**.
+- **Android:** with Arcaid installed on the phone, share the photo from the gallery and pick Arcaid.
+- **Computer:** copy a picture and press Ctrl+V on any Arcaid page, outside a text box.
+
+A table that takes scores from Arcaid Witness only (Sanctioned or Limited attempts) is listed with the reason, and cannot be picked.
 
 {Image of the public scoreboard page}
 

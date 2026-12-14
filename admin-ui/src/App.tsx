@@ -95,6 +95,10 @@ import MyTables from './pages/MyTables';
 // Pages — Stats (v2.82.0, My Stats)
 import MyStats from './pages/MyStats';
 
+// Pages — a score photo waiting for its game (B19)
+import ShareIntake from './pages/ShareIntake';
+import PhotoPasteHost from './components/PhotoPasteHost';
+
 // Pages — Legal (static, public)
 import Privacy from './pages/Privacy';
 import Terms from './pages/Terms';
@@ -144,6 +148,7 @@ function App() {
           renders while a first-visit admin chunk downloads. The error
           boundary catches stale-chunk failures after a deploy (auto-reload
           once, then a manual retry screen). */}
+      <PhotoPasteHost />
       <ChunkErrorBoundary>
       <Suspense fallback={<LoadingState />}>
       <Routes>
@@ -251,6 +256,12 @@ function App() {
         {/* B32.2: Arcaid Points across every table (public) */}
         <Route path="/standings" element={<ViewerAuthProvider><Standings /></ViewerAuthProvider>} />
         <Route path="/games/:globalGameId" element={<ViewerAuthProvider><GlobalGameDetail /></ViewerAuthProvider>} />
+
+        {/* B19: a photo you already took, then which game it is for. A GET of
+            /share-target is only ever a reload after a share; the POST is
+            answered by the service worker (or, without one, the server). */}
+        <Route path="/share" element={<ViewerAuthProvider><ShareIntake /></ViewerAuthProvider>} />
+        <Route path="/share-target" element={<Navigate to="/share" replace />} />
 
         {/* W132.3 (ADR 0046): the page the server's headless browser screenshots for the cabinet's pictures. Lazy, no layout. */}
         <Route path="/cabinet-frame" element={<CabinetFrame />} />
