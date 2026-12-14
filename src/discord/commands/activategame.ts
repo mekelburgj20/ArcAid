@@ -3,7 +3,7 @@ import { Command } from './index.js';
 import { getDatabase } from '../../database/database.js';
 import { getTerminology } from '../../utils/terminology.js';
 import { logInfo, logError } from '../../utils/logger.js';
-import { TournamentEngine } from '../../engine/TournamentEngine.js';
+import { TournamentEngine, DuplicateActiveGameError } from '../../engine/TournamentEngine.js';
 // IScoredClient construction is owned by IScoredSessionRegistry.
 import { getTournamentColor } from '../../utils/discord.js';
 import { passesplatformRules, parsePlatformsList, parseTournamentRules, hasAnyPlatformRules } from '../../utils/platformRules.js';
@@ -114,6 +114,17 @@ export const activategame: Command = {
 
             const styleId: string | undefined = undefined;
 
+            // Before the iScored create: activateGame refuses a table that is
+            // already live, and by then a second entry would be on the board.
+            const live = await db.get(
+                `SELECT id FROM games WHERE tournament_id = ? AND status = 'ACTIVE' AND LOWER(name) = LOWER(?)`,
+                tournament.id, gameName,
+            );
+            if (live) {
+                await interaction.editReply(`${new DuplicateActiveGameError(gameName).message} Deactivate it first if you mean to restart it.`);
+                return;
+            }
+
             await interaction.editReply(`Creating **${gameName}** on iScored... This may take a moment.`);
 
             // Create game on iScored if credentials available (per-room → env fallback).
@@ -122,8 +133,11 @@ export const activategame: Command = {
             const creds = await getIScoredCredsForRoom(tournament.game_room_id);
             if (creds) {
                 const { IScoredSessionRegistry } = await import('../../engine/IScoredSessionRegistry.js');
+                const { createIScoredGame } = await import('../../engine/iscoredGameCreate.js');
                 iscoredId = await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
-                    const id = await client.createGame(gameName, styleId);
+                    const id = await createIScoredGame(client, {
+                        roomId: tournament.game_room_id, name: gameName, styleId, tag: tournament.type,
+                    });
                     await client.setGameTags(id, tournament.type);
                     await client.setGameStatus(id, { locked: false, hidden: false });
                     return id;
@@ -144,7 +158,6 @@ export const activategame: Command = {
                 await db.exec('ROLLBACK');
                 // v2.103.0 duplicate-activation guard — friendly reply, not
                 // the generic error path.
-                const { DuplicateActiveGameError } = await import('../../engine/TournamentEngine.js');
                 if (dbError instanceof DuplicateActiveGameError) {
                     await interaction.editReply(`${dbError.message} Deactivate it first if you mean to restart it.`);
                     return;

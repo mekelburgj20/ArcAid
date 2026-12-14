@@ -229,6 +229,7 @@ const TournamentBaseSchema = z.object({
         z.object({ mode: z.literal('immediate') }),
         z.object({ mode: z.literal('retain'), count: z.number().int().min(0).max(50) }),
         z.object({ mode: z.literal('scheduled'), cron: cronSchema, timezone: z.string().optional() }),
+        z.object({ mode: z.literal('never') }),
     ]).default({ mode: 'retain', count: 0 }),
 });
 

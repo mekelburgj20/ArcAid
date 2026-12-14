@@ -31,7 +31,7 @@ async function withRetry<T>(fn: () => Promise<T>, label: string, maxAttempts: nu
     throw new Error('Unreachable');
 }
 
-import { parseGetGameNamesPayload, isConfirmedEmptyGameList, pickCreatedGameRow } from '../utils/iscoredGameNames.js';
+import { parseGetGameNamesPayload, isConfirmedEmptyGameList, pickCreatedGameRow, iscoredNameKey } from '../utils/iscoredGameNames.js';
 
 const SCREENSHOT_DIR = path.join(process.cwd(), 'data', 'playwright-errors');
 
@@ -457,20 +457,50 @@ export class IScoredClient {
     }
 
     /**
-     * Creates a new game on iScored.
+     * Creates a new game on iScored, once: after "Create" was pressed, a failed
+     * attempt looks for the new entry on the board before anything is pressed
+     * again, and when the board cannot be read nothing is pressed again.
      */
     public async createGame(gameName: string, styleId?: string): Promise<string> {
-        return this.withScreenshotOnFailure('createGame', async () => {
+        let beforeIds = new Set<string>();
+        let pressed = false;
+
+        /** The entry an earlier press made, or null when it made none. Throws when the board cannot tell. */
+        const findEarlierCreate = async (): Promise<string | null> => {
+            await this.page!.goto(this.SETTINGS_URL); // the lineup list on the page may predate the create
+            const now = await this.getAllGames();
+            if (beforeIds.size > 0 && !now.some(g => beforeIds.has(g.id))) {
+                throw new Error('The iScored game list could not be read after a create that may have worked; not creating again.');
+            }
+            const newRows = now.filter(g => g.id !== '' && !beforeIds.has(g.id));
+            if (newRows.length === 0) return null;
+            const made = newRows.filter(g => iscoredNameKey(g.name) === iscoredNameKey(gameName)).pop();
+            if (!made) {
+                throw new Error(`iScored has a new entry "${newRows[0]!.name}" after a create of "${gameName}" that may have worked; not creating again.`);
+            }
+            logInfo(`createGame: the earlier attempt did create "${made.name}" (${made.id}); using it.`);
+            return made.id;
+        };
+
+        const attempt = () => this.withScreenshotOnFailure('createGame', async () => {
             if (!this.page) throw new Error('Client not connected.');
+            if (pressed) {
+                const made = await findEarlierCreate();
+                if (made) return made;
+            }
 
             logInfo(`Creating new ${getTerminology().game}: ${gameName}${styleId ? ` (Style ID: ${styleId})` : ''}`);
 
             // Snapshot existing lineup IDs *before* creation so we can identify the new
             // row by ID-diff after. iScored mutates names on save (e.g. strips apostrophes),
             // so name-matching the post-create lineup is brittle.
-            const beforeIds = new Set(
-                (await this.getAllGames()).map(g => g.id).filter(id => id !== '')
-            );
+            if (!pressed) {
+                beforeIds = new Set((await this.getAllGames()).map(g => g.id).filter(id => id !== ''));
+                // A list that only failed to load would make every entry look new.
+                if (beforeIds.size === 0 && !(await this.lineupConfirmedEmpty())) {
+                    throw new Error('The iScored game list could not be read before creating.');
+                }
+            }
 
             // Navigate to settings.php
             if (!this.page.url().includes('settings.php')) {
@@ -493,9 +523,11 @@ export class IScoredClient {
 
                 await searchInput.fill(gameName);
                 const createBtn = this.page.locator('button:has-text("Create Game Using Selected Style")');
+                pressed = true;
                 await createBtn.evaluate(el => (el as HTMLElement).click());
             } else {
                 await searchInput.fill(gameName);
+                pressed = true;
                 await this.page.locator('button:has-text("Create Blank Game")').click();
             }
 
@@ -520,6 +552,15 @@ export class IScoredClient {
             logInfo(`${getTerminology().game} created successfully with ID: ${newGame.id}`);
             return newGame.id;
         }, 2); // Only 2 attempts for create (side effects)
+
+        try {
+            return await attempt();
+        } catch (err) {
+            // The last attempt may have worked too: one more look before giving up.
+            const made = pressed ? await findEarlierCreate().catch(() => null) : null;
+            if (made) return made;
+            throw err;
+        }
     }
 
     /**

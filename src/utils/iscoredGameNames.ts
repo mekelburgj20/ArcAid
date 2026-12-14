@@ -116,7 +116,7 @@ export function isConfirmedEmptyGameList(res: { ok: boolean; text: string }): bo
 }
 
 /** trim + lowercase + apostrophes removed; iScored strips apostrophes on save. */
-function matchKey(name: string): string {
+export function iscoredNameKey(name: string): string {
     return String(name ?? '').trim().toLowerCase().replace(/['’]/g, '');
 }
 
@@ -130,7 +130,7 @@ function matchKey(name: string): string {
 export function pickCreatedGameRow<T extends { id: string; name: string }>(newRows: T[], requestedName: string): T | null {
     if (newRows.length === 0) return null;
     if (newRows.length === 1) return newRows[0]!;
-    const wanted = matchKey(requestedName);
-    const named = newRows.filter(r => matchKey(r.name) === wanted);
+    const wanted = iscoredNameKey(requestedName);
+    const named = newRows.filter(r => iscoredNameKey(r.name) === wanted);
     return named.length > 0 ? named[named.length - 1]! : newRows[newRows.length - 1]!;
 }

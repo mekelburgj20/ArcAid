@@ -321,8 +321,11 @@ export const pickgame: Command = {
                     const creds = await getIScoredCredsForRoom(tournament.game_room_id);
                     if (creds) {
                         const { IScoredSessionRegistry } = await import('../../engine/IScoredSessionRegistry.js');
+                        const { createIScoredGame } = await import('../../engine/iscoredGameCreate.js');
                         iscoredId = await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
-                            const id = await client.createGame(gameName!, styleId);
+                            const id = await createIScoredGame(client, {
+                                roomId: tournament.game_room_id, name: gameName!, styleId, tag: tournament.type,
+                            });
                             await client.setGameTags(id, tournament.type);
                             await client.setGameStatus(id, { locked: false, hidden: false });
                             return id;

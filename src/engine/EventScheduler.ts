@@ -277,8 +277,11 @@ export class EventScheduler {
         if (!creds) return null;
 
         const { IScoredSessionRegistry } = await import('./IScoredSessionRegistry.js');
+        const { createIScoredGame } = await import('./iscoredGameCreate.js');
         return IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
-            const id = await client.createGame(round.name, undefined);
+            const id = await createIScoredGame(client, {
+                roomId: round.game_room_id, name: round.name, tag: round.tournament_type, gameId: round.id,
+            });
             await client.setGameTags(id, round.tournament_type);
             await client.setGameStatus(id, { locked: false, hidden: false });
             return id;

@@ -7,6 +7,7 @@ import { Game } from '../types/index.js';
 import { sendChannelMessage, sendChannelEmbed, getTournamentColor, resolveUserMention } from '../utils/discord.js';
 import type { AnnounceKind } from '../utils/discordAnnounceRoutes.js';
 import { TournamentEngine } from './TournamentEngine.js';
+import { createIScoredGame } from './iscoredGameCreate.js';
 // IScoredClient construction is owned by IScoredSessionRegistry.
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -570,7 +571,10 @@ export class TimeoutManager {
             try {
                 iscoredId = await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
                     if (!existingIscoredId) {
-                        const id = await client.createGame(queuedRow.name, queuedRow.style_id || undefined);
+                        const id = await createIScoredGame(client, {
+                            roomId: tournament?.game_room_id, name: queuedRow.name, styleId: queuedRow.style_id || undefined,
+                            tag: tournament?.type, gameId: slot.id,
+                        });
                         await client.setGameTags(id, tournament?.type);
                         await client.setGameStatus(id, { locked: false, hidden: false });
                         return id;
@@ -864,7 +868,10 @@ export class TimeoutManager {
                 const { IScoredSessionRegistry } = await import('./IScoredSessionRegistry.js');
                 try {
                     iscoredId = await IScoredSessionRegistry.getInstance().withSession(creds, async (client) => {
-                        const id = await client.createGame(pick.name, pick.style_id || undefined);
+                        const id = await createIScoredGame(client, {
+                            roomId: tournament.game_room_id, name: pick.name, styleId: pick.style_id || undefined,
+                            tag: tournament.type, gameId: game.id,
+                        });
                         await client.setGameTags(id, tournament.type);
                         await client.setGameStatus(id, { locked: false, hidden: false });
                         return id;
