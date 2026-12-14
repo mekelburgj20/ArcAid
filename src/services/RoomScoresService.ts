@@ -90,6 +90,18 @@ const EMPTY_CHROME: CardChrome = {
     globalGameId: null,
 };
 
+/**
+ * The `score_history` rows a game's Room Scores card is built from: every
+ * source, all time. `names` is the SQL list of lowercased names
+ * (placeholders); binds the room id, then the names. Shared with the "You are
+ * #N of M" card (`ScoreRankService`), so the rank counts what the card shows.
+ */
+export function roomCardRowsSql(names: string): string {
+    return `game_room_id = ?
+                      AND LOWER(game_name) IN (${names})
+                      AND orphaned_at IS NULL`;
+}
+
 export class RoomScoresService {
     /**
      * Two-phase read: Phase 1 pulls the paginated game list + aggregate
@@ -280,9 +292,7 @@ export class RoomScoresService {
                             ORDER BY score DESC, created_at ASC
                         ) as rn
                     FROM score_history
-                    WHERE game_room_id = ?
-                      AND LOWER(game_name) IN (${placeholders})
-                      AND orphaned_at IS NULL
+                    WHERE ${roomCardRowsSql(placeholders)}
                 ) best
                 WHERE best.rn = 1
             ) ranked

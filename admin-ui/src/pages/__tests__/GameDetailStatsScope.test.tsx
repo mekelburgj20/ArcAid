@@ -217,4 +217,59 @@ describe('GameDetail — the Stats tab scope switch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByTestId('top-players')).toBeInTheDocument();
   });
+
+  // B43: the page's own link and the tab's Global scope are one game.
+  describe('the Global Scoreboard link', () => {
+    const board = { gameId: 'g1', gameName: 'Spider-Man', tournamentName: 'Weekly', tournamentType: 'DG', imageUrl: null,
+      gameStatus: 'ACTIVE', rankings: [], globalGameId: 'found-by-name' };
+    // Any other read of the game answers as Spider-Man's does; `asked` keeps the real address.
+    let asked: string[];
+    const withLink = (linked: string | null, path = 'Spider-Man') => {
+      asked = [];
+      stubFetch();
+      const rest = fetch;
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        asked.push(url);
+        const answer = (body: unknown) => ({ ok: true, status: 200, json: () => Promise.resolve(body) });
+        if (url.endsWith(`/games/${path}/catalogue-game`)) return answer({ globalGameId: linked });
+        if (url.endsWith('/leaderboard')) return answer([board]);
+        if (url.startsWith('/api/global/games/')) return answer(null);
+        return rest(url.replace(path, 'Spider-Man'));
+      }) as unknown as typeof fetch);
+    };
+
+    it('opens the linked game, not the one the board card found by name', async () => {
+      withLink('gg-1');
+      open();
+      expect(await screen.findByRole('link', { name: /Global Scoreboard/ })).toHaveAttribute('href', '/games/gg-1?from=mox');
+      expect(asked.filter(u => u.includes('found-by-name'))).toEqual([]);
+    });
+
+    it('is not there when the game has no link', async () => {
+      withLink(null);
+      open();
+      expect(await screen.findByText('Weekly')).toBeInTheDocument();
+      await act(async () => {});
+      expect(asked.some(u => u.endsWith('/catalogue-game'))).toBe(true);
+      expect(screen.queryByRole('link', { name: /Global Scoreboard/ })).not.toBeInTheDocument();
+      expect(asked.filter(u => u.includes('found-by-name'))).toEqual([]);
+    });
+
+    it('asks for a name with a percent sign encoded once', async () => {
+      withLink('gg-1', '100%25%20Pinball');
+      render(
+        <MemoryRouter initialEntries={['/mox/games/100%25%20Pinball']}>
+          <ToastProvider><ViewerAuthProvider>
+            <RoomContext.Provider value={{ roomId: 'room-1', roomSlug: 'mox', roomName: "Mox's Game Room" }}>
+              <Routes><Route path="/:slug/games/:name" element={<GameDetail />} /></Routes>
+            </RoomContext.Provider>
+          </ViewerAuthProvider></ToastProvider>
+        </MemoryRouter>,
+      );
+      expect(await screen.findByText('100% Pinball')).toBeInTheDocument();
+      const named = asked.filter(u => u.includes('Pinball'));
+      expect(named.length).toBeGreaterThan(3);
+      for (const u of named) expect(u).toMatch(/100%25%20Pinball/);
+    });
+  });
 });

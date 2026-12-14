@@ -121,17 +121,25 @@ export function WitnessBadge({ witness }: { witness?: WitnessVerdict | null }) {
  * score and nothing else. Cards are tight, so a verified or unwitnessed score
  * shows nothing here (the game page carries the full badge). Sized like the
  * cards' verified checkmark it sits beside.
+ *
+ * B43 — a press opens the reason, like the game page's chips. The icon keeps its
+ * size, so no card moves; the area a finger can hit is the `before:` box, 28 px
+ * high and as wide as the gaps beside the icon allow, which keeps it off the
+ * player's name (a link) and off the rows above and below. `pointer-events-auto`
+ * because some styles switch pointer events off around their rows.
  */
 export function WitnessFlagMark({ witness, size = 12 }: { witness?: WitnessVerdict | null; size?: number }) {
     if (witness?.status !== 'flagged') return null;
     return (
-        <span
-            className="inline-flex shrink-0 items-center text-neon-amber"
-            title={FLAGGED_TITLE}
-            aria-label="Witness flagged: started before the round opened"
-            data-testid="witness-flag-mark"
+        <ChipDetail
+            className="pointer-events-auto relative inline-flex items-center rounded-sm text-neon-amber before:absolute before:top-1/2 before:-left-1 before:-right-2 before:h-7 before:-translate-y-1/2 before:content-['']"
+            testId="witness-flag-mark"
+            ariaLabel="Witness flagged: started before the round opened"
+            heading="Flagged by the Witness"
+            detail={FLAGGED_TITLE}
+            label="Arcaid Witness"
         >
-            <AlertTriangle size={size} />
-        </span>
+            <AlertTriangle size={size} aria-hidden="true" />
+        </ChipDetail>
     );
 }

@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.319.2] - 2026-12-13 - The right rank on pinned tables, and reasons you can tap
+
+### Fixed
+- **"You are #N of M" after submitting on a pinned table left out players whose scores came from iScored or a cabinet** (B5). It now counts the same scores as the table's Room Scores card.
+- **A game's page could link to a different game of the same name on the Global Scoreboard** (B43). The link, the facts under "About this game", the owners line and the report button now follow the game's own catalogue link. A game with no link shows none of them.
+- **A game with a percent sign in its name failed to open** (B43).
+- **The warning sign on a score card, and "Quit" under Where your plays went, only explained themselves on hover** (B43). Tap or press Enter to read the reason.
+
 ## [2.319.1] - 2026-12-13 - Discord: /submit-score lands on the right table
 
 ### Fixed
