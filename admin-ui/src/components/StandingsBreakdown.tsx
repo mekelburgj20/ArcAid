@@ -5,6 +5,7 @@ import StatTiles from './parts/StatTiles';
 import EmptyState from './parts/EmptyState';
 import { SkeletonRows } from './parts/Skeleton';
 import LoadFailedNotice from './LoadFailedNotice';
+import StandingsAppealStatus from './StandingsAppealStatus';
 import { cardDetailHref } from './GlobalGameCard';
 import { useRetryingLoad } from '../hooks/useRetryingLoad';
 import { withStandingsView, WINDOW_CHOICES, type StandingsView } from '../lib/boardView';
@@ -119,9 +120,12 @@ export default function StandingsBreakdown({ playerId, name, view, playerToken, 
                     name={s.name}
                     caption={formatScore(s.score)}
                     below={(
-                      <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted">
-                        {s.reasons.map(r => <li key={r}>{r}</li>)}
-                      </ul>
+                      <>
+                        <ul className="list-disc space-y-1 pl-4 text-xs leading-relaxed text-muted">
+                          {s.reasons.map(r => <li key={r}>{r}</li>)}
+                        </ul>
+                        <StandingsAppealStatus note={s} game={s.name} playerToken={playerToken} onChanged={load} />
+                      </>
                     )}
                   />
                 ))}

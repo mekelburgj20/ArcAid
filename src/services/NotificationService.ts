@@ -34,6 +34,10 @@ export interface NotificationPrefs {
     podiumLost: boolean;
     /** W131.4 - a player on a shared Witness device asks to move plays to or from you, or answered your request. */
     witnessPlayMove: boolean;
+    /** B32.3 - a Witness score of yours was not verified, so Witness only leaves it out. */
+    standingsFlag: boolean;
+    /** B32.3 - your appeal of such a score was decided. */
+    appealDecision: boolean;
 }
 
 export type NotificationType = keyof NotificationPrefs;
@@ -53,6 +57,8 @@ export const PREF_TYPE_KEYS: readonly NotificationType[] = [
     'inactiveReminder',
     'podiumLost',
     'witnessPlayMove',
+    'standingsFlag',
+    'appealDecision',
 ];
 
 /**
@@ -136,6 +142,9 @@ export const WEB_PUSH_TYPES: ReadonlySet<NotificationType> = new Set<Notificatio
     'podiumLost',
     // W131.4 - a move request waits on your answer and expires in 7 days.
     'witnessPlayMove',
+    // B32.3 - an appeal has to be made within 7 days of the game.
+    'standingsFlag',
+    'appealDecision',
 ]);
 
 /** Notification-tray titles per push-eligible type; body carries the detail. */
@@ -151,6 +160,8 @@ const PUSH_TITLES: Partial<Record<NotificationType, string>> = {
     inactiveReminder: '\u{1F44B} It\u2019s been a few days',
     podiumLost: '\u{1F949} You\u2019ve been knocked off the podium',
     witnessPlayMove: 'Arcaid Witness: whose plays?',
+    standingsFlag: 'A score was not verified',
+    appealDecision: 'Your appeal was decided',
 };
 
 /**
@@ -456,6 +467,8 @@ export class NotificationService {
             inactiveReminder: false,
             podiumLost: false,
             witnessPlayMove: false,
+            standingsFlag: false,
+            appealDecision: false,
         };
         try {
             const db = await getDatabase();

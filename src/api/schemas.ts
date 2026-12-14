@@ -3,6 +3,7 @@ import { containsBlockedTerm } from '../utils/contentBlocklist.js';
 import { normalizeTournamentRulesInput } from '../utils/platformRules.js';
 import { THEME_IDS } from '../utils/themeIds.js';
 import { FLOOR_CHOICES } from '../utils/floorSetting.js';
+import { APPEAL_NOTE_MAX, APPEAL_REASON_MAX } from '../utils/appealLimits.js';
 import { CATALOGUE_TYPES } from '../utils/catalogueType.js';
 import { serializeTournamentAnnounceRoutes } from '../utils/discordAnnounceRoutes.js';
 import {
@@ -1090,6 +1091,16 @@ export const SeasonCandidatesQuerySchema = z.object({
     q: z.string().max(100).optional(),
     unplayed: z.enum(['0', '1', 'true', 'false']).optional(),
     limit: z.coerce.number().int().min(1).max(200).optional(),
+});
+
+// B32.3 - POST /api/me/standings/appeals/:scoreId and the operator's decision.
+export const StandingsAppealSchema = z.object({
+    log_request_id: z.string().regex(/^[0-9a-f]{32}$/),
+    note: z.string().trim().max(APPEAL_NOTE_MAX).nullish(),
+});
+export const StandingsAppealDecisionSchema = z.object({
+    decision: z.enum(['uphold', 'deny']),
+    reason: z.string().trim().min(1, 'Say why: the player reads it').max(APPEAL_REASON_MAX),
 });
 
 // W72 (v2.205.0) - POST /api/admin/signing-keys. The key is base64 of the raw
