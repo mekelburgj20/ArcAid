@@ -66,8 +66,8 @@ type SortMode = 'popular' | 'most_scores' | 'highest_rated' | 'most_recent' | 'n
 const PAGE_SIZE = 30;
 /** The most cards one request may ask for (the route's own cap). */
 const MAX_PAGE = 200;
-/** B32.1: how long a burst of scores settles before a Friends board reads itself again. */
-const FRIENDS_RELOAD_MS = 1500;
+/** B32.1: how long a burst of scores settles before a board of some of the players reads itself again. */
+const SLICE_RELOAD_MS = 1500;
 
 /**
  * §4 — "no (or few) catalogue matches". Below this many cards a search reads as
@@ -440,12 +440,13 @@ export default function GlobalScoreboard() {
   }, [playerToken, authHeaders, showError, applyPinned]);
 
   // WebSocket — show a toast and bump the matching card's stats optimistically.
-  // B32.1: the event does not say whose account scored, so on a Friends board it
-  // cannot be added up here; the board reads itself again instead. Held in a ref
-  // so a change of filter does not drop and re-add the socket listener.
-  const friendsReloadRef = useRef<(() => void) | null>(null);
+  // B32.1: the event does not say whose account scored, so on a board of some of
+  // the players (friends, a country, a state, a decade) it cannot be added up here;
+  // the board reads itself again instead. Held in a ref so a change of filter does
+  // not drop and re-add the socket listener.
+  const sliceReloadRef = useRef<(() => void) | null>(null);
   useEffect(() => {
-    friendsReloadRef.current = view.slice === 'friends' ? () => loadBoard(true) : null;
+    sliceReloadRef.current = view.slice !== 'everyone' ? () => loadBoard(true) : null;
   }, [view.slice, loadBoard]);
   useEffect(() => {
     const socket = getSocket();
@@ -459,9 +460,9 @@ export default function GlobalScoreboard() {
       // anywhere on the global board resets the clock, which is the honest
       // reading of "updated Ns ago" for a page that shows every room.
       setLastUpdate(Date.now());
-      if (friendsReloadRef.current) {
+      if (sliceReloadRef.current) {
         window.clearTimeout(reloadTimer);
-        reloadTimer = window.setTimeout(() => friendsReloadRef.current?.(), FRIENDS_RELOAD_MS);
+        reloadTimer = window.setTimeout(() => sliceReloadRef.current?.(), SLICE_RELOAD_MS);
         return;
       }
 

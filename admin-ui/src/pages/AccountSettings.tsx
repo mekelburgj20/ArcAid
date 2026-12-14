@@ -14,6 +14,7 @@ import { buildPushErrorMessage } from '../lib/pushError';
 import ThrowdownsSection from '../components/ThrowdownsSection';
 import GlobalSharingSection from '../components/GlobalSharingSection';
 import RecapPrivacySection from '../components/RecapPrivacySection';
+import StandingsProfileSection from '../components/StandingsProfileSection';
 import WitnessRecentPlays from '../components/WitnessRecentPlays';
 import WitnessBuildChip from '../components/WitnessBuildChip';
 import WitnessModelLabel from '../components/WitnessModelLabel';
@@ -954,8 +955,9 @@ export default function AccountSettings() {
           <UserIcon size={40} className="text-muted/30 mx-auto mb-3" />
           <p className="text-muted mb-4">Log in to manage your account.</p>
           <LoginButtons
-            onDiscordLogin={() => loginWithDiscord('__account__', '/account/settings')}
-            onGoogleLogin={() => loginWithGoogle('__account__', '/account/settings')}
+            /* The hash comes back too: a link to one section (#standings-profile) still lands there. */
+            onDiscordLogin={() => loginWithDiscord('__account__', `/account/settings${window.location.hash}`)}
+            onGoogleLogin={() => loginWithGoogle('__account__', `/account/settings${window.location.hash}`)}
             className="justify-center"
           />
         </div>
@@ -1184,6 +1186,7 @@ export default function AccountSettings() {
             <PanelGroup {...SETTINGS_GROUPS.scores}>
             <GlobalSharingSection />
             <RecapPrivacySection />
+            <StandingsProfileSection />
 
             <Panel title="Linked iScored aliases">
               <p className="text-xs text-muted mb-3">
