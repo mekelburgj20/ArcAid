@@ -977,49 +977,13 @@ export default function GameDetail() {
     refreshAfterScoreDelete();
   };
 
-  /** Shared post-delete refresh for both delete paths above. */
-  const refreshAfterScoreDelete = () => {
-    try {
-      // The leaderboard / per-player rankings may have shifted (this could
-      // have been the player's best). Refetch the small ones inline so the
-      // page reflects the change immediately even before the websocket
-      // `leaderboard:updated` broadcast lands.
-      if (leaderboard?.gameId) {
-        roomFetch(`/api/rooms/${roomId}/leaderboard/${leaderboard.gameId}`)
-          .then(r => r.ok ? r.json() : null)
-          .then((data: { rankings?: RankedEntry[] } | null) => {
-            if (data?.rankings) {
-              setLeaderboard(prev => prev ? { ...prev, rankings: data.rankings! } : prev);
-            }
-          })
-          .catch(() => {});
-        // scoreCounts gates the ▼ expand icon on each leaderboard row; if the
-        // deleted row dropped a player below the >1 threshold, the icon
-        // should disappear.
-        roomFetch(`/api/rooms/${roomId}/score-counts/${leaderboard.gameId}`)
-          .then(r => r.ok ? r.json() : {})
-          .then(setScoreCounts)
-          .catch(() => {});
-        // Engine-filtered view is fetched separately and isn't refreshed
-        // by setting `leaderboard.rankings`; nudge the effect to re-run.
-        if (selectedEngine) {
-          roomFetch(`/api/rooms/${roomId}/leaderboard/${leaderboard.gameId}?engine=${encodeURIComponent(selectedEngine)}`)
-            .then(r => r.ok ? r.json() : null)
-            .then((data: { rankings?: RankedEntry[] } | null) => {
-              setFilteredRankings(Array.isArray(data?.rankings) ? data!.rankings! : []);
-            })
-            .catch(() => {});
-        }
-      }
-      roomFetch(`/api/rooms/${roomId}/stats/game/${encodeURIComponent(name as string)}/players`)
-        .then(r => r.ok ? r.json() : [])
-        .then(setGamePlayerRankings)
-        .catch(() => {});
-    } catch {
-      /* Refresh is best-effort — the delete already succeeded, and the
-         websocket `leaderboard:updated` broadcast is the backstop. */
-    }
-  };
+  /**
+   * Shared refresh after a delete or a correction: the page's own "a score
+   * changed" reload, at once rather than when the websocket broadcast lands. It
+   * knows a live board from a Room Scores card, whose id no id-keyed endpoint
+   * has heard of (B46: the counts came back empty and took every expand arrow).
+   */
+  const refreshAfterScoreDelete = () => refreshScoresRef.current();
 
   /** Whether the viewer can delete `entry`. v2.108.0 delegates to the shared
    *  `canDeleteRow` gate (admin → any row in their rooms; player → own rows

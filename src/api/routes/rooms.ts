@@ -7,7 +7,8 @@ import { logInfo, logError, logWarn } from '../../utils/logger.js';
 import { requireAuth, requireRoomAccess, requireDiscordUser, optionalDiscordUser, optionalUser, roomVisibilityGate, requireNotBanned } from '../middleware.js';
 import type { TokenPayload } from '../auth.js';
 import { validate } from '../validate.js';
-import { isProviderUserId, isDiscordUserId } from '../../utils/identityProvider.js';
+import { DELETED_USER_SENTINEL, isProviderUserId, isDiscordUserId } from '../../utils/identityProvider.js';
+import { DELETED_PLAYER_LABEL } from '../../services/PlayerProfileResolver.js';
 import { iscoredDeletesAllowed, ISCORED_DELETES_DISABLED_MESSAGE, type IScoredCreds } from '../../utils/iscoredCreds.js';
 import { nextRotationIso } from '../../utils/cronUtils.js';
 import { roomTimezone, resolveTimezone, isValidTimeZone, ROOM_TIMEZONE_KEY } from '../../utils/roomTimezone.js';
@@ -973,12 +974,10 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
             libraryGames.map((lg: any) => lg.global_game_id).filter((id: unknown): id is string => typeof id === 'string' && id !== ''),
         );
 
-        // A14.1 - the per-rater headline rating for every listed name, ONE
-        // bulk read (the same one the room Game Library page uses), keyed by
-        // the LOWERCASED name so a case difference still finds the rating.
-        const ratingsByName = await RatingService.getAllRatings(roomId);
-        const ratingMap = new Map<string, { avg_rating: number; rating_count: number }>();
-        for (const [k, v] of Object.entries(ratingsByName)) ratingMap.set(k.toLowerCase(), v);
+        // A14.1 - the per-rater headline rating for every listed game, ONE
+        // bulk read (the same one the room Game Library page uses), by
+        // catalogue id, so two games of one name keep their own (C23.4.2).
+        const { games: ratingByGame } = await RatingService.getAllRatings(roomId);
 
         // Build availability list
         const now = new Date();
@@ -1005,8 +1004,8 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
                 features: parsePlatformsList(lg.features || '[]'),
                 room_tags: tagMap.get(key) ?? [],
                 owner_count: lg.global_game_id ? (ownerCounts[lg.global_game_id] ?? 0) : 0,
-                avg_rating: ratingMap.get(key)?.avg_rating ?? 0,
-                rating_count: ratingMap.get(key)?.rating_count ?? 0,
+                avg_rating: ratingByGame[lg.global_game_id]?.avg_rating ?? 0,
+                rating_count: ratingByGame[lg.global_game_id]?.rating_count ?? 0,
             };
 
             if (recent) {
@@ -5050,10 +5049,8 @@ router.post('/:roomId/scores/import-csv-commit', requireAuth, requireRoomAccess(
 router.get('/:roomId/ratings', optionalDiscordUser, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
-        const ratings = await RatingService.getAllRatings(roomId);
         const userId = req.user?.discordId || (req.headers['x-user-id'] as string) || '';
-        const userRatings = userId ? await RatingService.getUserRatings(roomId, userId) : {};
-        res.json({ ratings, userRatings });
+        res.json(await RatingService.getAllRatings(roomId, userId || undefined));
     } catch (error) {
         logError('API Error (GET rooms/:roomId/ratings):', error);
         res.status(500).json({ error: 'Internal Server Error' });
@@ -5073,12 +5070,16 @@ router.get('/:roomId/ratings/by-user/:userId', async (req, res) => {
     }
 });
 
+// C23.4.2 - the server decides which catalogue game a room's game is
+// (`ratingGameFor`). `gameId` only says which of the ROOM's games is meant, for
+// a score card whose name another tournament's game shares.
 router.get('/:roomId/ratings/:gameName', optionalDiscordUser, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
         const gameName = req.params.gameName as string;
         const userId = req.user?.discordId || (req.headers['x-user-id'] as string) || '';
-        const info = await RatingService.getGameRating(roomId, gameName, userId || undefined);
+        const gameId = typeof req.query.gameId === 'string' ? req.query.gameId : null;
+        const info = await RatingService.getGameRating(roomId, gameName, userId || undefined, gameId);
         res.json(info);
     } catch (error) {
         logError('API Error (GET rooms/:roomId/ratings/:gameName):', error);
@@ -5100,8 +5101,9 @@ router.post('/:roomId/ratings/:gameName', guestContentLimiter, requireDiscordUse
         // canonical engine id); only a catalogue table can take one.
         const platform = normalizeRatingPlatform(req.body?.platform);
         if (platform === null) return res.status(400).json({ error: 'PLATFORM_INVALID' });
-        await RatingService.setRating(roomId, gameName, userId, rating, platform);
-        const info = await RatingService.getGameRating(roomId, gameName, userId);
+        const gameId = typeof req.body?.gameId === 'string' ? req.body.gameId : null;
+        await RatingService.setRating(roomId, gameName, userId, rating, platform, gameId);
+        const info = await RatingService.getGameRating(roomId, gameName, userId, gameId);
         res.json(info);
     } catch (error) {
         if (error instanceof PlatformUnsupportedError) return res.status(400).json({ error: 'PLATFORM_UNSUPPORTED' });
@@ -6197,7 +6199,7 @@ router.get('/:roomId/events/:id/participants', requireAuth, requireRoomAccess('r
         // Resolve names at READ time, the same doctrine every leaderboard uses.
         // A check-in roster of raw Discord snowflakes is unusable to the host
         // running the night — they know "Wyo", not 184627390012.
-        const { resolveProfiles, resolveUserLabels } = await import('../../services/PlayerProfileResolver.js');
+        const { handleOfKey, resolveProfiles, resolveUserLabels } = await import('../../services/PlayerProfileResolver.js');
         const profiles = await resolveProfiles(
             participants.map(p => ({ submitted_by_user_id: p.user_id, discord_user_id: p.user_id })),
         );
@@ -6212,7 +6214,7 @@ router.get('/:roomId/events/:id/participants', requireAuth, requireRoomAccess('r
         const lobbyByUser = new Map(lobby.map(e => [e.userId, e]));
         res.json(participants.map((p, i) => ({
             ...p,
-            display_name: labels[p.user_id] ?? null,
+            display_name: labels[p.user_id] ?? handleOfKey(p.user_id),
             avatar_hash: profiles[i]?.avatar_hash ?? null,
             avatar_url: profiles[i]?.avatar_url ?? null,
             witness: lobbyByUser.get(p.user_id) ? {
@@ -9357,7 +9359,8 @@ router.get('/:roomId/admin/game-states', requireAuth, requireRoomAccess('roomId'
                    COALESCE(rm.display_name, up.display_name, up.username,
                             (SELECT um.iscored_username FROM user_mappings um
                               WHERE um.discord_user_id = g.picker_discord_id
-                              ORDER BY um.created_at ASC LIMIT 1)) as picker_name
+                              ORDER BY um.created_at ASC LIMIT 1),
+                            CASE WHEN g.picker_discord_id = '${DELETED_USER_SENTINEL}' THEN '${DELETED_PLAYER_LABEL}' END) as picker_name
             FROM games g
             LEFT JOIN tournaments t ON g.tournament_id = t.id
             LEFT JOIN room_members rm ON rm.user_id = g.picker_discord_id AND rm.room_id = ?

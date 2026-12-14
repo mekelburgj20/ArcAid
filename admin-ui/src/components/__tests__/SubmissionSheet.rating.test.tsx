@@ -256,6 +256,19 @@ describe('SubmissionSheet — success-card rating', () => {
         expect(headers['x-user-id']).toBe(DISCORD_ID);
     });
 
+    it('C23.4.2 - a card that knows its game says so, so the right one of two same-named games is rated', async () => {
+        signIn();
+        const { container, fetchMock } = await renderSheet({ target: { ...ROOM_TARGET, gameId: 'g-7' } as SubmissionTarget });
+        await submitScore(container);
+        await screen.findByText(/How was/);
+        expect(findCall(fetchMock, url => url === '/api/rooms/room-1/ratings/Attack%20from%20Mars?gameId=g-7')).toBeTruthy();
+
+        fireEvent.click(starButtons()[4]);
+        await screen.findByText('Thanks!');
+        const post = findCall(fetchMock, (url, init) => url.includes('/ratings/') && init?.method === 'POST');
+        expect(JSON.parse((post![1] as RequestInit).body as string)).toEqual({ rating: 5, gameId: 'g-7' });
+    });
+
     it('a global target rates the global game on the submitted engine, not a room', async () => {
         signIn();
         const { container, fetchMock } = await renderSheet({ target: GLOBAL_TARGET });

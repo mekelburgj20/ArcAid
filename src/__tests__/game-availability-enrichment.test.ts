@@ -372,6 +372,20 @@ describe('the enriched availability row', () => {
         expect(byName.get('Unrated Table')).toMatchObject({ avg_rating: 0, rating_count: 0 });
     });
 
+    it('C23.4.2: two games of one name are listed each with its own rating', async () => {
+        const roomId = await createTestRoom(`ga-rating-${++seq}`);
+        await seedCatalogue('Domino', { platforms: ['vpx'], manufacturer: 'Gottlieb', year: 1968 });
+        await seedCatalogue('Domino', { platforms: ['vpx'], manufacturer: 'Williams', year: 1952 });
+        const db = await getDatabase();
+        const gottlieb = (await db.get(`SELECT id FROM global_games WHERE manufacturer = 'Gottlieb'`)).id;
+        const { GlobalRatingService } = await import('../services/GlobalRatingService.js');
+        await GlobalRatingService.setRating(gottlieb, 'rater-1', 4);
+
+        const body = await availability(roomId, await seedTournament(roomId, {}));
+        expect(body.games.map((g: any) => [g.manufacturer, g.avg_rating, g.rating_count]).sort())
+            .toEqual([['Gottlieb', 4, 1], ['Williams', 0, 0]]);
+    });
+
     it('does not report the leader of a LIVE round as the last winner (v2.133.2)', async () => {
         // Medieval Madness, 2026-08-23: the round was ACTIVE, DirtySocks held
         // the top score so far, and the Picks page called him "Last winner".

@@ -45,6 +45,7 @@ interface ContentReportRow {
   created_at: string;
   resolved_at: string | null;
   resolved_by: string | null;
+  resolved_by_name: string | null;
   resolution: string | null;
   room_name: string | null;
   room_slug: string | null;
@@ -64,6 +65,7 @@ interface ScoreReportRow {
   created_at: string;
   resolved_at: string | null;
   resolved_by: string | null;
+  resolved_by_name: string | null;
   resolution: string | null;
   global_game_id: string | null;
   player_id: string | null;
@@ -91,6 +93,7 @@ interface CommentReportRow {
   created_at: string;
   resolved_at: string | null;
   resolved_by: string | null;
+  resolved_by_name: string | null;
   resolution: string | null;
   /** D6 - the words as reported; the author may have edited or deleted them since. */
   reported_body: string | null;
@@ -132,6 +135,11 @@ interface BanRow {
 }
 
 const timeAgo = relativeTimeFrom;
+
+/** Every resolve records who did it, so a resolved report that names nobody lost its account. */
+function resolverLabel(r: { resolved_by: string | null; resolved_by_name: string | null }): string {
+  return nameOrId(r.resolved_by_name, null, r.resolved_by || 'DELETED');
+}
 
 function reporterLabel(r: ContentReportRow): string {
   return nameOrId(r.reporter_display_name, r.reporter_username, r.reporter_user_id);
@@ -722,7 +730,7 @@ export default function Reports() {
                       {r.reason && <p className="text-sm text-muted mt-1.5">Reason: "{r.reason}"</p>}
                       {showResolved && (
                         <p className="text-xs text-faint mt-1.5">
-                          Resolved by {r.resolved_by || 'admin'} ({r.resolution}) · {r.resolved_at && timeAgo(r.resolved_at)}
+                          Resolved by {resolverLabel(r)} ({r.resolution}) · {r.resolved_at && timeAgo(r.resolved_at)}
                         </p>
                       )}
                     </div>
@@ -800,7 +808,7 @@ export default function Reports() {
                       )}
                       {showResolved && (
                         <p className="text-xs text-faint mt-1.5">
-                          Resolved by {r.resolved_by || 'admin'} ({r.resolution}) · {r.resolved_at && timeAgo(r.resolved_at)}
+                          Resolved by {resolverLabel(r)} ({r.resolution}) · {r.resolved_at && timeAgo(r.resolved_at)}
                         </p>
                       )}
                     </div>
@@ -920,7 +928,7 @@ export default function Reports() {
                       {r.reason && <p className="text-sm text-muted mt-1.5">"{r.reason}"</p>}
                       {showResolved && (
                         <p className="text-xs text-faint mt-1.5">
-                          Resolved by {r.resolved_by || 'admin'} ({r.resolution}) · {r.resolved_at && timeAgo(r.resolved_at)}
+                          Resolved by {resolverLabel(r)} ({r.resolution}) · {r.resolved_at && timeAgo(r.resolved_at)}
                         </p>
                       )}
                     </div>

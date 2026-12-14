@@ -4,6 +4,7 @@ import NeonButton from './NeonButton';
 import { DateTimeField } from './EventSettingsFields';
 import { parseCadence } from './TournamentForm';
 import { api } from '../lib/api';
+import { nameOrPlayer } from '../lib/nameOrId';
 import { DEFAULT_TIMEZONE } from '../lib/timezone';
 import { getSocket } from '../lib/websocket';
 import { utcIsoToWallTime, wallTimeToUtcIso } from '../lib/eventTime';
@@ -803,7 +804,7 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                         <ul className="mt-1 divide-y divide-border/30 text-xs" aria-label={`Week ${poll.slot_no} voters`}>
                             {poll.voters.map(v => (
                                 <li key={v.user_id} className="flex flex-wrap items-baseline gap-x-2 py-1">
-                                    <span className="text-primary break-words">{v.display_name || v.user_id}</span>
+                                    <span className="text-primary break-words">{nameOrPlayer(v.display_name, v.user_id)}</span>
                                     <span className="text-muted break-words">→ {nameAt(v.position)}</span>
                                     <span className="ml-auto text-faint">{v.source === 'discord' ? 'Discord' : 'Web'}</span>
                                 </li>

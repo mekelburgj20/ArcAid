@@ -1,5 +1,6 @@
 import { getDatabase } from '../database/database.js';
 import { logInfo } from '../utils/logger.js';
+import { withResolverNames } from './PlayerProfileResolver.js';
 
 /**
  * S22 Phase 1 content moderation (v2.43.0) — unified reports table for both
@@ -47,6 +48,7 @@ export interface ContentReportEnriched extends ContentReportRow {
     reporter_username: string | null;
     target_display_name: string | null;
     target_username: string | null;
+    resolved_by_name: string | null;
 }
 
 function codedError(message: string, code: string): Error & { code: string } {
@@ -184,7 +186,7 @@ export class ContentReportService {
             ...params, limit, offset,
         ) as Array<ContentReportRow & { room_name: string | null; room_slug: string | null; room_suspended_at: string | null }>;
 
-        return Promise.all(rows.map(async (r) => {
+        return Promise.all((await withResolverNames(rows)).map(async (r) => {
             const reporterProfile = await db.get<{ display_name: string | null; username: string | null }>(
                 'SELECT display_name, username FROM user_profiles WHERE discord_user_id = ?',
                 r.reporter_user_id,

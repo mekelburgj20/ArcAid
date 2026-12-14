@@ -29,6 +29,9 @@ async function bootstrap() {
         //     so downstream env reads see plaintext, never ciphertext).
         await loadSettingsToEnv(db);
 
+        // 1.55 Logins of accounts deleted in the last day (D24). Before the API starts.
+        await (await import('./api/auth.js')).loadLoginCutoffs(db);
+
         // 1.6 Clear stale leaderboard cache
         await db.run('DELETE FROM leaderboard_cache');
 

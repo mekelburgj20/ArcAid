@@ -6,6 +6,58 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.321.3] - 2026-12-13 - After an account is deleted
+
+### Fixed
+- **Other tabs and devices are signed out when an account is deleted** (D24, migration 255). A login from before the deletion used to work for up to a day. Signing in again works at once.
+- **A late score from a deleted player is no longer given to someone else on a shared cabinet.** It is not posted anywhere.
+- Season poll voters, event check-ins and Discord replies show a name, "Deleted player" or "A player", never an id.
+
+### Internal
+- Two short-lived records that name nobody: a keyed hash of the deleted login (up to about two days) and when a deleted player was playing on a shared device (up to nine days). The Privacy page gets its wording in a separate change.
+
+## [2.321.2] - 2026-12-13 - Each source keeps its own links, and pins, autopick and the cabinet follow the right game
+
+### Fixed
+- **VPS and the Table Manager Wizard no longer wipe each other's tutorials and downloads** (C25). Every link remembers who listed it, and a source changes or removes only its own.
+- **Arrows and next-best scores survive a delete** on a room's game page (B46).
+- **Reports say who resolved them by name**, never an id (B46).
+- **Pinning a name two games share no longer guesses.** Without a choice, the pin stays unlinked until a super admin says which game it is.
+- **Autopick and the cabinet's Global screen** use the game a table is linked to, not every game with its name.
+- **Merging two games keeps each player's newer rating.**
+
+### Changed
+- **Stars can be used from the keyboard**, and "Launcher-signed" in the evidence table opens on a tap.
+
+### Removed
+- `POST /api/admin/global-backfill`, an old one-time tool no screen used. It guessed between shared names and ignored players who turned sharing off.
+
+## [2.321.1] - 2026-12-13 - Deleting an account reaches every table
+
+### Fixed
+- **Deleting an account left the person in many places** (D23). Pins, requests, rosters, attempts, saved styles, votes in open polls, queued picks, paired devices and log bundles now go with it, for each linked login.
+  - A device nobody else is on is unpaired. A shared one stays paired for the others; if no owner is left, the player who has been on it longest becomes one.
+  - Finished events keep their standings and decided polls keep their counts, without naming the person.
+  - A slot waiting for their pick goes to the next player instead of staying empty.
+  - A linked AtGames account is unlinked, so later scores are not credited to the deleted account.
+- **A deleted account reads "Deleted player"** wherever a name is looked up by account, never an id.
+
+### Internal
+- `account-deletion-coverage.test.ts` fills every id-like column of the migrated schema, deletes the account and searches for the id. A new table that can name a person fails it until it is handled, or listed with a reason.
+
+## [2.321.0] - 2026-12-13 - Ratings follow the right game, and you can say which game a room's table is
+
+### Added
+- **Say which catalogue game a room's game is when two or more share its name** (C23.4.3): Global Catalogue -> Catalogue health -> "Live room games whose name more than one row holds". Each choice shows its picture, maker, year, authors and platforms. A wrong choice can be changed there too. Super admins only.
+  - The room's unlinked games of that name, the game their scores count under in Stats, and the room's ratings all follow the choice. Scores already played are not sent to the Global Scoreboard; later ones are.
+
+### Changed
+- **A rating given in a room belongs to the game that table is linked to** (C23.4.2, migration 254), not to whatever game has its name. Two games called Domino each keep their own stars on the Picks page, in the Game Library and from Discord.
+- **Ratings a room had kept to itself move to the right game once it is known.** If a player rated it in both places, the newer rating stays.
+
+### Fixed
+- **Saving an event again could clear a round's link when two games share its name** (C23.4.3).
+
 ## [2.320.1] - 2026-12-13 - True ranks on free-play tables, and deleting an account reaches its Google login
 
 ### Fixed

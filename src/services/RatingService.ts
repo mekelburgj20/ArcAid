@@ -1,7 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { resolveUserLabels } from './PlayerProfileResolver.js';
-import { GlobalRatingService, RATING_HEADLINE_BY_GAME_SQL, roundRating, type GlobalGameRatingInfo } from './GlobalRatingService.js';
-import { catalogueIdForName, PlatformUnsupportedError } from '../utils/ratingTarget.js';
+import { GlobalRatingService, roundRating, type GlobalGameRatingInfo } from './GlobalRatingService.js';
+import { PlatformUnsupportedError, ratingGameFor, settleRoomRatings } from '../utils/ratingTarget.js';
 
 /** C2 - one named rating ("stamp your name on it or don't rate at all"). */
 export interface RaterEntry {
@@ -47,25 +47,30 @@ export interface GameRatingInfo extends Omit<GlobalGameRatingInfo, 'global_game_
 }
 
 /**
- * The unambiguous approved catalogue names (lowercased) - the set form of
- * catalogueIdForName, shared with migration 205's fold.
+ * The catalogue game a room's game is rated as (`ratingGameFor`), with any
+ * rating the room still holds under that name moved there first: the one way in
+ * for every read and write below, so a rating is never left in the other store.
  */
-const UNAMBIGUOUS_NAME_MAP_SQL = `
-    SELECT LOWER(name) AS lname, MIN(id) AS id, MIN(name) AS name FROM global_games WHERE status = 'approved'
-     GROUP BY LOWER(name) HAVING COUNT(*) = 1`;
+async function settledGame(roomId: string, gameName: string, gameId?: string | null): Promise<string | null> {
+    const db = await getDatabase();
+    await settleRoomRatings(db, { roomId, gameName });
+    return ratingGameFor(db, roomId, gameName, gameId);
+}
 
 export class RatingService {
     /**
-     * Set or update a user's rating for a game, by NAME in a room.
+     * Set or update a user's rating for a room's game.
      *
-     * C3: a name that denotes exactly one approved catalogue row is rated in
-     * the ONE store (`global_game_ratings`, optionally per platform); every
-     * other name keeps the v2.86.0 room-scoped `game_ratings` store (UNIQUE
-     * `(game_room_id, game_name, user_id)`), which has no platform axis.
+     * C3, C23.4.2: a game that is a catalogue game (its link, else the one
+     * approved row of its name) is rated in the ONE store
+     * (`global_game_ratings`, optionally per platform); every other name keeps
+     * the v2.86.0 room-scoped `game_ratings` store (UNIQUE `(game_room_id,
+     * game_name, user_id)`), which has no platform axis. `gameId` is the room
+     * game just played, when the caller knows it.
      */
-    static async setRating(roomId: string, gameName: string, userId: string, rating: number, platform = ''): Promise<void> {
+    static async setRating(roomId: string, gameName: string, userId: string, rating: number, platform = '', gameId?: string | null): Promise<void> {
         const db = await getDatabase();
-        const globalGameId = await catalogueIdForName(db, gameName);
+        const globalGameId = await settledGame(roomId, gameName, gameId);
         if (globalGameId) {
             await GlobalRatingService.setRating(globalGameId, userId, rating, platform);
             return;
@@ -74,7 +79,8 @@ export class RatingService {
         await db.run(
             `INSERT INTO game_ratings (game_room_id, game_name, user_id, rating, updated_at)
              VALUES (?, ?, ?, ?, datetime('now'))
-             ON CONFLICT(game_room_id, game_name, user_id) DO UPDATE SET rating = excluded.rating, updated_at = datetime('now')`,
+             ON CONFLICT(game_room_id, game_name, user_id) DO UPDATE SET rating = excluded.rating, updated_at = datetime('now'),
+               moved_to = NULL, replaced_rating = NULL, replaced_at = NULL`,
             roomId, gameName, userId, rating
         );
     }
@@ -83,29 +89,29 @@ export class RatingService {
      * Get a single game's rating info for a specific user, scoped to a room
      * (or, for a catalogue table, from the one store).
      */
-    static async getGameRating(roomId: string, gameName: string, userId?: string): Promise<GameRatingInfo> {
+    static async getGameRating(roomId: string, gameName: string, userId?: string, gameId?: string | null): Promise<GameRatingInfo> {
         const db = await getDatabase();
-        const globalGameId = await catalogueIdForName(db, gameName);
+        const globalGameId = await settledGame(roomId, gameName, gameId);
         if (globalGameId) {
             const info = await GlobalRatingService.getGameRating(globalGameId, userId);
             return { ...info, game_name: gameName, global_game_id: globalGameId, unified: true };
         }
 
         const agg = await db.get(
-            `SELECT AVG(rating) as avg_rating, COUNT(*) as rating_count FROM game_ratings WHERE game_room_id = ? AND game_name = ?`,
+            `SELECT AVG(rating) as avg_rating, COUNT(*) as rating_count FROM game_ratings WHERE game_room_id = ? AND game_name = ? AND moved_to IS NULL`,
             roomId, gameName
         );
         let userRating: number | null = null;
         if (userId) {
             const row = await db.get(
-                `SELECT rating FROM game_ratings WHERE game_room_id = ? AND game_name = ? AND user_id = ?`,
+                `SELECT rating FROM game_ratings WHERE game_room_id = ? AND game_name = ? AND user_id = ? AND moved_to IS NULL`,
                 roomId, gameName, userId
             );
             if (row) userRating = row.rating;
         }
         const raterRows = await db.all(
             `SELECT user_id, rating, updated_at FROM game_ratings
-              WHERE game_room_id = ? AND game_name = ?
+              WHERE game_room_id = ? AND game_name = ? AND moved_to IS NULL
               ORDER BY updated_at DESC, user_id ASC`,
             roomId, gameName
         );
@@ -129,72 +135,43 @@ export class RatingService {
      */
     static async getRatingsByUser(roomId: string, userId: string): Promise<Array<{ game_name: string; platform: string; rating: number; updated_at: string }>> {
         const db = await getDatabase();
+        await settleRoomRatings(db, { roomId });
         return db.all(
             `SELECT game_name, '' AS platform, rating, updated_at FROM game_ratings
-              WHERE game_room_id = ? AND user_id = ?
+              WHERE game_room_id = ? AND user_id = ? AND moved_to IS NULL
               ORDER BY updated_at DESC, game_name ASC`,
             roomId, userId
         );
     }
 
     /**
-     * Get ratings for all games in a room (bulk, for game library view).
-     * Returns a map of game_name -> { avg_rating, rating_count }: the room's
-     * legacy rows, then the catalogue aggregates (per-rater rule) for every
-     * unambiguous approved name that has ratings. Catalogue wins on a collision.
+     * Every rating a room's lists need, in one read (Picks, the Game Library).
+     * Catalogue games are keyed by their ID (`games`, `userGames`), so two
+     * games of one name each show their own (C23.4.2); `ratings` and
+     * `userRatings` hold what only the room's own store has, by name. The
+     * viewer's stars are their general ('' platform) ones.
      */
-    static async getAllRatings(roomId: string): Promise<Record<string, { avg_rating: number; rating_count: number }>> {
+    static async getAllRatings(roomId: string, userId?: string): Promise<{
+        games: Record<string, { avg_rating: number; rating_count: number }>;
+        userGames: Record<string, number>;
+        ratings: Record<string, { avg_rating: number; rating_count: number }>;
+        userRatings: Record<string, number>;
+    }> {
         const db = await getDatabase();
-        const rows = await db.all(
-            `SELECT game_name, AVG(rating) as avg_rating, COUNT(*) as rating_count FROM game_ratings WHERE game_room_id = ? GROUP BY game_name`,
-            roomId
+        await settleRoomRatings(db, { roomId });
+        const rows = await db.all<Array<{ game_name: string; avg_rating: number; rating_count: number; mine: number | null }>>(
+            `SELECT game_name, AVG(rating) AS avg_rating, COUNT(*) AS rating_count,
+                    MAX(CASE WHEN user_id = ? THEN rating END) AS mine
+               FROM game_ratings WHERE game_room_id = ? AND moved_to IS NULL GROUP BY game_name`,
+            userId ?? null, roomId,
         );
-        const map: Record<string, { avg_rating: number; rating_count: number }> = {};
+        const ratings: Record<string, { avg_rating: number; rating_count: number }> = {};
+        const userRatings: Record<string, number> = {};
         for (const r of rows) {
-            map[r.game_name] = {
-                avg_rating: Math.round(r.avg_rating * 10) / 10,
-                rating_count: r.rating_count,
-            };
+            ratings[r.game_name] = { avg_rating: roundRating(r.avg_rating), rating_count: r.rating_count };
+            if (r.mine !== null) userRatings[r.game_name] = r.mine;
         }
-        const catalogueRows = await db.all(
-            `SELECT m.name AS game_name, a.avg_rating, a.rating_count
-               FROM (${RATING_HEADLINE_BY_GAME_SQL}) a
-               JOIN (${UNAMBIGUOUS_NAME_MAP_SQL}) m ON m.id = a.global_game_id`
-        );
-        for (const r of catalogueRows) {
-            map[r.game_name] = {
-                avg_rating: roundRating(r.avg_rating),
-                rating_count: r.rating_count,
-            };
-        }
-        return map;
-    }
-
-    /**
-     * Get all ratings by a specific user in a room (for showing their stars in
-     * the library): legacy rows plus the user's general ('' platform)
-     * catalogue ratings of unambiguous names, keyed by name.
-     */
-    static async getUserRatings(roomId: string, userId: string): Promise<Record<string, number>> {
-        const db = await getDatabase();
-        const rows = await db.all(
-            `SELECT game_name, rating FROM game_ratings WHERE game_room_id = ? AND user_id = ?`,
-            roomId, userId
-        );
-        const map: Record<string, number> = {};
-        for (const r of rows) {
-            map[r.game_name] = r.rating;
-        }
-        const catalogueRows = await db.all(
-            `SELECT m.name AS game_name, r.rating
-               FROM global_game_ratings r
-               JOIN (${UNAMBIGUOUS_NAME_MAP_SQL}) m ON m.id = r.global_game_id
-              WHERE r.discord_user_id = ? AND r.platform = ''`,
-            userId
-        );
-        for (const r of catalogueRows) {
-            map[r.game_name] = r.rating;
-        }
-        return map;
+        const catalogue = await GlobalRatingService.getBulkRatings(userId);
+        return { games: catalogue.ratings, userGames: catalogue.userRatings, ratings, userRatings };
     }
 }

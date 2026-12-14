@@ -432,6 +432,15 @@ export class Scheduler {
             } catch (error) {
                 logError('Private Witness plays prune error:', error);
             }
+            // D24 - what an account deletion leaves behind for a short while.
+            try {
+                const { WitnessPlaySessionService } = await import('../services/WitnessPlaySessionService.js');
+                await WitnessPlaySessionService.pruneGone();
+                const { loadLoginCutoffs } = await import('../api/auth.js');
+                await loadLoginCutoffs(await getDatabase());
+            } catch (error) {
+                logError('Deleted account leftovers prune error:', error);
+            }
         }, { timezone });
 
         this.tasks.set('__activity_log_prune__', task);

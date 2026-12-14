@@ -4218,6 +4218,27 @@ async function doInitDatabase(): Promise<Database> {
                   WHERE reported_body IS NULL`,
             );
         } },
+        // C23.4.2 (ADR 0053 decision 5): a room game is rated as the catalogue
+        // game it is LINKED to, not as whatever one row holds its name. A room's
+        // own rating of a game that has one moves there, newest opinion per
+        // player. The room's row stays, marked, with the older opinion it
+        // replaced, so a wrong link can be taken back (`src/utils/ratingTarget.ts`).
+        { name: '254_room_ratings_follow_link', handler: async (db) => {
+            const cols = new Set((await db.all<Array<{ name: string }>>(`PRAGMA table_info(game_ratings)`)).map(c => c.name));
+            for (const [col, type] of [['moved_to', 'TEXT'], ['replaced_rating', 'INTEGER'], ['replaced_at', 'TEXT']] as const) {
+                if (!cols.has(col)) await db.exec(`ALTER TABLE game_ratings ADD COLUMN ${col} ${type}`);
+            }
+            const { settleRoomRatings } = await import('../utils/ratingTarget.js');
+            const r = await settleRoomRatings(db);
+            console.log(`[migration] 254: room ratings: ${r.moved} moved to the catalogue game their room game is, ${r.kept} stay in the room (no catalogue game, or a name two games share).`);
+        } },
+        // D24: when an account was deleted, so a login token handed out before that
+        // is refused (`src/api/auth.ts`). No id: a hash keyed with JWT_SECRET. A row
+        // is dropped after 25 hours, when the last such token has run out.
+        { name: '255_login_cutoffs', sql: `CREATE TABLE IF NOT EXISTS login_cutoffs (
+            login_hash TEXT PRIMARY KEY,
+            cutoff_ms INTEGER NOT NULL
+        )` },
     ];
 
     for (const migration of migrations) {

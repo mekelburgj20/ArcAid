@@ -173,18 +173,26 @@ export class WitnessTileService {
      * fields or none. Also the cabinet's attract screen (W132.2).
      */
     static async lastScoreBlock(device: TileDevice): Promise<Record<string, string>> {
+        return (await WitnessTileService.lastScore(device)).fields;
+    }
+
+    /** The last score's fields, with the catalogue game it was filed under on Global (or its board's); null when neither is known. */
+    static async lastScore(device: TileDevice): Promise<{ fields: Record<string, string>; globalGameId: string | null }> {
+        const none = { fields: {}, globalGameId: null };
         try {
             const db = await getDatabase();
             const rows = await db.all<Array<{
                 outcome: string; table_name: string; score: number; played_at: string; created_at: string;
                 tournament_name: string | null; room_name: string | null; game_id: string | null;
-                global_private: number | null;
+                global_private: number | null; global_game_id: string | null;
             }>>(
                 `SELECT e.outcome, e.table_name, e.score, e.played_at, e.created_at,
                         t.name AS tournament_name, gr.name AS room_name, e.game_id,
-                        gs.exclude_from_global AS global_private
+                        gs.exclude_from_global AS global_private,
+                        COALESCE(gs.global_game_id, g.global_game_id) AS global_game_id
                    FROM witness_evidence e
                    LEFT JOIN global_scores gs ON gs.id = e.global_score_id
+                   LEFT JOIN games g ON g.id = e.game_id
                    LEFT JOIN tournaments t ON t.id = e.tournament_id
                    LEFT JOIN game_rooms gr ON gr.id = e.game_room_id
                   WHERE e.device_id = ? AND e.canonical_user_id = ?
@@ -194,7 +202,7 @@ export class WitnessTileService {
                   LIMIT 12`,
                 device.deviceId, device.canonicalUserId,
             );
-            if (rows.length === 0) return {};
+            if (rows.length === 0) return none;
             const first = rows[0]!;
             const play = rows.filter(r =>
                 r.played_at === first.played_at && r.score === first.score && r.table_name === first.table_name);
@@ -205,7 +213,7 @@ export class WitnessTileService {
             const table = cabinetText(row.table_name, TILE_TABLE_MAX);
             const value = scoreWithCommas(row.score);
             const at = sqliteUtcToSec(row.created_at);
-            if (!board || !table || !value || at == null) return {};
+            if (!board || !table || !value || at == null) return none;
             const out: Record<string, string> = {
                 lastScoreTable: table, lastScoreValue: value, lastScoreAt: String(at), lastScoreBoard: board,
             };
@@ -213,10 +221,10 @@ export class WitnessTileService {
                 const rank = await WitnessTileService.boardRank(row.game_id, device.canonicalUserId);
                 if (rank) out.lastScoreRank = rank;
             }
-            return out;
+            return { fields: out, globalGameId: play.find(r => r.global_game_id)?.global_game_id ?? null };
         } catch (err) {
             logError('Witness tile: last score step failed (the answer still went out)', err);
-            return {};
+            return none;
         }
     }
 

@@ -360,6 +360,9 @@ describe('IntegrityPanel', () => {
     expect(within(row).getByTestId('evidence-signed-6')).toHaveTextContent('Launcher-signed');
     expect(within(row).getByTestId('evidence-verdict-pass')).toBeInTheDocument();
     expect(screen.queryByTestId('evidence-signed-7')).toBeNull();
+    // B46: a press says what it means, for a screen with no hover.
+    fireEvent.click(within(row).getByRole('button', { name: 'Launcher-signed' }));
+    expect(await screen.findByTestId('chip-detail-text')).toHaveTextContent('Legends Unchained launcher signed');
     // Row 7's signature was genuine but for another game of the sitting: said in words, no badge.
     expect(screen.getByTestId('evidence-signature-failed-7')).toHaveTextContent('Signed record covers a different game of this sitting');
   });

@@ -7,6 +7,7 @@ import { isDiscordUserId } from '../utils/identityProvider.js';
 import { deleteScorePhotoFiles } from '../utils/scorePhotoCleanup.js';
 import { visibleCommentSql } from '../utils/commentVisibility.js';
 import { logInfo, logError } from '../utils/logger.js';
+import { withResolverNames } from './PlayerProfileResolver.js';
 
 export type ReportResolution = 'dismissed' | 'deleted' | 'banned';
 
@@ -60,6 +61,7 @@ export interface ScoreReportWithContext extends ScoreReport {
     /** v2.49.0 (room-bans contract, Workstream 2) — resolved via user_profiles. */
     reporter_display_name: string | null;
     reporter_username: string | null;
+    resolved_by_name: string | null;
 }
 
 export interface UserBan {
@@ -138,13 +140,13 @@ export class ScoreReportService {
      */
     static async listPending(limit = 100, offset = 0): Promise<ScoreReportWithContext[]> {
         const db = await getDatabase();
-        return db.all(
+        return withResolverNames(await db.all(
             `${REPORT_CONTEXT_SELECT}
              WHERE r.resolved_at IS NULL
              ORDER BY r.created_at ASC
              LIMIT ? OFFSET ?`,
             limit, offset
-        );
+        ));
     }
 
     /**
@@ -152,13 +154,13 @@ export class ScoreReportService {
      */
     static async listResolved(limit = 100, offset = 0): Promise<ScoreReportWithContext[]> {
         const db = await getDatabase();
-        return db.all(
+        return withResolverNames(await db.all(
             `${REPORT_CONTEXT_SELECT}
              WHERE r.resolved_at IS NOT NULL
              ORDER BY r.resolved_at DESC
              LIMIT ? OFFSET ?`,
             limit, offset
-        );
+        ));
     }
 
     static async getById(reportId: string): Promise<ScoreReport | undefined> {

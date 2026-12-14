@@ -6,6 +6,7 @@ import { INTEGRITY_MODE_LABEL, normalizeIntegrityMode, type IntegrityMode } from
 import type { Tournament } from '../lib/tournamentFormPayload';
 import { formatScore, parseServerDate, relativeTimeFrom } from '../lib/format';
 import { SIGNED_OTHER_GAME_TEXT, SIGNED_RECORD_OTHER_GAME, signedTitleFor } from '../lib/integrityBadge';
+import ChipDetail from './ChipDetail';
 import { MidnightChip } from './IntegrityChip';
 import {
     MIDNIGHT_RESULT_TEXT, counterText, deviceTimeText, isMidnightBy, midnightLabel, settingText, utcOffsetText,
@@ -913,13 +914,17 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                             )}
                                                             {/* W72: the launcher's own signed record of the game. Additive, never a verdict. */}
                                                             {row.signatureOk === true && (
-                                                                <span
-                                                                    className="block mt-1 text-[11px] text-neon-cyan"
-                                                                    data-testid={`evidence-signed-${row.id}`}
-                                                                    title={signedTitleFor(row.signedBy)}
-                                                                >
-                                                                    Launcher-signed
-                                                                </span>
+                                                                <div className="mt-1">
+                                                                    <ChipDetail
+                                                                        className="text-xs text-neon-cyan"
+                                                                        testId={`evidence-signed-${row.id}`}
+                                                                        heading="Launcher-signed"
+                                                                        detail={signedTitleFor(row.signedBy)}
+                                                                        label="Launcher record"
+                                                                    >
+                                                                        Launcher-signed
+                                                                    </ChipDetail>
+                                                                </div>
                                                             )}
                                                             {row.signatureOk === false && (
                                                                 <span

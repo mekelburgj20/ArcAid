@@ -3,6 +3,7 @@ import { getDatabase } from '../database/database.js';
 import { normalizeGameName } from '../utils/catalogueUtils.js';
 import { COMMENT_STANDS_SQL } from '../utils/commentVisibility.js';
 import { logInfo, logWarn } from '../utils/logger.js';
+import { moveRoomRatings, returnRoomRatings, settleRoomRatings } from '../utils/ratingTarget.js';
 import { ActivityLogService } from './ActivityLogService.js';
 
 /**
@@ -18,7 +19,7 @@ import { ActivityLogService } from './ActivityLogService.js';
  * A merge renames, in one transaction, every row in that room under the old
  * name: `games` (and points it at the catalogue row), `score_history`,
  * `community_scores`, `game_comments`, the room's `game_room_game_library` row,
- * and the name-derived key on `auto_score_suppressions` (so a deleted cabinet
+ * its own ratings of the name, and the name-derived key on `auto_score_suppressions` (so a deleted cabinet
  * score stays deleted). The previous value of every changed row is kept in
  * `game_name_reconcile_rows`, so Undo restores exactly those rows and leaves
  * anything written since alone. Logs (`activity_log`, `rotation_events`,
@@ -344,6 +345,8 @@ export class GameNameReconcileService {
                 await db.run('UPDATE games SET name = ?, global_game_id = ? WHERE id = ?', to.name, to.id, g.id);
                 affectedGameIds.push(g.id);
             }
+            // C23.4.2: what the room rated under the old name is the target game's too.
+            await moveRoomRatings(db, roomId, from, to.id);
 
             // C23.4.4: the renamed scores are the target game's now. Record each
             // score's old catalogue id under its own table name (the score rows
@@ -425,6 +428,8 @@ export class GameNameReconcileService {
             throw error;
         }
 
+        await settleRoomRatings(db, { roomId, gameName: to.name })
+            .catch(err => logWarn(`Game name reconcile ${id}: moving the ratings of "${to.name}" failed (they move when next read):`, err));
         await this.afterChange(affectedGameIds);
         logInfo(`Game name reconcile ${id}: room ${roomId} "${from}" -> "${to.name}" (${JSON.stringify(preview.counts)})`);
         void ActivityLogService.record({
@@ -439,8 +444,8 @@ export class GameNameReconcileService {
     /** Puts back exactly the rows a merge changed. */
     static async undo(reconcileId: string, actorUserId: string | null): Promise<{ restored: number; affectedGameIds: string[] }> {
         const db = await getDatabase();
-        const rec = await db.get<{ id: string; game_room_id: string; from_name: string; to_name: string; undone_at: string | null }>(
-            'SELECT id, game_room_id, from_name, to_name, undone_at FROM game_name_reconciles WHERE id = ?', reconcileId,
+        const rec = await db.get<{ id: string; game_room_id: string; from_name: string; to_name: string; to_global_game_id: string; undone_at: string | null }>(
+            'SELECT id, game_room_id, from_name, to_name, to_global_game_id, undone_at FROM game_name_reconciles WHERE id = ?', reconcileId,
         );
         if (!rec) throw new GameNameReconcileError('NOT_FOUND', 'Merge not found');
         if (rec.undone_at) throw new GameNameReconcileError('ALREADY_UNDONE', 'This merge was already undone');
@@ -500,6 +505,7 @@ export class GameNameReconcileService {
                     }
                 }
             }
+            await returnRoomRatings(db, rec.game_room_id, rec.from_name, rec.to_global_game_id);
             await db.run(
                 `UPDATE game_name_reconciles SET undone_at = datetime('now'), undone_by = ? WHERE id = ? AND undone_at IS NULL`,
                 actorUserId, reconcileId,

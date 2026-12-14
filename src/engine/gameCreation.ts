@@ -1,10 +1,12 @@
 import { getDatabase } from '../database/database.js';
 import { v4 as uuidv4 } from 'uuid';
 import { logError, logInfo, logWarn } from '../utils/logger.js';
+import { catalogueLinkFor } from '../services/CatalogueEntryResolver.js';
 import { IScoredSessionRegistry } from './IScoredSessionRegistry.js';
 import { getIScoredCredsForRoom } from '../utils/iscoredCreds.js';
 import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 import { isCatalogueType } from '../utils/catalogueType.js';
+import { settleRoomRatings } from '../utils/ratingTarget.js';
 
 /**
  * Result of a pin-to-scoreboard operation. iScored mirroring is best-effort —
@@ -23,9 +25,9 @@ export interface PinGameOptions {
     gameName: string;
     /**
      * C20.2.1: WHICH game of that name, when the page knows it. Pinball
-     * "Galaga" and arcade "Galaga" share a name; without this the pin links
-     * whichever row comes first. Ignored unless it is an approved row of that
-     * very name.
+     * "Galaga" and arcade "Galaga" share a name; without this the pin follows
+     * `catalogueLinkFor`, which links a shared name to nothing unless the room's
+     * game list settles it. Ignored unless it is an approved row of that very name.
      */
     globalGameId?: string | null;
     /**
@@ -50,8 +52,9 @@ export interface PinGameOptions {
  *   - `tournament_id` is NULL — pinned games live outside tournament state.
  *   - `game_room_id` is authoritative for pinned rows (v2.4.0 column; for
  *     tournament games it's the denormalized tournament.game_room_id).
- *   - `global_game_id` is resolved via `GlobalGameService.upsert` so the row
- *     takes part in global-scoreboard fan-out immediately.
+ *   - `global_game_id` is the game the page named, else the one chain
+ *     (`catalogueLinkFor`): a name several games share stays unlinked. A name no
+ *     game has is created (`GlobalGameService.upsert`).
  *
  * Per-game style overlays are pulled from `game_room_game_library` at insert
  * time. Custom platforms / display-name overlays were dropped in step 2c.
@@ -72,14 +75,21 @@ export async function pinGameToScoreboard(opts: PinGameOptions): Promise<PinGame
 
     // Read catalogue entry — drives type/display defaults. The room's per-game
     // style overlay (game_room_game_library) survives until 2e drops the table.
-    const catEntry = await db.get(
-        `SELECT id, type, display_name AS lib_display_name, external_url AS lib_external_url
-         FROM global_games
-         WHERE LOWER(name) = LOWER(?) AND status = 'approved'
-         ORDER BY id = ? DESC
-         LIMIT 1`,
-        opts.gameName, opts.globalGameId ?? '',
-    );
+    const chosen = opts.globalGameId
+        ? await db.get<{ id: string }>(
+            `SELECT id FROM global_games WHERE id = ? AND status = 'approved' AND LOWER(name) = LOWER(?)`,
+            opts.globalGameId, opts.gameName,
+        )
+        : undefined;
+    const link = chosen ?? await catalogueLinkFor({ name: opts.gameName, roomId: opts.roomId }, db);
+    if (link === 'tie') logWarn(`Pin: "${opts.gameName}" is not linked: more than one catalogue game has that name (C23.4).`);
+    const catEntry = link && link !== 'tie'
+        ? await db.get(
+            `SELECT id, type, display_name AS lib_display_name, external_url AS lib_external_url
+             FROM global_games WHERE id = ?`,
+            link.id,
+        )
+        : undefined;
     const styleOverlay = await db.get(
         `SELECT catalogue_style_id, logo_style_id, bg_style_id, style_header_disabled,
                 bg_zoom, bg_pos_x, bg_pos_y
@@ -90,7 +100,7 @@ export async function pinGameToScoreboard(opts: PinGameOptions): Promise<PinGame
     const libEntry = catEntry && styleOverlay ? { ...catEntry, ...styleOverlay } : (catEntry || styleOverlay);
 
     let globalGameId: string | null = catEntry?.id ?? null;
-    if (!globalGameId) {
+    if (!link) {
         // No approved row holds the name, but a room's waiting proposal may: its
         // own type lands the upsert on that row instead of minting a second,
         // pinball one beside it (C20.1).
@@ -133,6 +143,10 @@ export async function pinGameToScoreboard(opts: PinGameOptions): Promise<PinGame
         displayName,
         externalUrl,
     );
+
+    // C23.4.2: what the room had rated under this name before it had a link.
+    await settleRoomRatings(db, { roomId: opts.roomId, gameName: opts.gameName })
+        .catch(err => logWarn(`Pin: moving the ratings of "${opts.gameName}" failed (they move when next read):`, err));
 
     logInfo(`Pinned "${opts.gameName}" as game ${gameId} in room ${opts.roomId}`);
 

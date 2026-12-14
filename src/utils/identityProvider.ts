@@ -18,6 +18,17 @@ export type IdentityProvider = 'discord' | 'google';
 const DISCORD_ID_RE = /^\d{17,20}$/;
 const GOOGLE_ID_PREFIX = 'google:';
 
+/**
+ * What account deletion writes where a user id has to stay filled in: this
+ * word, or `DELETED-<token>` where two deleted people may not share one value.
+ */
+export const DELETED_USER_SENTINEL = 'DELETED';
+
+/** True for an id account deletion left behind (never a person, never a match). */
+export function isDeletedUserId(id: string | null | undefined): boolean {
+    return id === DELETED_USER_SENTINEL || !!id?.startsWith(`${DELETED_USER_SENTINEL}-`);
+}
+
 /** True for a bare Discord snowflake (17-20 digits). */
 export function isDiscordUserId(id: string): boolean {
     return typeof id === 'string' && DISCORD_ID_RE.test(id);

@@ -234,6 +234,7 @@ interface ScreenContext {
     routedRooms: string[];
     roomNames: Map<string, string>;
     lastScore: Record<string, string>;
+    lastScoreGlobalGameId: string | null;
 }
 
 export class CabinetFrameService {
@@ -379,12 +380,12 @@ export class CabinetFrameService {
         const attempts = await AttemptService.deviceAttemptsLeft({ deviceId, canonicalUserId: playerId, nowTs: nowSec, deviceType });
         const routedRooms = await ActivityLogService.roomsForDevice(deviceId, playerId);
         const roomNames = await CabinetFrameService.roomNames([...routedRooms, ...cards.map(c => c.roomId)]);
-        const lastScore = await WitnessTileService.lastScoreBlock({ deviceId, canonicalUserId: playerId, deviceType });
+        const last = await WitnessTileService.lastScore({ deviceId, canonicalUserId: playerId, deviceType });
         return {
             deviceId, deviceType, playerId, playerLabel, nowSec,
             prefs: await CabinetFrameService.preferencesFor(deviceId, playerId),
             target, cards, attempts: new Map(attempts.map(a => [a.gameId, a])),
-            routedRooms, roomNames, lastScore,
+            routedRooms, roomNames, lastScore: last.fields, lastScoreGlobalGameId: last.globalGameId,
         };
     }
 
@@ -533,20 +534,29 @@ export class CabinetFrameService {
     /**
      * The first tables of the carousel (else the table of the last score) on
      * the Global Scoreboard: the table's main category board (`getForCard`),
-     * or its whole board when it has one category (`getForGame`).
+     * or its whole board when it has one category (`getForGame`). Which
+     * catalogue game a table is comes from its link (`catalogueLinkFor`), so a
+     * name two games share and nothing settles has no board.
      */
     private static async globalScreens(ctx: ScreenContext): Promise<CabinetScreen[]> {
-        const names = [...new Set([...ctx.cards.map(c => c.gameName), ctx.lastScore.lastScoreTable].filter((n): n is string => !!n))];
-        if (names.length === 0) return [];
-        const { catalogueIdForName } = await import('../utils/ratingTarget.js');
+        const last = ctx.lastScore.lastScoreTable;
+        const tables = [
+            ...ctx.cards.map(c => ({ name: c.gameName, globalGameId: null, gameId: c.gameId, tournamentId: c.tournamentId, roomId: c.roomId })),
+            ...(last ? [{ name: last, globalGameId: ctx.lastScoreGlobalGameId }] : []),
+        ];
+        if (tables.length === 0) return [];
+        const { catalogueLinkFor } = await import('./CatalogueEntryResolver.js');
         const { GlobalLeaderboardService } = await import('./GlobalLeaderboardService.js');
         const { GameArtService } = await import('./GameArtService.js');
         const db = await getDatabase();
         const out: CabinetScreen[] = [];
-        for (const name of names) {
+        const seen = new Set<string>();
+        for (const { name, globalGameId: known, ...game } of tables) {
             if (out.length >= CABINET_MAX_GLOBAL) break;
-            const globalGameId = await catalogueIdForName(db, name);
-            if (!globalGameId) continue;
+            const link = known ? { id: known } : await catalogueLinkFor({ name, ...game }, db);
+            if (!link || link === 'tie' || seen.has(link.id)) continue;
+            const globalGameId = link.id;
+            seen.add(globalGameId);
             const categories = await GlobalLeaderboardService.getCardCategories(globalGameId);
             if (categories.length === 0) continue;
             const board = categories.length === 1

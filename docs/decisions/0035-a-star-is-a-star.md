@@ -24,11 +24,11 @@ name would have had to be invented twice, once per store, which is what forced t
 
 ## Decision
 
-1. **`global_game_ratings` is THE rating store for any table the catalogue knows.** A room game's name
-   that resolves to exactly ONE approved `global_games` row (case-insensitive, the same rule the room
-   scoreboard uses to link a card to `/games/:id`) reads and writes that row's ratings, from every entry
+1. **`global_game_ratings` is THE rating store for any table the catalogue knows.** A room game reads and
+   writes the ratings of the catalogue game it is LINKED to (amended by C23.4.2, ADR 0053), and only with
+   no link those of the ONE approved `global_games` row with its name (case-insensitive), from every entry
    point: both game pages, the submission sheet, Discord, the Game Library. `game_ratings` survives only
-   for names with no catalogue row or an ambiguous one (ADR 0004 lets same-named tables from different
+   for names with no link and no catalogue row, or an ambiguous one (ADR 0004 lets same-named tables from different
    manufacturers coexist; a rating is never guessed onto one of them).
 2. **Migration 205 folds the history.** Every `game_ratings` row whose name is unambiguous moves to the
    one store; when a player had rated the same table in two rooms (or in a room and on Global) the NEWER
