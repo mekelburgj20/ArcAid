@@ -18,6 +18,14 @@ describe('board view in the URL', () => {
     expect(isNarrowed(read('slice=friends'))).toBe(true);
   });
 
+  it('reads a country, a state and a decade, and a young decade as the youngest group (B32.5)', () => {
+    for (const slice of ['country-US', 'state-US-AL', 'born-1970']) expect(read(`slice=${slice}`).slice).toBe(slice);
+    expect(read('slice=born-2010').slice).toMatch(/^born-20[0-9]0$/);
+    expect(read('slice=born-2010')).toEqual(read('slice=born-2020'));
+    for (const slice of ['country-XX', 'state-US-ZZ', 'born-1974', 'country-us']) expect(read(`slice=${slice}`).slice).toBe('everyone');
+    expect(withBoardView('', read('slice=state-US-AL&window=month')).toString()).toBe('slice=state-US-AL&window=month');
+  });
+
   it('writes only what is not the default and keeps every other parameter', () => {
     expect(withBoardView('room=x&window=year', { slice: 'friends', window: 'all' }).toString()).toBe('room=x&slice=friends');
   });

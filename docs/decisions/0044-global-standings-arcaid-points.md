@@ -1,5 +1,5 @@
 ---
-status: accepted (decisions 1, 2, 3, 4 and 8 built in B32.2, upheld appeals and 5 in B32.3; 6 is not)
+status: accepted (decisions 1, 2, 3, 4 and 8 built in B32.2, upheld appeals and 5 in B32.3, 6 in B32.5)
 date: 2026-11-27
 deciders: owner (rulings 2026-11-26/27)
 supersedes:
@@ -46,6 +46,9 @@ give.
    the typed year is converted before it reaches the server and is never stored or logged. Every field is
    optional, off by default, with its own visibility switch; decades that could include under-18s are shown
    combined, so no board is a minors' board. Account linking merges the switches stricter-wins.
+   *As built (B32.5):* the combined group starts at the newest decade whose first five birth years are all 18 or
+   over ("Born 2000 or later" until the end of 2032), so that it never becomes a board of under-18s only. A value
+   can change every 30 days; switching off and clearing are always allowed. Plan 6.2.
 7. **No teams** (cats vs dogs, maker rivalries): dropped as too broad to drive play.
 8. **Windows are All-time, Year and Month**, never "season" (a room format, ADR 0025, and B31's recap).
 

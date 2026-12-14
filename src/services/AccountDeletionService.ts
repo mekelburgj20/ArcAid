@@ -287,6 +287,8 @@ export class AccountDeletionService {
             await del('user_profiles', 'DELETE FROM user_profiles WHERE discord_user_id = ?', id);
             await del('user_mappings', 'DELETE FROM user_mappings WHERE discord_user_id = ?', id);
             await del('user_preferences', 'DELETE FROM user_preferences WHERE discord_user_id = ?', id);
+            // B32.5 - the Standings profile: country, state, birth decade.
+            await del('player_attributes', 'DELETE FROM player_attributes WHERE user_id = ?', id);
             // Refresh tokens — MUST go so the account cannot re-authenticate.
             await del('sessions', 'DELETE FROM sessions WHERE discord_user_id = ?', id);
             // Browser push endpoints (S15) — device-identifying, must not outlive the account.

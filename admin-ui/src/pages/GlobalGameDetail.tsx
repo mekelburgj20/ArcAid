@@ -28,12 +28,13 @@ import { getPortal } from '../lib/portal';
 import { toCatalogueUrl } from '../lib/catalogueImage';
 import { useMyRooms } from '../hooks/useMyRooms';
 import { findScopeRoom, scopeRoomById, scopeRoomOptions } from '../lib/globalBoardScope';
+import { SmallBoardLabel } from '../components/BoardGroupNote';
 import BoardViewControls from '../components/BoardViewControls';
 import BoardViewEmpty from '../components/BoardViewEmpty';
 import FollowButton from '../components/FollowButton';
 import { useBoardView } from '../hooks/useBoardView';
 import { useFollowing } from '../hooks/useFollowing';
-import { isNarrowed, withBoardView } from '../lib/boardView';
+import { groupOf, isNarrowed, withBoardView } from '../lib/boardView';
 
 interface GlobalGame {
   id: string;
@@ -864,6 +865,7 @@ export default function GlobalGameDetail() {
             </div>
           )}
 
+          {!rankingsLoading && <SmallBoardLabel group={groupOf(view)} players={total} />}
           {rankingsLoading ? (
             <LoadingState message="Loading scores..." />
           ) : rankings.length === 0 && isNarrowed(view) ? (

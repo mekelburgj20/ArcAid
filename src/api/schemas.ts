@@ -1133,6 +1133,18 @@ export const StandingsAppealDecisionSchema = z.object({
     reason: z.string().trim().min(1, 'Say why: the player reads it').max(APPEAL_REASON_MAX),
 });
 
+// B32.5 - PATCH /api/me/standings-profile: only the fields sent change. Strict, so
+// a `birth_year` is refused, not ignored. Which values are real is the service's
+// question; the route answers a bad body with fixed words, never with these issues.
+export const StandingsProfileSchema = z.strictObject({
+    country: z.string().max(2).nullable().optional(),
+    state: z.string().max(6).nullable().optional(),
+    birth_decade: z.number().int().nullable().optional(),
+    show_country: z.boolean().optional(),
+    show_state: z.boolean().optional(),
+    show_decade: z.boolean().optional(),
+});
+
 // W72 (v2.205.0) - POST /api/admin/signing-keys. The key is base64 of the raw
 // 32-byte Ed25519 public key; SigningKeyService does the real key check.
 export const CreateSigningKeySchema = z.object({

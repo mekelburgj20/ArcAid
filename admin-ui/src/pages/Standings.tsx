@@ -11,6 +11,7 @@ import { RailTabs } from '../components/parts/Tabs';
 import { tabPanelProps } from '../components/parts/tabPanel';
 import ArcaidPointsExplainer from '../components/ArcaidPointsExplainer';
 import BoardChips from '../components/BoardChips';
+import { SmallBoardLabel } from '../components/BoardGroupNote';
 import BoardViewControls from '../components/BoardViewControls';
 import BoardViewEmpty from '../components/BoardViewEmpty';
 import FollowButton from '../components/FollowButton';
@@ -23,8 +24,10 @@ import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import { useStandingsView } from '../hooks/useBoardView';
 import { useFollowing } from '../hooks/useFollowing';
 import { useRetryingLoad } from '../hooks/useRetryingLoad';
+import { isShownOn, useStandingsProfile } from '../hooks/useStandingsProfile';
 import { ARCAID_POINTS_TITLE } from '../lib/arcaidPointsText';
-import { SCORES_CHOICES, withStandingsView, type StandingsScores } from '../lib/boardView';
+import { boardGroupLabel, boardGroupSlice } from '../lib/boardGroups';
+import { groupOf, SCORES_CHOICES, STANDINGS_PROFILE_PATH, withStandingsView, type StandingsScores } from '../lib/boardView';
 import { CARD_CATEGORY_ORDER, getCardCategoryLabel } from '../lib/scoreProvenance';
 import { noMachineFor, tablesCounted, type StandingsPage, type StandingsRow } from '../lib/standings';
 
@@ -113,6 +116,11 @@ export default function Standings() {
   };
   const ready = phase === 'ready' && answer.asked === asked;
   const signedIn = Boolean(discordUser && playerToken);
+  // On a country, state or decade board a missing place means the switch is off, or no points (B32.5).
+  const group = groupOf(view);
+  const { profile } = useStandingsProfile(group !== null);
+  const ownBoard = group !== null && Boolean(profile?.boards.includes(boardGroupSlice(group)));
+  const offBoard = group !== null && profile !== null && !(ownBoard && isShownOn(profile, boardGroupSlice(group)));
   const noMachine = noMachineFor(view.scores, view.category);
   const showAllScores = <Button size="sm" onClick={() => setScores('all')}>Show All scores</Button>;
 
@@ -173,6 +181,11 @@ export default function Standings() {
                 <ListRows label="Your place">
                   <Row row={page.me} follow={false} onOpen={() => setOpen({ id: page.me!.user_id, name: page.me!.name })} />
                 </ListRows>
+              ) : offBoard ? (
+                <p className="text-sm text-primary">
+                  You are not on this board: {boardGroupLabel(group!)}.
+                  {ownBoard && <> <Link to={STANDINGS_PROFILE_PATH} className="text-neon-cyan underline underline-offset-2">Turn it on in your settings</Link></>}
+                </p>
               ) : (
                 <div className="flex flex-col items-start gap-3">
                   <p className="text-sm text-primary">
@@ -221,6 +234,7 @@ export default function Standings() {
                 onSlice={setSlice}
                 onWindow={setWindow}
                 signIn={wantsSignIn ? login : null}
+                placeShown
               />
             </div>
             {!ready ? (
@@ -229,6 +243,7 @@ export default function Standings() {
                 : <SkeletonRows count={8} label="Loading the standings" />
             ) : page.data.length === 0 ? empty() : (
               <>
+                <SmallBoardLabel group={group} players={page.total} />
                 <ListRows label="Global Standings">
                   {page.data.map(row => (
                     <Row key={row.user_id} row={row} follow={signedIn} onOpen={() => setOpen({ id: row.user_id, name: row.name })} />

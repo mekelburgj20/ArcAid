@@ -1,5 +1,6 @@
 import { expect } from 'vitest';
 import { waitFor } from '@testing-library/react';
+import { lazyPart } from '../lib/lazyPart';
 
 /**
  * Waits until every open Arcaid dialog (`components/parts/Dialog`) is the real
@@ -18,3 +19,10 @@ export async function waitForRealDialog(): Promise<void> {
         expect(document.querySelector('.arc-dialog')).not.toBeNull();
     });
 }
+
+/**
+ * Have the real dialog in place before the first render. Any page that mounts a
+ * `Dialog` fetches its chunk a moment later; in a slow run it lands mid-test and
+ * replaces the stand-in whose nodes the test is holding.
+ */
+export const loadRealDialog = () => lazyPart('dialog', () => import('../components/parts/DialogImpl')).load();
