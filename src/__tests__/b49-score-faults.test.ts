@@ -6,6 +6,7 @@ import express from 'express';
 import request from 'supertest';
 import { setupTestDb, createTestRoom, createTestTournament } from './helpers.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 import { signToken } from '../api/auth.js';
 import { activityAdminLog } from '../api/activityAdminMiddleware.js';
 import { ScoreHistoryService } from '../services/ScoreHistoryService.js';
@@ -251,7 +252,7 @@ describe('8. a delete on Game States', () => {
     it('writes one activity row', async () => {
         const g = await addGame();
         await as(admin(), request(app).delete(`/api/rooms/${roomId}/admin/game-states/${g}`)).send({ confirm: true, force: true }).expect(200);
-        await new Promise(r => setTimeout(r, 30));
+        await drainBackgroundTasks();
         expect((await all('SELECT event_type, summary, game_id, actor_user_id FROM activity_log'))).toEqual([
             { event_type: 'rotation_game_deleted', summary: `${NAME} deleted`, game_id: g, actor_user_id: 'admin-1' }]);
     });

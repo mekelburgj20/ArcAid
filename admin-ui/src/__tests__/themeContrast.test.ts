@@ -28,9 +28,12 @@ type FloorRow = {
     worst: { ratio: number; text: string; paint: string } | null; fail: boolean;
 };
 
+type MarkRow = { theme: string; mark: string; on: string; ratio: number; fail: boolean };
+
 const requireFromRoot = createRequire(resolve(ROOT, 'package.json'));
-const { auditCss, floorAudit, tigerAudit } = requireFromRoot('./scripts/contrastAudit.cjs') as {
+const { auditCss, floorAudit, tigerAudit, markAudit } = requireFromRoot('./scripts/contrastAudit.cjs') as {
     auditCss: (css: string) => Audit;
+    markAudit: (css: string) => { rows: MarkRow[]; failures: MarkRow[] };
     tigerAudit: (css: string) => { rows: Array<{ theme: string; token: string; ratio: number }>; failures: unknown[] };
     floorAudit: (css: string) => { rows: FloorRow[]; failures: FloorRow[] };
 };
@@ -72,6 +75,23 @@ describe('theme contrast', () => {
                 const row = theme.rows.find(r => r.token === token)!;
                 expect(row.value, `${theme.name} ${token} resolves`).not.toMatch(/^var\(/);
             }
+        }
+    });
+});
+
+/** B18: the AW chip and its siblings, on every background they are drawn on. */
+describe('score row mark contrast', () => {
+    it('keeps every mark at 4.5:1 in every theme', () => {
+        const { rows, failures } = markAudit(css);
+        expect(new Set(rows.map(r => r.theme)).size).toBe(THEME_IDS.length);
+        expect([...new Set(rows.map(r => r.mark))]).toEqual(['AW chip', 'Flagged chip', 'check', 'warning']);
+        expect(failures.map(f => `${f.theme} ${f.mark} on ${f.on}: ${f.ratio.toFixed(2)}`)).toEqual([]);
+    });
+
+    it('leaves no chip on a Tailwind palette ink, which no theme can retune', () => {
+        for (const file of ['ProvenanceTags', 'SourceChip', 'IntegrityChip', 'IntegrityPanel']) {
+            const source = readFileSync(resolve(ROOT, `src/components/${file}.tsx`), 'utf8');
+            expect(source, file).not.toMatch(/text-(emerald|amber|green|yellow)-\d/);
         }
     });
 });

@@ -8,6 +8,7 @@ import { IdentityLinkService } from './IdentityLinkService.js';
 import { escapeMd } from '../utils/runRecapText.js';
 import type { DbRow } from './WitnessEvidenceService.js';
 import type { VpxScoreInput } from './VpxScoreIngestService.js';
+import { trackBackground } from '../utils/backgroundTasks.js';
 
 /**
  * W131.4 (ADR 0045, docs/shared-device-plan.md §6) - moving a play on a shared
@@ -409,7 +410,7 @@ export class WitnessPlayMoveService {
         const move = (await db.get<MoveRow>('SELECT * FROM witness_play_moves WHERE id = ?', moveId))!;
         WitnessPlayMoveService.recordActivity(move, plays, 'play_move_requested', actorId,
             `Move of ${plural(plays.length, 'Witness play', 'Witness plays')} to another player on the device requested`);
-        void WitnessPlayMoveService.notifyRequest(move, plays.length);
+        void trackBackground(WitnessPlayMoveService.notifyRequest(move, plays.length));
         logInfo(`Witness play move #${moveId} requested by ${actorId}: ${plays.length} play(s) on ${deviceId} from ${fromId} to ${toId}`);
         return (await WitnessPlayMoveService.view(move, actorId, true));
     }
@@ -479,7 +480,7 @@ export class WitnessPlayMoveService {
         WitnessPlayMoveService.recordActivity(done, plays, 'play_move_accepted', actorId,
             `${plural(plays.length, 'Witness play', 'Witness plays')} moved to the player who played ${plays.length === 1 ? 'it' : 'them'} (both agreed)`,
             [...rooms]);
-        void WitnessPlayMoveService.notifyDecision(done, plays.length);
+        void trackBackground(WitnessPlayMoveService.notifyDecision(done, plays.length));
         logInfo(`Witness play move #${moveId} accepted by ${actorId}: ${plays.length} play(s) from ${move.from_user_id} to ${move.to_user_id}`);
         return WitnessPlayMoveService.view(done, actorId, false);
     }
@@ -564,7 +565,7 @@ export class WitnessPlayMoveService {
         const plays = await WitnessPlayMoveService.movePlays(done);
         if (status === 'declined') {
             WitnessPlayMoveService.recordActivity(done, plays, 'play_move_declined', actorId, 'Witness play move declined; the plays stay where they are');
-            void WitnessPlayMoveService.notifyDecision(done, plays.length);
+            void trackBackground(WitnessPlayMoveService.notifyDecision(done, plays.length));
         }
         return WitnessPlayMoveService.view(done, actorId, false);
     }
@@ -609,7 +610,7 @@ export class WitnessPlayMoveService {
             const done = (await db.get<MoveRow>('SELECT * FROM witness_play_moves WHERE id = ?', move.id))!;
             const plays = await WitnessPlayMoveService.movePlays(done);
             WitnessPlayMoveService.recordActivity(done, plays, 'play_move_expired', null, 'Witness play move expired; the plays stay where they are');
-            void WitnessPlayMoveService.notifyDecision(done, plays.length);
+            void trackBackground(WitnessPlayMoveService.notifyDecision(done, plays.length));
         }
         return n;
     }

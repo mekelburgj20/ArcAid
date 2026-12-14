@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.326.2] - 2026-12-14 - Readable score marks, reliable tests
+
+### Fixed
+- **The AW badge and the Pass, Flagged, check and warning marks are readable on every theme** (B18). On the light themes they were far too faint. The contrast audit now covers them.
+- **A pinned card's hidden copy can't be reached with the keyboard** while the row is still loading (X7).
+
+### Internal
+- **The unreliable tests are fixed at their causes** (X7): real pauses and disk waits in tests, the every-minute clocks starting inside tests, and background work nobody tracked. `invalidateIdentityCaches` now waits for both cache deletes.
+- The leave-room dialog's words live in `lib/leaveRoomCopy.ts` (G12).
+
 ## [2.326.1] - 2026-12-14 - AtGames scores are announced like any other
 
 ### Fixed

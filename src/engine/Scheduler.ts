@@ -9,6 +9,7 @@ import { getNextRunTime } from '../utils/cronUtils.js';
 import { roomTimezonesFor, resolveTimezone } from '../utils/roomTimezone.js';
 import { EventScheduler } from './EventScheduler.js';
 import { SeasonScheduler } from './SeasonScheduler.js';
+import { trackBackground } from '../utils/backgroundTasks.js';
 
 export class Scheduler {
     private static instance: Scheduler;
@@ -697,13 +698,13 @@ export class Scheduler {
                             try {
                                 const prefs = JSON.parse(u.notification_prefs || '{}');
                                 if (!prefs.tournamentStarting) continue;
-                                NotificationService.notify({
+                                trackBackground(NotificationService.notify({
                                     userId: u.discord_user_id,
                                     type: 'tournamentStarting',
                                     message: `**${t.name}** rotates in ~${mins} minutes — get your scores in!${link ? `\n${link}` : ''}`,
                                     roomId: t.game_room_id,
                                     tournamentId: t.id,
-                                }).catch(() => {});
+                                }).catch(() => {}));
                             } catch { /* skip malformed prefs */ }
                         }
                     }

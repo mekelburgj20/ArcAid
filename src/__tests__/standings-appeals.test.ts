@@ -124,7 +124,6 @@ const breakdown = async (viewer: string) =>
     (await request(app).get(`/api/global/standings/players/${ME}?view=witness`).set(auth(viewer))).body;
 const myPlays = async (user = ME) => (await request(app).get('/api/me/witness/plays').set(auth(user))).body;
 const alerts = () => notify.mock.calls.map((c: any) => c[0]).filter((p: any) => p.type === 'standingsFlag');
-const moment = () => new Promise(resolve => setTimeout(resolve, 30));
 
 beforeEach(async () => {
     await setupTestDb();
@@ -330,7 +329,7 @@ describe('the log bundle', () => {
         const res = await send(id, { log_request_id: bundle, note: '  New PC, default settings.  ' });
         expect(res.status).toBe(201);
         expect(res.body).toMatchObject({ score_id: id, appeal: { status: 'pending', reason: null }, appeal_until: null });
-        await moment();
+        await drainBackgroundTasks();
         expect(operator).toHaveBeenCalledTimes(1);
         expect(operator.mock.calls[0]![0]).toContain('Justina appealed');
         const db = await getDatabase();
@@ -413,7 +412,7 @@ describe('the decision', () => {
         expect((await myPlays())[0].standings.appeal).toMatchObject({ status: 'upheld', reason: 'The logs show the table’s own settings.' });
         expect(await db.get('SELECT * FROM global_scores WHERE id = ?', id)).toEqual(before);
 
-        await moment();
+        await drainBackgroundTasks();
         expect(notify).toHaveBeenCalledWith(expect.objectContaining({
             userId: ME, type: 'appealDecision', message: expect.stringContaining('The logs show the table’s own settings.'),
         }));

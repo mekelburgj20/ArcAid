@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { setupTestDb } from './helpers.js';
 import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
 
 // ---------------------------------------------------------------------------
 // S15 web-push dispatch-gating suite.
@@ -95,13 +96,12 @@ async function seedSubscription(discordUserId: string, endpoint?: string) {
 
 /** notify() fires the push dispatch without awaiting it — wait for delivery. */
 async function waitForPushCount(count: number) {
-    await vi.waitFor(() => expect(pushSends.length).toBeGreaterThanOrEqual(count), { timeout: 2000 });
+    await drainBackgroundTasks();
+    expect(pushSends.length).toBeGreaterThanOrEqual(count);
 }
 
 /** For NEGATIVE assertions: give the fire-and-forget dispatch time to land. */
-async function settle(ms = 75) {
-    await new Promise((r) => setTimeout(r, ms));
-}
+const settle = drainBackgroundTasks;
 
 beforeEach(async () => {
     await setupTestDb();
@@ -401,7 +401,7 @@ describe('web-push subscription lifecycle', () => {
             userId: '300000000000000014', type: 'rankDethroned', message: 'm',
         });
 
-        await settle(150);
+        await settle();
         const db = await getDatabase();
         const row = await db.get(
             'SELECT COUNT(*) as c FROM push_subscriptions WHERE discord_user_id = ?', '300000000000000014');

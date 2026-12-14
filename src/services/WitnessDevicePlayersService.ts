@@ -25,6 +25,7 @@ import { randomBytes, createHash } from 'crypto';
 import { getDatabase } from '../database/database.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 import { ActivityLogService } from './ActivityLogService.js';
+import { trackBackground } from '../utils/backgroundTasks.js';
 
 type Db = Awaited<ReturnType<typeof getDatabase>>;
 
@@ -290,10 +291,10 @@ export class WitnessDevicePlayersService {
         }
 
         logInfo(`Witness: ${userId} joined device ${invite.device_id} (invited by ${invite.created_by})`);
-        void WitnessDevicePlayersService.recordActivity(invite.device_id, {
+        void trackBackground(WitnessDevicePlayersService.recordActivity(invite.device_id, {
             eventType: 'device_player_added', userId, actorUserId: invite.created_by,
             summary: 'Player added to a Witness device',
-        });
+        }));
         return { deviceId: invite.device_id };
     }
 
@@ -335,10 +336,10 @@ export class WitnessDevicePlayersService {
         );
         await WitnessPlaySessionService.endSessionsOf(deviceId, targetId, db);
         logInfo(`Witness: ${targetId} ${self ? 'left' : `removed by ${actorId} from`} device ${deviceId}`);
-        void WitnessDevicePlayersService.recordActivity(deviceId, {
+        void trackBackground(WitnessDevicePlayersService.recordActivity(deviceId, {
             eventType: 'device_player_removed', userId: targetId, actorUserId: self ? null : actorId,
             summary: self ? 'Player left a Witness device' : 'Player removed from a Witness device',
-        });
+        }));
     }
 
     /**
@@ -370,10 +371,10 @@ export class WitnessDevicePlayersService {
             role, deviceId, targetId,
         );
         logInfo(`Witness: ${targetId} is now ${role} of device ${deviceId} (by ${actorId})`);
-        void WitnessDevicePlayersService.recordActivity(deviceId, {
+        void trackBackground(WitnessDevicePlayersService.recordActivity(deviceId, {
             eventType: 'device_player_role', userId: targetId, actorUserId: actorId === targetId ? null : actorId,
             summary: role === 'owner' ? 'Player made an owner of a Witness device' : 'Owner stepped down to player on a Witness device',
-        });
+        }));
     }
 
     private static async liveInvite(db: Db, rawCode: string): Promise<{

@@ -11,6 +11,7 @@ import { catalogueTypeMatchesTournamentMode } from '../../utils/tournamentMode.j
 import { catalogueSnapshot, matchTyped } from '../autocompleteSnapshot.js';
 import { resolveGuildReadScope } from '../../utils/discordRoomFilter.js';
 import { tournamentChoices, chosenTournament, resolveTournamentOption } from '../tournamentChoice.js';
+import { trackBackground } from '../../utils/backgroundTasks.js';
 
 export const activategame: Command = {
     data: new SlashCommandBuilder()
@@ -172,13 +173,13 @@ export const activategame: Command = {
             // announcement channel itself AND the reply below is public
             // (v2.218.0, E9: replies are ephemeral unless the room made
             // /activate-game visible, and an ephemeral reply announces nothing).
-            engine.announceGameActivated({
+            trackBackground(engine.announceGameActivated({
                 tournamentId: tournament.id,
                 gameName,
                 skipChannelId: interaction.ephemeral ? undefined : interaction.channelId,
                 // A51.5: a promoted queued pick keeps its chosen table.
                 gameId: activatedGameId,
-            }).catch(err => logError('Failed to announce /activate-game activation:', err));
+            }).catch(err => logError('Failed to announce /activate-game activation:', err)));
 
             const color = getTournamentColor(tournament.type);
             const embed = new EmbedBuilder()
