@@ -215,13 +215,13 @@ export const api = {
     a.remove();
     URL.revokeObjectURL(url);
   },
-  /** Upload multipart form data (for file uploads). */
-  upload: <T>(path: string, formData: FormData) => {
+  /** Upload multipart form data (for file uploads). `PUT` for a picture that comes with an edit. */
+  upload: <T>(path: string, formData: FormData, method: 'POST' | 'PUT' = 'POST') => {
     const headers: Record<string, string> = {};
     headers['x-user-id'] = getAnonUserId();
     if (authToken) headers['Authorization'] = `Bearer ${authToken}`;
     // Do NOT set Content-Type — browser sets it with boundary for multipart
-    return fetch(`${BASE}${path}`, { method: 'POST', body: formData, headers })
+    return fetch(`${BASE}${path}`, { method, body: formData, headers })
       .then(async res => {
         if (res.status === 401) {
           setToken(null);
