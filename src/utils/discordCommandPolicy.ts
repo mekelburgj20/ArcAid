@@ -173,7 +173,7 @@ export function serializeCommandPolicy(raw: string | null | undefined): string {
 /** Pure: does this policy let `commandName` run here for this member? */
 export function evaluateCommandPolicy(
     policy: CommandPolicy,
-    ctx: { commandName: string; channelId: string | null | undefined; memberRoleIds: string[] },
+    ctx: { commandName: string; channelId: string | null | undefined; memberRoleIds: string[]; anyChannel?: boolean },
 ): CommandPolicyVerdict {
     const rule = policy.commands[ctx.commandName];
     const channelIds = rule && rule.channelIds.length > 0 ? rule.channelIds : policy.defaults.channelIds;
@@ -184,7 +184,7 @@ export function evaluateCommandPolicy(
     if (rule && rule.enabled === false) {
         return { allowed: false, reason: 'disabled', channelIds, roleIds };
     }
-    if (channelIds.length > 0 && !(ctx.channelId && channelIds.includes(ctx.channelId))) {
+    if (!ctx.anyChannel && channelIds.length > 0 && !(ctx.channelId && channelIds.includes(ctx.channelId))) {
         return { allowed: false, reason: 'channel', channelIds, roleIds };
     }
     if (roleIds.length > 0 && !ctx.memberRoleIds.some(r => roleIds.includes(r))) {
@@ -272,6 +272,8 @@ export async function commandPolicyDecision(
     channelId: string | null | undefined,
     memberRoleIds: string[],
     listRoles?: RoleLister,
+    /** A button on the bot's OWN post (A6): the room chose that channel, so only the on/off and role locks apply. */
+    anyChannel = false,
 ): Promise<CommandPolicyDecision> {
     const db = await getDatabase();
     const rows = (await db.all(
@@ -301,7 +303,7 @@ export async function commandPolicyDecision(
             warnedMalformed.add(warnKey);
             logWarn(`DISCORD_COMMAND_POLICY for room "${room.roomName}" (${room.roomId}) is malformed - allowing every command.`);
         }
-        const verdict = evaluateCommandPolicy(policy, { commandName, channelId, memberRoleIds });
+        const verdict = evaluateCommandPolicy(policy, { commandName, channelId, memberRoleIds, anyChannel });
         if (verdict.allowed) {
             allowedBy++;
             if (verdict.ephemeral) wantsEphemeral = true;

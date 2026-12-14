@@ -35,6 +35,7 @@ const WORDS: Record<string, string> = {
     'global_game_comments.display_name': 'deleted with the row',
     'global_game_comments.body': 'deleted with the row',
     'identity_claims.iscored_username': 'deleted with the row',
+    'cooldown_override_requests.close_reason': 'deleted with the row',
     'room_members.display_name': 'deleted with the row',
     'style_profiles.settings': 'deleted with the row',
     'super_admins.username': 'deleted with the row',

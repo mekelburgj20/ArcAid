@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.327.0] - 2026-12-14 - Queue a game that is in cooldown
+
+### Added
+- **Queue and wait** (A6). On the Picks page and in `/pick-game`, a game in cooldown can be queued. It waits on hold at the front of the player's queue, never holds up their other picks, and plays at their first turn after the cooldown.
+- **Cooldown exceptions** (A6), a new setting on the tournament form, off by default. Where it is on, a player can ask the room's admins to allow a queued game once before its cooldown ends. Admins answer on Room Admin -> Pick Exceptions or with the buttons on the Discord post; the first answer counts. They can also allow a game without a request. An exception is used up when the game starts, and a running game is never changed.
+- Two notifications, both off by default: "Pick On Hold" for players and "Exception Requests" for admins.
+
+### Fixed
+- A game an admin moved out of the queue by hand kept its queue position and hold (A6).
+
+### Internal
+- Migration 268 (`tournaments.cooldown_overrides_enabled`, two `games` columns, `cooldown_override_requests`). Every path that starts a queued game asks `TournamentEngine.isQueuedRowEligible`.
+
 ## [2.326.7] - 2026-12-14 - Readable text on stripes and pictures
 
 ### Fixed

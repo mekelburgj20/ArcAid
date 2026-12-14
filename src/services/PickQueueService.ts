@@ -8,6 +8,7 @@ import { RoomGameTagsService } from './RoomGameTagsService.js';
 import { PickAwardGate } from './PickAwardGate.js';
 import { QUEUE_ORDER_SQL, queueOrderSql } from '../utils/queueOrder.js';
 import { roomLobbyUrl } from '../utils/publicLinks.js';
+import type { PickException } from './CooldownOverrideService.js';
 
 /**
  * The ONE eligibility pipeline behind every "put this game in a player's
@@ -121,6 +122,12 @@ export interface PickEligibilityFailure {
     message: string;
     /** HTTP status the web routes answer with (unchanged by the extraction). */
     status: number;
+    /** COOLDOWN: days until the game can play here again (A6). */
+    daysLeft?: number;
+    /** COOLDOWN: the player's own queued copy an admin already allowed once (A6). */
+    grantedGameId?: string;
+    /** DUPLICATE_IN_QUEUE: the copy they already have. */
+    existingGameId?: string;
 }
 
 export interface PickEligibilitySuccess {
@@ -135,6 +142,8 @@ export interface PickEligibilitySuccess {
     globalGameId: string | null;
     /** The VPS table the pick named (A51.2); null = any of its tables. */
     vpsTableId: string | null;
+    /** Set when the game is in cooldown and the caller asked with `allowCooldown` (A6). */
+    cooldownDaysLeft: number | null;
 }
 
 export type PickEligibilityResult = PickEligibilitySuccess | PickEligibilityFailure;
@@ -153,6 +162,11 @@ export interface PickEligibilityInput {
      * else's pick is the failure mode an admin would actually hit.
      */
     rejectDuplicateInQueue?: boolean;
+    /**
+     * A6: a game in cooldown passes (with `cooldownDaysLeft` set) instead of
+     * being refused, because the caller is about to queue it on hold.
+     */
+    allowCooldown?: boolean;
     /**
      * A51.2 (v2.307.0): the exact catalogue game. Authoritative over
      * `gameName` when given (the stored name is that row's name); it must be
@@ -346,16 +360,29 @@ export async function checkPickQueueEligibility(input: PickEligibilityInput): Pr
     // 5. Check cooldown (eligibility)
     const engine = TournamentEngine.getInstance();
     const isEligible = await engine.isGameEligible(tournamentId, gameLibEntry.name, undefined, { globalGameId: chosenId });
+    let cooldownDaysLeft: number | null = null;
     if (!isEligible) {
         const daysRemaining = await cooldownDaysRemaining(tournamentId, gameLibEntry.name, {
             eligibilityDays: tournament.eligibility_days ?? undefined,
             minDays: 1,
             globalGameId: chosenId,
         });
-        return {
-            ok: false, reason: 'COOLDOWN', status: 400,
-            message: `"${gameLibEntry.name}" is in cooldown for ${daysRemaining} more day${daysRemaining === 1 ? '' : 's'}`,
-        };
+        cooldownDaysLeft = daysRemaining;
+        if (!input.allowCooldown) {
+            const granted = await db.get(
+                `SELECT id FROM games
+                 WHERE tournament_id = ? AND status = 'QUEUED' AND name != '[Pending Pick]'
+                   AND picker_discord_id = ? AND LOWER(name) = LOWER(?) AND cooldown_override_granted_at IS NOT NULL
+                   AND (? IS NULL OR global_game_id IS NULL OR global_game_id = ?)
+                 LIMIT 1`,
+                tournamentId, forUserId, gameLibEntry.name, chosenId, chosenId,
+            ) as { id: string } | undefined;
+            return {
+                ok: false, reason: 'COOLDOWN', status: 400, daysLeft: daysRemaining,
+                ...(granted ? { grantedGameId: granted.id } : {}),
+                message: `"${gameLibEntry.name}" is in cooldown for ${daysRemaining} more day${daysRemaining === 1 ? '' : 's'}`,
+            };
+        }
     }
 
     // 6. Check queue limit (PICK_QUEUE_MAX per user per tournament)
@@ -383,7 +410,7 @@ export async function checkPickQueueEligibility(input: PickEligibilityInput): Pr
         );
         if (dup) {
             return {
-                ok: false, reason: 'DUPLICATE_IN_QUEUE', status: 409,
+                ok: false, reason: 'DUPLICATE_IN_QUEUE', status: 409, existingGameId: dup.id,
                 message: `"${gameLibEntry.name}" is already in that player's queue for ${tournament.name}`,
             };
         }
@@ -399,6 +426,7 @@ export async function checkPickQueueEligibility(input: PickEligibilityInput): Pr
         styleId: undefined,
         globalGameId: chosenId,
         vpsTableId: chosenTable,
+        cooldownDaysLeft,
     };
 }
 
@@ -514,8 +542,10 @@ export interface QueuedGameRow {
     queue_held_at: string | null;
     /** Convenience mirror of `queue_held_at != null` for the FE. */
     held: boolean;
-    /** Days until a HELD pick clears its cooldown; null for unheld rows. */
+    /** Days until a HELD pick clears its cooldown (0 = it is over); null for unheld rows. */
     daysUntilAvailable: number | null;
+    /** A6: where a held pick stands with "allow it once"; null for unheld rows. */
+    exception: PickException | null;
     /** The catalogue game this row is (A51.2), when linked. */
     global_game_id: string | null;
     /** The VPS table the pick named (A51.2); null = any of its tables. */
@@ -538,21 +568,169 @@ export async function getPlayerQueue(tournamentId: string, forUserId: string): P
            AND picker_discord_id = ?
          ORDER BY ${QUEUE_ORDER_SQL}`,
         tournamentId, forUserId,
-    ) as Array<Omit<QueuedGameRow, 'held' | 'daysUntilAvailable'>>;
+    ) as Array<Omit<QueuedGameRow, 'held' | 'daysUntilAvailable' | 'exception'>>;
+    return withHoldFacts(rows, forUserId);
+}
 
-    return Promise.all(rows.map(async row => ({
-        ...row,
-        held: !!row.queue_held_at,
-        daysUntilAvailable: row.queue_held_at
-            ? await cooldownDaysRemaining(tournamentId, row.name, { minDays: 1, globalGameId: row.global_game_id })
-            : null,
-    })));
+/**
+ * The hold facts every queue view shows (the Picks page, the admin panel):
+ * on hold, days left, and where the pick stands with "allow it once" (A6).
+ */
+export async function withHoldFacts<T extends {
+    id: string; name?: string; game_name?: string; tournament_id: string; queue_held_at: string | null; global_game_id: string | null;
+}>(rows: T[], forUserId: string): Promise<Array<T & Pick<QueuedGameRow, 'held' | 'daysUntilAvailable' | 'exception'>>> {
+    const engine = TournamentEngine.getInstance();
+    const held = rows.filter(r => r.queue_held_at);
+    const { CooldownOverrideService } = await import('./CooldownOverrideService.js');
+    const exceptions = await CooldownOverrideService.statesFor(held.map(r => r.id), forUserId);
+    return Promise.all(rows.map(async row => {
+        if (!row.queue_held_at) return { ...row, held: false, daysUntilAvailable: null, exception: null };
+        const name = (row.name ?? row.game_name)!;
+        const over = await engine.isGameEligible(row.tournament_id, name, undefined, { quiet: true, globalGameId: row.global_game_id });
+        return {
+            ...row,
+            held: true,
+            daysUntilAvailable: over ? 0
+                : await cooldownDaysRemaining(row.tournament_id, name, { minDays: 1, globalGameId: row.global_game_id }),
+            exception: exceptions.get(row.id) ?? null,
+        };
+    }));
+}
+
+/** A pick that can start now: not held, its cooldown over, or allowed once (A6). */
+export async function hasReadyPick(tournamentId: string, playerId: string): Promise<boolean> {
+    const db = await getDatabase();
+    const rows = await db.all(
+        `SELECT tournament_id, name, global_game_id, queue_held_at, cooldown_override_granted_at FROM games
+         WHERE tournament_id = ? AND status = 'QUEUED' AND picker_discord_id = ? AND name != '[Pending Pick]'`,
+        tournamentId, playerId,
+    );
+    if (rows.some((r: any) => !r.queue_held_at)) return true;
+    const engine = TournamentEngine.getInstance();
+    for (const row of rows) {
+        if (await engine.isQueuedRowEligible(row, { quiet: true })) return true;
+    }
+    return false;
+}
+
+/**
+ * A pick of a game in cooldown, from any door (the web's `pick-game`, Discord's
+ * buttons): what happens next. `refusal` is the pipeline's own COOLDOWN answer.
+ *
+ *  - an admin already allowed this player's queued copy: it starts now when it
+ *    is their turn, else they hear that it plays at their next one;
+ *  - they chose to wait (`onCooldown`): it is queued on hold, and asked for;
+ *  - neither: refused, with the facts the caller offers the choice from.
+ */
+export async function pickInCooldown(opts: {
+    roomId: string;
+    tournamentId: string;
+    gameName: string;
+    forUserId: string;
+    globalGameId?: string | null;
+    vpsTableId?: string | null;
+    onCooldown?: 'wait' | 'ask';
+    refusal: PickEligibilityFailure;
+}): Promise<
+    | { kind: 'refused'; status: number; code: string; message: string; daysLeft: number | null; canAsk: boolean }
+    | { kind: 'activated'; gameName: string; tournamentName: string }
+    | { kind: 'queued'; gameName: string; tournamentName: string; daysLeft: number | null; asked: boolean; askError: string | null }
+> {
+    const { refusal, onCooldown, ...pick } = opts;
+    if (refusal.grantedGameId) {
+        const db = await getDatabase();
+        const row = await db.get(
+            'SELECT g.name, t.name AS tournament_name FROM games g JOIN tournaments t ON t.id = g.tournament_id WHERE g.id = ?', refusal.grantedGameId);
+        const outcome = await TournamentEngine.getInstance().startGrantedPick(refusal.grantedGameId, `player:${pick.forUserId}`, 'web_pick');
+        if (outcome === 'started') return { kind: 'activated', gameName: row.name, tournamentName: row.tournament_name };
+        return {
+            kind: 'refused', status: 409, code: 'ALREADY_ALLOWED', daysLeft: refusal.daysLeft ?? null, canAsk: false,
+            message: `"${row.name}" is already in your queue and an admin allowed it. It plays at your next turn.`,
+        };
+    }
+    if (!onCooldown) {
+        const { CooldownOverrideService } = await import('./CooldownOverrideService.js');
+        return {
+            kind: 'refused', status: refusal.status, code: refusal.reason, message: refusal.message,
+            daysLeft: refusal.daysLeft ?? null, canAsk: await CooldownOverrideService.canAskIn(pick.tournamentId, pick.forUserId),
+        };
+    }
+    const result = await queueAndWait({ ...pick, ask: onCooldown === 'ask' });
+    if (!result.ok) {
+        return { kind: 'refused', status: result.status, code: result.reason, message: result.message, daysLeft: result.daysLeft ?? null, canAsk: false };
+    }
+    return {
+        kind: 'queued', gameName: result.game.name, tournamentName: result.tournament.name,
+        daysLeft: result.daysLeft, asked: result.asked, askError: result.askError,
+    };
+}
+
+export interface QueueAndWaitResult {
+    ok: true;
+    game: { id: string; name: string };
+    tournament: { id: string; name: string };
+    /** Days it waits; null when the cooldown ended in the meantime and it was queued normally. */
+    daysLeft: number | null;
+    /** True when the admins were asked to allow it once. */
+    asked: boolean;
+    /** Why they were not, when the player wanted to ask. The pick is queued either way. */
+    askError: string | null;
+}
+
+/**
+ * A6: queue a game that is in cooldown. The row enters on hold at the front of
+ * the player's queue and starts nothing, whatever open pick or free slot there
+ * is. `ask` also asks the room's admins to allow it once. The same pipeline as
+ * every other pick, so the cap, the rules and the one-copy rule still apply.
+ */
+export async function queueAndWait(opts: {
+    roomId: string;
+    tournamentId: string;
+    gameName: string;
+    forUserId: string;
+    globalGameId?: string | null;
+    vpsTableId?: string | null;
+    ask?: boolean;
+}): Promise<QueueAndWaitResult | PickEligibilityFailure> {
+    const { CooldownOverrideService, CooldownOverrideError } = await import('./CooldownOverrideService.js');
+    const ask = async (gameId: string): Promise<{ asked: boolean; askError: string | null }> => {
+        if (!opts.ask) return { asked: false, askError: null };
+        try {
+            await CooldownOverrideService.request({ gameId, userId: opts.forUserId, roomId: opts.roomId });
+            return { asked: true, askError: null };
+        } catch (err) {
+            if (err instanceof CooldownOverrideError) return { asked: false, askError: err.message };
+            throw err;
+        }
+    };
+
+    const eligibility = await checkPickQueueEligibility({ ...opts, allowCooldown: true, rejectDuplicateInQueue: true });
+    if (!eligibility.ok) {
+        if (eligibility.reason !== 'DUPLICATE_IN_QUEUE') return eligibility;
+        return { ...eligibility, message: `"${opts.gameName}" is already in your queue. Find it there to ask for an exception or to remove it.` };
+    }
+
+    const days = eligibility.cooldownDaysLeft;
+    const game = await TournamentEngine.getInstance().queueGame(
+        opts.tournamentId, eligibility.gameName, eligibility.styleId, undefined, opts.forUserId,
+        { globalGameId: eligibility.globalGameId, vpsTableId: eligibility.vpsTableId },
+        { waiting: days !== null },
+    );
+    return {
+        ok: true,
+        game: { id: game.id, name: game.name },
+        tournament: { id: eligibility.tournament.id, name: eligibility.tournament.name },
+        daysLeft: days,
+        ...(days === null ? { asked: false, askError: null } : await ask(game.id)),
+    };
 }
 
 export interface QueueOnBehalfSuccess {
     ok: true;
     game: { id: string; name: string };
     tournament: { id: string; name: string };
+    /** It went in on hold: the game is in cooldown (A6). */
+    waiting: boolean;
     queue: QueuedGameRow[];
 }
 
@@ -572,11 +750,16 @@ export async function queueGameOnBehalf(opts: {
     forUserId: string;
     globalGameId?: string | null;
     vpsTableId?: string | null;
+    /** A6: queue a game that is in cooldown on hold instead of refusing it. */
+    waitForCooldown?: boolean;
 }): Promise<QueueOnBehalfResult> {
-    const eligibility = await checkPickQueueEligibility({ ...opts, rejectDuplicateInQueue: true });
+    const eligibility = await checkPickQueueEligibility({
+        ...opts, allowCooldown: opts.waitForCooldown, rejectDuplicateInQueue: true,
+    });
     if (!eligibility.ok) return eligibility;
+    const waiting = eligibility.cooldownDaysLeft !== null;
 
-    const twin = await findActiveTwin(opts.tournamentId, eligibility.gameName);
+    const twin = waiting ? undefined : await findActiveTwin(opts.tournamentId, eligibility.gameName);
     if (twin) {
         return {
             ok: false, reason: 'ALREADY_ACTIVE', status: 409,
@@ -587,13 +770,14 @@ export async function queueGameOnBehalf(opts: {
     const engine = TournamentEngine.getInstance();
     const game = await engine.queueGame(
         opts.tournamentId, eligibility.gameName, eligibility.styleId, undefined, opts.forUserId,
-        { globalGameId: eligibility.globalGameId, vpsTableId: eligibility.vpsTableId },
+        { globalGameId: eligibility.globalGameId, vpsTableId: eligibility.vpsTableId }, { waiting },
     );
 
     return {
         ok: true,
         game: { id: game.id, name: game.name },
         tournament: { id: eligibility.tournament.id, name: eligibility.tournament.name },
+        waiting,
         queue: await getPlayerQueue(opts.tournamentId, opts.forUserId),
     };
 }

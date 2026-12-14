@@ -21,6 +21,8 @@ const PREF_LABELS: Record<NotificationType, string> = {
     standingsFlag: 'Score Not Verified',
     appealDecision: 'Appeal Decided',
     friendPassed: 'Passed by a Player You Follow',
+    pickHeld: 'Pick On Hold',
+    overrideRequest: 'Exception Requests (admins)',
 };
 
 /** Choice value -> hours for the "Not Played Yet" delay choices. */

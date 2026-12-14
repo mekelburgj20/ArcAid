@@ -89,7 +89,8 @@ export class PickAlertService {
         // picks first, then `queue_order ASC` NULL-first) so "head of queue"
         // here means the same row that would actually activate next.
         const queuedRows = await db.all(
-            `SELECT g.id, g.name, g.tournament_id, g.queue_order, g.global_game_id
+            `SELECT g.id, g.name, g.tournament_id, g.queue_order, g.global_game_id,
+                    g.queue_wait_chosen, g.cooldown_override_granted_at
              FROM games g
              JOIN tournaments t ON g.tournament_id = t.id
              WHERE t.game_room_id = ? AND g.status = 'QUEUED' AND g.picker_discord_id = ?
@@ -98,14 +99,14 @@ export class PickAlertService {
         );
 
         const placeholdersByTournament = new Map<string, number>();
-        const headByTournament = new Map<string, { id: string; name: string; global_game_id: string | null }>();
+        const headByTournament = new Map<string, any>();
         for (const row of queuedRows) {
             if (row.name === '[Pending Pick]') {
                 placeholdersByTournament.set(row.tournament_id, (placeholdersByTournament.get(row.tournament_id) ?? 0) + 1);
             } else if (!headByTournament.has(row.tournament_id)) {
                 // First non-placeholder row wins — the query is already in
                 // activation order.
-                headByTournament.set(row.tournament_id, { id: row.id, name: row.name, global_game_id: row.global_game_id ?? null });
+                headByTournament.set(row.tournament_id, row);
             }
         }
 
@@ -125,10 +126,11 @@ export class PickAlertService {
 
             if (head) {
                 // (c) head-of-queue eligibility — the SAME check the activation
-                // path runs (TournamentEngine.isGameEligible, called from both
-                // the rotation and extra-slot-fill loops). Quiet so a nav probe
-                // doesn't spam the log with one line per queued game per poll.
-                const eligible = await engine.isGameEligible(t.id, head.name, undefined, { quiet: true, globalGameId: head.global_game_id });
+                // path runs (TournamentEngine.isQueuedRowEligible, called from
+                // both the rotation and extra-slot-fill loops). Quiet so a nav
+                // probe doesn't spam the log with one line per queued game per
+                // poll. A pick its player queued to wait (A6) is no news.
+                const eligible = !!head.queue_wait_chosen || await engine.isQueuedRowEligible(head, { quiet: true });
                 if (!eligible) {
                     alerts.ineligible.push({
                         tournamentId: t.id,

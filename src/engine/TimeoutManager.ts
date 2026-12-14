@@ -21,7 +21,7 @@ import { resolveLeaderboardPlaces } from '../utils/submissionAttribution.js';
 import { isDeletedUserId } from '../utils/identityProvider.js';
 import { resolvePick, MAX_PLACES } from './pickResolution.js';
 import { RotationAuditService, type RotationSource } from '../services/RotationAuditService.js';
-import { queueSourceForPlace } from './TournamentEngine.js';
+import { queueSourceForPlace, usedExceptionDetail } from './TournamentEngine.js';
 import { rankAutoPick } from '../utils/autoPickRanking.js';
 import { AutoPickSignalService } from '../services/AutoPickSignalService.js';
 import { NEUTRAL_PLAYER_LABEL, resolveUserLabels } from '../services/PlayerProfileResolver.js';
@@ -619,6 +619,7 @@ export class TimeoutManager {
                 expiredPicker: slot.pickerDiscordId ?? null,
                 reason,
                 iscoredId,
+                ...usedExceptionDetail(queuedRow),
             },
         }).catch(() => {});
 

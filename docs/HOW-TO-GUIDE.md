@@ -218,6 +218,7 @@ Fill in the creation form at the top of the page:
 | **Schedule** | How often the tournament rotates |
 | **Display Order** | Position in the scoreboard and announcement order (lower = first) |
 | **Max Active Games** | How many games run simultaneously in this tournament (1–10) |
+| **Cooldown exceptions** | Off by default. When on, players can ask you to let a queued game play once before its cooldown ends |
 | **Cleanup Rule** | What happens to finished games on iScored |
 | **Platform Rules** | Require or exclude specific platforms for game eligibility |
 | **Announcements** | **Room defaults** follows the room's Announcement channels; **Don't post to Discord** keeps this tournament off Discord; **Customize per category** picks a channel (or Don't post) for each of Tournament posts, Pick prompts and warnings, Polls and Top-score posts |
@@ -249,6 +250,20 @@ If your room has multiple platforms, you can scope tournaments to specific ones:
 - **Require** — Only games tagged with these platforms are eligible
 - **Exclude** — Games tagged with these platforms are ineligible
 - **No rules** — All games are eligible regardless of platform
+
+### Games in Cooldown
+
+A player can queue a game that is in cooldown. It waits on hold at the front of their queue while their other picks play, and plays at their first turn after the cooldown ends.
+
+With **Cooldown exceptions** on, they can also ask you to allow it once:
+
+1. The request appears on **Pick Exceptions** in the sidebar (shown while there are any), and in your Pick prompts channel in Discord with **Allow once** and **Deny** buttons.
+2. The first admin to answer decides. Anyone who answers later is told who that was.
+3. **Allow once** lets it play at their next turn, or at once if they hold an open pick now. It never changes the running game. **Deny** leaves it in their queue until the cooldown ends.
+
+A player can have 2 requests waiting per tournament. A request closes by itself after 7 days, or when the cooldown ends, the game leaves the queue, the tournament ends or you turn the setting off. You can also allow a waiting game without a request: use **Allow once** on **Game States**, there or under the player's queue.
+
+To get a Discord message for each new request, turn on that notification in your account settings or with `/arcaid-notifications`.
 
 ### Tournament List
 

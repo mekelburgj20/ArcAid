@@ -4294,6 +4294,11 @@ async function doInitDatabase(): Promise<Database> {
             const { gamesPickerFromLog } = await import('./migrations/gamesPickerFromLog.js');
             await gamesPickerFromLog(db);
         } },
+        // A6: queue a table that is in cooldown, and ask an admin to allow it once.
+        { name: '268_cooldown_overrides', handler: async (db) => {
+            const { cooldownOverrides } = await import('./migrations/cooldownOverrides.js');
+            await cooldownOverrides(db);
+        } },
     ];
 
     for (const migration of migrations) {

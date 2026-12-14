@@ -222,6 +222,7 @@ export class TournamentService {
         witness_flag_mode?: 'prevent' | 'flag';
         /** W123.2 (ADR 0050) — keep midnight games off the board, in either mode; default off. */
         refuse_midnight?: boolean;
+        cooldown_overrides_enabled?: boolean;
         /** v2.178.0 (W38) — "Players press Start attempts first"; default off. */
         require_attempt_start?: boolean;
         /** W126 — practice games per player per table while paused; null (default) = no pausing, 0 = unlimited. */
@@ -260,6 +261,9 @@ export class TournamentService {
         );
         if (data.refuse_midnight) {
             await db.run('UPDATE tournaments SET refuse_midnight = 1 WHERE id = ?', data.id);
+        }
+        if (data.cooldown_overrides_enabled) {
+            await db.run('UPDATE tournaments SET cooldown_overrides_enabled = 1 WHERE id = ?', data.id);
         }
         if (data.require_attempt_start) {
             await db.run('UPDATE tournaments SET require_attempt_start = 1 WHERE id = ?', data.id);
@@ -327,6 +331,7 @@ export class TournamentService {
         witness_flag_mode?: 'prevent' | 'flag';
         /** W123.2 (ADR 0050) — omitted = unchanged. */
         refuse_midnight?: boolean;
+        cooldown_overrides_enabled?: boolean;
         /** v2.178.0 (W38) — omitted = unchanged. */
         require_attempt_start?: boolean;
         /** W126 — omitted = unchanged, null = players cannot pause, 0 = unlimited practice. */
@@ -399,6 +404,11 @@ export class TournamentService {
         if (data.refuse_midnight !== undefined) {
             await db.run('UPDATE tournaments SET refuse_midnight = ? WHERE id = ?', data.refuse_midnight ? 1 : 0, id);
         }
+        // A6 - same omission rule. Turned off, waiting requests close at once
+        // (`CooldownOverrideService.settle`, below, after the poll fields).
+        if (data.cooldown_overrides_enabled !== undefined) {
+            await db.run('UPDATE tournaments SET cooldown_overrides_enabled = ? WHERE id = ?', data.cooldown_overrides_enabled ? 1 : 0, id);
+        }
         // W38 — same omission rule as the other integrity fields.
         if (data.require_attempt_start !== undefined) {
             await db.run('UPDATE tournaments SET require_attempt_start = ? WHERE id = ?', data.require_attempt_start ? 1 : 0, id);
@@ -437,6 +447,10 @@ export class TournamentService {
         // Sprint 13: winner_picks may have flipped — bust cached PickAwardGate
         // entries for this tournament's room so the next consumer hits fresh state.
         if (data.game_room_id) PickAwardGate.invalidate(data.game_room_id);
+        // Cooldown exceptions, picks or the cooldown itself may just have been
+        // changed: requests that no longer make sense close now (A6).
+        const { CooldownOverrideService } = await import('./CooldownOverrideService.js');
+        await CooldownOverrideService.settle({ tournamentId: id });
     }
 
     /** Persist a validated Pick-by-poll block (ADR 0026). */

@@ -41,6 +41,7 @@ import {
     ScoreImportCommitSchema,
     GameCommentSchema,
     EditCommentSchema,
+    DecidePickExceptionSchema,
     PickGameSchema,
     ReorderQueueSchema,
     CardOrderSchema,
@@ -81,9 +82,10 @@ import {
 } from '../../utils/platformRules.js';
 import { deleteScorePhotoFiles } from '../../utils/scorePhotoCleanup.js';
 import { scoreOnCardSql } from '../../utils/gameRunWindow.js';
+import { QUEUE_LEAVE_SET_SQL } from '../../utils/queueOrder.js';
 import {
     checkPickQueueEligibility, pollPickedRefusal, pollPickedStatusLine, findActiveTwin, getPlayerQueue, queueGameOnBehalf,
-    PICK_QUEUE_MAX, compactQueue, cooldownDaysFromLastPlayed, cooldownDaysRemaining,
+    PICK_QUEUE_MAX, compactQueue, cooldownDaysFromLastPlayed, pickInCooldown, withHoldFacts,
     notifyQueuedOnBehalf, queueOrderSql,
 } from '../../services/PickQueueService.js';
 import { trackBackground } from '../../utils/backgroundTasks.js';
@@ -1126,13 +1128,7 @@ router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
               AND g.name != '[Pending Pick]' AND g.picker_discord_id = ?
             ORDER BY ${queueOrderSql('g')}
         `, roomId, discordId);
-        const queuedGames = await Promise.all(queuedRows.map(async (row: any) => ({
-            ...row,
-            held: !!row.queue_held_at,
-            daysUntilAvailable: row.queue_held_at
-                ? await cooldownDaysRemaining(row.tournament_id, row.game_name, { minDays: 1, globalGameId: row.global_game_id })
-                : null,
-        })));
+        const queuedGames = await withHoldFacts(queuedRows as Array<any>, discordId);
 
         // Also get tournaments for this room so the UI knows what's available.
         // v2.143.0 — `nextRotationAt` (ISO string or null) is the F1 selector's
@@ -1142,7 +1138,7 @@ router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
         // malformed one yields null, never a throw — a room's worth of
         // tournaments is cheap enough to compute inline.
         const tournamentRows = await db.all(
-            'SELECT id, name, type, mode, max_active_games, platform_rules, cadence, poll_picks FROM tournaments WHERE game_room_id = ? AND is_active = 1 ORDER BY display_order',
+            'SELECT id, name, type, mode, max_active_games, platform_rules, cadence, poll_picks, cooldown_overrides_enabled FROM tournaments WHERE game_room_id = ? AND is_active = 1 ORDER BY display_order',
             roomId
         );
         // Room default timezone: a cadence without its own zone falls back to
@@ -1156,6 +1152,8 @@ router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
             max_active_games: t.max_active_games,
             platform_rules: t.platform_rules,
             poll_picks: !!t.poll_picks,
+            // A6: players may ask an admin to allow a table in cooldown once.
+            cooldown_overrides_enabled: !!t.cooldown_overrides_enabled,
             // A30: the same sentence Discord /view-queue shows (one source).
             poll_status_line: t.poll_picks ? await pollPickedStatusLine(t.id) : null,
             nextRotationAt: nextRotationIso(t.cadence, undefined, pickStatusRoomTz),
@@ -1208,7 +1206,7 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
         const db = await getDatabase();
         const roomId = req.params.roomId as string;
         const discordId = req.user!.discordId!;
-        const { tournamentId, gameName, globalGameId, vpsTableId } = validationResult.data;
+        const { tournamentId, gameName, globalGameId, vpsTableId, onCooldown } = validationResult.data;
 
         // Steps 1-6 — tournament resolution + is_active, the pick-award gate,
         // catalogue lookup, mode match, platform rules, cooldown and the
@@ -1228,6 +1226,27 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
         const eligibility = await checkPickQueueEligibility({
             roomId, tournamentId, gameName, forUserId: discordId, globalGameId, vpsTableId,
         });
+        const { RoomMembershipService } = await import('../../services/RoomMembershipService.js');
+        if (!eligibility.ok && eligibility.reason === 'COOLDOWN') {
+            // A6. The same answers Discord gives (`discord/cooldownOverrideButtons.ts`).
+            const outcome = await pickInCooldown({
+                roomId, tournamentId, gameName, forUserId: discordId, globalGameId, vpsTableId, onCooldown, refusal: eligibility,
+            });
+            if (outcome.kind === 'refused') {
+                return res.status(outcome.status).json({
+                    error: outcome.message, code: outcome.code, daysLeft: outcome.daysLeft, canAsk: outcome.canAsk,
+                });
+            }
+            await RoomMembershipService.addMember(discordId, roomId, 'submission');
+            if (outcome.kind === 'activated') {
+                return res.json({ status: 'activated', gameName: outcome.gameName, tournamentName: outcome.tournamentName });
+            }
+            logInfo(`Web pick (waiting for cooldown): ${req.user!.username} queued ${outcome.gameName} for ${outcome.tournamentName}`);
+            return res.json({
+                status: outcome.daysLeft === null ? 'queued' : 'waiting', gameName: outcome.gameName, tournamentName: outcome.tournamentName,
+                daysLeft: outcome.daysLeft, asked: outcome.asked, askError: outcome.askError,
+            });
+        }
         if (!eligibility.ok) return res.status(eligibility.status).json({ error: eligibility.message });
 
         const { tournament, styleId, gameName: resolvedName } = eligibility;
@@ -1235,7 +1254,6 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
         const engine = TournamentEngine.getInstance();
 
         // 6a. Sprint 6.5: a successful pick action establishes room membership.
-        const { RoomMembershipService } = await import('../../services/RoomMembershipService.js');
         await RoomMembershipService.addMember(discordId, roomId, 'submission');
 
         // 7. Check for pending pick slot (user won and has picking rights)
@@ -1352,6 +1370,21 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
     } catch (error) {
         logError('API Error (POST rooms/:roomId/pick-game):', error);
         res.status(500).json({ error: error instanceof Error ? error.message : 'Internal Server Error' });
+    }
+});
+
+// A6: ask the room's admins to let a queued game in cooldown play once.
+router.post('/:roomId/queue/:gameId/ask-exception', pickLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
+    const { CooldownOverrideService, CooldownOverrideError } = await import('../../services/CooldownOverrideService.js');
+    try {
+        const roomId = req.params.roomId as string;
+        if (await refuseNonMemberWrite(req, res, roomId)) return;
+        await CooldownOverrideService.request({ gameId: req.params.gameId as string, userId: req.user!.discordId!, roomId });
+        res.json({ success: true });
+    } catch (error) {
+        if (error instanceof CooldownOverrideError) return res.status(error.httpStatus).json({ error: error.message, code: error.code });
+        logError('API Error (POST rooms/:roomId/queue/:gameId/ask-exception):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
     }
 });
 
@@ -1924,10 +1957,20 @@ router.post('/:roomId/admin/tournaments/:tournamentId/queue', requireAuth, requi
 
         const roomId = req.params.roomId as string;
         const tournamentId = req.params.tournamentId as string;
-        const { forUserId, gameName, globalGameId, vpsTableId } = validationResult.data;
+        const { forUserId, gameName, globalGameId, vpsTableId, onCooldown } = validationResult.data;
 
-        const result = await queueGameOnBehalf({ roomId, tournamentId, gameName, forUserId, globalGameId, vpsTableId });
-        if (!result.ok) return res.status(result.status).json({ error: result.message, code: result.reason });
+        const { CooldownOverrideService, CooldownOverrideError } = await import('../../services/CooldownOverrideService.js');
+        const result = await queueGameOnBehalf({
+            roomId, tournamentId, gameName, forUserId, globalGameId, vpsTableId, waitForCooldown: !!onCooldown,
+        });
+        if (!result.ok) {
+            return res.status(result.status).json({
+                error: result.message, code: result.reason,
+                // A6: what the panel can offer instead.
+                ...(result.reason === 'COOLDOWN'
+                    ? { daysLeft: result.daysLeft, canAllow: await CooldownOverrideService.isOnFor(tournamentId) } : {}),
+            });
+        }
 
         await AuditService.log({
             actor: req.user!.discordId || req.user!.username || 'admin',
@@ -1945,7 +1988,24 @@ router.post('/:roomId/admin/tournaments/:tournamentId/queue', requireAuth, requi
         })).catch(() => {});
 
         logInfo(`Admin queue-on-behalf: ${req.user!.username} queued ${result.game.name} for ${forUserId} in ${result.tournament.name}`);
-        res.json({ game: result.game, tournament: result.tournament, queue: result.queue, queueMax: PICK_QUEUE_MAX });
+
+        // A6: queued on hold, and allowed once straight away. A refusal here
+        // leaves the pick queued and says why.
+        let allowed: { started: boolean } | null = null;
+        let allowError: string | null = null;
+        if (onCooldown === 'allow' && result.waiting) {
+            try {
+                allowed = await CooldownOverrideService.allow({ gameId: result.game.id, roomId, ...decisionContext(req) });
+            } catch (err) {
+                if (!(err instanceof CooldownOverrideError)) throw err;
+                allowError = err.message;
+            }
+        }
+        res.json({
+            game: result.game, tournament: result.tournament, queueMax: PICK_QUEUE_MAX,
+            queue: allowed ? await getPlayerQueue(tournamentId, forUserId) : result.queue,
+            waiting: result.waiting, allowed: !!allowed, started: !!allowed?.started, allowError,
+        });
     } catch (error) {
         logError('API Error (POST rooms/:roomId/admin/tournaments/:tournamentId/queue):', error);
         res.status(500).json({ error: 'Internal Server Error' });
@@ -2015,7 +2075,11 @@ router.get('/:roomId/admin/tournaments/:tournamentId/queue/:forUserId', requireA
         const tournament = await db.get('SELECT id FROM tournaments WHERE id = ? AND game_room_id = ?', tournamentId, roomId);
         if (!tournament) return res.status(404).json({ error: 'Tournament not found in this room' });
 
-        res.json({ queue: await getPlayerQueue(tournamentId, forUserId), queueMax: PICK_QUEUE_MAX });
+        const { CooldownOverrideService } = await import('../../services/CooldownOverrideService.js');
+        res.json({
+            queue: await getPlayerQueue(tournamentId, forUserId), queueMax: PICK_QUEUE_MAX,
+            exceptionsOn: await CooldownOverrideService.isOnFor(tournamentId),
+        });
     } catch (error) {
         logError('API Error (GET rooms/:roomId/admin/tournaments/:tournamentId/queue/:forUserId):', error);
         res.status(500).json({ error: 'Internal Server Error' });
@@ -7838,6 +7902,71 @@ router.delete('/:roomId/identity/aliases/:name', requireDiscordUser, requireNotB
     }
 });
 
+/** Who decides, for a cooldown exception (A6). */
+function decisionContext(req: Request) {
+    return {
+        by: { userId: req.user!.discordId ?? null, name: req.user!.username ?? null },
+        via: 'web' as const,
+        ip: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+        correlationId: req.correlationId || '',
+    };
+}
+
+/** A6: the requests waiting for an answer in this room. */
+router.get('/:roomId/admin/pick-exceptions', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
+    try {
+        const { CooldownOverrideService } = await import('../../services/CooldownOverrideService.js');
+        res.json({ requests: await CooldownOverrideService.listPending(req.params.roomId as string) });
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/admin/pick-exceptions):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/** A6: the nav badge's count. */
+router.get('/:roomId/admin/pick-exceptions/count', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
+    try {
+        const { CooldownOverrideService } = await import('../../services/CooldownOverrideService.js');
+        res.json({ count: await CooldownOverrideService.pendingCount(req.params.roomId as string) });
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/admin/pick-exceptions/count):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/** A6: allow or deny one request. The first admin wins; a later one hears who decided. */
+router.post('/:roomId/admin/pick-exceptions/:id/decide', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
+    const { CooldownOverrideService, CooldownOverrideError } = await import('../../services/CooldownOverrideService.js');
+    try {
+        const validationResult = validate(DecidePickExceptionSchema, req.body);
+        if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
+        const result = await CooldownOverrideService.resolve({
+            requestId: req.params.id as string, roomId: req.params.roomId as string,
+            decision: validationResult.data.decision === 'allow' ? 'approved' : 'denied',
+            ...decisionContext(req),
+        });
+        res.json(result);
+    } catch (error) {
+        if (error instanceof CooldownOverrideError) return res.status(error.httpStatus).json({ error: error.message, code: error.code });
+        logError('API Error (POST rooms/:roomId/admin/pick-exceptions/:id/decide):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/** A6: allow a queued pick once, with or without a request. */
+router.post('/:roomId/admin/queued-picks/:gameId/allow-once', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
+    const { CooldownOverrideService, CooldownOverrideError } = await import('../../services/CooldownOverrideService.js');
+    try {
+        res.json(await CooldownOverrideService.allow({
+            gameId: req.params.gameId as string, roomId: req.params.roomId as string, ...decisionContext(req),
+        }));
+    } catch (error) {
+        if (error instanceof CooldownOverrideError) return res.status(error.httpStatus).json({ error: error.message, code: error.code });
+        logError('API Error (POST rooms/:roomId/admin/queued-picks/:gameId/allow-once):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 /** Mod queue: pending claims for this room. */
 router.get('/:roomId/admin/identity-claims', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
     try {
@@ -9328,6 +9457,8 @@ router.get('/:roomId/admin/game-states', requireAuth, requireRoomAccess('roomId'
                    g.picker_type, g.picker_designated_at, g.reminder_count,
                    g.won_game_id, g.start_date, g.end_date,
                    g.queue_order, g.style_id,
+                   g.queue_held_at, g.cooldown_override_granted_at,
+                   COALESCE(t.cooldown_overrides_enabled, 0) as cooldown_overrides_enabled,
                    COALESCE(t.name, '(pinned)') as tournament_name,
                    COALESCE(t.type, '') as tournament_type,
                    t.id as tournament_id,
@@ -9397,6 +9528,10 @@ router.patch('/:roomId/admin/game-states/:gameId/status', requireAuth, requireRo
             await db.run('UPDATE games SET status = ?, start_date = NULL, end_date = NULL WHERE id = ?', 'QUEUED', gameId);
         } else {
             await db.run('UPDATE games SET status = ? WHERE id = ?', parsed.status, gameId);
+        }
+        // Out of the queue: its place, its hold and any exception end with it.
+        if (oldStatus === 'QUEUED' && parsed.status !== 'QUEUED') {
+            await db.run(`UPDATE games SET ${QUEUE_LEAVE_SET_SQL} WHERE id = ?`, gameId);
         }
 
         // Sync to iScored if requested

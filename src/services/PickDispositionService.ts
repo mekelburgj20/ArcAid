@@ -124,18 +124,13 @@ export class PickDispositionService {
         return row;
     }
 
-    /** Whether a player has EITHER a queued (non-placeholder) game or a stored
+    /** Whether a player has EITHER a queued pick that can start or a stored
      *  disposition in this tournament — the rotation-readiness nudge's "is this
-     *  player already set for the next rotation" predicate. */
+     *  player already set for the next rotation" predicate. A pick waiting
+     *  for its cooldown starts nothing, so it does not count (A6). */
     static async hasQueueOrDisposition(tournamentId: string, discordUserId: string): Promise<boolean> {
-        const db = await getDatabase();
-        const queued = await db.get(
-            `SELECT 1 AS ok FROM games
-             WHERE tournament_id = ? AND status = 'QUEUED' AND picker_discord_id = ? AND name != '[Pending Pick]'
-             LIMIT 1`,
-            tournamentId, discordUserId,
-        );
-        if (queued) return true;
+        const { hasReadyPick } = await import('./PickQueueService.js');
+        if (await hasReadyPick(tournamentId, discordUserId)) return true;
         const disposition = await this.get(tournamentId, discordUserId);
         return !!disposition;
     }
