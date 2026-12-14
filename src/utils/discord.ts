@@ -1,5 +1,5 @@
 import { REST, Routes, EmbedBuilder } from 'discord.js';
-import { logError } from './logger.js';
+import { logError, logWarn } from './logger.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { isDiscordUserId, isGoogleUserId } from './identityProvider.js';
 import { trackBackground } from './backgroundTasks.js';
@@ -186,11 +186,33 @@ export async function sendChannelMessage(
  */
 const CANNOT_DM_CODES: ReadonlySet<number> = new Set([50007, 50013]);
 
-/** True when `err` is a Discord rejection meaning the user is un-DM-able. */
-export function isCannotDmError(err: unknown): boolean {
+function discordErrorCode(err: unknown): number | null {
     const code = (err as { code?: unknown; rawError?: { code?: unknown } })?.code
         ?? (err as { rawError?: { code?: unknown } })?.rawError?.code;
-    return typeof code === 'number' && CANNOT_DM_CODES.has(code);
+    return typeof code === 'number' ? code : null;
+}
+
+/** True when `err` is a Discord rejection meaning the user is un-DM-able. */
+export function isCannotDmError(err: unknown): boolean {
+    const code = discordErrorCode(err);
+    return code !== null && CANNOT_DM_CODES.has(code);
+}
+
+/** 40060 Interaction has already been acknowledged; 10062 Unknown interaction. */
+const LATE_REPLY_CODES: ReadonlySet<number> = new Set([40060, 10062]);
+
+/**
+ * E2: the ONE log call for a failed autocomplete. A suggestion list that
+ * reached Discord too late is a WARN (the player typed on, or saw no
+ * suggestions); anything else is a fault and stays an ERROR.
+ */
+export function logAutocompleteError(commandName: string, err: unknown): void {
+    const code = discordErrorCode(err);
+    if (code !== null && LATE_REPLY_CODES.has(code)) {
+        logWarn(`Autocomplete for ${commandName} answered too late (Discord ${code})`);
+        return;
+    }
+    logError(`Error in autocomplete for ${commandName}:`, err);
 }
 
 /**
