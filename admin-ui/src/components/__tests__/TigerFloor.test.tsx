@@ -5,6 +5,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ThemeProvider } from '../ThemeProvider';
 import ThemeFloor from '../ThemeFloor';
+import { GameCard, type GameLeaderboard } from '../ScoreboardComponents';
+import ScoreboardSurface from '../scoreboard/ScoreboardSurface';
+import { stubResizeObserver } from '../../test/stubResizeObserver';
 import { backPage } from '../../lib/tigerBacking';
 import { TIGER_WIDE_COLUMN, tigerColumnFor } from '../../lib/tigerColumn';
 import { tigerStripes } from '../../lib/tigerStripes';
@@ -14,6 +17,10 @@ import { THEME_IDS } from '../../lib/themeIds';
  * G38: the Speegle theme's tiger floor. Only that theme ever gets it, the art
  * stays the approved art, and the page's text is backed before any navy shows.
  */
+
+stubResizeObserver();
+
+const BOARD: GameLeaderboard = { gameId: 'g1', gameName: 'Taxi', displayName: null, tournamentName: 'Daily', tournamentType: 'DG', imageUrl: null, gameStatus: 'ACTIVE', catalogueStyleId: null, logoStyleId: null, bgStyleId: null, styleHeaderDisabled: false, notes: null, rankings: [] };
 
 const ROOT = [process.cwd(), resolve(process.cwd(), 'admin-ui')].find(d => existsSync(resolve(d, 'src/index.css')))!;
 const css = readFileSync(resolve(ROOT, 'src/index.css'), 'utf8');
@@ -132,12 +139,42 @@ describe('backPage', () => {
       <p id="bare">Text</p><svg id="icon"></svg>
       <div style="background-color: rgb(255, 246, 196)"><p id="solid">Text</p></div>
       <div class="scoreboard-card-slot"><p id="card">Text</p></div>
+      <div class="scoreboard-card-slot" data-on-page><div class="scoreboard-card-slot" data-on-page><p id="list">Text</p></div></div>
       <p id="white" style="color: rgb(255, 255, 255)">Text</p>
       <h2 id="big" style="font-size: 20px">Text</h2>`));
     expect(mark('bare')).toBe('ends');
+    expect(mark('list')).toBe('ends');
     expect(document.getElementById('icon')).toHaveAttribute('data-tiger-icon');
     expect([mark('solid'), mark('card'), mark('white')]).toEqual([null, null, null]);
     expect(mark('big')).toBe('ring');
+  });
+
+  it.each(['scroll', 'grid', 'vertical'])('backs the compact ranking list, which has no card, in the %s layout', layout => {
+    stubCanvas();
+    const { container } = render(
+      <MemoryRouter>
+        <div id="layout" style={{ color: 'rgb(0, 40, 110)' }}>
+          <div id="floor" />
+          <ScoreboardSurface
+            config={{ SCOREBOARD_STYLE: 'banner', SCOREBOARD_LAYOUT: layout, SCOREBOARD_RANKINGS_STYLE: 'compact' }}
+            roomName="Room" slug="rooma" leaderboards={[BOARD]}
+            rankingGroups={[{ group: { id: 'g', name: 'Season', description: '', rank_method: 'max_10', best_n: 0, min_games: 0 }, rankings: [{ rank: 1, iscored_username: 'Wyo', total_points: 5, games_played: 1 }] }]}
+          />
+        </div>
+      </MemoryRouter>,
+    );
+    const stop = backPage(container.querySelector('#floor')!)!;
+    expect(screen.getByText('1')).toHaveAttribute('data-tiger-text'); // the rank, in the page's own ink
+    stop();
+  });
+
+  it('gives a see-through classic card the page colour, and leaves a solid or picture-filled one', () => {
+    const root = (cardOpacity?: number, bgFill = 'off') => render(
+      <MemoryRouter><GameCard lb={BOARD} cardOpacity={cardOpacity} bgFill={bgFill} /></MemoryRouter>,
+    ).container.querySelector('.border-2')!;
+    expect(root(0.4)).toHaveAttribute('data-see-through');
+    for (const card of [root(), root(1), root(0.4, 'fill')]) expect(card).not.toHaveAttribute('data-see-through');
+    expect(css).toContain('.tiger-floor ~ * [data-see-through] { background-color: var(--tiger-page); }');
   });
 
   it('only reaches past the ends of text that stands alone (it would cut its neighbour)', () => {

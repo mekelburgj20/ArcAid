@@ -54,14 +54,10 @@ describe('RankingGroupCard background gating', () => {
         <RankingGroupCard group={group} rankings={RANKINGS} {...props} />
       );
       expect(hasBgLayer(container, BG_URL)).toBe(true);
-      // Darkening overlay: an absolutely-positioned black layer sitting
-      // alongside the image layer (bg-black/* utility, or showcase's inline
-      // rgba(0,0,0,0.55) — jsdom/browser both normalize the serialized rgba
-      // spacing, so match loosely on "0, 0, 0" rather than the literal
-      // source string).
-      const overlay = container.querySelector('.bg-black\\/50, .bg-black\\/55')
-        ?? [...container.querySelectorAll<HTMLElement>('[style]')].find(el => /rgba\(\s*0,\s*0,\s*0/.test(el.style.background));
-      expect(overlay).toBeTruthy();
+      const picture = container.querySelector('[data-testid="card-picture"]')!;
+      expect(picture.querySelector('.bg-black')).toBeTruthy();
+      // The card that holds it draws its faint text in the muted ink.
+      expect(picture.parentElement).toHaveClass('sb-on-picture');
     });
   });
 
@@ -75,6 +71,9 @@ describe('RankingGroupCard background gating', () => {
         <RankingGroupCard group={group} rankings={RANKINGS} rankingsStyle={rankingsStyle} scoreboardStyle="banner" />
       );
       expect(hasBgLayer(container, BG_URL)).toBe(false);
+      expect(container.querySelector('.sb-on-picture')).toBeNull();
+      // Only the compact list paints no surface at all.
+      expect(!!container.querySelector('.scoreboard-card-slot')!.closest('[data-on-page]')).toBe(rankingsStyle === 'compact');
     });
   });
 
@@ -88,7 +87,7 @@ describe('RankingGroupCard background gating', () => {
       );
       const el = container.querySelector('.sb-theme-scope.sb-on-art');
       // The element that holds the art, so nothing beside the card is recoloured.
-      if (el && bg && props.rankingsStyle !== 'sidebar') expect(el.querySelector(':scope > [style*="style-busy-1"]')).toBeTruthy();
+      if (el && bg && props.rankingsStyle !== 'sidebar') expect(el.querySelector(':scope > [data-testid="card-picture"]')).toBeTruthy();
       return !!el;
     };
     const ART = [
