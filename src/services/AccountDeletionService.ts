@@ -1,6 +1,10 @@
+import { randomBytes } from 'crypto';
 import { getDatabase } from '../database/database.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
-import { isGoogleUserId } from '../utils/identityProvider.js';
+import { DELETED_PLAYER_LABEL } from './PlayerProfileResolver.js';
+import { WitnessLogService } from './WitnessLogService.js';
+import { JOIN_TOLERANCE_SEC, LAUNCH_GRACE_SEC } from './WitnessVerifyService.js';
+import { DELETED_USER_SENTINEL, isDeletedUserId, isGoogleUserId } from '../utils/identityProvider.js';
 import { deleteScorePhotoFiles } from '../utils/scorePhotoCleanup.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 
@@ -16,7 +20,7 @@ import { logInfo, logWarn } from '../utils/logger.js';
  * this value as a non-identity (the existing NOT IN ('SYSTEM','COMMUNITY','ANON','')
  * filters are one-time migration backfills, so there is no runtime leak today).
  */
-export const DELETED_USER_SENTINEL = 'DELETED';
+export { DELETED_USER_SENTINEL };
 
 export interface AccountDeletionOptions {
     /** 'self' = the user deleting their own account; 'admin' = a super-admin acting. */
@@ -35,6 +39,8 @@ export interface AccountDeletionResult {
     rowsAnonymized: number;
     /** On-disk proof-photo files unlinked after commit. */
     photosDeleted: number;
+    /** Witness log requests removed; any bundle file is unlinked after commit (D23). */
+    logBundlesDeleted: number;
     /** Cached-ranking rows flushed so live scoreboards drop the identity. */
     cachesBusted: number;
     /** Rooms left with zero admins after this user's admin rows were removed. */
@@ -79,6 +85,11 @@ export class LastSuperAdminError extends Error {
  *     rows to the Discord id, but comments, ratings, follows and more stay under
  *     the Google login they were written with, so every step runs for each login.
  *     The link rows stay: a ban on one login reaches the other through them.
+ *  7. Every column that can name a person is listed, with what happens to it, in
+ *     `account-deletion-coverage.test.ts` (D23). A new table or column fails that
+ *     test until it is handled here or kept on purpose with a reason.
+ *  8. What other people still need keeps working: a shared Witness device stays
+ *     paired for the others, results and poll tallies keep their numbers.
  *
  * The caller (route) is responsible for AuditService.log (needs req.ip /
  * correlationId) and for emitting the post-commit `leaderboard:updated`
@@ -132,9 +143,246 @@ export class AccountDeletionService {
         }
 
         const photoUrls: Array<string | null | undefined> = [];
+        const logBundleIds: string[] = [];
+        const loginsJson = JSON.stringify(logins);
+        const inLogins = 'IN (SELECT value FROM json_each(?))';
+        // A `score_history sh` row an event board puts under this person (its
+        // `IDENTITY_KEY_SQL`): by account, else by a name linked to it. Two params.
+        const theirScore = `(sh.submitted_by_user_id ${inLogins}
+                OR (sh.submitted_by_user_id IS NULL AND sh.iscored_username COLLATE NOCASE IN
+                      (SELECT iscored_username FROM user_mappings WHERE discord_user_id ${inLogins})))`;
+
+        /**
+         * Some Witness plays were stored under the account id as the player's
+         * name (B33). That name stays on the boards, so it becomes a neutral one.
+         * Runs for every login before anything reads a handle.
+         */
+        const renameIdHandles = async (id: string): Promise<void> => {
+            const name = `${DELETED_PLAYER_LABEL} ${randomBytes(3).toString('hex')}`;
+            // `submissions.id` is `<game>-<name>`; a report or a ban's undo list may point at it.
+            const rows = await db.all<Array<{ id: string; game_id: string }>>(
+                'SELECT id, game_id FROM submissions WHERE iscored_username = ? COLLATE NOCASE', id);
+            for (const row of rows) {
+                const newId = row.id === `${row.game_id}-${id.toLowerCase()}` ? `${row.game_id}-${name.toLowerCase()}` : row.id;
+                await anon('submissions', 'UPDATE submissions SET id = ?, iscored_username = ? WHERE id = ?', newId, name, row.id);
+                await anon('score_reports', 'UPDATE score_reports SET score_id = ? WHERE score_id = ?', newId, row.id);
+                await anon('ban_content_actions',
+                    `UPDATE ban_content_actions SET row_id = ? WHERE table_name = 'submissions' AND row_id = ?`, newId, row.id);
+            }
+            for (const table of ['score_history', 'community_scores', 'global_scores', 'scores', 'player_achievements']) {
+                await anon(table, `UPDATE ${table} SET iscored_username = ? WHERE iscored_username = ? COLLATE NOCASE`, name, id);
+            }
+            await anon('deleted_score_suppressions',
+                'UPDATE deleted_score_suppressions SET iscored_username_lower = ? WHERE iscored_username_lower = ?',
+                name.toLowerCase(), id.toLowerCase());
+            await del('player_milestones_fired', 'DELETE FROM player_milestones_fired WHERE player_key = ?', `iscored:${id.toLowerCase()}`);
+        };
+
+        /**
+         * The Witness devices, and everything they reported about this person
+         * (D23). Runs before the scores stop saying whose they are.
+         *
+         * A device others are on stays paired for them: the person leaves it, and
+         * when no owner is left the longest-standing player becomes one (an owner
+         * may never be missing, ADR 0045). A device nobody else is on is unpaired:
+         * its token stops working. The trail rows of a score that stays on a board
+         * stay with it (its badges, its Witness points), naming nobody.
+         */
+        const stripWitness = async (id: string, gone: string): Promise<void> => {
+            // Scores of theirs on an event round that a device vouched for. The
+            // round board reads the device's sessions live, so those few stay, or a
+            // flagged score would start to count (ADR 0031).
+            const eventScores = await db.all<Array<{ handle: string; ended: number; opened: number | null }>>(
+                `SELECT LOWER(sh.iscored_username) AS handle, CAST(strftime('%s', sh.created_at) AS INTEGER) AS ended,
+                        CAST(strftime('%s', g.scheduled_start_at) AS INTEGER) AS opened
+                   FROM score_history sh
+                   JOIN tournaments t ON t.id = sh.submitted_during_tournament_id AND t.format = 'event'
+                   LEFT JOIN games g ON g.id = sh.game_id
+                  WHERE sh.source IN ('atgames', 'vpx') AND ${theirScore}`,
+                loginsJson, loginsJson);
+            const handles = [...new Set(eventScores.map(s => s.handle))];
+
+            // A move still waiting for an answer has nobody to answer it.
+            const pending = `SELECT id FROM witness_play_moves WHERE status IN ('pending', 'accepting') AND (from_user_id = ? OR to_user_id = ?)`;
+            await del('witness_play_move_items', `DELETE FROM witness_play_move_items WHERE move_id IN (${pending})`, id, id);
+            await del('witness_play_moves', `DELETE FROM witness_play_moves WHERE id IN (${pending})`, id, id);
+            for (const column of ['from_user_id', 'to_user_id', 'initiated_by', 'decided_by']) {
+                await anon('witness_play_moves', `UPDATE witness_play_moves SET ${column} = ? WHERE ${column} = ?`, gone, id);
+            }
+
+            const devices = await db.all<Array<{ device_id: string }>>(
+                `SELECT atgames_unique_id AS device_id FROM witness_devices WHERE canonical_user_id = ? OR default_player = ?
+                 UNION SELECT device_id FROM witness_device_players WHERE canonical_user_id = ?
+                 UNION SELECT device_id FROM witness_evidence WHERE canonical_user_id = ?
+                 UNION SELECT atgames_unique_id FROM witness_observations WHERE canonical_user_id = ?
+                 UNION SELECT atgames_unique_id FROM witness_checkins WHERE canonical_user_id = ?`,
+                id, id, id, id, id, id,
+            );
+            for (const [i, { device_id: deviceId }] of devices.entries()) {
+                const device = await db.get<{ canonical_user_id: string; revoked_at: string | null }>(
+                    'SELECT canonical_user_id, revoked_at FROM witness_devices WHERE atgames_unique_id = ?', deviceId);
+                const others = await db.all<Array<{ canonical_user_id: string; role: string; removed_at: string | null }>>(
+                    `SELECT canonical_user_id, role, removed_at FROM witness_device_players
+                      WHERE device_id = ? AND canonical_user_id NOT ${inLogins}
+                        AND canonical_user_id NOT LIKE 'iscored:%' AND canonical_user_id NOT LIKE ? || '%'
+                      ORDER BY added_at, rowid`, deviceId, loginsJson, S);
+                const pairedByOther = !!device && !logins.includes(device.canonical_user_id) && !isDeletedUserId(device.canonical_user_id);
+                // Somebody who deleted their account earlier: their event scores still look here.
+                const pastByHandle = await db.get(
+                    `SELECT 1 FROM witness_device_players WHERE device_id = ? AND canonical_user_id LIKE 'iscored:%'`, deviceId);
+                const stays = others.length > 0 || pairedByOther || !!pastByHandle;
+                // Nobody else was ever on it: what is left of it no longer names the machine either.
+                const keptAs = stays ? deviceId : `${gone}-${i + 1}`;
+
+                if (!stays) {
+                    await del('witness_observations',
+                        `DELETE FROM witness_observations WHERE atgames_unique_id = ? AND canonical_user_id = ?
+                            AND NOT EXISTS (SELECT 1 FROM json_each(?) s
+                                             WHERE ABS(exit_ts - json_extract(s.value, '$.ended')) <= ${JOIN_TOLERANCE_SEC})`,
+                        deviceId, id, JSON.stringify(eventScores));
+                    await del('witness_checkins',
+                        `DELETE FROM witness_checkins WHERE atgames_unique_id = ? AND canonical_user_id = ?
+                            AND NOT EXISTS (SELECT 1 FROM json_each(?) s
+                                             WHERE CAST(strftime('%s', server_ts) AS INTEGER)
+                                                   BETWEEN json_extract(s.value, '$.opened') - ${LAUNCH_GRACE_SEC} AND json_extract(s.value, '$.ended'))`,
+                        deviceId, id, JSON.stringify(eventScores));
+                }
+                for (const table of ['witness_observations', 'witness_checkins']) {
+                    await anon(table,
+                        `UPDATE ${table} SET canonical_user_id = ?, atgames_unique_id = ? WHERE atgames_unique_id = ? AND canonical_user_id = ?`,
+                        gone, keptAs, deviceId, id);
+                }
+                await del('witness_evidence',
+                    `DELETE FROM witness_evidence WHERE device_id = ? AND canonical_user_id = ?
+                        AND score_history_id IS NULL AND global_score_id IS NULL`, deviceId, id);
+                await anon('witness_evidence',
+                    'UPDATE witness_evidence SET canonical_user_id = ?, device_id = ? WHERE device_id = ? AND canonical_user_id = ?',
+                    gone, keptAs, deviceId, id);
+
+                // Their place on the device goes. Their event scores, now under the
+                // handle, still have to find its sessions: a past player by handle.
+                await del('witness_device_players',
+                    'DELETE FROM witness_device_players WHERE device_id = ? AND canonical_user_id = ?', deviceId, id);
+                if (await db.get(
+                    `SELECT 1 FROM witness_observations WHERE atgames_unique_id = ?
+                      UNION ALL SELECT 1 FROM witness_checkins WHERE atgames_unique_id = ?`, keptAs, keptAs)) {
+                    for (const handle of handles) {
+                        await anon('witness_device_players',
+                            `INSERT OR IGNORE INTO witness_device_players (device_id, canonical_user_id, role, slot, removed_at)
+                             VALUES (?, ?, 'player', ?, datetime('now'))`,
+                            keptAs, `iscored:${handle}`, randomBytes(4).toString('hex'));
+                    }
+                }
+
+                const live = device && !device.revoked_at ? others.filter(o => o.removed_at === null) : [];
+                if (!stays) {
+                    await del('witness_devices', 'DELETE FROM witness_devices WHERE atgames_unique_id = ?', deviceId);
+                } else if (live.length > 0) {
+                    const owner = live.find(o => o.role === 'owner') ?? live[0]!;
+                    await anon('witness_device_players',
+                        `UPDATE witness_device_players SET role = 'owner' WHERE device_id = ? AND canonical_user_id = ? AND role <> 'owner'`,
+                        deviceId, owner.canonical_user_id);
+                    await anon('witness_devices',
+                        'UPDATE witness_devices SET canonical_user_id = ?, atgames_username = NULL WHERE atgames_unique_id = ? AND canonical_user_id = ?',
+                        owner.canonical_user_id, deviceId, id);
+                } else {
+                    // Only people who already left it: unpaired, as if the person had done it.
+                    await anon('witness_devices',
+                        `UPDATE witness_devices SET revoked_at = datetime('now'), token_hash = '', default_player = NULL
+                          WHERE atgames_unique_id = ? AND revoked_at IS NULL`, deviceId);
+                    await anon('witness_devices',
+                        `UPDATE witness_devices SET canonical_user_id = ?, atgames_username = NULL, token_hash = ''
+                          WHERE atgames_unique_id = ? AND canonical_user_id = ?`, gone, deviceId, id);
+                }
+                await anon('witness_devices',
+                    'UPDATE witness_devices SET default_player = NULL WHERE atgames_unique_id = ? AND default_player = ?', deviceId, id);
+                if (live.length === 0) {
+                    await del('witness_device_invites', 'DELETE FROM witness_device_invites WHERE device_id = ?', deviceId);
+                    await del('witness_pair_requests', 'DELETE FROM witness_pair_requests WHERE device_id = ?', deviceId);
+                }
+                if (!stays) await anon('activity_log', 'UPDATE activity_log SET device_id = NULL WHERE device_id = ?', deviceId);
+            }
+
+            await anon('witness_device_players', 'UPDATE witness_device_players SET added_by = NULL WHERE added_by = ?', id);
+            await del('witness_device_invites', 'DELETE FROM witness_device_invites WHERE created_by = ? OR consumed_by = ?', id, id);
+            await del('witness_pairing_codes', 'DELETE FROM witness_pairing_codes WHERE canonical_user_id = ?', id);
+            await del('witness_pair_requests', 'DELETE FROM witness_pair_requests WHERE approved_by = ?', id);
+            await del('witness_play_sessions', 'DELETE FROM witness_play_sessions WHERE canonical_user_id = ?', id);
+            await anon('witness_play_sessions', 'UPDATE witness_play_sessions SET started_by = NULL WHERE started_by = ?', id);
+            await del('witness_nowhere_periods', 'DELETE FROM witness_nowhere_periods WHERE canonical_user_id = ?', id);
+            // Log bundles: theirs alone, a copy sent to Arcaid support included.
+            logBundleIds.push(...(await db.all<Array<{ id: string }>>(
+                'SELECT id FROM witness_log_requests WHERE canonical_user_id = ?', id)).map(r => r.id));
+            await del('witness_log_requests', 'DELETE FROM witness_log_requests WHERE canonical_user_id = ?', id);
+            // Limited attempts, practice pauses and game starts. The score stays on its board.
+            await del('attempts', 'DELETE FROM attempts WHERE canonical_user_id = ?', id);
+            await anon('attempts', 'UPDATE attempts SET voided_by = NULL WHERE voided_by = ?', id);
+            await del('attempt_pauses', 'DELETE FROM attempt_pauses WHERE canonical_user_id = ?', id);
+            await del('attempt_starts', 'DELETE FROM attempt_starts WHERE canonical_user_id = ?', id);
+        };
+
+        /** Tournaments: entries, picks, polls and the frozen result (D23). Also before the scores change. */
+        const stripTournaments = async (id: string, gone: string): Promise<void> => {
+            // An event's standings are worked out from the entries on every read, so
+            // the entry follows the scores to the handle they will stand under.
+            await anon('tournament_participants',
+                `INSERT OR IGNORE INTO tournament_participants (tournament_id, user_id, checked_in_at, source)
+                 SELECT DISTINCT tp.tournament_id, 'iscored:' || LOWER(sh.iscored_username), tp.checked_in_at, tp.source
+                   FROM tournament_participants tp
+                   JOIN score_history sh ON sh.submitted_during_tournament_id = tp.tournament_id
+                  WHERE tp.user_id = ? AND ${theirScore}`,
+                id, loginsJson, loginsJson);
+            await del('tournament_participants', 'DELETE FROM tournament_participants WHERE user_id = ?', id);
+            await anon('tournament_participants', 'UPDATE tournament_participants SET added_by = NULL WHERE added_by = ?', id);
+            await del('tournament_roster', 'DELETE FROM tournament_roster WHERE user_id = ?', id);
+            await anon('tournament_roster', 'UPDATE tournament_roster SET added_by = NULL WHERE added_by = ?', id);
+            await anon('tournaments',
+                `UPDATE tournaments SET event_result = REPLACE(event_result, '"' || ? || '"', '"' || ? || '"')
+                  WHERE instr(event_result, '"' || ? || '"') > 0`, id, gone, id);
+            await anon('tournaments', 'UPDATE tournaments SET created_by_user_id = NULL WHERE created_by_user_id = ?', id);
+
+            // A queued pick is "play this if I win": it goes with them. A slot waiting
+            // for them to pick gets a window that is over, so TimeoutManager hands it
+            // to the next player within a minute instead of the card staying empty.
+            const queued = `status = 'QUEUED' AND picker_discord_id = ? AND name <> '[Pending Pick]'`;
+            await del('leaderboard_cache', `DELETE FROM leaderboard_cache WHERE game_id IN (SELECT id FROM games WHERE ${queued})`, id);
+            await del('games',
+                `DELETE FROM games WHERE ${queued}
+                    AND NOT EXISTS (SELECT 1 FROM submissions s WHERE s.game_id = games.id)
+                    AND NOT EXISTS (SELECT 1 FROM scores s WHERE s.game_id = games.id)`, id);
+            await anon('games',
+                `UPDATE games SET picker_discord_id = ?, picker_designated_at = '2000-01-01T00:00:00.000Z'
+                  WHERE status = 'QUEUED' AND name = '[Pending Pick]' AND picker_discord_id = ?`, S, id);
+            await del('picker_dispositions',
+                'DELETE FROM picker_dispositions WHERE discord_user_id = ? OR nominee_discord_id = ?', id, id);
+
+            // A vote counts as long as its poll is open; a decided poll keeps its tally.
+            await anon('season_poll_votes',
+                `UPDATE season_poll_votes SET user_id = ?
+                  WHERE user_id = ? AND poll_id IN (SELECT id FROM season_polls WHERE status <> 'open')`, gone, id);
+            await del('season_poll_votes', 'DELETE FROM season_poll_votes WHERE user_id = ?', id);
+
+            // The rotation log keeps what happened and to which game (180 days).
+            await anon('rotation_events',
+                `UPDATE rotation_events SET actor = REPLACE(actor, ?, ?) WHERE actor IN (?, 'player:' || ?, 'admin:' || ?)`, id, S, id, id, id);
+            await anon('rotation_events', 'UPDATE rotation_events SET queue_owner = ? WHERE queue_owner = ?', S, id);
+        };
+
+        /** Ids inside a JSON `details` column on rows that are about somebody else: `"<id>"` and `"admin:<id>"`. */
+        const scrubDetails = (table: string, id: string) => anon(table,
+            `UPDATE ${table}
+                SET details = REPLACE(REPLACE(details, '"' || ? || '"', '"' || ? || '"'), ':' || ? || '"', ':' || ? || '"')
+              WHERE instr(details, '"' || ? || '"') > 0 OR instr(details, ':' || ? || '"') > 0`,
+            id, S, id, S, id, id);
 
         // Everything below `id`, one login at a time, inside the transaction.
         const stripLogin = async (id: string): Promise<void> => {
+            // One value per deletion and login, for columns that must stay filled in
+            // and may not be shared by two deleted people.
+            const gone = `${S}-${randomBytes(6).toString('hex')}`;
+            await stripWitness(id, gone);
+            await stripTournaments(id, gone);
+
             // STEP 1 — collect data before the statements below null its source columns:
             //   (a) on-disk proof-photo URLs across the four score tables (the UPDATE
             //       nulls photo_url AND the identity predicate, so read them first),
@@ -219,6 +467,9 @@ export class AccountDeletionService {
             // A row this user soft-deleted as an admin keeps the ledger but loses the actor.
             await anon('global_scores',
                 'UPDATE global_scores SET deleted_by = NULL WHERE deleted_by = ?', id);
+            // A score this user verified as an admin stays verified.
+            await anon('score_history',
+                'UPDATE score_history SET verified_by = NULL WHERE verified_by = ?', id);
 
             // --- ANONYMIZE the legacy verified-flag scores table ---
             await anon('scores',
@@ -236,11 +487,23 @@ export class AccountDeletionService {
             await anon('games',
                 'UPDATE games SET picker_discord_id = NULL WHERE picker_discord_id = ?', id);
             await anon('admin_invites',
-                'UPDATE admin_invites SET discord_user_id = NULL WHERE discord_user_id = ?', id);
+                'UPDATE admin_invites SET discord_user_id = NULL, display_name = ? WHERE discord_user_id = ?', DELETED_PLAYER_LABEL, id);
             await anon('admin_invites',
                 'UPDATE admin_invites SET created_by = NULL WHERE created_by = ?', id);
             await anon('lobby_announcements',
                 'UPDATE lobby_announcements SET created_by = NULL WHERE created_by = ?', id);
+            await anon('game_rooms',
+                'UPDATE game_rooms SET suspended_by = NULL WHERE suspended_by = ?', id);
+            await anon('game_name_reconciles',
+                'UPDATE game_name_reconciles SET created_by = NULL WHERE created_by = ?', id);
+            await anon('game_name_reconciles',
+                'UPDATE game_name_reconciles SET undone_by = NULL WHERE undone_by = ?', id);
+            for (const table of ['witness_app_releases', 'witness_music_tracks']) {
+                await anon(table, `UPDATE ${table} SET uploaded_by = NULL WHERE uploaded_by = ?`, id);
+            }
+            // Who won a table stays true, under the handle.
+            await anon('player_achievements',
+                'UPDATE player_achievements SET discord_user_id = NULL WHERE discord_user_id = ?', id);
 
             // --- ANONYMIZE the merge chain (scrub anon identities FIRST, then records) ---
             // A merged anon identity's server_nickname may hold the user's real Discord
@@ -290,6 +553,10 @@ export class AccountDeletionService {
                 await anon(table, `UPDATE ${table} SET ${reporter} = ? || '-' || id WHERE ${reporter} = ?`, S, id);
                 await anon(table, `UPDATE ${table} SET resolved_by = NULL WHERE resolved_by = ?`, id);
             }
+            // A report ABOUT their name (D23): the report stays, the name it is about is gone.
+            await anon('content_reports',
+                `UPDATE content_reports SET target_user_id = NULL, target_name = ?, target_key = 'name:' || ? || '-' || id
+                  WHERE target_user_id = ?`, DELETED_PLAYER_LABEL, S, id);
             // KEEP the suppression rows (a delete resurrects the score on next sync);
             // only null the actor.
             await anon('deleted_score_suppressions',
@@ -312,6 +579,31 @@ export class AccountDeletionService {
             await del('sessions', 'DELETE FROM sessions WHERE discord_user_id = ?', id);
             // Browser push endpoints (S15) — device-identifying, must not outlive the account.
             await del('push_subscriptions', 'DELETE FROM push_subscriptions WHERE discord_user_id = ?', id);
+
+            // --- DELETE-OUTRIGHT requests, reminders and saved settings (D23) ---
+            for (const [table, owner] of [
+                ['join_requests', 'user_id'],
+                ['identity_claims', 'claimant_user_id'],
+                ['tournament_entry_requests', 'user_id'],
+            ] as const) {
+                await del(table, `DELETE FROM ${table} WHERE ${owner} = ?`, id);
+                await anon(table, `UPDATE ${table} SET resolved_by = NULL WHERE resolved_by = ?`, id);
+            }
+            for (const [table, owner] of [
+                ['global_game_pins', 'discord_user_id'],
+                ['style_profiles', 'owner_user_id'],
+                ['atgames_event_joins', 'user_id'],
+                ['rotation_nudges', 'discord_user_id'],
+                ['queue_low_nudges', 'user_id'],
+                ['engagement_reminders', 'user_id'],
+                ['podium_sightings', 'user_id'],
+            ] as const) {
+                await del(table, `DELETE FROM ${table} WHERE ${owner} = ?`, id);
+            }
+            // An AtGames account still linked would go on crediting its next scores to
+            // the deleted account. Google links stay (design contract 6).
+            await del('user_identity_links',
+                `DELETE FROM user_identity_links WHERE canonical_user_id = ? AND provider_user_id LIKE 'atgames:%'`, id);
 
             // --- DELETE-OUTRIGHT social ---
             await del('friendships',
@@ -356,22 +648,26 @@ export class AccountDeletionService {
             // (it replaced room_events, whose best-effort JSON scrub lived here).
             await del('activity_log',
                 'DELETE FROM activity_log WHERE canonical_user_id = ? OR actor_user_id = ?', id, id);
+            await scrubDetails('activity_log', id);
+            await scrubDetails('rotation_events', id);
         };
 
         // STEP 3 — the transaction.
         await db.exec('BEGIN');
         try {
+            for (const login of logins) await renameIdHandles(login);
             for (const login of logins) await stripLogin(login);
 
             // --- BUST cached rankings (they embed player name + avatar) ---
             // Only when something actually changed: a true no-op re-run has no cached
-            // identity to flush, keeping the operation idempotent. All three caches
+            // identity to flush, keeping the operation idempotent. All four caches
             // self-recompute lazily on next read.
             if (rowsAnonymized + rowsDeleted > 0) {
                 const c1 = await db.run('DELETE FROM leaderboard_cache');
                 const c2 = await db.run('DELETE FROM global_leaderboard_cache');
                 const c3 = await db.run('DELETE FROM ranking_groups_cache');
-                cachesBusted = (c1.changes || 0) + (c2.changes || 0) + (c3.changes || 0);
+                const c4 = await db.run('DELETE FROM global_standings_cache');
+                cachesBusted = (c1.changes || 0) + (c2.changes || 0) + (c3.changes || 0) + (c4.changes || 0);
             }
 
             await db.exec('COMMIT');
@@ -383,6 +679,7 @@ export class AccountDeletionService {
         // POST-COMMIT — unlink proof-photo files best-effort. A failure here leaves
         // an unreferenced orphan on disk (acceptable) and never affects the DB.
         const photosDeleted = deleteScorePhotoFiles(photoUrls);
+        await WitnessLogService.deleteFiles(logBundleIds);
 
         if (roomsLeftAdminless.length > 0) {
             logWarn(
@@ -401,6 +698,7 @@ export class AccountDeletionService {
             rowsDeleted,
             rowsAnonymized,
             photosDeleted,
+            logBundlesDeleted: logBundleIds.length,
             cachesBusted,
             roomsLeftAdminless,
         };

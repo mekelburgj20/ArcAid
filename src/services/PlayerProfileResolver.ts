@@ -1,5 +1,6 @@
 import { getDatabase } from '../database/database.js';
 import { logError } from '../utils/logger.js';
+import { isDeletedUserId } from '../utils/identityProvider.js';
 
 /**
  * Read-time display resolution for leaderboard rows — v2.74.0 (S24.1).
@@ -77,6 +78,14 @@ export interface ResolvedProfile {
 export function looksLikeUserId(value: string | null | undefined): boolean {
     const v = (value ?? '').trim();
     return /^\d{15,22}$/.test(v) || /^(iscored|atgames|anon|google|system|discord):/i.test(v);
+}
+
+/** The name of an id account deletion left behind (D23). */
+export const DELETED_PLAYER_LABEL = 'Deleted player';
+
+/** The handle inside an `iscored:<handle>` key (what a deleted player's event entry becomes, D23), else null. */
+export function handleOfKey(id: string): string | null {
+    return id.startsWith('iscored:') ? id.slice('iscored:'.length) || null : null;
 }
 
 /** What a player with no usable name renders as (owner ruling 2026-10-18: never a raw id). */
@@ -239,13 +248,15 @@ export function labelForProfile(
  */
 export async function resolveUserLabels(ids: Iterable<string>): Promise<Record<string, string>> {
     const set = new Set<string>();
+    const names: Record<string, string> = {};
     for (const v of ids) {
         if (typeof v !== 'string' || !v.trim()) continue;
+        // D23 - what account deletion leaves behind has a name on every surface.
+        if (isDeletedUserId(v)) { names[v] = DELETED_PLAYER_LABEL; continue; }
         const lower = v.toLowerCase();
         if (lower.startsWith('system:') || lower.startsWith('iscored:')) continue;
         set.add(v);
     }
-    const names: Record<string, string> = {};
     if (set.size === 0) return names;
 
     try {

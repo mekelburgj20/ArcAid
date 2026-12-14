@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.321.1] - 2026-12-13 - Deleting an account reaches every table
+
+### Fixed
+- **Deleting an account left the person in many places** (D23). Pins, requests, rosters, attempts, saved styles, votes in open polls, queued picks, paired devices and log bundles now go with it, for each linked login.
+  - A device nobody else is on is unpaired. A shared one stays paired for the others; if no owner is left, the player who has been on it longest becomes one.
+  - Finished events keep their standings and decided polls keep their counts, without naming the person.
+  - A slot waiting for their pick goes to the next player instead of staying empty.
+  - A linked AtGames account is unlinked, so later scores are not credited to the deleted account.
+- **A deleted account reads "Deleted player"** wherever a name is looked up by account, never an id.
+
+### Internal
+- `account-deletion-coverage.test.ts` fills every id-like column of the migrated schema, deletes the account and searches for the id. A new table that can name a person fails it until it is handled, or listed with a reason.
+
 ## [2.321.0] - 2026-12-13 - Ratings follow the right game, and you can say which game a room's table is
 
 ### Added

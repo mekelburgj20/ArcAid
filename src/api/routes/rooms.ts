@@ -7,7 +7,8 @@ import { logInfo, logError, logWarn } from '../../utils/logger.js';
 import { requireAuth, requireRoomAccess, requireDiscordUser, optionalDiscordUser, optionalUser, roomVisibilityGate, requireNotBanned } from '../middleware.js';
 import type { TokenPayload } from '../auth.js';
 import { validate } from '../validate.js';
-import { isProviderUserId, isDiscordUserId } from '../../utils/identityProvider.js';
+import { DELETED_USER_SENTINEL, isProviderUserId, isDiscordUserId } from '../../utils/identityProvider.js';
+import { DELETED_PLAYER_LABEL } from '../../services/PlayerProfileResolver.js';
 import { iscoredDeletesAllowed, ISCORED_DELETES_DISABLED_MESSAGE, type IScoredCreds } from '../../utils/iscoredCreds.js';
 import { nextRotationIso } from '../../utils/cronUtils.js';
 import { roomTimezone, resolveTimezone, isValidTimeZone, ROOM_TIMEZONE_KEY } from '../../utils/roomTimezone.js';
@@ -6198,7 +6199,7 @@ router.get('/:roomId/events/:id/participants', requireAuth, requireRoomAccess('r
         // Resolve names at READ time, the same doctrine every leaderboard uses.
         // A check-in roster of raw Discord snowflakes is unusable to the host
         // running the night — they know "Wyo", not 184627390012.
-        const { resolveProfiles, resolveUserLabels } = await import('../../services/PlayerProfileResolver.js');
+        const { handleOfKey, resolveProfiles, resolveUserLabels } = await import('../../services/PlayerProfileResolver.js');
         const profiles = await resolveProfiles(
             participants.map(p => ({ submitted_by_user_id: p.user_id, discord_user_id: p.user_id })),
         );
@@ -6213,7 +6214,7 @@ router.get('/:roomId/events/:id/participants', requireAuth, requireRoomAccess('r
         const lobbyByUser = new Map(lobby.map(e => [e.userId, e]));
         res.json(participants.map((p, i) => ({
             ...p,
-            display_name: labels[p.user_id] ?? null,
+            display_name: labels[p.user_id] ?? handleOfKey(p.user_id),
             avatar_hash: profiles[i]?.avatar_hash ?? null,
             avatar_url: profiles[i]?.avatar_url ?? null,
             witness: lobbyByUser.get(p.user_id) ? {
@@ -9358,7 +9359,8 @@ router.get('/:roomId/admin/game-states', requireAuth, requireRoomAccess('roomId'
                    COALESCE(rm.display_name, up.display_name, up.username,
                             (SELECT um.iscored_username FROM user_mappings um
                               WHERE um.discord_user_id = g.picker_discord_id
-                              ORDER BY um.created_at ASC LIMIT 1)) as picker_name
+                              ORDER BY um.created_at ASC LIMIT 1),
+                            CASE WHEN g.picker_discord_id = '${DELETED_USER_SENTINEL}' THEN '${DELETED_PLAYER_LABEL}' END) as picker_name
             FROM games g
             LEFT JOIN tournaments t ON g.tournament_id = t.id
             LEFT JOIN room_members rm ON rm.user_id = g.picker_discord_id AND rm.room_id = ?
