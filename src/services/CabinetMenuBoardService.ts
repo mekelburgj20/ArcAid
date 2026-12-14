@@ -14,6 +14,7 @@
  * never a stale or closed board. Reads only.
  */
 import { getDatabase } from '../database/database.js';
+import { IdentityLinkService } from './IdentityLinkService.js';
 import { MENU_BOARD_ROWS, type MenuBoardRow } from '../utils/cabinetMenuBoard.js';
 import type { WitnessDeviceType } from './WitnessService.js';
 
@@ -30,7 +31,7 @@ export class CabinetMenuBoardService {
         const { WitnessPlaySessionService } = await import('./WitnessPlaySessionService.js');
         const playing = await WitnessPlaySessionService.playingAs(deviceId);
         if (!playing) return [];
-        const playerId = playing.userId;
+        const playerId = await IdentityLinkService.resolveCanonical(playing.userId);
 
         const { WitnessService } = await import('./WitnessService.js');
         const { VpxScoreIngestService } = await import('./VpxScoreIngestService.js');

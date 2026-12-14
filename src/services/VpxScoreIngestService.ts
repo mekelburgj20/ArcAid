@@ -1,6 +1,8 @@
 import { getDatabase } from '../database/database.js';
 import { ScoreHistoryService } from './ScoreHistoryService.js';
 import { ActivityLogService } from './ActivityLogService.js';
+import { IdentityLinkService, LOGINS_OF_SQL } from './IdentityLinkService.js';
+import { resolveUserLabels } from './PlayerProfileResolver.js';
 import { eventEndGraceSec } from './EventSubmissionGate.js';
 import { normalizeGameName } from '../utils/catalogueUtils.js';
 import { frontFormOf } from '../utils/sortFormName.js';
@@ -613,9 +615,11 @@ export class VpxScoreIngestService {
         // never wait on each other; a failure releases the chain.
         const key = input.deviceId ?? `user:${input.canonicalUserId}`;
         const previous = VpxScoreIngestService.inflight.get(key) ?? Promise.resolve();
-        const run = previous
-            .then(() => VpxScoreIngestService.ingestNow(input))
-            .then(result => VpxScoreIngestService.trailBackstop(input, result));
+        const run = previous.then(async () => {
+            // D28 - whoever the caller named: the score is the linked account's.
+            const play = { ...input, canonicalUserId: await IdentityLinkService.resolveCanonical(input.canonicalUserId) };
+            return VpxScoreIngestService.trailBackstop(play, await VpxScoreIngestService.ingestNow(play));
+        });
         const link: Promise<void> = run.then(() => undefined, () => undefined).finally(() => {
             if (VpxScoreIngestService.inflight.get(key) === link) VpxScoreIngestService.inflight.delete(key);
         });
@@ -1247,11 +1251,12 @@ export class VpxScoreIngestService {
     }): Promise<{ status: 'ingested'; scoreHistoryId: number } | { status: 'suppressed' | 'duplicate' }> {
         const score = Math.floor(input.score);
         const playedAt = toSqliteUtc(Math.floor(input.endedTs));
-        if (await VpxScoreIngestService.isReinstateSuppressed(input.canonicalUserId, input.game.name, input.tableName, input.rom, score, playedAt)) {
+        const canonicalUserId = await IdentityLinkService.resolveCanonical(input.canonicalUserId);
+        if (await VpxScoreIngestService.isReinstateSuppressed(canonicalUserId, input.game.name, input.tableName, input.rom, score, playedAt)) {
             return { status: 'suppressed' };
         }
         const { id, username } = await VpxScoreIngestService.writeBoardRow({
-            canonicalUserId: input.canonicalUserId,
+            canonicalUserId,
             target: {
                 id: input.game.id, name: input.game.name,
                 game_room_id: input.game.gameRoomId, tournament_id: input.game.tournamentId,
@@ -1284,7 +1289,7 @@ export class VpxScoreIngestService {
                         { rom: input.rom, evidence: null, startedTs: null, endedTs: input.endedTs },
                         { gameId: input.game.id, gameName: input.game.name },
                     ),
-                    deviceId: input.deviceId, canonicalUserId: input.canonicalUserId, outcome: 'ingested',
+                    deviceId: input.deviceId, canonicalUserId, outcome: 'ingested',
                     gameId: input.game.id, tournamentId: input.game.tournamentId, gameRoomId: input.game.gameRoomId,
                     scoreHistoryId: id, reasons,
                     tableName: input.tableName || input.game.name, rom: input.rom, score, playedAt, evidence: null,
@@ -2073,9 +2078,9 @@ export class VpxScoreIngestService {
         // applies as normal.
         const removed = await db.get<{ id: string }>(
             `SELECT id FROM global_scores
-              WHERE global_game_id = ? AND player_id = ? AND score = ? AND deleted_at IS NOT NULL
+              WHERE global_game_id = ? AND player_id IN ${LOGINS_OF_SQL} AND score = ? AND deleted_at IS NOT NULL
               LIMIT 1`,
-            game.id, input.canonicalUserId, score,
+            game.id, input.canonicalUserId, input.canonicalUserId, score,
         );
         if (removed) {
             logInfo(
@@ -2091,9 +2096,9 @@ export class VpxScoreIngestService {
         // spelled out here — (player, game, score) already present is a no-op.
         const existing = await db.get<{ id: string; submitted_at: string | null; exclude_from_global: number }>(
             `SELECT id, submitted_at, exclude_from_global FROM global_scores
-              WHERE global_game_id = ? AND player_id = ? AND score = ? AND deleted_at IS NULL
+              WHERE global_game_id = ? AND player_id IN ${LOGINS_OF_SQL} AND score = ? AND deleted_at IS NULL
               LIMIT 1`,
-            game.id, input.canonicalUserId, score,
+            game.id, input.canonicalUserId, input.canonicalUserId, score,
         );
         const { GlobalScoreService } = await import('./GlobalScoreService.js');
         if (existing) {
@@ -2443,7 +2448,7 @@ export class VpxScoreIngestService {
     /**
      * The name this score should carry on the board: the player's claimed name
      * in that room first (first-claim-wins is what every other score of theirs
-     * in this room already uses), then their global display name.
+     * in this room already uses), then the label their id has everywhere else.
      */
     private static async resolvePlayerName(
         canonicalUserId: string, gameRoomId: string | null,
@@ -2456,12 +2461,8 @@ export class VpxScoreIngestService {
             ).catch(() => undefined);
             if (member?.display_name) return member.display_name;
         }
-        const profile = await db.get<{ display_name: string | null; username: string | null }>(
-            `SELECT display_name, username FROM user_profiles WHERE discord_user_id = ?`,
-            canonicalUserId,
-        ).catch(() => undefined);
-        if (profile?.display_name) return profile.display_name;
-        if (profile?.username) return profile.username;
+        const label = (await resolveUserLabels([canonicalUserId]))[canonicalUserId];
+        if (label) return label;
         // Never invent a friendly-looking name: the id is at least true, and a
         // linked account renders through the profile resolver anyway.
         logWarn(`VPX ingest: no display name for ${canonicalUserId} — falling back to the id`);
