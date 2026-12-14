@@ -48,6 +48,8 @@ export interface RoomScoreCard {
     lastPlayed: string | null;
     playerCount: number;
     totalScores: number;
+    /** B22 — no game in this room has this name any more: only its scores are left. */
+    nameOnly: boolean;
     viewerEntry?: RankedEntry | null;
 }
 
@@ -166,6 +168,13 @@ export class RoomScoresService {
         // page, in parallel but still 48 round-trips plus 48 profile joins.
         const rankingsByGame = await this.getGameRankingsBatch(roomId, gameNames);
 
+        const withGame = new Set((await db.all<Array<{ name: string }>>(
+            `SELECT n.value AS name FROM json_each(?) n
+             WHERE EXISTS (SELECT 1 FROM games g LEFT JOIN tournaments t ON t.id = g.tournament_id
+                           WHERE COALESCE(g.game_room_id, t.game_room_id) = ? AND LOWER(g.name) = LOWER(n.value))`,
+            JSON.stringify(gameNames), roomId,
+        )).map(r => r.name));
+
         const data: RoomScoreCard[] = games.map((game: any) => {
             const gameName = game.game_name as string;
             const rankings = rankingsByGame.get(gameName.toLowerCase()) ?? [];
@@ -197,6 +206,7 @@ export class RoomScoresService {
                 lastPlayed: game.last_played,
                 playerCount: game.player_count,
                 totalScores: game.total_scores,
+                nameOnly: !withGame.has(gameName),
             };
 
             if (opts.viewer) {

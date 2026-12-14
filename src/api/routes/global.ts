@@ -48,7 +48,7 @@ import { AuditService } from '../../services/AuditService.js';
 import { IdentityLinkService } from '../../services/IdentityLinkService.js';
 import { AccountDeletionService, LastSuperAdminError } from '../../services/AccountDeletionService.js';
 import { WebPushService } from '../../services/WebPushService.js';
-import { NotificationService, PREF_TYPE_KEYS, PLAY_REMINDER_HOUR_OPTIONS, WEB_PUSH_TYPES } from '../../services/NotificationService.js';
+import { DEFAULT_ON_PREFS, NotificationService, PREF_TYPE_KEYS, PLAY_REMINDER_HOUR_OPTIONS, WEB_PUSH_TYPES } from '../../services/NotificationService.js';
 import { DiscordReachabilityService } from '../../services/DiscordReachabilityService.js';
 import { DmNudgeService } from '../../services/DmNudgeService.js';
 import { isDiscordUserId } from '../../utils/identityProvider.js';
@@ -2550,7 +2550,7 @@ async function buildNotificationSettings(userId: string) {
     ]);
 
     return {
-        prefs,
+        prefs: { ...DEFAULT_ON_PREFS, ...prefs },
         /** The five per-type opt-in keys, so the FE never hardcodes the list. */
         types: [...PREF_TYPE_KEYS],
         /** Allowed "Not played yet" reminder delays (hours); the chosen one rides in `prefs.playReminderHours`. */

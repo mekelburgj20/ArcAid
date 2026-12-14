@@ -297,11 +297,11 @@ Rankings let you aggregate scores across multiple tournaments into a single over
 |--------|-------------|
 | **Max 10** | Awards points to top 10 (100, 80, 65, 50, 40, 30, 20, 15, 10, 5). Sum of best N games |
 | **Average Rank** | Average finishing position across all games. Lower is better |
-| **Best Game (PAPA)** | Points: 100, 90, 85, 84, 83... Sum of best N games |
+| **Best Game (PAPA)** | Also called Herb format; same points as iScored. 100, 90, 85, 84, 83... Sum of best N games |
 | **Countdown** | Points from the group's top value (default 100): 100, 99, 98, 97... Sum of best N games |
 
 4. Set **Best N Games** — Only the top N scores count toward the ranking (default: 25)
-5. Set **Minimum Games** — Player must have played at least this many games to qualify (default: 1)
+5. Set **Minimum Games** — For Average Rank only: a player must have played at least this many games to qualify (default: 1)
 6. Select which **Tournaments** to include (check the boxes)
 7. Click **Save**
 
@@ -376,7 +376,7 @@ These commands are available to all members in your Discord server.
 | `/join` | Join the room linked to this server. Open rooms join at once; Discord-role rooms check your roles; approval rooms send a request or auto-approve you. | First time in a server, to become a room member |
 | `/list-active` | Shows all currently active games across your tournaments | Check what games are currently running |
 | `/list-scores` | Shows the leaderboard for active games. Optional `@user` filter and pagination | See who's winning the current round |
-| `/submit-score` | Submit a score with a photo to iScored. The first time, it claims your Discord name as your player name; a room admin may have to confirm it | After playing a game, submit your score |
+| `/submit-score` | Submit a score with a photo to iScored. It is saved under your own player name, as on the website; you cannot type a name. The first time, your Arcaid or Discord name becomes your player name, and a room admin may have to confirm it | After playing a game, submit your score |
 | `/view-stats` | Look up historical stats for any game (with autocomplete) | See all-time records for a specific game |
 | `/my-stats` | Personal stats card: wins, win rate, average score, best score, recent games | Check your own performance |
 | `/list-winners` | Hall of fame showing recent tournament winners | See who's been winning lately |

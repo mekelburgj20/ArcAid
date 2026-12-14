@@ -118,10 +118,12 @@ interface Props {
    * Absent, the popup is exactly what every other caller has always had.
    */
   picks?: QuickViewPickDetails;
+  /** B22 - a room admin, on a table no game in the room has: opens "Remove this table". */
+  onRemoveTable?: () => void;
   onClose: () => void;
 }
 
-export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId, onScoreDeleted, picks, onClose }: Props) {
+export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId, onScoreDeleted, picks, onRemoveTable, onClose }: Props) {
   const [fetchedMeta, setMeta] = useState<GlobalGameMeta | null>(null);
   const meta: GlobalGameMeta | null = picks ? picks.meta : fetchedMeta;
   // A51.4: the table open in the list, which the footer's Pick also picks.
@@ -250,6 +252,7 @@ export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId
       description={subtitleParts.join(' · ') || undefined}
       footer={(
         <>
+          {onRemoveTable && <Button variant="danger" onClick={onRemoveTable}>Remove this table</Button>}
           <ButtonLink to={fullInfoHref} variant="secondary" onClick={onClose}>View full info</ButtonLink>
           {/* On Picks, Pick is the one lead button; the scoreboard link steps back. */}
           {globalHref && (

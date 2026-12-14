@@ -4239,6 +4239,29 @@ async function doInitDatabase(): Promise<Database> {
             login_hash TEXT PRIMARY KEY,
             cutoff_ms INTEGER NOT NULL
         )` },
+        // D27: when a device was paired by an account other than the one before it
+        // (NULL = never). No game from before it is the new account's.
+        { name: '258_witness_devices_taken_over', handler: async (db) => {
+            const { witnessTakenOver } = await import('./migrations/witnessTakenOver.js');
+            await witnessTakenOver(db);
+        } },
+        // B32.4: the daily "you've been passed" digest (`FriendPassedService`). One
+        // row per player with the alert on: what the next one starts from, the last
+        // day one was tried, and the scores another message already told them about.
+        // `on_global_since` is when a score kept private was first posted to Global;
+        // NULL = on the board since `submitted_at`.
+        { name: '260_friend_passed_digests', handler: async (db) => {
+            await db.exec(`CREATE TABLE IF NOT EXISTS friend_passed_digests (
+                user_id TEXT PRIMARY KEY,
+                since TEXT NOT NULL,
+                last_day TEXT,
+                told_scores TEXT NOT NULL DEFAULT '[]'
+            )`);
+            const cols = (await db.all(`PRAGMA table_info(global_scores)`)) as Array<{ name: string }>;
+            if (!cols.some(c => c.name === 'on_global_since')) {
+                await db.exec(`ALTER TABLE global_scores ADD COLUMN on_global_since TEXT`);
+            }
+        } },
     ];
 
     for (const migration of migrations) {

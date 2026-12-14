@@ -54,6 +54,43 @@ export function gameRunWindowSql(sh: string, g: string): string {
 }
 
 /**
+ * Whose score is it (B47)? Predicate: the `score_history` row `sh` is on the
+ * card of the `games` row `g` - it names that game, or names none (every web
+ * score) and has its table name, its tournament and its run, which is what the
+ * board reads. A pinned game (no tournament) has the scores stamped with none.
+ * The room is the caller's to match. Never find a score's game by name alone:
+ * two tournaments, or two runs, can hold one table.
+ */
+export function scoreOnCardSql(sh: string, g: string): string {
+    return `(
+        ${sh}.game_id = ${g}.id
+        OR (
+            ${sh}.game_id IS NULL
+            AND LOWER(${sh}.game_name) = LOWER(${g}.name)
+            AND ${sh}.submitted_during_tournament_id IS ${g}.tournament_id
+            AND ${gameRunWindowSql(sh, g)}
+        )
+    )`;
+}
+
+/**
+ * `scoreOnCardSql` with nothing left to guess, for deleting in bulk: not when
+ * the two name different catalogue games, nor when `g` has no start date and
+ * so cannot be told from another run.
+ */
+export function scoreOfGameSql(sh: string, g: string): string {
+    return `(
+        ${scoreOnCardSql(sh, g)}
+        AND (${sh}.game_id IS NOT NULL OR (
+            (${sh}.global_game_id IS NULL OR ${g}.global_game_id IS NULL OR ${sh}.global_game_id = ${g}.global_game_id)
+            AND (${g}.start_date IS NOT NULL OR NOT EXISTS (
+                SELECT 1 FROM games other_run WHERE other_run.tournament_id = ${g}.tournament_id
+                  AND LOWER(other_run.name) = LOWER(${g}.name) AND other_run.id <> ${g}.id))
+        ))
+    )`;
+}
+
+/**
  * For single-table `score_history` reads that do not join `games`: the same
  * predicate against the game whose id is the ONE bound parameter.
  * `sh` is the alias (or table name) the query uses for `score_history`.

@@ -8,6 +8,7 @@ import LoadingState from '../components/LoadingState';
 import { useToast } from '../components/Toast';
 import { resolveAvatarUrl } from '../lib/avatar';
 import { relativeTimeFrom } from '../lib/format';
+import { nameOrPlayer } from '../lib/nameOrId';
 
 /**
  * Approval-rooms (v2.39.0) — room-admin join-request queue. Mirrors
@@ -24,15 +25,23 @@ interface JoinRequestEntry {
   resolvedAt: string | null;
   resolvedBy: string | null;
   displayName: string | null;
-  /** v2.40.0 (D1) — fallback below displayName, above the raw userId. */
+  /** v2.40.0 (D1) — fallback below displayName. */
   username: string | null;
   avatarUrl: string | null;
   avatarHash: string | null;
 }
 
+const requesterName = (entry: JoinRequestEntry) => nameOrPlayer(entry.displayName || entry.username, entry.userId);
+
 function RequesterRow({ entry }: { entry: JoinRequestEntry }) {
   const avatarSrc = resolveAvatarUrl(entry.userId, entry.avatarUrl ?? entry.avatarHash);
-  const label = entry.displayName || entry.username || entry.userId;
+  const label = requesterName(entry);
+  const login = nameOrPlayer(entry.username, entry.userId);
+  // Never the id (D27): the login name under a chosen name, and when somebody
+  // has no name at all, when they asked, so two of them can be told apart.
+  const detail = label !== (entry.displayName || entry.username)
+    ? `Asked ${relativeTimeFrom(entry.requestedAt)}`
+    : entry.username === login && login !== label ? login : null;
   return (
     <div className="flex items-center gap-3">
       {avatarSrc ? (
@@ -44,7 +53,7 @@ function RequesterRow({ entry }: { entry: JoinRequestEntry }) {
       )}
       <div className="min-w-0">
         <p className="text-sm font-medium text-primary truncate">{label}</p>
-        {label !== entry.userId && <p className="text-xs text-faint font-mono truncate">{entry.userId}</p>}
+        {detail && <p className="text-xs text-faint truncate">{detail}</p>}
       </div>
     </div>
   );
@@ -81,7 +90,7 @@ export default function JoinRequests() {
     setActingOn(entry.id);
     try {
       await api.post(`/rooms/${roomId}/admin/join-requests/${entry.id}/approve`, {});
-      toast(`Approved ${entry.displayName || entry.username || entry.userId}`, 'success');
+      toast(`Approved ${requesterName(entry)}`, 'success');
       await refresh();
     } catch {
       toast('Failed to approve', 'error');
@@ -94,7 +103,7 @@ export default function JoinRequests() {
     setActingOn(entry.id);
     try {
       await api.post(`/rooms/${roomId}/admin/join-requests/${entry.id}/deny`, {});
-      toast(`Denied ${entry.displayName || entry.username || entry.userId}`, 'success');
+      toast(`Denied ${requesterName(entry)}`, 'success');
       await refresh();
     } catch {
       toast('Failed to deny', 'error');

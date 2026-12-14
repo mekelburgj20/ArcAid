@@ -63,7 +63,7 @@ export const RANK_METHOD_INFO: Record<RankMethod, { label: string; description: 
     },
     best_game_papa: {
         label: 'Best Game (PAPA)',
-        description: 'Awards points based on rank (1st: 100, 2nd: 90, 3rd: 85, then each subsequent place is 1 point less). Best N games count toward total.',
+        description: 'Awards points based on rank (1st: 100, 2nd: 90, 3rd: 85, then each subsequent place is 1 point less). Best N games count toward total. Also called Herb format; the same points as iScored.',
     },
     best_game_linear: {
         label: 'Countdown',

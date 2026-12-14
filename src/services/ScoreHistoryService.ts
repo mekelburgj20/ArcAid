@@ -3,6 +3,8 @@ import { normalizeSubmitterUserId } from './SubmissionContextService.js';
 import { RoomMembershipService } from './RoomMembershipService.js';
 import { UNKNOWN } from '../utils/scoreProvenance.js';
 import { deleteScorePhotoFiles } from '../utils/scorePhotoCleanup.js';
+import { scoreOfGameSql, scoreOnCardSql } from '../utils/gameRunWindow.js';
+import { openCardSql } from '../utils/openCard.js';
 import { logInfo, logDebug, logWarn } from '../utils/logger.js';
 import { AutoScoreSuppressionService, isAutoScoreSource } from './AutoScoreSuppressionService.js';
 import { isMachineReportedScore, isSelfCorrectionLocked, ScoreNotEditableError } from '../utils/scoreCorrectionPolicy.js';
@@ -41,6 +43,8 @@ export interface DeletableScoreRow {
      */
     created_at?: string | null;
     discord_user_id?: string | null;
+    /** The catalogue game it was played on. Given, it picks which Global copy is this score's. */
+    global_game_id?: string | null;
 }
 
 export class ScoreHistoryService {
@@ -341,7 +345,7 @@ export class ScoreHistoryService {
         return db.get<DeletableScoreRow>(
             `SELECT id, game_room_id, game_id, game_name, iscored_username, score,
                     source, submitted_by_user_id, photo_url, verified_at,
-                    submitted_during_tournament_id, created_at, discord_user_id
+                    submitted_during_tournament_id, created_at, discord_user_id, global_game_id
              FROM score_history WHERE id = ?`,
             historyId,
         );
@@ -362,10 +366,13 @@ export class ScoreHistoryService {
      *
      * v2.108.0 widens the accepted sources from `('tournament','sync')` to
      * include `'community'`, and adds the two cascades that gap implied:
-     * `deleteCommunityScoreRow` (the community_scores twin of the deleted
+     * `deleteCommunityScoreTwin` (the community_scores twin of the deleted
      * score_history row) and `softDeleteFannedOutGlobalScore` (the
-     * global_scores fan-out). Both are best-effort and CONSERVATIVE — an
-     * ambiguous match deletes nothing.
+     * global_scores fan-out). Both are best-effort, take at most one copy, and
+     * never one a kept score needs (`chooseSpareCopy`).
+     *
+     * B47: the tombstone, the recompute and the board refresh go to the score's
+     * OWN card (`ownGameId`) or to none, and its Lobby line goes with it.
      */
     /**
      * v2.156.0 (ADR 0024) — tombstone an AUTO-POSTED row's play so the next
@@ -396,7 +403,14 @@ export class ScoreHistoryService {
         });
     }
 
-    static async deleteEvent(row: DeletableScoreRow, actorId: string): Promise<void> {
+    /**
+     * `opts` (B22) is for `TableScoreRemovalService`, which deletes many rows as
+     * one action: `bulk` leaves the activity row and the board broadcast to it,
+     * `keepGlobalCopy` leaves a Global copy that is also a kept score's.
+     */
+    static async deleteEvent(
+        row: DeletableScoreRow, actorId: string, opts: { bulk?: boolean; keepGlobalCopy?: boolean } = {},
+    ): Promise<void> {
         const db = await getDatabase();
         const autoPosted = isAutoScoreSource(row.source);
         // v2.156.0 (ADR 0024) — an auto-posted play is tombstoned BEFORE the
@@ -405,10 +419,12 @@ export class ScoreHistoryService {
         if (autoPosted) {
             await this.recordAutoSuppressionForRow(row, actorId);
         }
+        // Read from the row itself, so before it goes.
+        const ownGameId = await this.ownGameId(row);
         await db.run('DELETE FROM score_history WHERE id = ?', row.id);
 
         // G14 (ADR 0037) - the delete is an activity row, whoever did it.
-        void ActivityLogService.record({
+        if (!opts.bulk) void ActivityLogService.record({
             roomId: row.game_room_id,
             category: 'score',
             eventType: 'score_deleted',
@@ -424,10 +440,6 @@ export class ScoreHistoryService {
             details: { scoreHistoryId: row.id, selfDelete: !!row.submitted_by_user_id && row.submitted_by_user_id === actorId },
         });
 
-        // S12: remove the score's evidence photo from disk now that its row is
-        // gone (best-effort, never throws; a no-op when the row carried no photo).
-        deleteScorePhotoFiles([row.photo_url]);
-
         // v2.108.0 (B1) — community cascade. `community_scores` is the ONLY
         // score table `score_history` does not already stand in for: the admin
         // "wipe player from game" path deliberately leaves it alone so
@@ -442,24 +454,14 @@ export class ScoreHistoryService {
         // v2.108.0 (B2) — global fan-out cleanup, every source. One-way by
         // design: the reverse direction (global self-delete → room tables) is
         // still not wired.
-        await this.softDeleteFannedOutGlobalScore(row, actorId);
+        if (!opts.keepGlobalCopy) await this.softDeleteFannedOutGlobalScore(row, actorId);
 
-        // ── Resolve the game ROW this score belongs to ──
-        //
-        // `row.game_id` is a TRANSIENT pointer (v2.75.1 doctrine): web
-        // submissions write it as NULL from the start, and rotation NULLs it
-        // on synced rows later. Prod evidence (2026-08-14, the Strike scores
-        // that prompted this feature): every modern web row has game_id NULL —
-        // so any cleanup gated on `row.game_id` alone silently skips the
-        // common case. Resolve by (room, name) ACTIVE-first instead — the
-        // same ORDER BY contract the submit handlers adopted in v2.100.3 —
-        // because the poller's dedup and winner resolution both operate
-        // against the ACTIVE run's game row.
-        // `games.game_room_id` is an ALTER-added denormalized column — NULL on
-        // rows that predate it — so room scoping goes through
-        // COALESCE(g.game_room_id, t.game_room_id), the same LEFT JOIN idiom
-        // the admin wipe path uses for its ownedByRoom check.
-        const resolvedGameId = await this.resolveGameIdForRow(row);
+        // S12: remove the score's evidence photo from disk (best-effort, never
+        // throws), unless a score or Global copy that stays still shows it. A
+        // bulk delete has already worked out which photos stay.
+        if (row.photo_url && (opts.bulk || !await this.photoStillShown(row.photo_url))) {
+            deleteScorePhotoFiles([row.photo_url]);
+        }
 
         // Tombstone for the sync poller (see deleted_score_suppressions doc),
         // suppressing at MAX(existing, deleted_score) so a player who deletes
@@ -477,7 +479,7 @@ export class ScoreHistoryService {
         // poller to re-import, and this table's MAX-score threshold would
         // suppress every unrelated LOWER synced score the player posts on
         // this game later. Their tombstone is the play-scoped one above.
-        if (resolvedGameId && !autoPosted) {
+        if (ownGameId && !autoPosted) {
             await db.run(
                 `INSERT INTO deleted_score_suppressions
                     (game_id, iscored_username_lower, suppressed_score, deleted_at, deleted_by_user_id)
@@ -486,53 +488,23 @@ export class ScoreHistoryService {
                     suppressed_score = MAX(suppressed_score, excluded.suppressed_score),
                     deleted_at = datetime('now'),
                     deleted_by_user_id = excluded.deleted_by_user_id`,
-                resolvedGameId, row.iscored_username, row.score, actorId,
+                ownGameId, row.iscored_username, row.score, actorId,
             );
         }
 
-        // Recompute the submissions row for this (game, player). Submissions
-        // is best-per-player-per-game and EVERY submit path writes it —
-        // including the community-source web paths (that's how the poller
-        // knows not to re-import a score the site pushed to iScored). So the
-        // recompute must consider ALL sources: filtering to tournament/sync
-        // here would wipe a player's submissions row while their remaining
-        // community scores still show on the board — and winner resolution
-        // reads submissions. Remaining rows are matched by (room, name), the
-        // v2.75.1 name+attribution doctrine, NOT by game_id (NULL on web
-        // rows; and both the room board and the mirrored iScored board are
-        // name-scoped across reruns).
-        if (resolvedGameId) {
-            const submissionId = `${resolvedGameId}-${row.iscored_username.toLowerCase()}`;
-            const remaining = await db.get(
-                `SELECT score, created_at
-                 FROM score_history
-                 WHERE game_room_id = ?
-                   AND LOWER(game_name) = LOWER(?)
-                   AND LOWER(iscored_username) = LOWER(?)
-                   AND orphaned_at IS NULL
-                 ORDER BY score DESC, created_at ASC
-                 LIMIT 1`,
-                row.game_room_id, row.game_name, row.iscored_username,
-            );
-            if (remaining) {
-                await db.run(
-                    `UPDATE submissions SET score = ?, timestamp = ? WHERE id = ?`,
-                    remaining.score, remaining.created_at, submissionId,
-                );
-            } else {
-                await db.run('DELETE FROM submissions WHERE id = ?', submissionId);
-            }
+        if (ownGameId) {
+            await this.recomputeBest(ownGameId, row);
             const { LeaderboardService } = await import('./LeaderboardService.js');
-            await LeaderboardService.invalidate(resolvedGameId);
+            await LeaderboardService.invalidate(ownGameId);
+            if (!opts.bulk) {
+                const { emitLeaderboardUpdated } = await import('../api/websocket.js');
+                emitLeaderboardUpdated(row.game_room_id, { gameId: ownGameId });
+            }
+        } else {
+            await this.recomputeClosedCopies(row);
         }
 
-        // Broadcast when a game row resolved (the payload type requires a
-        // gameId). A name with NO games row left renders on fetch-on-load
-        // surfaces only, so there is no live board to nudge anyway.
-        if (resolvedGameId) {
-            const { emitLeaderboardUpdated } = await import('../api/websocket.js');
-            emitLeaderboardUpdated(row.game_room_id, { gameId: resolvedGameId });
-        }
+        if (!opts.bulk) await this.deleteLobbyLine(row);
 
         logInfo(`score_history#${row.id} deleted by ${actorId} (player ${row.iscored_username}, score ${row.score}, game ${row.game_id || row.game_name})`);
     }
@@ -561,43 +533,115 @@ export class ScoreHistoryService {
      * anonymous row matches its anonymous twin and never a logged-in row that
      * happens to share the name and score.
      *
-     * CONSERVATIVE: deletes only on an EXACTLY-ONE match. Zero matches is
-     * normal and fine (pre-dual-write legacy rows, freeplay paths that log
-     * `source='community'` without a community_scores twin) — logged at DEBUG.
-     * Two or more matches means a genuine duplicate exists in community_scores
-     * that score_history's insert-time dedup collapsed to one row; there is no
-     * way to tell which twin is this one, so NOTHING is deleted.
+     * Which copy goes, when there are several or a kept score has the same
+     * player, table and number: `chooseSpareCopy`. Zero matches is normal
+     * (pre-dual-write legacy rows, freeplay paths that log `source='community'`
+     * without a community_scores twin) — logged at DEBUG.
      */
     /**
-     * Which `games` row does this score belong to?
+     * Which card is this score on? Null when none is: free play, or a game that
+     * was removed. Then nothing on any card may change.
      *
      * `row.game_id` is a TRANSIENT pointer (v2.75.1 doctrine): web submissions
      * write it as NULL from the start, and rotation NULLs it on synced rows
-     * later. Prod evidence (2026-08-14, the Strike scores): every modern web
-     * row has game_id NULL, so anything gated on `row.game_id` alone silently
-     * skips the common case. Resolve by (room, name) ACTIVE-first instead —
-     * the same ORDER BY contract the submit handlers adopted in v2.100.3 —
-     * because the poller dedup and winner resolution both operate against the
-     * ACTIVE run's game row.
-     *
-     * `games.game_room_id` is an ALTER-added denormalized column (NULL on rows
-     * that predate it), so room scoping goes through
-     * COALESCE(g.game_room_id, t.game_room_id) — the LEFT JOIN idiom the admin
-     * wipe path uses for its ownedByRoom check.
+     * later. Such a row is placed by `scoreOnCardSql` (its tournament and its
+     * run), never by name alone, which is how one tournament's delete reached
+     * another's live card (B47). Should two games fit, the stricter
+     * `scoreOfGameSql` match goes first, then the live one.
      */
-    private static async resolveGameIdForRow(row: DeletableScoreRow): Promise<string | null> {
+    static async ownGameId(row: Pick<DeletableScoreRow, 'id' | 'game_id'>): Promise<string | null> {
         if (row.game_id) return row.game_id;
         const db = await getDatabase();
-        const gameRow = await db.get<{ id: string }>(
+        const game = await db.get<{ id: string }>(
+            `SELECT g.id FROM score_history sh
+             JOIN games g ON ${scoreOnCardSql('sh', 'g')} AND g.status NOT IN ('QUEUED', 'SCHEDULED')
+             LEFT JOIN tournaments t ON t.id = g.tournament_id
+             WHERE sh.id = ? AND COALESCE(g.game_room_id, t.game_room_id) = sh.game_room_id
+             ORDER BY ${scoreOfGameSql('sh', 'g')} DESC, CASE g.status WHEN 'ACTIVE' THEN 0 ELSE 1 END, g.start_date DESC
+             LIMIT 1`,
+            row.id,
+        );
+        return game?.id ?? null;
+    }
+
+    /**
+     * Set this player's `submissions` row on one card to the best score they
+     * have left there, or remove it. Submissions is best-per-player-per-game
+     * and EVERY submit path writes it, so every source counts; it is what the
+     * rotation close picks the winner from, so only scores on THIS card do.
+     */
+    private static async recomputeBest(gameId: string, row: DeletableScoreRow): Promise<void> {
+        const db = await getDatabase();
+        const submissionId = `${gameId}-${row.iscored_username.toLowerCase()}`;
+        const best = await db.get<{ score: number; created_at: string }>(
+            `SELECT sh.score, sh.created_at
+             FROM games g
+             JOIN score_history sh ON sh.game_room_id IS ?
+                AND LOWER(sh.iscored_username) = LOWER(?)
+                AND (sh.id = ? OR ${scoreOnCardSql('sh', 'g')})
+             WHERE g.id = ? AND sh.orphaned_at IS NULL
+             ORDER BY sh.score DESC, sh.created_at ASC
+             LIMIT 1`,
+            row.game_room_id, row.iscored_username, row.id, gameId,
+        );
+        if (best) {
+            await db.run('UPDATE submissions SET score = ?, timestamp = ? WHERE id = ?', best.score, best.created_at, submissionId);
+        } else {
+            await db.run('DELETE FROM submissions WHERE id = ?', submissionId);
+        }
+    }
+
+    /**
+     * A score typed after a card closed is free play, but the submit paths also
+     * put it in that closed card's `submissions`. So when a score on no card is
+     * deleted or corrected, a closed card still holding exactly that number,
+     * with no score of its own behind it, is recomputed. Open cards never are.
+     */
+    private static async recomputeClosedCopies(row: DeletableScoreRow): Promise<void> {
+        const db = await getDatabase();
+        const cards = await db.all<Array<{ id: string }>>(
             `SELECT g.id FROM games g
              LEFT JOIN tournaments t ON t.id = g.tournament_id
+             JOIN submissions s ON s.id = g.id || '-' || ? AND s.score = ?
              WHERE COALESCE(g.game_room_id, t.game_room_id) = ?
                AND LOWER(g.name) = LOWER(?)
-             ORDER BY CASE g.status WHEN 'ACTIVE' THEN 0 ELSE 1 END, g.created_at DESC
-             LIMIT 1`,
-            row.game_room_id, row.game_name,
+               AND NOT ${openCardSql('g', 't')}
+               AND NOT EXISTS (
+                   SELECT 1 FROM score_history sh
+                   WHERE sh.game_room_id = ? AND LOWER(sh.iscored_username) = LOWER(?)
+                     AND sh.score = ? AND sh.orphaned_at IS NULL AND ${scoreOnCardSql('sh', 'g')})`,
+            row.iscored_username.toLowerCase(), row.score, row.game_room_id, row.game_name,
+            row.game_room_id, row.iscored_username, row.score,
         );
-        return gameRow?.id ?? null;
+        for (const card of cards) await this.recomputeBest(card.id, row);
+    }
+
+    /** Does a score, or a Global copy, that is still there show this photo? */
+    private static async photoStillShown(photoUrl: string): Promise<boolean> {
+        const db = await getDatabase();
+        return !!await db.get(
+            `SELECT 1 FROM score_history WHERE photo_url = ?
+             UNION ALL SELECT 1 FROM global_scores WHERE photo_url = ? AND deleted_at IS NULL LIMIT 1`,
+            photoUrl, photoUrl,
+        );
+    }
+
+    /** Take the deleted score's own line out of the Lobby, unless another of the player's scores still explains it. */
+    private static async deleteLobbyLine(row: DeletableScoreRow): Promise<void> {
+        if (!row.game_room_id) return;
+        try {
+            const db = await getDatabase();
+            const kept = await db.all<DeletableScoreRow[]>(
+                `SELECT submitted_by_user_id, discord_user_id, iscored_username, score FROM score_history
+                 WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) AND score = ? AND orphaned_at IS NULL`,
+                row.game_room_id, row.game_name, row.score,
+            );
+            const { LobbyFeedService } = await import('./LobbyFeedService.js');
+            const ids = await LobbyFeedService.linesAnnouncing(row.game_room_id, row.game_name, [row], kept);
+            for (const id of ids) await db.run('DELETE FROM lobby_feed_events WHERE id = ?', id);
+        } catch (err) {
+            logDebug(`Lobby line cleanup failed for score_history#${row.id}: ${err instanceof Error ? err.message : String(err)}`);
+        }
     }
 
     /**
@@ -713,7 +757,7 @@ export class ScoreHistoryService {
             logInfo(`Global fan-out: global_scores#${globalScoreId} corrected with score_history#${row.id}`);
         }
 
-        const resolvedGameId = await this.resolveGameIdForRow(row);
+        const resolvedGameId = await this.ownGameId(row);
 
         let suppressedAt: number | null = null;
         if (resolvedGameId && newScore < oldScore
@@ -731,33 +775,14 @@ export class ScoreHistoryService {
             suppressedAt = oldScore;
         }
 
-        // Recompute best-per-player-per-game across ALL sources, by
-        // (room, name) — the same rule `deleteEvent` uses, for the same reason
-        // (game_id is NULL on web rows; both the room board and the mirrored
-        // iScored board are name-scoped across reruns).
         if (resolvedGameId) {
-            const submissionId = `${resolvedGameId}-${row.iscored_username.toLowerCase()}`;
-            const best = await db.get<{ score: number; created_at: string }>(
-                `SELECT score, created_at
-                 FROM score_history
-                 WHERE game_room_id = ?
-                   AND LOWER(game_name) = LOWER(?)
-                   AND LOWER(iscored_username) = LOWER(?)
-                   AND orphaned_at IS NULL
-                 ORDER BY score DESC, created_at ASC
-                 LIMIT 1`,
-                row.game_room_id, row.game_name, row.iscored_username,
-            );
-            if (best) {
-                await db.run(
-                    'UPDATE submissions SET score = ?, timestamp = ? WHERE id = ?',
-                    best.score, best.created_at, submissionId,
-                );
-            }
+            await this.recomputeBest(resolvedGameId, row);
             const { LeaderboardService } = await import('./LeaderboardService.js');
             await LeaderboardService.invalidate(resolvedGameId);
             const { emitLeaderboardUpdated } = await import('../api/websocket.js');
             emitLeaderboardUpdated(row.game_room_id, { gameId: resolvedGameId });
+        } else {
+            await this.recomputeClosedCopies(row);
         }
 
         logInfo(
@@ -784,11 +809,10 @@ export class ScoreHistoryService {
      * becomes an admin action. Adding a separate `games.locked` column would
      * have created a second, drifting answer to the same question.
      *
-     * The ACTIVE game is matched by (room, name) — `game_id` is NULL on every
-     * modern web row (v2.75.1) — and, when the score carries a tournament
-     * stamp, that stamp must match the active game's tournament. Without that
-     * second clause a table rotating back round would silently re-open editing
-     * on a player's scores from the PREVIOUS run of it.
+     * The card is the score's own (`ownGameId`), so a table rotating back round
+     * does not re-open editing on a player's scores from the PREVIOUS run of
+     * it, and a second tournament on the same table changes nothing. A score on
+     * no card (free play) is open while the room has the table live at all.
      *
      * An admin-VERIFIED row is closed to its owner regardless: an admin
      * asserted that exact number, and letting the owner change it afterwards
@@ -805,22 +829,18 @@ export class ScoreHistoryService {
     ): Promise<{ open: true } | { open: false; reason: 'locked' | 'verified' | 'integrity' }> {
         if (row.verified_at) return { open: false, reason: 'verified' };
         const db = await getDatabase();
-        const active = await db.get<{
-            id: string; tournament_id: string | null;
-            integrity_mode: string | null; max_attempts: number | null;
-        }>(
-            `SELECT g.id, g.tournament_id, t.integrity_mode, t.max_attempts FROM games g
+        const ownGameId = await this.ownGameId(row);
+        if (!ownGameId && row.submitted_during_tournament_id) return { open: false, reason: 'locked' };
+        const active = await db.get<{ integrity_mode: string | null; max_attempts: number | null }>(
+            `SELECT t.integrity_mode, t.max_attempts FROM games g
              LEFT JOIN tournaments t ON t.id = g.tournament_id
-             WHERE COALESCE(g.game_room_id, t.game_room_id) = ?
-               AND LOWER(g.name) = LOWER(?)
+             WHERE ${ownGameId ? 'g.id = ?' : 'COALESCE(g.game_room_id, t.game_room_id) = ? AND LOWER(g.name) = LOWER(?)'}
                AND g.status = 'ACTIVE'
              ORDER BY g.created_at DESC
              LIMIT 1`,
-            row.game_room_id, row.game_name,
+            ...(ownGameId ? [ownGameId] : [row.game_room_id, row.game_name]),
         );
         if (!active) return { open: false, reason: 'locked' };
-        const stamp = row.submitted_during_tournament_id ?? null;
-        if (stamp && stamp !== active.tournament_id) return { open: false, reason: 'locked' };
         // 2026-10-25 — Sanctioned play and Limited attempts close self-correction
         // outright: those tournaments exist to make the board trustworthy, and a
         // player-edited number is exactly what they rule out.
@@ -852,19 +872,45 @@ export class ScoreHistoryService {
         }
     }
 
-    private static async findCommunityScoreTwinId(row: DeletableScoreRow): Promise<number | null> {
+    /**
+     * Which of several identical copies of a score may go with it (B47)? Each
+     * kept score that is the same play (player, number, table) needs one, so
+     * one goes only when there are more copies than kept scores: never two,
+     * and never the last one a kept score has. Of the spares, the one with the
+     * deleted score's photo, else the nearest in time; a copy with a kept
+     * score's photo is that score's.
+     */
+    private static chooseSpareCopy<T extends { photo_url: string | null; at: string | null }>(
+        row: DeletableScoreRow, copies: T[], kept: Array<{ photo_url: string | null }>,
+    ): T | null {
+        if (copies.length <= kept.length) return null;
+        const keptPhotos = new Set(kept.map(k => k.photo_url).filter(p => p && p !== row.photo_url));
+        const time = (v?: string | null) => (v ? Date.parse(/[TZ]/.test(v) ? v : `${v.replace(' ', 'T')}Z`) : NaN);
+        const away = (c: T) => Math.abs(time(c.at) - time(row.created_at)) || 0;
+        const own = (c: T) => (row.photo_url && c.photo_url === row.photo_url ? 0 : 1);
+        return copies.filter(c => !keptPhotos.has(c.photo_url))
+            .sort((a, b) => own(a) - own(b) || away(a) - away(b))[0] ?? null;
+    }
+
+    private static async communityCopies(row: DeletableScoreRow) {
         const db = await getDatabase();
-        const candidates = await db.all<Array<{ id: number }>>(
-            `SELECT id FROM community_scores
+        return db.all<Array<{ id: number; photo_url: string | null; at: string | null }>>(
+            `SELECT id, photo_url, created_at AS at FROM community_scores
              WHERE game_room_id = ?
                AND LOWER(game_name) = LOWER(?)
                AND LOWER(iscored_username) = LOWER(?)
                AND score = ?
                AND submitted_by_user_id IS ?
-               AND orphaned_at IS NULL`,
+               AND orphaned_at IS NULL
+             ORDER BY id`,
             row.game_room_id, row.game_name, row.iscored_username, row.score,
             row.submitted_by_user_id,
         );
+    }
+
+    /** For a CORRECTION: the one copy to change, or null when it is not clear which. */
+    private static async findCommunityScoreTwinId(row: DeletableScoreRow): Promise<number | null> {
+        const candidates = await this.communityCopies(row);
         if (candidates.length !== 1) {
             logDebug(
                 `Community cascade skipped for score_history#${row.id}: ${candidates.length} community_scores candidates ` +
@@ -877,11 +923,22 @@ export class ScoreHistoryService {
 
     private static async deleteCommunityScoreTwin(row: DeletableScoreRow): Promise<void> {
         try {
-            const id = await this.findCommunityScoreTwinId(row);
-            if (id === null) return;
             const db = await getDatabase();
-            await db.run('DELETE FROM community_scores WHERE id = ?', id);
-            logInfo(`Community cascade: community_scores#${id} deleted with score_history#${row.id}`);
+            const kept = await db.all<Array<{ photo_url: string | null }>>(
+                `SELECT photo_url FROM score_history
+                 WHERE id <> ? AND source = 'community' AND game_room_id = ?
+                   AND LOWER(game_name) = LOWER(?) AND LOWER(iscored_username) = LOWER(?)
+                   AND score = ? AND submitted_by_user_id IS ? AND orphaned_at IS NULL`,
+                row.id, row.game_room_id, row.game_name, row.iscored_username, row.score, row.submitted_by_user_id,
+            );
+            const copies = await this.communityCopies(row);
+            const copy = this.chooseSpareCopy(row, copies, kept);
+            if (!copy) {
+                logDebug(`Community cascade skipped for score_history#${row.id}: ${copies.length} copies, ${kept.length} kept scores need one`);
+                return;
+            }
+            await db.run('DELETE FROM community_scores WHERE id = ?', copy.id);
+            logInfo(`Community cascade: community_scores#${copy.id} deleted with score_history#${row.id}`);
         } catch (err) {
             // Best-effort: the score_history row is already gone and that is
             // the delete the caller asked for.
@@ -901,26 +958,60 @@ export class ScoreHistoryService {
      * `(global_game_id, origin_game_room_id, LOWER(iscored_username), score)`
      * (see the dedup guard in `fanOutFromRoomSubmission`), so the reverse
      * lookup uses the same columns plus `player_id`, which the fan-out set from
-     * the submitter's Discord id. `global_game_id` is only added to the
-     * predicate when it is resolvable from the `games` row — the other four
-     * columns already scope the search to one room and one player.
+     * the submitter's Discord id. `global_game_id` (the score's own, else its
+     * game's) is only added when known; without it, the copies have to agree on
+     * one catalogue game, and a kept score of any table can need one.
      *
      * Gated on `row.submitted_by_user_id` being non-null: fan-out early-returns
      * for guest submissions, so a row without an attributed submitter has no
      * global twin by construction, and searching on name alone could reach a
      * different person's row.
      *
-     * CONSERVATIVE: acts only on an EXACTLY-ONE match, and only on rows that
-     * are not already soft-deleted. Soft delete (not hard) so the actor is
+     * Acts on one row at most (`chooseSpareCopy`), and only on rows that are
+     * not already soft-deleted: one Global row can stand for the same play on
+     * two tournaments' boards, and then goes with the last of them. Soft delete (not hard) so the actor is
      * recorded and an admin can restore. `GlobalScoreService.softDelete`
      * invalidates `global_leaderboard_cache` itself.
+     *
+     * `plan` is a bulk delete's preview: `leaving` scores need no copy any more,
+     * `taken` copies are already spoken for.
      */
+    static async findDeletableGlobalCopyId(
+        row: DeletableScoreRow, plan: { leaving?: number[]; taken?: Set<string> } = {},
+    ): Promise<string | null> {
+        const { link, copies: all } = await this.globalCopies(row);
+        const copies = all.filter(c => !plan.taken?.has(c.id));
+        if (copies.length === 0 || (!link && new Set(copies.map(c => c.global_game_id)).size > 1)) return null;
+        const db = await getDatabase();
+        // The fan-out never copies an iScored-synced score, so one needs none.
+        const kept = (await db.all<Array<{ id: number; photo_url: string | null }>>(
+            `SELECT id, photo_url FROM score_history
+             WHERE id <> ? AND source <> 'sync' AND game_room_id = ? AND submitted_by_user_id = ?
+               AND LOWER(iscored_username) = LOWER(?) AND score = ? AND orphaned_at IS NULL
+               ${link ? 'AND (global_game_id = ? OR (global_game_id IS NULL AND LOWER(game_name) = LOWER(?)))' : ''}`,
+            row.id, row.game_room_id, row.submitted_by_user_id, row.iscored_username, row.score,
+            ...(link ? [link, row.game_name] : []),
+        )).filter(k => !plan.leaving?.includes(k.id));
+        const copy = this.chooseSpareCopy(row, copies, kept);
+        if (!copy) logDebug(`Global fan-out cleanup skipped for score_history#${row.id}: ${copies.length} copies, ${kept.length} kept scores need one`);
+        return copy?.id ?? null;
+    }
+
+    /** For a CORRECTION: the one Global copy to change, or null when it is not clear which. */
     private static async findFannedOutGlobalScoreId(row: DeletableScoreRow): Promise<string | null> {
-        if (!row.submitted_by_user_id) return null;
+        const { copies } = await this.globalCopies(row);
+        return copies.length === 1 ? copies[0]!.id : null;
+    }
+
+    private static async globalCopies(row: DeletableScoreRow): Promise<{
+        link: string | null;
+        copies: Array<{ id: string; global_game_id: string; photo_url: string | null; at: string | null }>;
+    }> {
+        if (!row.submitted_by_user_id) return { link: null, copies: [] };
         const db = await getDatabase();
 
-        let globalGameId: string | null = null;
-        if (row.game_id) {
+        let globalGameId: string | null = row.global_game_id ?? null;
+        if (!globalGameId && row.game_id) {
             const g = await db.get('SELECT global_game_id FROM games WHERE id = ?', row.game_id);
             globalGameId = g?.global_game_id ?? null;
         }
@@ -940,24 +1031,20 @@ export class ScoreHistoryService {
             params.push(globalGameId);
         }
 
-        const candidates = await db.all<Array<{ id: string }>>(
-            `SELECT id FROM global_scores WHERE ${clauses.join(' AND ')}`,
-            ...params,
-        );
-        if (candidates.length !== 1) {
-            logDebug(
-                `Global fan-out cleanup skipped for score_history#${row.id}: ${candidates.length} global_scores candidates ` +
-                `(room ${row.game_room_id}, player "${row.iscored_username}", score ${row.score})`,
-            );
-            return null;
-        }
-        return candidates[0]!.id;
+        return {
+            link: globalGameId,
+            copies: await db.all(
+                `SELECT id, global_game_id, photo_url, submitted_at AS at FROM global_scores
+                 WHERE ${clauses.join(' AND ')} ORDER BY submitted_at, id`,
+                ...params,
+            ),
+        };
     }
 
     private static async softDeleteFannedOutGlobalScore(row: DeletableScoreRow, actorId: string): Promise<void> {
         if (!row.submitted_by_user_id) return;
         try {
-            const id = await this.findFannedOutGlobalScoreId(row);
+            const id = await this.findDeletableGlobalCopyId(row);
             if (id === null) return;
             const { GlobalScoreService } = await import('./GlobalScoreService.js');
             // An auto-posted room row has ALREADY been tombstoned with its exact

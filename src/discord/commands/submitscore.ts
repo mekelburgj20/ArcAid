@@ -98,75 +98,99 @@ function ambiguousNameReply(gameName: string, candidates: SubmitCandidate[]): st
 }
 
 /**
- * The name a player with no linked iScored name submits under, claimed through
- * `IdentityClaimService.claim` (alias cap, one holder per name, audit row).
- * A refused claim never costs the score: it only decides the name it is saved
- * under, and `note` tells the player.
+ * The player's own linked name this score goes under, or null when they hold
+ * none. Never a choice (E29): the website has none either. With several, the
+ * one they use in this room wins, then this login's own, then the oldest.
+ */
+async function linkedSubmitName(userId: string, roomId: string): Promise<string | null> {
+    const db = await getDatabase();
+    const { IdentityLinkService } = await import('../../services/IdentityLinkService.js');
+    const ids = Array.from(await IdentityLinkService.expandCandidates(userId));
+    const marks = ids.map(() => '?').join(', ');
+    const row = await db.get<{ iscored_username: string }>(
+        `SELECT um.iscored_username FROM user_mappings um
+          WHERE um.discord_user_id IN (${marks})
+          ORDER BY EXISTS (SELECT 1 FROM room_members rm
+                            WHERE rm.room_id = ? AND rm.user_id IN (${marks})
+                              AND LOWER(rm.display_name) = LOWER(um.iscored_username)) DESC,
+                   um.discord_user_id = ? DESC, um.created_at, um.rowid
+          LIMIT 1`,
+        ...ids, roomId, ...ids, userId,
+    );
+    return row?.iscored_username ?? null;
+}
+
+/**
+ * The name a player with no linked name submits under: the one the website
+ * would use (`UserProfileService.resolveSubmitName`, the Discord name last),
+ * kept as their name in this room so a new nickname never changes it, and
+ * claimed through `IdentityClaimService.claim`. A refused claim never costs the
+ * score: it only decides the name it is saved under, and `note` tells the player.
  */
 export async function claimSubmitName(
     userId: string, roomId: string, discordName: string,
 ): Promise<{ username: string; note: string | null }> {
-    const { IdentityClaimService, ClaimError, MAX_ALIASES } = await import('../../services/IdentityClaimService.js');
+    const { IdentityClaimService, ClaimError } = await import('../../services/IdentityClaimService.js');
+    const { UserProfileService } = await import('../../services/UserProfileService.js');
     const db = await getDatabase();
-    const waiting = `Your scores are saved as **${discordName}**. A room admin still has to confirm that name is yours.`;
+
+    const wanted = await UserProfileService.resolveSubmitName({ discordUserId: userId, roomId, jwtUsername: discordName });
+    const username = await freeRoomName(userId, roomId, wanted);
+    if (username !== wanted) {
+        return { username, note: `The name **${wanted}** belongs to another player, so this score is saved as **${username}**. If that name is yours, ask a room admin.` };
+    }
+
+    const waiting = `Your scores are saved as **${username}**. A room admin still has to confirm that name is yours.`;
     try {
         // The claim matches against the player's own Discord name, which only
         // this fills in for someone who never logged in on the web.
-        const { UserProfileService } = await import('../../services/UserProfileService.js');
         await UserProfileService.hydrateFromDiscord(userId);
+
+        // Only their Discord name is worth an admin's time; any other is
+        // linked when it is provably theirs, and otherwise just used.
+        if (username !== discordName && !(await IdentityClaimService.matchReasonFor(userId, username))) {
+            return { username, note: null };
+        }
 
         // An admin already said no: don't file the same request on every score.
         const rejected = await db.get(
             `SELECT 1 FROM identity_claims WHERE claimant_user_id = ? AND LOWER(iscored_username) = LOWER(?) AND status = 'rejected'`,
-            userId, discordName,
+            userId, username,
         );
-        if (rejected && !(await nameHeldByOther(userId, discordName))) return { username: discordName, note: null };
+        if (rejected) return { username, note: null };
 
-        const outcome = await IdentityClaimService.claim(userId, roomId, discordName);
-        return { username: discordName, note: outcome.result === 'pending' ? waiting : null };
+        const outcome = await IdentityClaimService.claim(userId, roomId, username);
+        return { username, note: outcome.result === 'pending' ? waiting : null };
     } catch (err) {
-        const code = err instanceof ClaimError ? err.code : null;
-        if (code === 'ALREADY_PENDING') return { username: discordName, note: waiting };
-        if (code === 'TOO_MANY_ALIASES') {
-            const { IdentityLinkService } = await import('../../services/IdentityLinkService.js');
-            const ids = Array.from(await IdentityLinkService.expandCandidates(userId));
-            const held = await db.get<{ iscored_username: string }>(
-                `SELECT iscored_username FROM user_mappings WHERE discord_user_id IN (${ids.map(() => '?').join(', ')})
-                  ORDER BY created_at, rowid LIMIT 1`,
-                ...ids,
-            );
-            const username = held?.iscored_username ?? discordName;
-            return { username, note: `You already have ${MAX_ALIASES} linked names, the most one player can have, so this score is saved as **${username}**.` };
-        }
-        if (code === 'ALREADY_CLAIMED') {
-            const username = await freeRoomName(userId, roomId, discordName);
-            return { username, note: `The name **${discordName}** is linked to another player, so this score is saved as **${username}**. If that name is yours, ask a room admin.` };
-        }
+        if (err instanceof ClaimError && err.code === 'ALREADY_PENDING') return { username, note: waiting };
         logError('/submit-score: name claim failed (score continues):', err);
-        return { username: discordName, note: null };
+        return { username, note: null };
     }
 }
 
-async function nameHeldByOther(userId: string, name: string): Promise<boolean> {
+/** Is this name linked to another account, or another player's name in this room? */
+async function nameHeldByOther(userId: string, roomId: string, name: string): Promise<boolean> {
     const db = await getDatabase();
     const { IdentityLinkService } = await import('../../services/IdentityLinkService.js');
-    const row = await db.get<{ discord_user_id: string }>(
+    const { RoomNameClaimService } = await import('../../services/RoomNameClaimService.js');
+    const ids = await IdentityLinkService.expandCandidates(userId);
+    const linked = await db.get<{ discord_user_id: string }>(
         'SELECT discord_user_id FROM user_mappings WHERE LOWER(iscored_username) = LOWER(?)', name,
     );
-    return !!row && !(await IdentityLinkService.expandCandidates(userId)).has(row.discord_user_id);
+    if (linked) return !ids.has(linked.discord_user_id);
+    const inRoom = await RoomNameClaimService.findClaimOwner(roomId, name);
+    return !!inRoom && !(inRoom.kind === 'discord' && ids.has(inRoom.discordUserId));
 }
 
 /**
- * The name the web would submit this player under in this room, stepped past
- * names another account holds: `submissions` is keyed on the name, so using
- * the holder's name would write this score onto the holder's row.
+ * `wanted`, stepped past names another player holds, and claimed in the room:
+ * `submissions` is keyed on the name, so using the holder's name would write
+ * this score onto the holder's row.
  */
-async function freeRoomName(userId: string, roomId: string, discordName: string): Promise<string> {
-    const { UserProfileService } = await import('../../services/UserProfileService.js');
+async function freeRoomName(userId: string, roomId: string, wanted: string): Promise<string> {
     const { RoomNameClaimService } = await import('../../services/RoomNameClaimService.js');
-    const base = await UserProfileService.resolveSubmitName({ discordUserId: userId, roomId, jwtUsername: discordName });
-    let candidate = base;
-    for (let n = 2; await nameHeldByOther(userId, candidate); n++) candidate = `${base}_${n}`;
+    let candidate = wanted;
+    for (let n = 2; await nameHeldByOther(userId, roomId, candidate); n++) candidate = `${wanted}_${n}`;
     try {
         return (await RoomNameClaimService.resolveAndClaim(
             roomId, candidate, RoomNameClaimService.buildClaimant({ discordUserId: userId }),
@@ -200,11 +224,6 @@ export const submitscore: Command = {
             option.setName('photo')
                 .setDescription('A photo of your score')
                 .setRequired(true)
-        )
-        .addStringOption(option =>
-            option.setName('username')
-                .setDescription('Your iScored username (if different from mapping)')
-                .setRequired(false)
         )
         // v2.53.0 (ADR 0016) — provenance is two questions now. BOTH carry
         // autocomplete: `platform` never did, so users had to type raw canonical
@@ -321,7 +340,6 @@ export const submitscore: Command = {
         const gameInput = interaction.options.getString('game', true);
         const score = interaction.options.getInteger('score', true);
         const photo = interaction.options.getAttachment('photo', true);
-        let username = interaction.options.getString('username');
         let engine = interaction.options.getString('engine') || undefined;
         let device = interaction.options.getString('device') || undefined;
         // v2.137.0 — Discord has no checkbox on this command unless the player
@@ -496,20 +514,17 @@ export const submitscore: Command = {
             // Past every "run it again" reply: from here the try counts.
             didWork = true;
 
-            // Resolve username: explicit param > saved mapping > claim the Discord display name
+            // E29: the server decides the name, as on the website: a linked
+            // name, else the first-time claim. A name the player sends is ignored.
+            let username = await linkedSubmitName(interaction.user.id, roomId);
             let nameNote: string | null = null;
             if (!username) {
-                const mapping = await db.get('SELECT iscored_username FROM user_mappings WHERE discord_user_id = ?', interaction.user.id);
-                if (mapping) {
-                    username = mapping.iscored_username;
-                } else {
-                    const member = await interaction.guild?.members.fetch(interaction.user.id).catch(() => null);
-                    const claimed = await claimSubmitName(
-                        interaction.user.id, roomId, member?.displayName || interaction.user.displayName,
-                    );
-                    username = claimed.username;
-                    nameNote = claimed.note;
-                }
+                const member = await interaction.guild?.members.fetch(interaction.user.id).catch(() => null);
+                const claimed = await claimSubmitName(
+                    interaction.user.id, roomId, member?.displayName || interaction.user.displayName,
+                );
+                username = claimed.username;
+                nameNote = claimed.note;
             }
 
             // Download Photo

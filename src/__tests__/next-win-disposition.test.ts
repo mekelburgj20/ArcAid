@@ -503,6 +503,14 @@ describe('Next-win disposition — self-service route', () => {
         expect(resolveDiscordMemberMock).toHaveBeenCalledWith('@chuckribbits', 'guild-nwd');
         const stored = await PickDispositionService.get(tournamentId, 'W19');
         expect(stored?.nominee_discord_id).toBe('444455556666777788');
+
+        // D27 - and the page names them when it is opened again.
+        const db = await getDatabase();
+        await db.run(`INSERT INTO user_profiles (discord_user_id, display_name) VALUES ('444455556666777788', 'Chuck')`);
+        const again = await request(app)
+            .get(`/api/rooms/${roomId}/tournaments/${tournamentId}/pick-disposition`)
+            .set('Authorization', `Bearer ${playerToken}`);
+        expect(again.body.disposition).toMatchObject({ nomineeDiscordId: '444455556666777788', nomineeDisplayName: 'Chuck' });
     });
 
     it('unresolvable typed-username nominee 400s (hard gate — an unresolved name would DM nobody)', async () => {

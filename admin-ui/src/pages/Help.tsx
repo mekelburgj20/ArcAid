@@ -810,8 +810,12 @@ export default function Help() {
             <li><strong>Notes</strong> (sticky note icon) &mdash; Add notes shown to players via the info icon (e.g., table version, special rules). Highlighted when notes exist</li>
             <li><strong>Style</strong> &mdash; Choose or upload background/identifier art for the card. Highlighted when a style is applied</li>
             <li><strong>Scores</strong> &mdash; Open the Manage Scores modal to review and remove individual submissions (see below)</li>
-            <li><strong>Delete</strong> (trash icon) &mdash; Remove the game from the leaderboard and iScored entirely. Player scores and history are retained for stats. Use this for games that were accidentally created or should no longer appear</li>
+            <li><strong>Delete</strong> (trash icon) &mdash; Remove the game from the leaderboard and iScored entirely. Use this for games that were accidentally created or should no longer appear. Player scores and history are retained for stats, unless you tick <strong>Also delete every score and photo</strong>: you see exactly what goes first, and it cannot be undone. Scores on the same table from another tournament, another run or free play always stay</li>
           </ul>
+
+          <p className="text-muted text-sm mb-4">
+            A table you removed without its scores stays in <strong>Room Scores</strong> as a card with only its name and scores. Signed in as a room admin, press the card's name and use <strong>Remove this table</strong> to delete those scores too.
+          </p>
 
           <SubHeading>Score Management</SubHeading>
           <p className="text-muted text-sm mb-3">
@@ -858,7 +862,7 @@ export default function Help() {
             <li>Enter a <strong>Name</strong> and optional <strong>Description</strong></li>
             <li>Choose a <strong>Ranking Method</strong> (see table below)</li>
             <li>Set <strong>Best N Games</strong> &mdash; Only the top N scores count toward the ranking (default: 25)</li>
-            <li>Set <strong>Minimum Games</strong> &mdash; Player must have played at least this many games to qualify (default: 1)</li>
+            <li>Set <strong>Minimum Games</strong> &mdash; For Average Rank only: a player must have played at least this many games to qualify (default: 1)</li>
             <li>Select which <strong>Tournaments</strong> to include (check the boxes)</li>
             <li>Click <strong>Save</strong></li>
           </ol>
@@ -878,7 +882,7 @@ export default function Help() {
                 </tr>
                 <tr>
                   <Td><strong className="text-neon-amber">Best Game (PAPA)</strong></Td>
-                  <Td>PAPA-style points: 100, 90, 85, 84, 83, 82... Final score is the sum of the player's best N games.</Td>
+                  <Td>PAPA-style points, also called Herb format: 100, 90, 85, 84, 83, 82... Final score is the sum of the player's best N games. The points are the same as iScored's Best Game (PAPA).</Td>
                 </tr>
                 <tr>
                   <Td><strong className="text-neon-magenta">Countdown</strong></Td>
@@ -995,13 +999,13 @@ export default function Help() {
                 <tr><Td><Code>/join</Code></Td><Td>Join the room linked to this server. Open rooms join at once; Discord-role rooms check your roles; approval rooms send a request or auto-approve you.</Td><Td className="text-muted">First time in a server, to become a room member</Td></tr>
                 <tr><Td><Code>/list-active</Code></Td><Td>Shows all currently active games across your tournaments</Td><Td className="text-muted">Check what games are running</Td></tr>
                 <tr><Td><Code>/list-scores</Code></Td><Td>Shows the leaderboard for active games. Optional <Code>@user</Code> filter and pagination</Td><Td className="text-muted">See who is winning the current round</Td></tr>
-                <tr><Td><Code>/submit-score</Code></Td><Td>Submit a score with a photo to iScored. Auto-links Discord to iScored on first use</Td><Td className="text-muted">After playing, submit your score</Td></tr>
+                <tr><Td><Code>/submit-score</Code></Td><Td>Submit a score with a photo. It is saved under your own player name, as on the website; you cannot type a name. The first time, your Arcaid or Discord name becomes your player name, and a room admin may have to confirm it</Td><Td className="text-muted">After playing, submit your score</Td></tr>
                 <tr><Td><Code>/view-stats</Code></Td><Td>Look up historical stats for any game (with autocomplete)</Td><Td className="text-muted">See all-time records for a game</Td></tr>
                 <tr><Td><Code>/my-stats</Code></Td><Td>Personal stats card: wins, win rate, average score, best score, recent games</Td><Td className="text-muted">Check your own performance</Td></tr>
                 <tr><Td><Code>/list-winners</Code></Td><Td>Hall of fame showing recent tournament winners</Td><Td className="text-muted">See who has been winning lately</Td></tr>
                 <tr><Td><Code>/view-queue</Code></Td><Td>Shows the games in your own pick queue</Td><Td className="text-muted">See what you have lined up if you win</Td></tr>
                 <tr><Td><Code>/pick-game</Code></Td><Td>Choose the next game when it is your turn to pick. Also handles your pick itself &mdash; <Code>forfeit:True</Code> passes it to the runner-up, <Code>pass-pick:@user</Code> hands it to someone else, <Code>clear:True</Code> resets your saved choice. Run with no options for a status check</Td><Td className="text-muted">It is your turn to pick, or you want to set/check what happens to your NEXT win</Td></tr>
-                <tr><Td><Code>/arcaid-notifications</Code></Td><Td>Manage your notification preferences &mdash; opt in/out of Discord DMs per type (tournament win, turn to pick, dethroned, etc.)</Td><Td className="text-muted">Turn DM alerts on or off</Td></tr>
+                <tr><Td><Code>/arcaid-notifications</Code></Td><Td>Manage your notification preferences &mdash; opt in/out of Discord DMs per type (tournament win, turn to pick, dethroned, passed by a player you follow, etc.)</Td><Td className="text-muted">Turn DM alerts on or off</Td></tr>
                 <tr><Td><Code>/ping</Code></Td><Td>Replies with Pong! A quick connectivity test</Td><Td className="text-muted">Check the bot is online</Td></tr>
               </tbody>
             </table>

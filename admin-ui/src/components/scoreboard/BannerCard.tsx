@@ -20,6 +20,7 @@ import CardAttemptStart from './CardAttemptStart';
 import CardPlayTable from './CardPlayTable';
 import CardAtGamesJoin from './CardAtGamesJoin';
 import CardAttemptsLeft from './CardAttemptsLeft';
+import { CARD_TITLE, cardTitleMinHeight } from '../../hooks/useLevelCardTitles';
 
 interface BannerCardProps {
   lb: GameLeaderboard;
@@ -112,19 +113,14 @@ export default function BannerCard({
   const borderColor = TOURNAMENT_BORDER_COLORS[lb.tournamentType?.toUpperCase()] ?? 'border-border';
   const chipLabel = tournamentChipLabel(lb);
 
-  // D1 (v2.34.0) — reserve a fixed two-line title box so a wrapping title
+  // D1 (v2.34.0) — reserve two title lines (a longer title wraps on, never
+  // cut short) so one that wraps once
   // doesn't push the score area down vs sibling cards. Uses the SAME
   // default the title's fontSize style falls back to (0.875rem = 14px at
   // the app's default 16px root — no custom root font-size is set).
   const effectiveTitleFontSize = titleFontSize || 14;
   // 1.25 = Tailwind `leading-tight`, the line-height this title actually renders at.
   const titleBoxMinHeight = effectiveTitleFontSize * 1.25 * 2;
-  const titleClampStyle: React.CSSProperties = {
-    display: '-webkit-box',
-    WebkitBoxOrient: 'vertical',
-    WebkitLineClamp: 2,
-    overflow: 'hidden',
-  };
 
   const [countdown, setCountdown] = useState<string | null>(
     lb.nextMaintenanceAt ? formatCountdown(lb.nextMaintenanceAt) : null
@@ -212,15 +208,16 @@ export default function BannerCard({
               to={titleLinkTo}
               onClick={titleLinkOnClick}
               data-tour="game-card-title"
+              {...CARD_TITLE}
               className={`sb-art-text font-display font-bold leading-tight px-5 flex items-center justify-center gap-1 text-center no-underline text-primary hover:text-neon-cyan transition-colors ${getTitleStyleClass(gameTitleStyle)}`}
-              style={{ fontSize: titleFontSize ? `${titleFontSize}px` : '0.875rem', overflowWrap: 'break-word', wordBreak: 'break-word', minHeight: titleBoxMinHeight }}
+              style={{ fontSize: titleFontSize ? `${titleFontSize}px` : '0.875rem', overflowWrap: 'break-word', wordBreak: 'break-word', minHeight: cardTitleMinHeight(titleBoxMinHeight) }}
             >
-              <span style={titleClampStyle}>{displayName}</span>
+              <span>{displayName}</span>
               <GameInfoPopup externalUrl={lb.externalUrl} notes={lb.notes} roomId={roomId} gameName={lb.gameName} globalGameId={lb.globalGameId} size={13} />
             </Link>
           ) : (
-            <h3 className={`sb-art-text font-display font-bold leading-tight px-5 flex items-center justify-center gap-1 text-center ${getTitleStyleClass(gameTitleStyle)}`} style={{ fontSize: titleFontSize ? `${titleFontSize}px` : '0.875rem', overflowWrap: 'break-word', wordBreak: 'break-word', minHeight: titleBoxMinHeight }}>
-              <span style={titleClampStyle}>{displayName}</span>
+            <h3 {...CARD_TITLE} className={`sb-art-text font-display font-bold leading-tight px-5 flex items-center justify-center gap-1 text-center ${getTitleStyleClass(gameTitleStyle)}`} style={{ fontSize: titleFontSize ? `${titleFontSize}px` : '0.875rem', overflowWrap: 'break-word', wordBreak: 'break-word', minHeight: cardTitleMinHeight(titleBoxMinHeight) }}>
+              <span>{displayName}</span>
               <GameInfoPopup externalUrl={lb.externalUrl} notes={lb.notes} roomId={roomId} gameName={lb.gameName} globalGameId={lb.globalGameId} size={13} />
             </h3>
           )

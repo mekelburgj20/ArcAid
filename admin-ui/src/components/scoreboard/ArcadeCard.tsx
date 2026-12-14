@@ -22,6 +22,7 @@ import CardAttemptStart from './CardAttemptStart';
 import CardPlayTable from './CardPlayTable';
 import CardAtGamesJoin from './CardAtGamesJoin';
 import CardAttemptsLeft from './CardAttemptsLeft';
+import { CARD_TITLE, cardTitleMinHeight } from '../../hooks/useLevelCardTitles';
 
 /**
  * ArcadeCard — the Global Scoreboard's card language, on room-card behaviour.
@@ -350,7 +351,8 @@ export default function ArcadeCard({
 
         {/* 1. Art — the top REGION, and the surface the title is set on.
                `m-3` is the whole geometry rule: one 12px gutter on all four
-               sides, and the podium below adds no top padding of its own. */}
+               sides, and the podium below adds no top padding of its own.
+               176px unless a very long title needs more (B47: never cut). */}
         {/* With the art switched off this same block becomes a COMPACT header:
             natural height, no art surface, but the chip/title stack (and the
             countdown, which has no art corner to ride any more) still render.
@@ -358,7 +360,7 @@ export default function ArcadeCard({
         <div
           data-testid="arcade-art"
           className={gameHeaderEnabled
-            ? 'relative z-[1] m-3 h-[176px] shrink-0 overflow-hidden rounded-[6px] bg-raised'
+            ? 'relative z-[1] m-3 min-h-[176px] shrink-0 overflow-hidden rounded-[6px] bg-raised'
             : 'relative z-[1] mx-3 mt-3 shrink-0 rounded-[6px]'}
         >
           {gameHeaderEnabled && (bgImage ? (
@@ -404,7 +406,7 @@ export default function ArcadeCard({
               submit "+" overlay in the top-right corner. `pointer-events-none`
               with each interactive child opting back in, so the gaps don't
               become dead strips. */}
-          <div className={`pointer-events-none ${gameHeaderEnabled ? 'absolute inset-x-0 top-0' : 'relative'} z-[2] flex flex-col items-center gap-1.5 p-2`}>
+          <div className="pointer-events-none relative z-[2] flex flex-col items-center gap-1.5 p-2">
             {(label || lb.gameStatus === 'COMPLETED') && (
               <div className="pointer-events-auto flex items-center justify-center gap-1.5">
                 {label && (
@@ -433,12 +435,14 @@ export default function ArcadeCard({
                 to={titleLinkTo}
                 onClick={titleLinkOnClick}
                 data-tour="game-card-title"
+                {...CARD_TITLE}
+                style={{ minHeight: cardTitleMinHeight(0) }}
                 className="pointer-events-auto flex w-full min-w-0 items-start justify-center gap-1 text-center no-underline"
               >
                 {title}
               </Link>
             ) : (
-              <h3 className="pointer-events-auto m-0 flex w-full min-w-0 items-start justify-center gap-1 text-center">
+              <h3 {...CARD_TITLE} style={{ minHeight: cardTitleMinHeight(0) }} className="pointer-events-auto m-0 flex w-full min-w-0 items-start justify-center gap-1 text-center">
                 {title}
               </h3>
             )}

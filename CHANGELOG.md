@@ -6,6 +6,61 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.323.1] - 2026-12-13 - Herb format, by name
+
+### Changed
+- **Best Game (PAPA) now says it is the Herb format** (B2.1): the same points as iScored, 100, 90, 85, then one less per place. It has been in Rankings all along.
+- **"Minimum Games" on a ranking group says that only Average Rank uses it.** The page said it counted for every method; it never did.
+
+## [2.323.0] - 2026-12-13 - You've been passed
+
+### Added
+- **An alert when a player you follow beats your score** (B32.4, migration 260) on a Global Scoreboard table. It is off until you turn it on: "Passed by a Player You Follow" in Account Settings, or `/arcaid-notifications`.
+  - One message a day at most, around noon US Central, on Discord and as a browser notification. It names the player, the table and by how much.
+  - Only what is still true is sent. If you took the lead back, or the score was deleted, you hear nothing.
+  - A pass the Rank Dethroned alert already told you about is left out.
+
+## [2.322.3] - 2026-12-13 - Discord scores go under your own name
+
+### Changed
+- **`/submit-score` no longer has a `username` option** (E29). A score is always saved under your own player name, as on the website. The option let anyone put a score on another player's row.
+- **Your first score from Discord uses the name the website would use,** and keeps it in that room, so changing your server nickname changes nothing. If another player has the name, yours is saved as `Name_2` and the reply says so.
+- With several linked names, the one you use in the room is taken, then the oldest.
+
+## [2.322.2] - 2026-12-13 - Deleting one score touches only that score
+
+### Fixed
+- **Deleting one score could change another tournament's board** when the same table was in two tournaments, or came round twice (B47). Only the score's own card changes now, and "Delete" on a player in Manage Scores removes their scores on that card only.
+- **A deleted score could stay on the Global Scoreboard, or take the wrong copy with it** (B47), when the same score was there twice. One copy goes with it, and never one that a score you kept still needs.
+- **A deleted score's line stayed in the Lobby** (B47).
+- **A photo was removed while another score still showed it** (B47).
+- **Long game titles were cut short on score cards** (B47). They wrap in full in every card style, and the scores in a row stay level.
+
+### Internal
+- `scoreOnCardSql` in `gameRunWindow.ts` is the one rule for which card a score is on; `ScoreHistoryService.ownGameId` uses it. Never look a score's game up by name.
+- Removing a game writes one activity row instead of two.
+
+## [2.322.1] - 2026-12-13 - Late cabinet games and names
+
+### Fixed
+- **A late game never goes to somebody else** (D27, migration 258). A cabinet can send a game up to a week after it was played.
+  - On a shared cabinet, a late game of someone who has left goes to them when the records say they were playing, and to nobody when they don't. It used to go to the default player.
+  - A cabinet paired by another account no longer posts the previous owner's games for the new one.
+- **Names instead of account ids** in the pick reminder, `/pick-game forfeit`, `/view-stats`, "If I win here", Join Requests, Members, the ban list and Stats.
+- **Expired logins are removed every day.** They used to pile up.
+
+## [2.322.0] - 2026-12-13 - Remove a game together with its scores
+
+### Added
+- **"Also delete every score and photo" on Remove game** (B22), off by default. The dialog first shows how many scores, players, photos and Global Scoreboard copies go, and how many scores stay.
+  - Only that game's own scores go. Scores under the same name from another tournament, another run, free play or another game with that name stay.
+  - If anything changed after the dialog opened, nothing is deleted and it asks again.
+  - A deleted score does not come back from iScored or a cabinet.
+- **"Remove this table" on Room Scores**, for room admins, in the pop-up of a card whose name no game in the room has. It deletes the scores filed under it.
+
+### Changed
+- **The "Appeal Decided" alert is on by default** (owner). Players who already chose keep their choice.
+
 ## [2.321.3] - 2026-12-13 - After an account is deleted
 
 ### Fixed

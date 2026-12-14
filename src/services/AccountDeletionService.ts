@@ -3,7 +3,7 @@ import { getDatabase } from '../database/database.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
 import { DELETED_PLAYER_LABEL } from './PlayerProfileResolver.js';
 import { WitnessLogService } from './WitnessLogService.js';
-import { GONE_KEEP_DAYS, VIA_DEFAULT, WitnessPlaySessionService } from './WitnessPlaySessionService.js';
+import { DEFAULT_TIME_SQL, GONE_KEEP_DAYS, WitnessPlaySessionService } from './WitnessPlaySessionService.js';
 import { JOIN_TOLERANCE_SEC, LAUNCH_GRACE_SEC } from './WitnessVerifyService.js';
 import { loadLoginCutoffs, writeLoginCutoffs } from '../api/auth.js';
 import { DELETED_USER_SENTINEL, isDeletedUserId, isGoogleUserId } from '../utils/identityProvider.js';
@@ -94,8 +94,9 @@ export class LastSuperAdminError extends Error {
  *     paired for the others, results and poll tallies keep their numbers.
  *  9. Kept for a short while, naming nobody (D24): when the account was deleted,
  *     for 25 hours, so a login token already handed out is refused (`auth.ts`);
- *     and when somebody who is gone was playing on a shared device, for
- *     `GONE_KEEP_DAYS`, so a play it re-sends late is not credited to the others.
+ *     and when somebody who is gone was playing on a device, for
+ *     `GONE_KEEP_DAYS`, so a play it re-sends late is not credited to the others,
+ *     nor to whoever pairs it next (D27).
  *
  * The caller (route) is responsible for AuditService.log (needs req.ip /
  * correlationId) and for emitting the post-commit `leaderboard:updated`
@@ -270,26 +271,22 @@ export class AccountDeletionService {
 
                 // Playing by default needs no session, so that time is written down as one.
                 if (stays && (await WitnessPlaySessionService.defaultPlayer(deviceId, db)) === id) {
-                    await anon('witness_play_sessions',
-                        `INSERT INTO witness_play_sessions (device_id, canonical_user_id, started_at, ended_at, started_via)
-                         SELECT device_id, ?, MAX(added_at, datetime('now', '-${GONE_KEEP_DAYS} days')), datetime('now'), '${VIA_DEFAULT}'
-                           FROM witness_device_players WHERE device_id = ? AND canonical_user_id = ? AND removed_at IS NULL`, gone, deviceId, id);
+                    await anon('witness_play_sessions', DEFAULT_TIME_SQL, gone, deviceId, id);
                 }
-                // Their place on the device goes. Their event scores, now under the
+                // Their place on the device names nobody. Their event scores, now under the
                 // handle, still have to find its sessions: a past player by handle.
                 if (stays) {
                     await anon('witness_play_sessions',
                         `UPDATE witness_play_sessions SET canonical_user_id = ?, started_by = NULL, ended_at = COALESCE(ended_at, datetime('now'))
                           WHERE device_id = ? AND canonical_user_id = ? AND (ended_at IS NULL OR ended_at > datetime('now', '-${GONE_KEEP_DAYS} days'))`,
                         gone, deviceId, id);
-                    await anon('witness_device_players',
-                        `UPDATE witness_device_players SET canonical_user_id = ?, role = 'player', added_by = NULL, cabinet_screens = NULL,
-                                target_room_id = NULL, target_tournament_id = NULL, removed_at = COALESCE(removed_at, datetime('now'))
-                          WHERE device_id = ? AND canonical_user_id = ?`, gone, deviceId, id);
-                } else {
-                    await del('witness_device_players',
-                        'DELETE FROM witness_device_players WHERE device_id = ? AND canonical_user_id = ?', deviceId, id);
                 }
+                // Their place, on a device nobody else is on too (D27): an account that
+                // pairs it within days must not get the games they played.
+                await anon('witness_device_players',
+                    `UPDATE witness_device_players SET canonical_user_id = ?, role = 'player', added_by = NULL, cabinet_screens = NULL,
+                            target_room_id = NULL, target_tournament_id = NULL, removed_at = COALESCE(removed_at, datetime('now'))
+                      WHERE device_id = ? AND canonical_user_id = ?`, gone, deviceId, id);
                 if (await db.get(
                     `SELECT 1 FROM witness_observations WHERE atgames_unique_id = ?
                       UNION ALL SELECT 1 FROM witness_checkins WHERE atgames_unique_id = ?`, keptAs, keptAs)) {
@@ -449,6 +446,7 @@ export class AccountDeletionService {
                 `UPDATE standings_appeals SET note = NULL, decision_reason = NULL, log_request_id = NULL WHERE ${mine}`, id, id);
             await anon('standings_appeals', 'UPDATE standings_appeals SET decided_by = NULL WHERE decided_by = ?', id);
             await del('standings_flag_alerts', 'DELETE FROM standings_flag_alerts WHERE canonical_user_id = ?', id);
+            await del('friend_passed_digests', 'DELETE FROM friend_passed_digests WHERE user_id = ?', id);
 
             // --- ANONYMIZE the four score tables (keep iscored_username + score) ---
             // Nulling submitted_by_user_id re-anchors the score to the anon handle;

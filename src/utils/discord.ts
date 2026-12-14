@@ -2,7 +2,7 @@ import { REST, Routes, EmbedBuilder } from 'discord.js';
 import { logError, logWarn } from './logger.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { isDeletedUserId, isDiscordUserId, isGoogleUserId } from './identityProvider.js';
-import { DELETED_PLAYER_LABEL } from '../services/PlayerProfileResolver.js';
+import { DELETED_PLAYER_LABEL, presentableName } from '../services/PlayerProfileResolver.js';
 import { trackBackground } from './backgroundTasks.js';
 import { DISCORD_ANNOUNCE_ROUTES_KEY, parseAnnounceRoutes, parseTournamentAnnounceRoutes, type AnnounceKind } from './discordAnnounceRoutes.js';
 
@@ -486,24 +486,24 @@ export async function fetchDiscordUserInfo(discordUserId: string): Promise<Disco
  *
  * Returns no ping for non-Discord identities and for rooms that have turned
  * `DISCORD_MENTIONS_ENABLED` off — the same two cases where `text` is a
- * plain bold name.
+ * plain bold name. A `fallbackName` that is itself an id is never printed
+ * (D24, D27): callers resolve the name first (`resolveUserLabels`).
  */
 export async function resolveUserMention(
     userId: string,
     fallbackName: string,
     gameRoomId?: string | null,
 ): Promise<{ text: string; pingIds: string[] }> {
+    const name = isDeletedUserId(fallbackName) ? DELETED_PLAYER_LABEL : presentableName(fallbackName);
     // Non-Discord identities (e.g. `google:<sub>`) can never be mentioned —
     // always fall back to the plain-bold-name branch.
     if (!isDiscordUserId(userId)) {
-        // A caller with no name passes the id itself: never print what account deletion left (D24).
-        const name = isDeletedUserId(fallbackName) ? DELETED_PLAYER_LABEL : fallbackName;
         return { text: `**${name}**`, pingIds: [] };
     }
     if (gameRoomId) {
         const setting = await GameRoomSettingsService.get(gameRoomId, 'DISCORD_MENTIONS_ENABLED');
         if (setting === 'false') {
-            return { text: `**${fallbackName}**`, pingIds: [] };
+            return { text: `**${name}**`, pingIds: [] };
         }
     }
     return { text: `<@${userId}>`, pingIds: [userId] };

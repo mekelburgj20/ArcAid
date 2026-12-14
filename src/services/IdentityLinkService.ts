@@ -299,6 +299,10 @@ export class IdentityLinkService {
             );
             await db.run(`DELETE FROM user_preferences WHERE discord_user_id = ?`, googleUserId);
 
+            // --- friend_passed_digests (B32.4): the day so far comes along. A row
+            // left over is dropped by the next sweep.
+            await db.run(`UPDATE OR IGNORE friend_passed_digests SET user_id = ? WHERE user_id = ?`, discordUserId, googleUserId);
+
             // --- player_attributes (B32.5): the Standings profile, stricter wins.
             await PlayerAttributesService.mergeOnLink(db, googleUserId, discordUserId);
 
