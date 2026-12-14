@@ -1,7 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { logInfo } from '../utils/logger.js';
 import { EventService, type EventTournamentRow, type EventRoundRow } from './EventService.js';
-import { resolveProfiles, resolveUserLabels } from './PlayerProfileResolver.js';
+import { handleOfKey, resolveProfiles, resolveUserLabels } from './PlayerProfileResolver.js';
 import { tournamentFinishedSql } from '../utils/openCard.js';
 import { deviceRoutesTo } from '../utils/witnessRouting.js';
 
@@ -308,7 +308,7 @@ export class EventLobbyService {
             const profile = profiles[i];
             return {
                 userId: p.user_id,
-                displayName: labels[p.user_id] ?? null,
+                displayName: labels[p.user_id] ?? handleOfKey(p.user_id),
                 avatarHash: profile?.avatar_hash ?? null,
                 avatarUrl: profile?.avatar_url ?? null,
                 checkedInAt: p.checked_in_at,

@@ -17,6 +17,7 @@ import { PickAwardGate } from '../services/PickAwardGate.js';
 import { computePickDeadline, isPickWindowExpired, pickWindowFallback, pickPromptPushBody, pickFallbackPhrase, DEFAULT_RUNNERUP_PICK_WINDOW_MIN } from '../utils/pickWindow.js';
 import { catalogueTypeMatchesTournamentMode } from '../utils/tournamentMode.js';
 import { resolveLeaderboardPlaces } from '../utils/submissionAttribution.js';
+import { isDeletedUserId } from '../utils/identityProvider.js';
 import { resolvePick, MAX_PLACES } from './pickResolution.js';
 import { RotationAuditService, type RotationSource } from '../services/RotationAuditService.js';
 import { queueSourceForPlace } from './TournamentEngine.js';
@@ -279,7 +280,9 @@ export class TimeoutManager {
             // nominee holds a WINNER-type window, it lapses, and the pivot walks
             // back to place 1 — them again.
             const timedOutIndex = places.findIndex(p => p.playerId === game.pickerDiscordId);
-            const startPlaceIndex = timedOutIndex >= 0 ? timedOutIndex + 1 : 1;
+            // A picker who deleted their account (D23) is not among the places any
+            // more, so everyone below them has already moved up one.
+            const startPlaceIndex = timedOutIndex >= 0 ? timedOutIndex + 1 : isDeletedUserId(game.pickerDiscordId) ? 0 : 1;
 
             const { outcome, narrative } = await resolvePick({
                 tournamentId: game.tournamentId!,
@@ -514,7 +517,7 @@ export class TimeoutManager {
                 nextQueuedFor: (playerId) => engine.nextEligibleQueuedFor(game.tournamentId!, playerId),
                 labelFor: (playerId) => engine.labelForPlayer(playerId),
                 isRoomMember: async () => true, // no window is granted here, so onboarding never applies
-                startPlaceIndex: 2,
+                startPlaceIndex: isDeletedUserId(game.pickerDiscordId) ? 1 : 2, // D23, as above
             });
 
             if (outcome.kind === 'activate') {
