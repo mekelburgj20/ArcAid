@@ -1,0 +1,388 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import crypto from 'crypto';
+import fs from 'fs';
+import { setupTestDb, createTestRoom, createTestTournament, createTestGame } from './helpers.js';
+import { getDatabase } from '../database/database.js';
+import { drainBackgroundTasks } from '../utils/backgroundTasks.js';
+import { submitscore, findSubmitCandidates, SUBMIT_CHOICE_PREFIX } from '../discord/commands/submitscore.js';
+import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
+import { EventService } from '../services/EventService.js';
+import { IdentityAliasEffectsService } from '../services/IdentityAliasEffectsService.js';
+import { IdentityClaimService } from '../services/IdentityClaimService.js';
+import { LobbyFeedGenerator } from '../services/LobbyFeedGenerator.js';
+import { IScoredSessionRegistry } from '../engine/IScoredSessionRegistry.js';
+import * as resolver from '../services/SubmissionGameResolver.js';
+
+/**
+ * E1 — Discord `/submit-score` and the two-active-games-of-one-name bug.
+ *
+ * The command looked its game up by bare name with no order and no room, so a
+ * score could land on another tournament's card, or another server's. It now
+ * resolves once through `SubmissionGameResolver`, the list says which
+ * tournament, and a typed name that fits several is asked back. Its first-use
+ * name goes through `IdentityClaimService.claim`.
+ */
+
+const GUILD = '3000000000000000001';
+const OTHER_GUILD = '3000000000000000002';
+const GAME = 'Black Rose';
+
+let userSeq = 0;
+/** A fresh snowflake per call: the command has a 30 s per-user cooldown. */
+const nextUser = () => `4000000000000000${String(++userSeq).padStart(3, '0')}`;
+
+function makeSubmit(strings: Record<string, string>, opts: {
+    userId?: string; displayName?: string; guildId?: string; score?: number;
+} = {}) {
+    const userId = opts.userId ?? nextUser();
+    const displayName = opts.displayName ?? `Player ${userId.slice(-3)}`;
+    const replies: string[] = [];
+    const collectors: Record<string, (arg: unknown) => Promise<void>> = {};
+    const interaction = {
+        user: { id: userId, tag: `${displayName}#0`, displayName },
+        guildId: opts.guildId ?? GUILD,
+        guild: { members: { fetch: async () => ({ displayName }) } },
+        ephemeral: true,
+        options: {
+            getString: (n: string) => strings[n] ?? null,
+            getInteger: () => opts.score ?? 5000,
+            getAttachment: () => ({ url: 'https://cdn.example.invalid/p.png', name: 'p.png' }),
+            getBoolean: () => null,
+        },
+        deferReply: async () => {},
+        reply: async (p: { content: string }) => { replies.push(p.content); },
+        editReply: async (p: string | { content: string }) => { replies.push(typeof p === 'string' ? p : p.content); },
+        followUp: async () => ({
+            createMessageComponentCollector: () => ({
+                on: (event: string, fn: (arg: unknown) => Promise<void>) => { collectors[event] = fn; },
+            }),
+        }),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any;
+    return { interaction, replies, userId, collectors };
+}
+
+async function submit(strings: Record<string, string>, opts: Parameters<typeof makeSubmit>[1] = {}) {
+    const ctx = makeSubmit(strings, opts);
+    await submitscore.execute(ctx.interaction);
+    await drainBackgroundTasks();
+    return { ...ctx, reply: ctx.replies[ctx.replies.length - 1] ?? '' };
+}
+
+async function autocompleteGame(guildId: string, typed = '') {
+    let choices: Array<{ name: string; value: string }> = [];
+    await submitscore.autocomplete!({
+        guildId, user: { id: 'ac-user' },
+        options: { getFocused: () => ({ name: 'game', value: typed }), getString: () => null },
+        respond: async (c: typeof choices) => { choices = c; },
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    } as any);
+    return choices;
+}
+
+async function linkedRoom(slug: string, guildId = GUILD) {
+    const roomId = await createTestRoom(slug, slug);
+    await GameRoomSettingsService.set(roomId, 'DISCORD_GUILD_ID', guildId);
+    return roomId;
+}
+
+async function seedCatalogue(name: string) {
+    const db = await getDatabase();
+    await db.run(
+        `INSERT INTO global_games (id, name, type, platforms, status) VALUES (?, ?, 'pinball', '["real"]', 'approved')`,
+        crypto.randomUUID(), name,
+    );
+}
+
+/** The incident's shape: one table ACTIVE in two tournaments of one room. */
+async function seedTwins(slug = 'twins') {
+    const roomId = await linkedRoom(slug);
+    await seedCatalogue(GAME);
+    const weekly = await createTestTournament(roomId, { name: 'Weekly Grind - VR' });
+    const daily = await createTestTournament(roomId, { name: 'Daily Grind' });
+    const weeklyGame = await createTestGame(weekly, { name: GAME, startDate: '2026-09-03T00:00:00.000Z' });
+    const dailyGame = await createTestGame(daily, { name: GAME, startDate: '2026-09-06T03:00:00.000Z' });
+    return { roomId, weekly, daily, weeklyGame, dailyGame };
+}
+
+async function counts() {
+    const db = await getDatabase();
+    const n = async (t: string) => (await db.get(`SELECT COUNT(*) AS n FROM ${t}`)).n as number;
+    return { submissions: await n('submissions'), history: await n('score_history'), global: await n('global_scores') };
+}
+const NOTHING = { submissions: 0, history: 0, global: 0 };
+
+const savedGuild = process.env.DISCORD_GUILD_ID;
+beforeEach(async () => {
+    await setupTestDb();
+    delete process.env.DISCORD_GUILD_ID;
+    delete process.env.DISCORD_BOT_TOKEN;
+    fs.mkdirSync('data', { recursive: true }); // the command keeps the photo there while it works
+    vi.stubGlobal('fetch', async () => ({ arrayBuffer: async () => new ArrayBuffer(8) }));
+});
+afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    if (savedGuild === undefined) delete process.env.DISCORD_GUILD_ID;
+    else process.env.DISCORD_GUILD_ID = savedGuild;
+});
+
+describe('/submit-score: which game the score lands on', () => {
+    it('the list gives a shared name one choice per tournament, carrying the card id; a lone name stays plain', async () => {
+        const f = await seedTwins();
+        await createTestGame(f.daily, { name: 'Fish Tales' });
+
+        const choices = await autocompleteGame(GUILD);
+        expect(choices).toContainEqual({ name: `${GAME} (Weekly Grind - VR)`, value: `${SUBMIT_CHOICE_PREFIX}${f.weeklyGame}` });
+        expect(choices).toContainEqual({ name: `${GAME} (Daily Grind)`, value: `${SUBMIT_CHOICE_PREFIX}${f.dailyGame}` });
+        expect(choices).toContainEqual({ name: 'Fish Tales (Daily Grind)', value: 'Fish Tales' });
+    });
+
+    for (const which of ['weekly', 'daily'] as const) {
+        it(`the ${which} choice lands on that card everywhere, from one resolution`, async () => {
+            const f = await seedTwins();
+            const gameId = which === 'weekly' ? f.weeklyGame : f.dailyGame;
+            const tournamentId = which === 'weekly' ? f.weekly : f.daily;
+            const db = await getDatabase();
+            await db.run(`UPDATE games SET iscored_id = 'isc-' || id`);
+            for (const [k, v] of [['ISCORED_USERNAME', 'u'], ['ISCORED_PASSWORD', 'p'], ['ISCORED_PUBLIC_URL', 'https://www.iscored.info/room']]) {
+                await GameRoomSettingsService.set(f.roomId, k!, v!);
+            }
+            const pushed: unknown[] = [];
+            vi.spyOn(IScoredSessionRegistry.getInstance(), 'withSession').mockImplementation(
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                async (_c: any, fn: any) => fn({ submitScore: async (id: string) => { pushed.push(id); } }),
+            );
+            const resolveSpy = vi.spyOn(resolver, 'resolveSubmissionGame');
+            const lobby = vi.spyOn(LobbyFeedGenerator, 'onScoreSubmitted').mockResolvedValue();
+
+            const { reply } = await submit({ game: `${SUBMIT_CHOICE_PREFIX}${gameId}` });
+            expect(reply).toContain('Successfully submitted');
+            expect(reply).toContain(which === 'weekly' ? 'Weekly Grind - VR' : 'Daily Grind');
+
+            const sub = await db.all('SELECT game_id, submitted_during_tournament_id AS t FROM submissions');
+            expect(sub).toEqual([{ game_id: gameId, t: tournamentId }]);
+            const hist = await db.all('SELECT game_id, game_name, submitted_during_tournament_id AS t FROM score_history');
+            expect(hist).toEqual([{ game_id: gameId, game_name: GAME, t: tournamentId }]);
+            const global = await db.all('SELECT origin_game_id, submitted_during_tournament_id AS t FROM global_scores');
+            expect(global).toEqual([{ origin_game_id: gameId, t: tournamentId }]);
+            expect(pushed).toEqual([`isc-${gameId}`]);
+            expect(lobby).toHaveBeenCalledWith(expect.objectContaining({ tournamentId, gameName: GAME }));
+            expect(resolveSpy).toHaveBeenCalledTimes(1);
+        });
+    }
+
+    it('a typed name two tournaments run is asked back, and nothing is written', async () => {
+        await seedTwins();
+        const { reply } = await submit({ game: 'black rose' });
+        expect(reply).toContain('was not submitted');
+        expect(reply).toContain('Weekly Grind - VR');
+        expect(reply).toContain('Daily Grind');
+        expect(await counts()).toEqual(NOTHING);
+    });
+
+    it('a typed name two rooms of this server run is asked back, naming the rooms', async () => {
+        const a = await linkedRoom('room-a');
+        const b = await linkedRoom('room-b');
+        await seedCatalogue(GAME);
+        for (const r of [a, b]) await createTestGame(await createTestTournament(r, { name: 'Daily Grind' }), { name: GAME });
+        const { reply } = await submit({ game: GAME });
+        expect(reply).toContain('Daily Grind, room-a');
+        expect(reply).toContain('Daily Grind, room-b');
+        expect(await counts()).toEqual(NOTHING);
+    });
+
+    it('a typed name only one tournament runs still works, whatever its case', async () => {
+        const roomId = await linkedRoom('typed');
+        await seedCatalogue(GAME);
+        const gameId = await createTestGame(await createTestTournament(roomId), { name: GAME });
+        const { reply } = await submit({ game: 'BLACK rose' });
+        expect(reply).toContain(`**${GAME}** (Test Tournament)`);
+        const db = await getDatabase();
+        expect(await db.all('SELECT game_id FROM submissions')).toEqual([{ game_id: gameId }]);
+    });
+
+    it("another server's game is never reached: not when this server runs the same table, nor by id", async () => {
+        await seedCatalogue(GAME);
+        const foreign = await linkedRoom('foreign', OTHER_GUILD);
+        const foreignGame = await createTestGame(await createTestTournament(foreign), { name: GAME });
+        const mine = await linkedRoom('mine');
+        const myGame = await createTestGame(await createTestTournament(mine), { name: GAME });
+
+        expect((await submit({ game: `${SUBMIT_CHOICE_PREFIX}${foreignGame}` })).reply).toContain('no longer active');
+        expect(await counts()).toEqual(NOTHING);
+
+        expect((await submit({ game: GAME })).reply).toContain('Successfully submitted');
+        const db = await getDatabase();
+        expect(await db.all('SELECT game_id FROM submissions')).toEqual([{ game_id: myGame }]);
+    });
+
+    it('a choice whose card closed since is refused, never moved to the other tournament', async () => {
+        const f = await seedTwins();
+        const db = await getDatabase();
+        await db.run(`UPDATE games SET status = 'COMPLETED' WHERE id = ?`, f.weeklyGame);
+        const { reply } = await submit({ game: `${SUBMIT_CHOICE_PREFIX}${f.weeklyGame}` });
+        expect(reply).toContain('no longer active');
+        expect(await counts()).toEqual(NOTHING);
+    });
+
+    it('a room-less Throwdown is never a candidate, not even on a legacy env server', async () => {
+        const db = await getDatabase();
+        await db.run(
+            `INSERT INTO tournaments (id, name, type, mode, cadence, is_active, game_room_id, format)
+             VALUES ('td-1', 'Throwdown', 'DG', 'pinball', '{}', 1, NULL, 'event')`,
+        );
+        await createTestGame('td-1', { name: GAME });
+        expect(await findSubmitCandidates({ roomIds: [], legacyEnv: true, notMemberOf: [] }, GAME)).toEqual([]);
+    });
+
+    it('a live event round wins over the rotation card of its name, as on the web, and the reply says so', async () => {
+        const f = await seedTwins('event-room');
+        const db = await getDatabase();
+        await db.run(
+            `INSERT INTO tournaments (id, name, type, mode, cadence, is_active, game_room_id, format)
+             VALUES ('ev-1', 'Stream Night', 'DG', 'pinball', '{"timezone":"UTC"}', 1, ?, 'event')`, f.roomId,
+        );
+        // The save refuses a table a rotation has live, but a rotation can
+        // pick the table up after the save: same order here.
+        await db.run(`UPDATE games SET status = 'QUEUED'`);
+        const [round] = await EventService.createOrUpdateEvent('ev-1', {
+            rounds: [{
+                roundNo: 1, gameName: GAME,
+                scheduledStartAt: new Date(Date.now() - 60_000).toISOString(),
+                scheduledEndAt: new Date(Date.now() + 1_800_000).toISOString(),
+            }],
+            checkinRequired: false,
+        });
+        await db.run(`UPDATE games SET status = 'ACTIVE'`);
+
+        const { reply } = await submit({ game: `${SUBMIT_CHOICE_PREFIX}${f.dailyGame}` });
+        expect(reply).toContain('Stream Night');
+        expect(await db.all('SELECT game_id FROM submissions')).toEqual([{ game_id: round!.id }]);
+    });
+
+    it("the gates judge the chosen card's tournament", async () => {
+        const f = await seedTwins();
+        const db = await getDatabase();
+        await db.run('UPDATE tournaments SET max_attempts = 3 WHERE id = ?', f.weekly);
+        expect((await submit({ game: `${SUBMIT_CHOICE_PREFIX}${f.weeklyGame}` })).reply).toContain('limits attempts');
+        expect(await counts()).toEqual(NOTHING);
+        expect((await submit({ game: `${SUBMIT_CHOICE_PREFIX}${f.dailyGame}` })).reply).toContain('Successfully submitted');
+    });
+
+    it('the tip typed after the score goes to the room the score went to', async () => {
+        await seedCatalogue(GAME);
+        const foreign = await linkedRoom('tip-foreign', OTHER_GUILD);
+        await createTestGame(await createTestTournament(foreign), { name: GAME });
+        const mine = await linkedRoom('tip-mine');
+        await createTestGame(await createTestTournament(mine), { name: GAME });
+
+        const { collectors } = await submit({ game: GAME });
+        await collectors.collect!({
+            customId: 'rate_x_4',
+            update: async () => {}, showModal: async () => {}, editReply: async () => {},
+            awaitModalSubmit: async () => ({
+                fields: { getTextInputValue: () => 'Aim for the ship' }, reply: async () => {},
+            }),
+        });
+        const db = await getDatabase();
+        expect(await db.all('SELECT game_room_id, body FROM game_comments')).toEqual([{ game_room_id: mine, body: 'Aim for the ship' }]);
+    });
+});
+
+describe('/submit-score: the name a first-time player submits under', () => {
+    async function oneGame() {
+        const roomId = await linkedRoom('names');
+        await seedCatalogue(GAME);
+        const gameId = await createTestGame(await createTestTournament(roomId), { name: GAME });
+        return { roomId, gameId };
+    }
+    const claims = async (userId: string) => (await getDatabase()).all(
+        'SELECT iscored_username AS name, status, auto_matched_on FROM identity_claims WHERE claimant_user_id = ?', userId);
+    const aliases = async (userId: string) => (await (await getDatabase()).all(
+        'SELECT iscored_username FROM user_mappings WHERE discord_user_id = ? ORDER BY rowid', userId)).map(r => r.iscored_username);
+    const giveAlias = async (userId: string, name: string) => (await getDatabase()).run(
+        'INSERT INTO user_mappings (discord_user_id, iscored_username) VALUES (?, ?)', userId, name);
+
+    it('their own Discord name is linked through the claim service: audited, effects once', async () => {
+        await oneGame();
+        const userId = nextUser();
+        await (await getDatabase()).run('INSERT INTO user_profiles (discord_user_id, username) VALUES (?, ?)', userId, 'ChalataLove');
+        const claim = vi.spyOn(IdentityClaimService, 'claim');
+        const linked = vi.spyOn(IdentityAliasEffectsService, 'onAliasLinked');
+
+        const { reply } = await submit({ game: GAME }, { userId, displayName: 'ChalataLove' });
+        expect(reply).toContain('Successfully submitted');
+        expect(claim).toHaveBeenCalledTimes(1);
+        expect(linked.mock.calls.filter(c => c[1] === 'ChalataLove')).toHaveLength(1);
+        expect(await aliases(userId)).toEqual(['ChalataLove']);
+        expect(await claims(userId)).toMatchObject([{ name: 'ChalataLove', status: 'approved' }]);
+    });
+
+    it('a server nickname nobody vouched for waits for a room admin; the score counts, the request is filed once', async () => {
+        const f = await oneGame();
+        const userId = nextUser();
+        const ctx = makeSubmit({ game: GAME }, { userId, displayName: 'Nick', score: 100 });
+        await submitscore.execute(ctx.interaction);
+        await drainBackgroundTasks();
+        expect(ctx.replies.at(-1)).toContain('saved as **Nick**');
+        expect(ctx.replies.at(-1)).toContain('room admin');
+        expect(await aliases(userId)).toEqual([]);
+        const db = await getDatabase();
+        expect(await db.all('SELECT id, submitted_by_user_id AS u FROM submissions')).toEqual([{ id: `${f.gameId}-nick`, u: userId }]);
+
+        const { claimSubmitName } = await import('../discord/commands/submitscore.js');
+        expect((await claimSubmitName(userId, f.roomId, 'Nick')).note).toContain('room admin');
+        expect(await claims(userId)).toHaveLength(1);
+
+        // Turned down: later scores neither ask again nor nag.
+        await db.run(`UPDATE identity_claims SET status = 'rejected'`);
+        expect(await claimSubmitName(userId, f.roomId, 'Nick')).toEqual({ username: 'Nick', note: null });
+        expect(await claims(userId)).toHaveLength(1);
+    });
+
+    it("a name another player holds: the score is kept under a free name and the holder's row is untouched", async () => {
+        const f = await oneGame();
+        const db = await getDatabase();
+        await giveAlias('holder-1', 'Bob');
+        await db.run(
+            `INSERT INTO submissions (id, game_id, discord_user_id, submitted_by_user_id, iscored_username, score, timestamp)
+             VALUES (?, ?, 'holder-1', 'holder-1', 'Bob', 100, datetime('now'))`, `${f.gameId}-bob`, f.gameId,
+        );
+        const userId = nextUser();
+        const { reply } = await submit({ game: GAME }, { userId, displayName: 'Bob', score: 9000 });
+        expect(reply).toContain('Successfully submitted');
+        expect(reply).toContain('linked to another player');
+        expect(reply).toContain('**Bob_2**');
+        expect(await db.all('SELECT id, discord_user_id AS u, score FROM submissions ORDER BY score')).toEqual([
+            { id: `${f.gameId}-bob`, u: 'holder-1', score: 100 },
+            { id: `${f.gameId}-bob_2`, u: userId, score: 9000 },
+        ]);
+        expect(await aliases(userId)).toEqual([]);
+
+        // The same player keeps the same name next time.
+        const { claimSubmitName } = await import('../discord/commands/submitscore.js');
+        expect((await claimSubmitName(userId, f.roomId, 'Bob')).username).toBe('Bob_2');
+    });
+
+    it('at the cap (names held on a linked login): no fourth name, the score goes under the first one', async () => {
+        const f = await oneGame();
+        const userId = nextUser();
+        const db = await getDatabase();
+        await db.run('INSERT INTO user_identity_links (provider_user_id, canonical_user_id) VALUES (?, ?)', 'google:77', userId);
+        for (const n of ['One', 'Two', 'Three']) await giveAlias('google:77', n);
+
+        const { reply } = await submit({ game: GAME }, { userId, displayName: 'Four' });
+        expect(reply).toContain('3 linked names');
+        expect(reply).toContain('**One**');
+        expect(await aliases(userId)).toEqual([]);
+        expect(await db.all('SELECT id FROM submissions')).toEqual([{ id: `${f.gameId}-one` }]);
+    });
+
+    it('a broken claim never costs the score', async () => {
+        await oneGame();
+        vi.spyOn(IdentityClaimService, 'claim').mockRejectedValue(new Error('boom'));
+        expect((await submit({ game: GAME }, { displayName: 'Carol' })).reply).toContain('Successfully submitted');
+        expect((await counts()).submissions).toBe(1);
+    });
+});

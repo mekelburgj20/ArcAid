@@ -6,7 +6,7 @@ import {
 } from './helpers.js';
 import { getDatabase } from '../database/database.js';
 import { signToken } from '../api/auth.js';
-import { resolveActiveSubmitGame } from '../discord/commands/submitscore.js';
+import { findSubmitCandidates } from '../discord/commands/submitscore.js';
 import { ScoreHistoryService } from '../services/ScoreHistoryService.js';
 import { ScoreReportService } from '../services/ScoreReportService.js';
 import { LeaderboardService } from '../services/LeaderboardService.js';
@@ -52,52 +52,18 @@ async function seedCatalogueGame(name: string, opts: {
 // S23.1 — Discord /submit-score no longer requires iScored
 // ---------------------------------------------------------------------------
 
-describe('S23.1 — resolveActiveSubmitGame without iScored', () => {
+describe('S23.1 — /submit-score finds a game without iScored', () => {
     beforeEach(async () => { await setupTestDb(); });
 
-    it('resolves an ACTIVE game that was never pushed to iScored (iscored_id NULL)', async () => {
+    it('offers an ACTIVE game that was never pushed to iScored (iscored_id NULL)', async () => {
         const roomId = await createTestRoom('s23-standalone');
         const tId = await createTestTournament(roomId);
-        await createTestGame(tId, { name: 'Standalone Game' });
+        const gameId = await createTestGame(tId, { name: 'Standalone Game' });
 
-        // Pre-S23 this returned not_found, locking every ISCORED_ENABLED=false
+        // Pre-S23 this found nothing, locking every ISCORED_ENABLED=false
         // room out of /submit-score entirely.
-        const result = await resolveActiveSubmitGame('Standalone Game');
-        expect(result.ok).toBe(true);
-        if (result.ok) {
-            expect(result.game.iscored_id).toBeNull();
-            expect(result.game.game_room_id).toBe(roomId);
-        }
-    });
-
-    it('still resolves an iScored-linked game unchanged', async () => {
-        const roomId = await createTestRoom('s23-iscored');
-        const tId = await createTestTournament(roomId);
-        const gameId = await createTestGame(tId, { name: 'Linked Game' });
-        const db = await getDatabase();
-        await db.run('UPDATE games SET iscored_id = ? WHERE id = ?', 'iscored-99', gameId);
-
-        const result = await resolveActiveSubmitGame('Linked Game');
-        expect(result.ok).toBe(true);
-        if (result.ok) expect(result.game.iscored_id).toBe('iscored-99');
-    });
-
-    it('still refuses a suspended room — the suspension guard is untouched', async () => {
-        const roomId = await createTestRoom('s23-susp');
-        const tId = await createTestTournament(roomId);
-        await createTestGame(tId, { name: 'Suspended Room Game' });
-        const { GameRoomService } = await import('../services/GameRoomService.js');
-        await GameRoomService.suspend(roomId, 'super-1', 'testing');
-
-        const result = await resolveActiveSubmitGame('Suspended Room Game');
-        expect(result.ok).toBe(false);
-        if (!result.ok) expect(result.reason).toBe('suspended');
-    });
-
-    it('still not_found for a game that does not exist', async () => {
-        const result = await resolveActiveSubmitGame('No Such Game At All');
-        expect(result.ok).toBe(false);
-        if (!result.ok) expect(result.reason).toBe('not_found');
+        const found = await findSubmitCandidates({ roomIds: [roomId], legacyEnv: false, notMemberOf: [] }, 'Standalone Game');
+        expect(found.map(c => c.id)).toEqual([gameId]);
     });
 });
 
