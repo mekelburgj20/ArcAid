@@ -238,7 +238,7 @@ describe('IntegrityPanel', () => {
     expect(screen.getByText('212 changes, largest jump +9,000,001 on ball 3')).toBeInTheDocument();
     const flag = screen.getByTestId('plausibility-flag');
     expect(flag).toHaveTextContent('1 score change not a multiple of 10 (first +9,000,001); ROM scores move in steps of 10');
-    expect(within(flag).getByText(/not a multiple of 10/)).toHaveClass('text-amber-400/90');
+    expect(within(flag).getByText(/not a multiple of 10/)).toHaveClass('text-flagged/90');
     // The badge is unchanged by it: the row still carries its own verdict only.
     expect(within(flagged).getByTestId('evidence-verdict-flagged')).toBeInTheDocument();
   });

@@ -61,7 +61,7 @@ const UNSPECIFIED_CHIP =
  */
 const WITNESS_CHIP =
     'inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded '
-    + 'bg-emerald-500/10 text-emerald-400 font-display tracking-wide';
+    + 'bg-emerald-500/10 text-witness font-display tracking-wide';
 
 export default function ProvenanceTags({ entry, omitEngine = false, className = '' }: {
     entry: ScoreProvenance;

@@ -35,6 +35,12 @@ describe('ScoreList witness mark', () => {
     expect(marks[0]).toHaveAttribute('title', 'Witness: this table was launched before the round opened');
   });
 
+  it('draws its marks in the inks for a dark card, whatever the page theme (B18)', () => {
+    render(<ScoreList entries={entries} />);
+    expect(screen.getByTestId('witness-flag-mark').className).toContain('--sb-on-dark-warn');
+    expect(screen.getByTestId('verified-mark').className).toContain('--sb-on-dark-ok');
+  });
+
   it.each([
     ['Witness flagged: started before the round opened', 'Flagged by the Witness', 'this table was launched before the round opened'],
     ['Verified score', 'Verified score', 'Verified by an admin'],

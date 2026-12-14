@@ -775,8 +775,8 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                           <PlayerAvatar username={playerName(entry)} discordUserId={entry.discord_user_id} avatarHash={entry.avatar_hash} avatarUrl={entry.avatar_url} size={20} />
                           <FitRowName className={`max-w-[10rem] sb-row-name ${isViewerRow ? 'text-neon-cyan font-medium' : isFill ? 'text-white' : ''}`} style={{ fontSize: '0.8125rem', ...scoreTextCSS }}>{playerName(entry)}</FitRowName>
                           {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
-                          <WitnessFlagMark witness={entry.witness} size={12} />
-                          {entry.verified && <VerifiedMark size={12} />}
+                          <WitnessFlagMark witness={entry.witness} size={12} onDark={isFill} />
+                          {entry.verified && <VerifiedMark size={12} onDark={isFill} />}
                         </div>
                         <span
                           className={`font-display font-bold mt-0.5 sb-row-score ${scoreColor}`}
@@ -816,8 +816,8 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                           <PlayerAvatar username={playerName(entry)} discordUserId={entry.discord_user_id} avatarHash={entry.avatar_hash} avatarUrl={entry.avatar_url} size={20} />
                           <FitRowName origin="left" className={`max-w-[55%] sb-row-name ${isViewerRow ? 'text-neon-cyan font-medium' : isFill ? 'text-white' : ''}`} style={{ fontSize: '0.8125rem', ...scoreTextCSS }}>{playerName(entry)}</FitRowName>
                           {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
-                          <WitnessFlagMark witness={entry.witness} size={12} />
-                          {entry.verified && <VerifiedMark size={12} />}
+                          <WitnessFlagMark witness={entry.witness} size={12} onDark={isFill} />
+                          {entry.verified && <VerifiedMark size={12} onDark={isFill} />}
                         </div>
                         <div className="flex items-center gap-1.5">
                           <span

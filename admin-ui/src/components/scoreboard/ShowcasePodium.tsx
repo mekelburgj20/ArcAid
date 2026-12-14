@@ -173,8 +173,8 @@ function PodiumSlot({
                 </span>
               )}
               {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
-              <WitnessFlagMark witness={entry.witness} size={11} />
-              {entry.verified && <VerifiedMark size={11} />}
+              <WitnessFlagMark witness={entry.witness} size={11} onDark />
+              {entry.verified && <VerifiedMark size={11} onDark />}
             </div>
 
             {/* Score + expand icon row.
@@ -428,8 +428,8 @@ function HoloStep({
               </span>
             )}
             {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
-            <WitnessFlagMark witness={entry.witness} size={10} />
-            {entry.verified && <VerifiedMark size={10} />}
+            <WitnessFlagMark witness={entry.witness} size={10} onDark />
+            {entry.verified && <VerifiedMark size={10} onDark />}
           </span>
           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
             <span
