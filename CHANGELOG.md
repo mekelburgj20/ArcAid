@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.326.5] - 2026-12-14 - Readable tournament colours and links
+
+### Fixed
+- **Tournament chips and tags are readable on every theme and over bright artwork** (G43). Each type keeps its own colour.
+- **Showcase ranking cards without a picture are readable on the light themes** (G43). Player names were near black on a near-black card.
+- **The "proof" and "Full standings" links are no longer faded, and ranking card captions are 12 px** (G43).
+- **The Global game page's leaderboard names all its columns to a screen reader on a phone** (G43).
+
 ## [2.326.4] - 2026-12-14 - Faster server tests
 
 ### Internal

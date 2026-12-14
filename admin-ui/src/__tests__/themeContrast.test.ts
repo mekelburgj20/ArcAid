@@ -3,6 +3,8 @@ import { createRequire } from 'node:module';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { THEME_IDS } from '../lib/themeIds';
+import { getTournamentColorHex, getTournamentInk } from '../lib/tournamentColors';
+import { TOURNAMENT_BADGE_COLORS } from '../components/ScoreboardComponents';
 
 /**
  * G29 (v2.263.0): the contrast bar, as a test. It runs the same `auditCss`
@@ -88,7 +90,7 @@ describe('score row mark contrast', () => {
             'AW chip', 'AW chip hover', 'Flagged chip', 'Flagged chip hover', 'cyan chip', 'cyan chip hover',
             'purple chip', 'purple chip hover', 'green chip', 'green chip hover', 'quit chip', 'quit chip hover',
             'link hover', 'outlined button hover', 'card tag hover', 'solid button hover',
-            'Arcade tag', 'Arcade tag hover', 'avatar initial',
+            'Arcade tag', 'Arcade tag hover', 'cyan label', 'tournament chip', 'Showcase tag', 'avatar initial',
             'check', 'check hover', 'warning', 'warning hover',
         ]);
         expect(failures.map(f => `${f.theme} ${f.mark} on ${f.on}: ${f.ratio.toFixed(2)}`)).toEqual([]);
@@ -119,9 +121,35 @@ describe('score row mark contrast', () => {
     it('would catch a chip drawn in its plain accent', () => {
         const plain = css.replace(/(--color-chip-([a-z]+)): oklch\([^)]*\)/g, '$1: var(--color-neon-$2)');
         expect(plain).not.toBe(css);
-        expect(new Set(markAudit(plain).failures.map(f => f.theme))).toEqual(new Set(['theme-light', 'theme-paper', 'theme-nordic']));
+        expect(new Set(markAudit(plain).failures.map(f => f.theme))).toEqual(new Set(['theme-light', 'theme-paper', 'theme-speegle', 'theme-nordic']));
         for (const file of ['ProvenanceTags', 'SourceChip', 'IntegrityChip']) {
             expect(readFileSync(resolve(ROOT, `src/components/${file}.tsx`), 'utf8'), file).not.toMatch(/text-neon-/);
+        }
+    });
+
+    it('gives a cyan label on a pale cyan fill the chip ink, whatever the page wrote', () => {
+        expect(css).toContain(".text-neon-cyan:where([class*='bg-neon-cyan/']) { color: var(--color-chip-cyan); }");
+    });
+
+    it('judges the tournament chips and tags by the colours the cards paint', () => {
+        const audit = readFileSync(resolve(ROOT, 'scripts/contrastAudit.cjs'), 'utf8').toLowerCase();
+        for (const type of ['DG', 'WG-VPXS', 'WG-VR', 'MG']) {
+            const hex = getTournamentColorHex(type);
+            const token = /--sb-tourney-([a-z]+)/.exec(getTournamentInk(type))![1]!;
+            expect(audit, type).toContain(`['${token}', '${hex.toLowerCase()}']`);
+            const tag = TOURNAMENT_BADGE_COLORS[type]!;
+            const key = /--sb-on-dark-tag-([a-z-]+)/.exec(tag.onDark)![1]!;
+            expect(audit, type).toContain(`['${key}', '${tag.text}']`);
+        }
+        expect(getTournamentInk('unknown')).toBe('var(--color-muted)');
+    });
+
+    it('fades no proof or standings link', () => {
+        for (const file of ['components/ScoreboardComponents', 'pages/GameDetail', 'pages/GlobalGameDetail']) {
+            const source = readFileSync(resolve(ROOT, `src/${file}.tsx`), 'utf8');
+            const links = [...source.matchAll(/className="([^"]*)"(?=[^<]*(?:Full standings|>\s*proof\s*<))/g)].map(m => m[1]!);
+            expect(links.length, file).toBeGreaterThan(0);
+            expect(links.join(' '), file).not.toMatch(/text-neon-cyan\/\d/);
         }
     });
 
