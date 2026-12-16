@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Bell, MessageSquare, X } from 'lucide-react';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
@@ -79,8 +80,13 @@ export default function NotificationNudgeBanner({ roomDiscordEnabled, roomId }: 
   >(null);
   const [dismissedLink, setDismissedLink] = useState(() => linkDismissedRecently(roomId));
 
+  // Signed out: no nudge, cleared in the render that signs out.
+  const resetKeyChanged = useDepsChanged([playerToken, roomId]);
+  if (resetKeyChanged && !playerToken) {
+    setNudge(null);
+  }
   useEffect(() => {
-    if (!playerToken) { setNudge(null); return; }
+    if (!playerToken) return;
     let cancelled = false;
     // Raw fetch with the PLAYER token on purpose — lib/api.ts authenticates
     // with the ADMIN token and redirects to /login on 401, the wrong realm for
@@ -97,7 +103,8 @@ export default function NotificationNudgeBanner({ roomDiscordEnabled, roomId }: 
     return () => { cancelled = true; };
   }, [playerToken, roomId]);
 
-  useEffect(() => { setDismissedLink(linkDismissedRecently(roomId)); }, [roomId]);
+  const roomChanged = useDepsChanged([roomId]);
+  if (roomChanged) setDismissedLink(linkDismissedRecently(roomId));
 
   const dismissFailure = () => {
     setDismissedFailure(true);

@@ -6,7 +6,7 @@ import Button from '../parts/Button';
 import { RailTabs } from '../parts/Tabs';
 import { tabPanelProps } from '../parts/tabPanel';
 import { SkeletonRows } from '../parts/Skeleton';
-import { useTheme, THEME_POLARITY, type Appearance } from '../ThemeProvider';
+import { useTheme, THEME_POLARITY, type Appearance } from '../themeContext';
 import type { ThemeId } from '../../lib/themeIds';
 import { saveRoomTheme } from '../../lib/roomThemes';
 import { isGlobalPath } from '../../lib/routeClass';

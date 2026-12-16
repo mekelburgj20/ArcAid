@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { api } from '../lib/api';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
@@ -391,9 +392,11 @@ export default function GlobalCatalogue() {
       });
 
       // Poll sync-status every 2s until this source's log has a completed_at
+      // eslint-disable-next-line react-hooks/purity -- false positive: this runs in the Sync button's async handler, never during render
       const startedAt = Date.now();
       const TIMEOUT_MS = 15 * 60 * 1000; // 15 minutes safety cap
 
+      // eslint-disable-next-line react-hooks/purity -- false positive: this runs in the Sync button's async handler, never during render
       while (Date.now() - startedAt < TIMEOUT_MS) {
         await new Promise(r => setTimeout(r, 2000));
         try {
@@ -1539,10 +1542,15 @@ function MergeModal({
 
   // Debounced search against the same endpoint the catalogue list uses.
   // Skipped entirely in pre-scoped mode (see effect above).
+  // An empty search lists nothing, cleared in the same render.
+  const resetKeyChanged = useDepsChanged([search, source.id, restrictToIds]);
+  if (resetKeyChanged && (!restrictToIds && !search.trim())) {
+    setCandidates([]);
+  }
   useEffect(() => {
     if (restrictToIds) return;
     const term = search.trim();
-    if (!term) { setCandidates([]); return; }
+    if (!term) return;
     const handle = setTimeout(async () => {
       setSearching(true);
       try {

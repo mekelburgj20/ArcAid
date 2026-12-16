@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import SeasonPollCards, { SeasonPollLobbyNudge } from '../SeasonPollCard';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { applyVote, closesInLabel, type SeasonOpenPoll } from '../../lib/seasonPoll';
 
 /**

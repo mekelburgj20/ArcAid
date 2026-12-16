@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import LandingPage from '../LandingPage';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { ThemeProvider } from '../../components/ThemeProvider';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 import { waitForRealDialog } from '../../test/dialogTestUtils';
 
 /**

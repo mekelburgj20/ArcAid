@@ -3,7 +3,8 @@ import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ThemeProvider, useTheme } from '../ThemeProvider';
+import { ThemeProvider } from '../ThemeProvider';
+import { useTheme } from '../themeContext';
 import ThemeFloor from '../ThemeFloor';
 import { FloorToggle, MyFloorToggle } from '../FloorToggle';
 import { THEME_FLOOR_CLASSES, THEME_FLOOR_SVG } from '../themeFloorTiles.generated';

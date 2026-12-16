@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import FollowButton from '../FollowButton';
-import { ToastProvider } from '../Toast';
+import { ToastProvider } from '../ToastProvider';
 import { ViewerAuthContext } from '../../contexts/ViewerAuthContext';
 import { resetFollowingForTests } from '../../lib/followingStore';
 

@@ -6,7 +6,7 @@ import LoginButtons from '../components/LoginButtons';
 import AppearanceControl from '../components/AppearanceControl';
 import ThemePicker from '../components/ThemePicker';
 import { MyFloorToggle } from '../components/FloorToggle';
-import { useTheme } from '../components/ThemeProvider';
+import { useTheme } from '../components/themeContext';
 import { resolveAvatarUrl } from '../lib/avatar';
 import { isGoogleUserId } from '../lib/identityProvider';
 import { linkLabel } from '../lib/linkLabel';

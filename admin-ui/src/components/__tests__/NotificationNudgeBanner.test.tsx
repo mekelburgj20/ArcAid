@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import NotificationNudgeBanner from '../NotificationNudgeBanner';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 
 /**
  * Discord HQ arc (v2.72.0), contract Sections 4 + 5 — the site-wide nudges.

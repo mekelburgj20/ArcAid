@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import GameDetail from '../GameDetail';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { RoomContext } from '../../contexts/RoomContext';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 
 /**
  * v2.241.1 (D19) — the game page in an `approval` room (owner 2026-11-10:

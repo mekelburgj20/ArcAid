@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { useTheme } from './ThemeProvider';
+import { useTheme } from './themeContext';
 
 /**
  * The Arcaid wordmark, polarity-aware (v2.50.0, A1).

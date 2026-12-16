@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { InfoTip } from './Tooltip';
-import { TIMEZONES } from './ScheduleBuilder';
+import { TIMEZONES } from '../lib/timezone';
 import { api } from '../lib/api';
 import { zoneLabel } from '../lib/timezone';
 import {
@@ -163,8 +164,14 @@ function GameNameInput({ roomId, value, onChange, invalid }: {
     const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const query = value.trim();
 
+    // Too short to search: no suggestions, cleared in the same render.
+    const resetKeyChanged = useDepsChanged([roomId, query]);
+    if (resetKeyChanged && (!roomId || query.length < 2)) {
+      setHits([]);
+      setLoaded(null);
+    }
     useEffect(() => {
-        if (!roomId || query.length < 2) { setHits([]); setLoaded(null); return; }
+        if (!roomId || query.length < 2) return;
         clearTimeout(timer.current);
         timer.current = setTimeout(async () => {
             try {

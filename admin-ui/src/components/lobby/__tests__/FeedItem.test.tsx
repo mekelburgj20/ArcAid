@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import type { ComponentProps } from 'react';
 import FeedItem from '../FeedItem';
+
+type FeedEvent = ComponentProps<typeof FeedItem>['event'];
 
 // ---------------------------------------------------------------------------
 // pick_prompt feed rows.
@@ -20,7 +23,7 @@ function inMinutes(mins: number): string {
   return new Date(Date.now() + mins * 60_000 + 5_000).toISOString();
 }
 
-function pickPromptEvent(overrides: Record<string, any> = {}) {
+function pickPromptEvent(overrides: Partial<FeedEvent> = {}): FeedEvent {
   const { metadata: metadataOverrides, ...rest } = overrides;
   return {
     id: 1,
@@ -41,7 +44,7 @@ function pickPromptEvent(overrides: Record<string, any> = {}) {
   };
 }
 
-function renderItem(event: any) {
+function renderItem(event: FeedEvent) {
   return render(
     <MemoryRouter>
       <FeedItem event={event} slug="rtx_pinball" />
@@ -158,7 +161,7 @@ describe('FeedItem — relative time parsing (bare SQLite timestamps)', () => {
 // v2.238.0 (B24) — a tournament result opens that run's final standings.
 // ---------------------------------------------------------------------------
 
-function resultEvent(overrides: Record<string, any> = {}) {
+function resultEvent(overrides: Partial<FeedEvent> = {}): FeedEvent {
   return {
     id: 2,
     type: 'tournament_results',

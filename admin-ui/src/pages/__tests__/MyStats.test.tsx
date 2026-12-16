@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import MyStats from '../MyStats';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 
 // v2.82.0 — My Stats v1 (Identity arc Phase 3). Modeled on MyRooms.test.tsx:
 // logged-out gate + return-path login idiom, signed-in fetch, and (new here)

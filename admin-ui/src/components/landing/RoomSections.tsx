@@ -8,7 +8,7 @@ import { Skeleton, SkeletonRows } from '../parts/Skeleton';
 import EmptyState from '../parts/EmptyState';
 import LoadFailedNotice from '../LoadFailedNotice';
 import WitnessScoresGoTo from '../WitnessScoresGoTo';
-import { playerName } from '../ScoreboardComponents';
+import { playerName } from '../../lib/playerName';
 import { buttonClasses } from '../parts/buttonClasses';
 import { lazyPart } from '../../lib/lazyPart';
 import { formatScore, relativeTimeFrom, scoreTitle } from '../../lib/format';

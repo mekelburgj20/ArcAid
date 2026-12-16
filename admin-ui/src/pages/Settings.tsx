@@ -8,7 +8,7 @@ import { Dialog } from '../components/parts/Dialog';
 import { TextInput } from '../components/parts/Field';
 import { useRoom } from '../contexts/RoomContext';
 import { useToast } from '../components/Toast';
-import { useTheme } from '../components/ThemeProvider';
+import { useTheme } from '../components/themeContext';
 import { normalizeThemeId, type ThemeId } from '../lib/themeIds';
 import ThemePicker from '../components/ThemePicker';
 import { FloorToggle } from '../components/FloorToggle';
@@ -22,7 +22,7 @@ import MemberAdminPicker from '../components/MemberAdminPicker';
 import ChatResponsesSettings from '../components/ChatResponsesSettings';
 import DiscordBotInvite from '../components/DiscordBotInvite';
 import { PlayerAvatar } from '../components/ScoreboardComponents';
-import { TIMEZONES } from '../components/ScheduleBuilder';
+import { TIMEZONES } from '../lib/timezone';
 import DiscordJoinRolePicker from '../components/DiscordJoinRolePicker';
 import DiscordCommandPolicy, { DISCORD_COMMAND_POLICY_KEY } from '../components/DiscordCommandPolicy';
 import DiscordAnnounceRoutes, { DISCORD_ANNOUNCE_ROUTES_KEY } from '../components/DiscordAnnounceRoutes';
@@ -60,8 +60,8 @@ function IScoredCredentialsCheck() {
         `/rooms/${room.roomId}/iscored/validate`, {},
       );
       setResult(res);
-    } catch (err: any) {
-      setResult({ ok: false, error: err?.message || 'Validation request failed' });
+    } catch (err) {
+      setResult({ ok: false, error: (err as Error | undefined)?.message || 'Validation request failed' });
     } finally {
       setChecking(false);
     }
@@ -678,21 +678,21 @@ export default function Settings() {
       const data = await api.get<{ localAdmins: LocalAdmin[]; discordAdmins: DiscordAdmin[] }>(`/rooms/${room.roomId}/admins`);
       setLocalAdmins(data.localAdmins);
       setDiscordAdmins(data.discordAdmins);
-    } catch {}
+    } catch { /* best effort: the list stays as it was */ }
   };
 
   const fetchInvites = async () => {
     try {
       const data = await api.get<PendingInvite[]>(`/rooms/${room.roomId}/admins/invites`);
       setPendingInvites(data);
-    } catch {}
+    } catch { /* best effort: the list stays as it was */ }
   };
 
   const fetchRoomMembers = async () => {
     try {
       const data = await api.get<RoomMember[]>(`/rooms/${room.roomId}/admin/members`);
       setRoomMembers(data);
-    } catch {}
+    } catch { /* best effort: the list stays as it was */ }
   };
 
   const handleDeleteAdmin = async () => {
@@ -726,8 +726,8 @@ export default function Settings() {
       setNewDiscordUser('');
       setShowDiscordForm(false);
       fetchAdmins();
-    } catch (err: any) {
-      toast(err.message || 'Failed to add Discord admin', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to add Discord admin', 'error');
     } finally {
       setAddingDiscord(false);
     }

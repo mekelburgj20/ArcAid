@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.333.1] - 2026-12-16 - Admin UI lint clean-up, part one
+
+### Internal
+
+- Admin UI lint clean-up, part one (X8). The admin UI's lint errors drop from 279 to 70, with no change to what anyone sees. Code that was not a component moved out of component files, so live reload during development works on every page again. The loose `any` types became real ones. Five copies of the score card countdown became one shared piece. Several "reset this when that changes" steps now happen as the page draws instead of one frame later. The 70 left are all one kind: pages that load their data from an effect. Those need a page-by-page rework before lint can join the CI gate.
+
 ## [2.333.0] - 2026-12-16 - A copy of Arcaid that is not production cannot post
 
 ### Added

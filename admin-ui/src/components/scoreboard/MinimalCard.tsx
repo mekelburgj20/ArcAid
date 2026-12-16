@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, Plus, Minus, ChevronRight } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { GameLeaderboard, RankedEntry } from '../ScoreboardComponents';
-import { PlayerAvatar, formatCountdown, GameQRCode, getTitleStyleClass, playerName } from '../ScoreboardComponents';
+import { PlayerAvatar, GameQRCode } from '../ScoreboardComponents';
+import { getTitleStyleClass } from '../../lib/scoreboardHelpers';
+import { useMaintenanceCountdown } from '../../hooks/useMaintenanceCountdown';
+import { playerName } from '../../lib/playerName';
 import PlayerNameLink from '../PlayerNameLink';
 import FitRowName from './FitRowName';
 import GameInfoPopup from './GameInfoPopup';
@@ -70,7 +72,6 @@ export default function MinimalCard({
   cardBgFill = false,
   titleFontSize,
   gameTitleStyle = 'default',
-  onSubmitScore: _onSubmitScore,  // v2.2.8: unused (title is a Link); kept for CardRouter spread compat
   titleLinkTo,
   titleLinkOnClick,
   chipLinkTo,
@@ -90,18 +91,7 @@ export default function MinimalCard({
   // 1.25 = Tailwind `leading-tight`, the line-height this title actually renders at.
   const titleBoxMinHeight = effectiveTitleFontSize * 1.25 * 2;
 
-  const [countdown, setCountdown] = useState<string | null>(
-    lb.nextMaintenanceAt ? formatCountdown(lb.nextMaintenanceAt) : null
-  );
-
-  useEffect(() => {
-    if (!lb.nextMaintenanceAt) { setCountdown(null); return; }
-    setCountdown(formatCountdown(lb.nextMaintenanceAt));
-    const interval = setInterval(() => {
-      setCountdown(formatCountdown(lb.nextMaintenanceAt!));
-    }, 60000);
-    return () => clearInterval(interval);
-  }, [lb.nextMaintenanceAt]);
+  const countdown = useMaintenanceCountdown(lb.nextMaintenanceAt);
   // v2.238.0 (B24): a finished card shows when it ended in the timer slot.
   const timerText = cardTimerText(lb, countdown);
 
@@ -129,7 +119,7 @@ export default function MinimalCard({
   })();
 
   // v2.122.1 — the fill layer's framing (see useCoverFraming).
-  const bgLayer = useCoverFraming(bgImageUrl, lb);
+  const { ref: bgLayerRef, data: bgLayerData, style: bgLayerStyle } = useCoverFraming(bgImageUrl, lb);
 
   // v2.131.1 — art fills the card, so the text sits on a fixed black scrim and
   // the card root becomes a dark-token island (see `.sb-on-art` in index.css).
@@ -163,9 +153,9 @@ export default function MinimalCard({
         <>
           <div
             className="absolute inset-0 z-0"
-            ref={bgLayer.ref}
-            {...bgLayer.data}
-            style={{ backgroundImage: `url(${bgImageUrl})`, ...bgLayer.style }}
+            ref={bgLayerRef}
+            {...bgLayerData}
+            style={{ backgroundImage: `url(${bgImageUrl})`, ...bgLayerStyle }}
           />
           <div className="absolute inset-0 z-0 bg-black/55" />
         </>

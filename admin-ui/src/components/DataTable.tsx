@@ -39,7 +39,7 @@ export default function DataTable<T>({ columns, data, emptyMessage = 'No data fo
               <tr key={keyExtractor(item, index)} className="border-b border-border/50 hover:bg-raised/50 transition-colors">
                 {columns.map(col => (
                   <td key={col.key} className={`px-4 py-3 ${col.className || ''}`}>
-                    {col.render ? col.render(item) : String((item as any)[col.key] ?? '')}
+                    {col.render ? col.render(item) : String((item as Record<string, unknown>)[col.key] ?? '')}
                   </td>
                 ))}
               </tr>

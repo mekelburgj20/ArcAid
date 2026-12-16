@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { useNavigate } from 'react-router-dom';
 import { Search, Medal, Loader2 } from 'lucide-react';
 import { catalogueImageFor } from '../lib/catalogueImage';
-import { playerName } from './ScoreboardComponents';
+import { playerName } from '../lib/playerName';
 import { formatScore } from '../lib/format';
 import { roomFetch } from '../lib/roomFetch';
 

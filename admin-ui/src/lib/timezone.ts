@@ -45,3 +45,20 @@ export function formatInZone(iso: string | null | undefined, timeZone: string): 
     return d.toLocaleString(undefined, FORMAT);
   }
 }
+
+/** Shared with the Live Event round editor so both surfaces offer one list. */
+export const TIMEZONES = [
+  'America/New_York',
+  'America/Chicago',
+  'America/Denver',
+  'America/Los_Angeles',
+  'America/Phoenix',
+  'America/Anchorage',
+  'Pacific/Honolulu',
+  'UTC',
+  'Europe/London',
+  'Europe/Paris',
+  'Europe/Berlin',
+  'Asia/Tokyo',
+  'Australia/Sydney',
+];

@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { MemoryRouter, Routes, Route, Link } from 'react-router-dom';
 import PublicLayout from '../PublicLayout';
 import RoomNoticeSlot from '../RoomNoticeSlot';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { ThemeProvider } from '../ThemeProvider';
 
 vi.mock('../../lib/websocket', () => ({

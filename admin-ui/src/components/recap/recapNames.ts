@@ -1,4 +1,4 @@
-import { playerName } from '../ScoreboardComponents';
+import { playerName } from '../../lib/playerName';
 import type { RecapLeadKind, RecapLeadStep, RecapPlayerRef } from '../../lib/runRecapTypes';
 
 /** "A", "A and B", "A, B and C". */
@@ -38,3 +38,10 @@ export function leaderColors(steps: RecapLeadStep[], winnerKey: string | undefin
   }
   return map;
 }
+
+/** Names for a list of keys, in order, skipping any the server did not ship. */
+export function namesOf(keys: string[], players: RecapPlayerRef[]): string {
+  const byKey = new Map(players.map(p => [p.key, p]));
+  return keys.map(k => byKey.get(k)).filter((p): p is RecapPlayerRef => !!p).map(p => playerName(p)).join(', ');
+}
+

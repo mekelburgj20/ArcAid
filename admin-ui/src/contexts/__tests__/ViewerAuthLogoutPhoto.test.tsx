@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
-import { ViewerAuthProvider, useViewerAuth } from '../ViewerAuthContext';
+import { useViewerAuth } from '../ViewerAuthContext';
+import { ViewerAuthProvider } from '../ViewerAuthProvider';
 import { dropAnyPhoto, heldPhoto, holdPhoto } from '../../lib/sharePhoto';
 
 /** B19 - a score photo waiting for its game goes when the player signs out. */

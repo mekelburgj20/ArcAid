@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import ConfirmModal from '../ConfirmModal';
 import CardStyleEditor from './CardStyleEditor';
-import CardFramingDragOverlay, { useFramingGeometry } from './CardFramingDragOverlay';
-import SyntheticCardPreview, { type SyntheticCardSource } from './SyntheticCardPreview';
+import CardFramingDragOverlay from './CardFramingDragOverlay';
+import { useFramingGeometry } from './useFramingGeometry';
+import SyntheticCardPreview from './SyntheticCardPreview';
+import { type SyntheticCardSource } from './syntheticLeaderboard';
 import { applyCardEdits, type CardApplyTarget } from './cardEditApply';
 import {
   buildGameCardOverlay, isCardEditDirty, isFramingOnlyEdit, newGameCardSession,

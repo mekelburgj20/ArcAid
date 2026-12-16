@@ -81,3 +81,23 @@ export function withStandingsView(params: URLSearchParams | string, view: Standi
 export function isNarrowed(view: BoardView): boolean {
   return view.window !== 'all' || view.slice !== 'everyone';
 }
+
+/**
+ * The detail-page link for one card — v2.63.0.
+ *
+ * `?category=` is what makes a card and the board it opens the same thing: two
+ * cards of a game share a page, and without the param the page would have to
+ * guess which of them was clicked (it defaults to the biggest board, which is
+ * wrong for every other card).
+ *
+ * A zero-score card links BARE, even when it carries a prospective band. That
+ * band names a board that does not exist yet, so deep-linking it would ask the
+ * page to preselect a tab it cannot render.
+ *
+ * B32.1: the who / when the card was shown under goes along, so the page opens
+ * on the same board.
+ */
+export function cardDetailHref(globalGameId: string, category?: string | null, view: BoardView = DEFAULT_VIEW): string {
+  const query = withBoardView(category ? `category=${encodeURIComponent(category)}` : '', view).toString();
+  return `/games/${globalGameId}${query ? `?${query}` : ''}`;
+}

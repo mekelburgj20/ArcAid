@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { toPayload, tournamentToFormState, type Tournament } from '../tournamentFormPayload';
-import { defaultFormState } from '../../components/TournamentForm';
+import { defaultFormState } from '../../components/tournamentFormState';
 
 /**
  * Limited attempts (v2.167.0, ADR 0029): `max_attempts` round-trips through

@@ -4,9 +4,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Picks from '../Picks';
 import PickExceptions from '../PickExceptions';
 import GameStates from '../GameStates';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { RoomContext } from '../../contexts/RoomContext';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 
 /**
  * A6: a game in cooldown can be queued to wait, and (where the host takes

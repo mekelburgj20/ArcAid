@@ -1,5 +1,5 @@
 import type { GlobalCardStyles } from '../components/ScoreboardComponents';
-import { cardWidthMap } from '../components/ScoreboardComponents';
+import { cardWidthMap } from './scoreboardHelpers';
 import type { PodiumVariant, ScoreboardStyle } from './scoreboardThemes';
 import { STYLE_WIDTHS, DEFAULT_SHOWCASE_THEME } from './scoreboardThemes';
 

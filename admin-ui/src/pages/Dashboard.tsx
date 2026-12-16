@@ -125,7 +125,7 @@ export default function Dashboard() {
       .catch(err => {
         setError(err.message);
         // Fallback to basic status
-        api.get<any>('/status').then(s => {
+        api.get<{ status: string; needsSetup: boolean }>('/status').then(s => {
           setData({
             activeTournaments: [],
             recentWinners: [],

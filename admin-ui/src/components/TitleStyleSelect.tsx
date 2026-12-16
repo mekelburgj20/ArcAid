@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { getTitleStyleClass } from './ScoreboardComponents';
+import { getTitleStyleClass } from '../lib/scoreboardHelpers';
 
 /**
  * Style-system revamp P1 (owner ask, 2026-08-13): "the title style options

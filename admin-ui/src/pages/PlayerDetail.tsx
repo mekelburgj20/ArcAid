@@ -27,7 +27,7 @@ interface Achievements {
     type: 'tournament_win' | 'milestone' | 'room_record';
     game_name: string | null;
     earned_at: string;
-    metadata: any;
+    metadata: unknown;
   }>;
 }
 

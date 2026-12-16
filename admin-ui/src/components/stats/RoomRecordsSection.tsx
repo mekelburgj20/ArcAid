@@ -5,7 +5,7 @@ import EmptyState from '../parts/EmptyState';
 import { ListRow, ListRows } from '../parts/ListRow';
 import LoadingState from '../LoadingState';
 import LoadFailedNotice from '../LoadFailedNotice';
-import { namesOf } from '../recap/SeasonRecapView';
+import { namesOf } from '../recap/recapNames';
 import { roomFetch } from '../../lib/roomFetch';
 import { useRetryingLoad } from '../../hooks/useRetryingLoad';
 import { tournamentRecapPath } from '../../lib/tournamentLinks';

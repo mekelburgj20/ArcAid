@@ -2,7 +2,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import ShareIntake from '../ShareIntake';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { loadRealDialog } from '../../test/dialogTestUtils';
 import * as sharePhoto from '../../lib/sharePhoto';
 import { RESUME_STORAGE_KEY, type SubmissionResume } from '../../lib/submissionResume';

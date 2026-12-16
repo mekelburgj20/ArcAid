@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
-import { ViewerAuthProvider, useViewerAuth } from '../ViewerAuthContext';
+import { useViewerAuth } from '../ViewerAuthContext';
+import { ViewerAuthProvider } from '../ViewerAuthProvider';
 import { playerApi } from '../../lib/playerApi';
 
 /**

@@ -167,8 +167,8 @@ export default function GameStates() {
           : `${res.missingCount} game${res.missingCount === 1 ? '' : 's'} missing on iScored — use Re-create to repair`,
         res.missingCount === 0 ? 'success' : 'error',
       );
-    } catch (err: any) {
-      showMsg(err.message || 'Link check failed', 'error');
+    } catch (err) {
+      showMsg((err as Error).message || 'Link check failed', 'error');
     } finally {
       setLinkChecking(false);
     }
@@ -182,9 +182,9 @@ export default function GameStates() {
       const plan = await api.get<ReconcilePlan>(`/rooms/${room.roomId}/admin/game-states/iscored-reconcile`);
       // Pre-select orphans (safe deletes); unmanaged stay unchecked (opt-in).
       setReconcile({ loading: false, plan, selected: new Set(plan.orphans.map(e => e.id)), running: false });
-    } catch (err: any) {
+    } catch (err) {
       setReconcile(null);
-      showMsg(err.message || 'Failed to load the iScored game list', 'error');
+      showMsg((err as Error).message || 'Failed to load the iScored game list', 'error');
     }
   };
 
@@ -209,8 +209,8 @@ export default function GameStates() {
       showMsg(`Reconcile: deleted ${res.deletedCount} of ${gameIds.length} from iScored`, 'success');
       setReconcile(null);
       await fetchGames();
-    } catch (err: any) {
-      showMsg(err.message || 'Reconcile failed', 'error');
+    } catch (err) {
+      showMsg((err as Error).message || 'Reconcile failed', 'error');
       setReconcile(r => (r ? { ...r, running: false } : r));
     }
   };
@@ -236,8 +236,8 @@ export default function GameStates() {
           });
           showMsg(`${game.name}: ${game.status} \u2192 ${newStatus}`, 'success');
           await fetchGames();
-        } catch (err: any) {
-          showMsg(err.message || 'Failed', 'error');
+        } catch (err) {
+          showMsg((err as Error).message || 'Failed', 'error');
         } finally {
           setActionLoading(null);
         }
@@ -275,8 +275,8 @@ export default function GameStates() {
           await api.patch(`/rooms/${room.roomId}/admin/game-states/${game.id}/clear-picker`, { confirm: true });
           showMsg(`Picker cleared for ${game.name}`, 'success');
           await fetchGames();
-        } catch (err: any) {
-          showMsg(err.message || 'Failed', 'error');
+        } catch (err) {
+          showMsg((err as Error).message || 'Failed', 'error');
         } finally {
           setActionLoading(null);
         }
@@ -307,8 +307,8 @@ export default function GameStates() {
           });
           showMsg(`Deleted: ${game.name}`, 'success');
           await fetchGames();
-        } catch (err: any) {
-          showMsg(err.message || 'Failed', 'error');
+        } catch (err) {
+          showMsg((err as Error).message || 'Failed', 'error');
         } finally {
           setActionLoading(null);
         }
@@ -326,8 +326,8 @@ export default function GameStates() {
           await api.post(`/rooms/${room.roomId}/admin/game-states/${game.id}/sync-iscored`, { action });
           showMsg(`iScored ${action}: ${game.name}`, 'success');
           await fetchGames();
-        } catch (err: any) {
-          showMsg(err.message || 'Failed', 'error');
+        } catch (err) {
+          showMsg((err as Error).message || 'Failed', 'error');
         } finally {
           setActionLoading(null);
         }
@@ -361,8 +361,8 @@ export default function GameStates() {
           );
           setLinkCheck(lc => (lc ? { ...lc, [game.id]: true } : lc));
           await fetchGames();
-        } catch (err: any) {
-          showMsg(err.message || 'Failed', 'error');
+        } catch (err) {
+          showMsg((err as Error).message || 'Failed', 'error');
         } finally {
           setActionLoading(null);
         }
@@ -386,8 +386,8 @@ export default function GameStates() {
           );
           showMsg(res.summary || res.message || `Maintenance complete for ${name}`, res.outcome === 'error' ? 'error' : 'success');
           await fetchGames();
-        } catch (err: any) {
-          showMsg(err.message || 'Maintenance failed', 'error');
+        } catch (err) {
+          showMsg((err as Error).message || 'Maintenance failed', 'error');
         }
       },
     });
@@ -409,7 +409,7 @@ export default function GameStates() {
           try {
             await api.delete(`/rooms/${room.roomId}/admin/game-states/${p.id}`, { confirm: true, deleteFromIScored: false });
             deleted++;
-          } catch {}
+          } catch { /* skip one that fails: the count reports only the deleted */ }
         }
         showMsg(`Deleted ${deleted} phantom entries`, 'success');
         await fetchGames();

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, X } from 'lucide-react';
 import NeonButton from './NeonButton';
 import { DateTimeField } from './EventSettingsFields';
-import { parseCadence } from './TournamentForm';
+import { parseCadence } from './tournamentFormState';
 import { api } from '../lib/api';
 import { nameOrPlayer } from '../lib/nameOrId';
 import { DEFAULT_TIMEZONE } from '../lib/timezone';

@@ -4,7 +4,7 @@ import { useToast } from '../components/Toast';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
 import LoadingState from '../components/LoadingState';
-import { THEMES, useTheme } from '../components/ThemeProvider';
+import { THEMES, useTheme } from '../components/themeContext';
 import ThemePicker from '../components/ThemePicker';
 import { MyFloorToggle } from '../components/FloorToggle';
 import CalloutsCard from '../components/CalloutsCard';
@@ -143,8 +143,8 @@ export default function GlobalSettings() {
       setSuperAdmins(await api.get<SuperAdmin[]>('/admin/super-admins'));
       setNewAdminId('');
       toast('Super admin added', 'success');
-    } catch (err: any) {
-      toast(err.message || 'Failed to add super admin', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to add super admin', 'error');
     } finally {
       setAddingAdmin(false);
     }
@@ -155,8 +155,8 @@ export default function GlobalSettings() {
       await api.delete(`/admin/super-admins/${discordUserId}`);
       setSuperAdmins(prev => prev.filter(a => a.discord_user_id !== discordUserId));
       toast('Super admin removed', 'success');
-    } catch (err: any) {
-      toast(err.message || 'Failed to remove super admin', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to remove super admin', 'error');
     }
   };
 

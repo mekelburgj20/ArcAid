@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { toPayload, tournamentToFormState, type Tournament } from '../tournamentFormPayload';
-import { defaultFormState } from '../../components/TournamentForm';
+import { defaultFormState } from '../../components/tournamentFormState';
 import { defaultSanctionedRules, sanctionedRulesFromRow, getIntegrityErrors } from '../integrityForm';
 
 /**

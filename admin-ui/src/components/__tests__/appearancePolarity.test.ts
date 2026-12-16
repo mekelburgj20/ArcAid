@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { THEMES, THEME_POLARITY, resolveAppearance } from '../ThemeProvider';
+import { THEMES, THEME_POLARITY, resolveAppearance } from '../themeContext';
 import { THEME_IDS, type ThemeId } from '../../lib/themeIds';
 
 /**

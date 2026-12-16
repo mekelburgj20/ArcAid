@@ -61,7 +61,7 @@ async function fetchChunk(
   gameIds: string[],
   callbacks: Map<string, Array<(result: ScoreCounts) => void>>
 ): Promise<void> {
-  let counts: Record<string, ScoreCounts> = {};
+  let counts: Record<string, ScoreCounts>;
   try {
     const idsParam = gameIds.map(encodeURIComponent).join(',');
     const res = await roomFetch(`/api/rooms/${roomId}/score-counts?gameIds=${idsParam}`);

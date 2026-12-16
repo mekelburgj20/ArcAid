@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, Plus, Minus, ChevronRight } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { GameLeaderboard, RankedEntry } from '../ScoreboardComponents';
-import { PlayerAvatar, formatCountdown, GameQRCode, getTitleStyleClass, playerName } from '../ScoreboardComponents';
+import { PlayerAvatar, GameQRCode } from '../ScoreboardComponents';
+import { getTitleStyleClass } from '../../lib/scoreboardHelpers';
+import { useMaintenanceCountdown } from '../../hooks/useMaintenanceCountdown';
+import { playerName } from '../../lib/playerName';
 import PlayerNameLink from '../PlayerNameLink';
 import FitRowName from './FitRowName';
 import GameInfoPopup from './GameInfoPopup';
@@ -89,7 +91,6 @@ export default function BannerCard({
   gameHeaderEnabled = true,
   titleFontSize,
   gameTitleStyle = 'default',
-  onSubmitScore: _onSubmitScore,  // v2.2.8: no longer used here (title is a Link); kept in props for CardRouter spread compat
   titleLinkTo,
   titleLinkOnClick,
   chipLinkTo,
@@ -99,7 +100,7 @@ export default function BannerCard({
   const { bgImage, styleHeaderUrl } = resolveImages(lb);
   // v2.122.1 — the fill layer's framing. Hook, not a style helper: the model
   // needs the image's intrinsic size and the layer's measured box.
-  const bgLayer = useCoverFraming(cardBgFill ? bgImage : null, lb);
+  const { ref: bgLayerRef, data: bgLayerData, style: bgLayerStyle } = useCoverFraming(cardBgFill ? bgImage : null, lb);
   // v2.131.1 — artwork fills the whole card, so its text sits on a fixed black
   // scrim rather than on the card surface. The card root then becomes a
   // dark-token island (`sb-theme-scope` + `sb-on-art`, index.css) — otherwise
@@ -122,18 +123,7 @@ export default function BannerCard({
   // 1.25 = Tailwind `leading-tight`, the line-height this title actually renders at.
   const titleBoxMinHeight = effectiveTitleFontSize * 1.25 * 2;
 
-  const [countdown, setCountdown] = useState<string | null>(
-    lb.nextMaintenanceAt ? formatCountdown(lb.nextMaintenanceAt) : null
-  );
-
-  useEffect(() => {
-    if (!lb.nextMaintenanceAt) { setCountdown(null); return; }
-    setCountdown(formatCountdown(lb.nextMaintenanceAt));
-    const interval = setInterval(() => {
-      setCountdown(formatCountdown(lb.nextMaintenanceAt!));
-    }, 60000);
-    return () => clearInterval(interval);
-  }, [lb.nextMaintenanceAt]);
+  const countdown = useMaintenanceCountdown(lb.nextMaintenanceAt);
   // v2.238.0 (B24): a finished card shows when it ended in the timer slot.
   const timerText = cardTimerText(lb, countdown);
 
@@ -183,9 +173,9 @@ export default function BannerCard({
       {cardBgFill && bgImage && (
         <div
           className="absolute inset-0 z-[0]"
-          ref={bgLayer.ref}
-          {...bgLayer.data}
-          style={{ backgroundImage: `url(${bgImage})`, ...bgLayer.style }}
+          ref={bgLayerRef}
+          {...bgLayerData}
+          style={{ backgroundImage: `url(${bgImage})`, ...bgLayerStyle }}
         />
       )}
       {cardBgFill && bgImage && (

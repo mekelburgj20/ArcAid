@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import type { GameLeaderboard, RankedEntry } from '../ScoreboardComponents';
-import { formatCountdown, TOURNAMENT_BADGE_COLORS, GameQRCode, getTitleStyleClass } from '../ScoreboardComponents';
+import { GameQRCode } from '../ScoreboardComponents';
+import { TOURNAMENT_BADGE_COLORS, getTitleStyleClass } from '../../lib/scoreboardHelpers';
+import { useMaintenanceCountdown } from '../../hooks/useMaintenanceCountdown';
 import type { ShowcaseThemeConfig } from '../../lib/scoreboardThemes';
 import ShowcasePodium from './ShowcasePodium';
 import ScoreList from './ScoreList';
@@ -84,7 +85,6 @@ export default function ShowcaseCard({
   qrSize = 30,
   qrPosition = 'top-center',
   qrOffsetPx = DEFAULT_QR_OFFSET_PX,
-  onSubmitScore: _onSubmitScore,  // v2.2.8: unused (title is a Link); kept for CardRouter spread compat
   titleLinkTo,
   titleLinkOnClick,
   chipLinkTo,
@@ -93,7 +93,7 @@ export default function ShowcaseCard({
 }: ShowcaseCardProps) {
   const { bgImage, styleHeaderUrl } = resolveImages(lb);
   // v2.122.1 — the fill layer's framing (see useCoverFraming).
-  const bgLayer = useCoverFraming(cardBgFill ? bgImage : null, lb);
+  const { ref: bgLayerRef, data: bgLayerData, style: bgLayerStyle } = useCoverFraming(cardBgFill ? bgImage : null, lb);
   // v2.131.1 — Showcase's own art-mode text already comes from the theme's
   // FIXED palette (that is why it never had the light-theme bug), but the same
   // root classes go on for consistency: any token-driven child inside an
@@ -102,18 +102,7 @@ export default function ShowcaseCard({
   const displayName = lb.displayName || lb.gameName;
   const { expandedPlayer, playerHistory, historyLoading, togglePlayer, hasMultiple } = useScoreExpand(roomId, lb.gameId, lb.gameName, lb.rankings.length);
 
-  const [countdown, setCountdown] = useState<string | null>(
-    lb.nextMaintenanceAt ? formatCountdown(lb.nextMaintenanceAt) : null
-  );
-
-  useEffect(() => {
-    if (!lb.nextMaintenanceAt) { setCountdown(null); return; }
-    setCountdown(formatCountdown(lb.nextMaintenanceAt));
-    const interval = setInterval(() => {
-      setCountdown(formatCountdown(lb.nextMaintenanceAt!));
-    }, 60000);
-    return () => clearInterval(interval);
-  }, [lb.nextMaintenanceAt]);
+  const countdown = useMaintenanceCountdown(lb.nextMaintenanceAt);
   // v2.238.0 (B24): a finished card shows when it ended in the timer slot.
   const timerText = cardTimerText(lb, countdown);
 
@@ -190,12 +179,12 @@ export default function ShowcaseCard({
         {cardBgFill && bgImage && (
           <>
             <div
-              ref={bgLayer.ref}
-              {...bgLayer.data}
+              ref={bgLayerRef}
+              {...bgLayerData}
               style={{
                 position: 'absolute', inset: 0, zIndex: 0,
                 backgroundImage: `url(${bgImage})`,
-                ...bgLayer.style,
+                ...bgLayerStyle,
               }}
             />
             <div style={{ position: 'absolute', inset: 0, zIndex: 0, background: 'rgba(0,0,0,0.55)' }} />

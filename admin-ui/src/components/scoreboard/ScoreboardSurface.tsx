@@ -1,15 +1,8 @@
 import { Fragment, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Plus } from 'lucide-react';
 import type { GameLeaderboard, RankingGroupData, RankedEntry } from '../ScoreboardComponents';
-import {
-  GameCard,
-  RankingGroupCard,
-  RankingsColumn,
-  RankingsRow,
-  RankingsTicker,
-  getTitleStyleClass,
-  getTitleSizeClass,
-} from '../ScoreboardComponents';
+import { GameCard, RankingGroupCard, RankingsColumn, RankingsRow, RankingsTicker } from '../ScoreboardComponents';
+import { getTitleStyleClass, getTitleSizeClass } from '../../lib/scoreboardHelpers';
 import CardRouter from './CardRouter';
 import HistoryPile, { PILE_GUTTER_PX, PILE_MAX_EDGES } from './HistoryPile';
 import { buildHistoryPiles, type BoardUnit } from '../../lib/historyPiles';
@@ -21,7 +14,7 @@ import { compareByRank } from '../../lib/searchRank';
 import type { LoadPhase } from '../../lib/loadRetry';
 import LoadFailedNotice from '../LoadFailedNotice';
 import { useLevelCardTitles } from '../../hooks/useLevelCardTitles';
-import { THEME_POLARITY } from '../ThemeProvider';
+import { THEME_POLARITY } from '../themeContext';
 import { normalizeThemeId } from '../../lib/themeIds';
 import { ThemePolarityContext } from '../../lib/themePolarity';
 

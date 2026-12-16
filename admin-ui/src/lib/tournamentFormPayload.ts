@@ -1,9 +1,4 @@
-import {
-  parseCadence,
-  parsePlatformRules,
-  parseCleanupRule,
-  type TournamentFormState,
-} from '../components/TournamentForm';
+import { parseCadence, parsePlatformRules, parseCleanupRule, type TournamentFormState } from '../components/tournamentFormState';
 import { DEFAULT_TIMEZONE } from './timezone';
 import { defaultEventState, DEFAULT_POINTS_TOP, utcIsoToWallTime, wallTimeToUtcIso, type RoundDraft } from './eventTime';
 import { isRankMethod, parseEventMethod } from './rankMethods';
@@ -182,7 +177,7 @@ function positiveOrNull(n: number): number | null {
  * to UTC here — see `lib/eventTime.ts` for why that conversion is not a
  * one-liner.
  */
-export function toPayload(state: TournamentFormState, extra: Record<string, any> = {}) {
+export function toPayload(state: TournamentFormState, extra: Record<string, unknown> = {}) {
   const isEvent = state.format === 'event';
   const tz = state.event.timezone;
   // Pick by poll forces these server-side (TournamentService, ADR 0026);

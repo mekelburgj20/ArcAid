@@ -7,11 +7,11 @@ import { ListRow, ListRows } from '../parts/ListRow';
 import PlayerNameLink from '../PlayerNameLink';
 import LoadingState from '../LoadingState';
 import LoadFailedNotice from '../LoadFailedNotice';
-import { playerName } from '../ScoreboardComponents';
+import { namesOf } from './recapNames';
 import { roomFetch } from '../../lib/roomFetch';
 import { useRetryingLoad } from '../../hooks/useRetryingLoad';
 import { tournamentRecapPath } from '../../lib/tournamentLinks';
-import type { RecapPlayerRef, SeasonRecap } from '../../lib/runRecapTypes';
+import type { SeasonRecap } from '../../lib/runRecapTypes';
 
 /**
  * B31.4 - a tournament's "By the numbers" (`?view=numbers` on the tournament
@@ -19,12 +19,6 @@ import type { RecapPlayerRef, SeasonRecap } from '../../lib/runRecapTypes';
  * `players` (resolved at read by the server) and are looked up by key; a key is
  * never rendered. Award details are server-built and carry no names.
  */
-
-/** Names for a list of keys, in order, skipping any the server did not ship. */
-export function namesOf(keys: string[], players: RecapPlayerRef[]): string {
-  const byKey = new Map(players.map(p => [p.key, p]));
-  return keys.map(k => byKey.get(k)).filter((p): p is RecapPlayerRef => !!p).map(p => playerName(p)).join(', ');
-}
 
 export default function SeasonRecapView({ roomId, slug, tournamentId }: { roomId: string; slug: string; tournamentId: string }) {
   const [recap, setRecap] = useState<SeasonRecap | null>(null);

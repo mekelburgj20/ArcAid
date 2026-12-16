@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom';
 import { ArrowUp, Crown, Flame, Pin, Trophy } from 'lucide-react';
-import { PlayerAvatar, playerName } from './ScoreboardComponents';
+import { PlayerAvatar } from './ScoreboardComponents';
+import { playerName } from '../lib/playerName';
 import { formatScore } from '../lib/format';
 import { catalogueImageFor } from '../lib/catalogueImage';
-import { cardDetailHref, type GlobalGameCardGame } from './GlobalGameCard';
+import { type GlobalGameCardGame } from './GlobalGameCard';
+import { cardDetailHref } from '../lib/boardView';
 import type { BoardView } from '../lib/boardView';
 
 /**

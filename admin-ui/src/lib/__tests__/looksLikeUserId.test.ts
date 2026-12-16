@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { looksLikeUserId } from '../looksLikeUserId';
-import { playerName } from '../../components/ScoreboardComponents';
+import { playerName } from '../playerName';
 
 describe('a raw id is never a rendered name (B33)', () => {
   it('recognises ids', () => {

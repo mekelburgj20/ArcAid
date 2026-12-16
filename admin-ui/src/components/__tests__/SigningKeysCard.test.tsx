@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { ToastProvider } from '../Toast';
+import { ToastProvider } from '../ToastProvider';
 import SigningKeysCard, { type SigningKey } from '../SigningKeysCard';
 
 /**

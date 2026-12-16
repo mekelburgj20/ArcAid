@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import CalloutsCard from '../../components/CalloutsCard';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 import { parseCalloutsJson, deriveCalloutCategory } from '../../lib/callouts';
 
 /**

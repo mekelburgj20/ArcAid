@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { useMyRooms } from '../useMyRooms';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 
 // v2.38.0 — join-leave contract (docs/contracts/join-leave-contract.md). Pure logic
 // coverage for the hook shared between LandingPage's bookmark toggle and

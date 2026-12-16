@@ -1,4 +1,4 @@
-import { THEMES } from './ThemeProvider';
+import { THEMES } from './themeContext';
 import type { ThemeId } from '../lib/themeIds';
 
 /**

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { toPayload, tournamentToFormState, type Tournament } from '../../lib/tournamentFormPayload';
-import { defaultFormState } from '../../components/TournamentForm';
+import { defaultFormState } from '../../components/tournamentFormState';
 
 /**
  * Next-win disposition (ROADMAP, locked 2026-08-09) — `allow_dynasty`

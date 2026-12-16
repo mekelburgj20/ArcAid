@@ -6,7 +6,7 @@ import EmptyState from './parts/EmptyState';
 import { SkeletonRows } from './parts/Skeleton';
 import LoadFailedNotice from './LoadFailedNotice';
 import StandingsAppealStatus from './StandingsAppealStatus';
-import { cardDetailHref } from './GlobalGameCard';
+import { cardDetailHref } from '../lib/boardView';
 import { useRetryingLoad } from '../hooks/useRetryingLoad';
 import { withStandingsView, WINDOW_CHOICES, type StandingsView } from '../lib/boardView';
 import { getCardCategoryLabel } from '../lib/scoreProvenance';

@@ -144,11 +144,11 @@ export default function Help() {
   // every occurrence of each term across the rendered guide WITHOUT mutating the
   // DOM (safe against React re-renders). Degrades to the jump-to chips when the
   // API is unavailable.
-  const hlSupported = typeof CSS !== 'undefined' && 'highlights' in CSS && typeof (globalThis as any).Highlight !== 'undefined';
+  const hlSupported = typeof CSS !== 'undefined' && 'highlights' in CSS && typeof Highlight !== 'undefined';
 
   useEffect(() => {
     if (!hlSupported) return;
-    const H = (CSS as any).highlights as Map<string, unknown>;
+    const H = CSS.highlights;
     H.delete('help-hl');
     H.delete('help-hl-active');
     const root = contentRef.current;
@@ -186,10 +186,10 @@ export default function Help() {
     setMatchCount(ranges.length);
     setActiveMatch(ranges.length ? 0 : -1);
     if (ranges.length) {
-      H.set('help-hl', new (globalThis as any).Highlight(...ranges));
+      H.set('help-hl', new Highlight(...ranges));
       // Show the current-match emphasis immediately (no scroll — scrolling is
       // reserved for explicit navigation so typing doesn't jump the page).
-      const active = new (globalThis as any).Highlight(ranges[0]);
+      const active = new Highlight(ranges[0]);
       active.priority = 1;
       H.set('help-hl-active', active);
     }
@@ -200,12 +200,12 @@ export default function Help() {
   // Emphasize + scroll to the active match.
   useEffect(() => {
     if (!hlSupported) return;
-    const H = (CSS as any).highlights as Map<string, unknown>;
+    const H = CSS.highlights;
     H.delete('help-hl-active');
     const ranges = rangesRef.current;
     if (activeMatch < 0 || activeMatch >= ranges.length) return;
     const r = ranges[activeMatch];
-    const active = new (globalThis as any).Highlight(r);
+    const active = new Highlight(r);
     active.priority = 1;
     H.set('help-hl-active', active);
     (r.startContainer.parentElement as HTMLElement | null)?.scrollIntoView({ behavior: 'smooth', block: 'center' });

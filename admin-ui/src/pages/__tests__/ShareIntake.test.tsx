@@ -1,8 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useEffect } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import ShareIntake from '../ShareIntake';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { loadRealDialog } from '../../test/dialogTestUtils';
 import * as photoNormalize from '../../lib/photoNormalize';
 import * as sharePhoto from '../../lib/sharePhoto';
@@ -49,7 +50,7 @@ const CATALOGUE = [
 let answers: Record<string, unknown>;
 let fetchMock: ReturnType<typeof vi.fn>;
 let path = '';
-function Where() { const l = useLocation(); path = l.pathname + l.search; return null; }
+function Where() { const l = useLocation(); const at = l.pathname + l.search; useEffect(() => { path = at; }); return null; }
 
 function open(at = '/share') {
   return render(

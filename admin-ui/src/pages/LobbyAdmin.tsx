@@ -66,7 +66,7 @@ function detectPlatform(url: string): string {
     if (h.includes('twitter.com') || h.includes('x.com')) return 'twitter';
     if (h.includes('discord.gg') || h.includes('discord.com')) return 'discord';
     if (h.includes('instagram.com')) return 'instagram';
-  } catch {}
+  } catch { /* not a URL: custom */ }
   return 'custom';
 }
 
@@ -106,7 +106,7 @@ export default function LobbyAdmin() {
   const loadData = useCallback(async () => {
     try {
       const [configRes, annRes, shelfRes] = await Promise.all([
-        api.get<any>(`/rooms/${roomId}/lobby/config`),
+        api.get<{ socialLinks?: SocialLink[]; pinnedMessage?: PinnedMessage; feedSettings?: Partial<FeedSettings> }>(`/rooms/${roomId}/lobby/config`),
         api.get<Announcement[]>(`/rooms/${roomId}/lobby/announcements/all`),
         api.get<ShelfItem[]>(`/rooms/${roomId}/lobby/shelf`),
       ]);
@@ -115,18 +115,18 @@ export default function LobbyAdmin() {
       if (configRes.feedSettings) setFeedSettings({ ...feedSettings, ...configRes.feedSettings });
       setAnnouncements(annRes);
       setShelf(shelfRes);
-    } catch {}
+    } catch { /* best effort: the page shows what it has */ }
     setLoading(false);
   }, [roomId]);
 
   useEffect(() => { loadData(); }, [loadData]);
 
   // ── Save config (social links, pinned, feed settings) ──
-  const saveConfig = async (partial: Record<string, any>) => {
+  const saveConfig = async (partial: { socialLinks?: SocialLink[]; pinnedMessage?: PinnedMessage; feedSettings?: FeedSettings }) => {
     setSaving(true);
     try {
       await api.put(`/rooms/${roomId}/lobby/config`, partial);
-    } catch {}
+    } catch { /* best effort: saving clears either way */ }
     setSaving(false);
   };
 
@@ -139,9 +139,9 @@ export default function LobbyAdmin() {
     setSocialLinks(next);
     saveConfig({ socialLinks: next });
   };
-  const updateSocialLink = (i: number, field: string, value: string) => {
+  const updateSocialLink = (i: number, field: keyof SocialLink, value: string) => {
     const next = [...socialLinks];
-    (next[i] as any)[field] = value;
+    next[i][field] = value;
     if (field === 'url') next[i].type = detectPlatform(value);
     setSocialLinks(next);
   };
@@ -162,7 +162,7 @@ export default function LobbyAdmin() {
       }
       setAnnForm(null);
       loadData();
-    } catch {}
+    } catch { /* best effort: saving clears either way */ }
     setSaving(false);
   };
   const deleteAnnouncement = async (id: string) => {
@@ -179,7 +179,7 @@ export default function LobbyAdmin() {
       await api.post(`/rooms/${roomId}/lobby/shelf`, shelfForm);
       setShelfForm(null);
       loadData();
-    } catch {}
+    } catch { /* best effort: saving clears either way */ }
     setSaving(false);
   };
   const deleteShelfItem = async (id: string) => {
@@ -500,7 +500,7 @@ export default function LobbyAdmin() {
             <label className="text-xs text-muted flex-shrink-0">Room stats summary</label>
             <select
               value={feedSettings.roomStatsFrequency}
-              onChange={e => setFeedSettings({ ...feedSettings, roomStatsFrequency: e.target.value as any })}
+              onChange={e => setFeedSettings({ ...feedSettings, roomStatsFrequency: e.target.value as FeedSettings['roomStatsFrequency'] })}
               className="bg-raised border border-border rounded px-2 py-1 text-xs text-primary"
             >
               <option value="daily">Daily</option>

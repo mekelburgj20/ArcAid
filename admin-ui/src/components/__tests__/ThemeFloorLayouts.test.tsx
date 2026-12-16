@@ -7,7 +7,7 @@ import PublicLayout from '../PublicLayout';
 import RoomAdminLayout from '../RoomAdminLayout';
 import SuperAdminLayout from '../SuperAdminLayout';
 import { ThemeProvider } from '../ThemeProvider';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { setToken } from '../../lib/api';
 
 /**

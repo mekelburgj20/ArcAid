@@ -9,11 +9,8 @@ import TournamentBadge from '../components/TournamentBadge';
 import DataTable from '../components/DataTable';
 import LoadingState from '../components/LoadingState';
 import CardStyleEditorSheet from '../components/scoreboard/CardStyleEditorSheet';
-import TournamentFormFields, {
-  useTournamentForm,
-  getPlatformRuleConflicts,
-  defaultFormStateFor,
-} from '../components/TournamentForm';
+import TournamentFormFields from '../components/TournamentForm';
+import { useTournamentForm, getPlatformRuleConflicts, defaultFormStateFor } from '../components/tournamentFormState';
 import { useRoomTimezone } from '../hooks/useRoomTimezone';
 import { toPayload, tournamentToFormState, lockedRoundNumbers, isSeasonTournament, isPollTournament, type Tournament } from '../lib/tournamentFormPayload';
 import { getSeasonErrors } from '../lib/seasonForm';
@@ -212,13 +209,13 @@ export default function Tournaments() {
   const fetchActiveGames = async () => {
     try {
       setActiveGames(await api.get<ActiveGame[]>(`/rooms/${room.roomId}/games/active`));
-    } catch {}
+    } catch { /* best effort: the list stays as it was */ }
   };
 
   const fetchRetainedCompleted = async () => {
     try {
       setRetainedCompleted(await api.get<RetainedCompletedGame[]>(`/rooms/${room.roomId}/games/retained-completed`));
-    } catch {}
+    } catch { /* best effort: the list stays as it was */ }
   };
 
 
@@ -227,8 +224,8 @@ export default function Tournaments() {
     try {
       await api.post(`/rooms/${room.roomId}/tournaments/reorder-lineup`, {});
       toast('iScored lineup reordered', 'success');
-    } catch (err: any) {
-      toast(err.message || 'Failed to reorder lineup', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to reorder lineup', 'error');
     } finally {
       setReordering(false);
     }
@@ -244,8 +241,8 @@ export default function Tournaments() {
     try {
       await api.patch(`/rooms/${room.roomId}/tournaments/${t.id}/active`, { is_active: next });
       toast(next ? 'Tournament resumed' : 'Tournament paused', 'success');
-    } catch (err: any) {
-      toast(err.message || 'Failed to update tournament', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to update tournament', 'error');
     } finally {
       setPausingId(null);
       await fetchTournaments();
@@ -283,8 +280,8 @@ export default function Tournaments() {
       setDeactivateTarget(null);
       await fetchActiveGames();
       await fetchTournaments();
-    } catch (err: any) {
-      toast(err.message || 'Failed to deactivate game', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to deactivate game', 'error');
     } finally {
       setDeactivating(false);
     }
@@ -328,8 +325,8 @@ export default function Tournaments() {
       await fetchActiveGames();
       await fetchRetainedCompleted();
       await fetchTournaments();
-    } catch (err: any) {
-      toast(err.message || 'Failed to delete game', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to delete game', 'error');
     } finally {
       setDeletingGame(false);
     }
@@ -442,8 +439,8 @@ export default function Tournaments() {
       await fetchTournaments();
       await fetchActiveGames();
       await fetchRetainedCompleted();
-    } catch (err: any) {
-      toast(err.message || 'Failed to delete tournament', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to delete tournament', 'error');
     } finally {
       setDeletingTournament(false);
     }
@@ -940,8 +937,8 @@ export default function Tournaments() {
                   toast(displayNameInput.trim() ? 'Display name updated' : 'Display name cleared', 'success');
                   fetchActiveGames();
                   setDisplayNameTarget(null);
-                } catch (err: any) {
-                  toast(err.message, 'error');
+                } catch (err) {
+                  toast((err as Error).message, 'error');
                 } finally {
                   setDisplayNameSaving(false);
                 }

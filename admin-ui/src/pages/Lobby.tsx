@@ -9,7 +9,7 @@ import SeasonPollCards from '../components/SeasonPollCard';
 import SocialLinksBar from '../components/lobby/SocialLinksBar';
 import PinnedMessage from '../components/lobby/PinnedMessage';
 import AnnouncementsRail from '../components/lobby/AnnouncementsRail';
-import FeedItem from '../components/lobby/FeedItem';
+import FeedItem, { type FeedMetadata } from '../components/lobby/FeedItem';
 import CommunityShelf from '../components/lobby/CommunityShelf';
 import { roomFetch } from '../lib/roomFetch';
 import { useRetryingLoad } from '../hooks/useRetryingLoad';
@@ -27,7 +27,7 @@ interface FeedEvent {
   player_id: string | null;
   game_name: string | null;
   tournament_id: string | null;
-  metadata: Record<string, any>;
+  metadata: FeedMetadata;
   created_at: string;
 }
 

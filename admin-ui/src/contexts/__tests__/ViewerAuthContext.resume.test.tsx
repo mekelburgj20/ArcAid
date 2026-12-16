@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { ViewerAuthProvider, useViewerAuth } from '../ViewerAuthContext';
+import { useViewerAuth } from '../ViewerAuthContext';
+import { ViewerAuthProvider } from '../ViewerAuthProvider';
 import { keepForLogin, RESUME_STORAGE_KEY } from '../../lib/submissionResume';
 
 /** B52 - a kept score form goes when the player signs out; a login's return path is a page of this site. */

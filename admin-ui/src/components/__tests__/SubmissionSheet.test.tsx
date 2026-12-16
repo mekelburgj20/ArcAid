@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import SubmissionSheet, { type SubmissionTarget } from '../SubmissionSheet';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { waitForRealDialog } from '../../test/dialogTestUtils';
 import * as photoNormalize from '../../lib/photoNormalize';
 import { CLIPBOARD_REFUSED } from '../../lib/pastePhoto';
@@ -89,7 +89,7 @@ async function renderSheet(opts: RenderOpts = {}) {
         ...opts.target,
     } as SubmissionTarget;
 
-    const fetchMock = vi.fn((url: string, _init?: RequestInit) => {
+    const fetchMock = vi.fn((...[url]: [url: string, init?: RequestInit]) => {
         if (url.startsWith('/api/submit/platforms')) {
             if (opts.fail) return Promise.reject(new Error('network failure'));
             return Promise.resolve({

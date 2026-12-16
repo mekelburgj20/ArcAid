@@ -123,8 +123,8 @@ export default function Backups() {
         toast(`Snapshotted ${ok} iScored account(s)`, 'success');
       }
       loadSnapshots();
-    } catch (err: any) {
-      toast(err.message || 'Snapshot failed', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Snapshot failed', 'error');
     } finally {
       setSnapshotting(false);
     }
@@ -136,8 +136,8 @@ export default function Backups() {
         `/admin/iscored-snapshots/${encodeURIComponent(snap.gameroom)}/${encodeURIComponent(snap.name)}/download`,
         `${snap.gameroom}-${snap.name}`,
       );
-    } catch (err: any) {
-      toast(err.message || 'Download failed', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Download failed', 'error');
     }
   };
 
@@ -148,8 +148,8 @@ export default function Backups() {
       await api.delete(`/admin/iscored-snapshots/${encodeURIComponent(snap.gameroom)}/${encodeURIComponent(snap.name)}`);
       toast('Snapshot deleted', 'success');
       loadSnapshots();
-    } catch (err: any) {
-      toast(err.message || 'Delete failed', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Delete failed', 'error');
     } finally {
       setDeletingSnapshot(null);
     }
@@ -175,8 +175,8 @@ export default function Backups() {
       };
       await api.put('/admin/backups/config', body);
       toast('Backup schedule saved', 'success');
-    } catch (err: any) {
-      toast(err.message || 'Failed to save backup schedule', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to save backup schedule', 'error');
     } finally {
       setSavingConfig(false);
     }
@@ -188,8 +188,8 @@ export default function Backups() {
       await api.post<{ success: boolean }>('/admin/backups', {});
       toast('Backup created', 'success');
       loadBackups();
-    } catch (err: any) {
-      toast(err.message || 'Backup failed', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Backup failed', 'error');
     } finally {
       setCreating(false);
     }
@@ -205,8 +205,8 @@ export default function Backups() {
         res.ok ? `Integrity OK: ${res.result}` : `Integrity failed: ${res.result}`,
         res.ok ? 'success' : 'error',
       );
-    } catch (err: any) {
-      toast(err.message || 'Verify failed', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Verify failed', 'error');
     } finally {
       setVerifying(null);
     }
@@ -215,8 +215,8 @@ export default function Backups() {
   const handleDownload = async (name: string) => {
     try {
       await api.download(`/admin/backups/${encodeURIComponent(name)}/download`, name);
-    } catch (err: any) {
-      toast(err.message || 'Download failed', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Download failed', 'error');
     }
   };
 
@@ -232,8 +232,8 @@ export default function Backups() {
     try {
       await api.post<{ success: boolean; message: string }>(`/admin/backups/${encodeURIComponent(name)}/restore`, {});
       toast('Backup restored. The server will restart shortly.', 'success');
-    } catch (err: any) {
-      toast(err.message || 'Restore failed', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Restore failed', 'error');
     } finally {
       setRestoring(null);
     }
@@ -246,8 +246,8 @@ export default function Backups() {
       await api.delete(`/admin/backups/${encodeURIComponent(name)}`);
       toast(`Backup "${name}" deleted`, 'success');
       loadBackups();
-    } catch (err: any) {
-      toast(err.message || 'Delete failed', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Delete failed', 'error');
     } finally {
       setDeleting(null);
     }

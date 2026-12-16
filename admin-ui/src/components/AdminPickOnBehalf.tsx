@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { Search, Trash2, UserCheck, X } from 'lucide-react';
 import NeonCard from './NeonCard';
 import NeonButton from './NeonButton';
@@ -112,9 +113,8 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
   const [dispositionBusy, setDispositionBusy] = useState(false);
   const [showNomineePicker, setShowNomineePicker] = useState(false);
 
-  useEffect(() => {
-    if (tournaments.length > 0 && !tournamentId) setTournamentId(tournaments[0]!.id);
-  }, [tournaments, tournamentId]);
+  // Default to the first tournament (set during render: no extra commit with none chosen).
+  if (tournaments.length > 0 && !tournamentId) setTournamentId(tournaments[0]!.id);
 
   useEffect(() => {
     api.get<PickableMember[]>(`/rooms/${roomId}/admin/members`)
@@ -129,15 +129,26 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
 
   // The tournament's pick list — same payload the public Picks page reads, so
   // an admin sees exactly the games the player would see.
+  // Without a tournament there is no list; cleared in the render that drops it.
+  const gamesKeyChanged = useDepsChanged([roomId, tournamentId]);
+  if (gamesKeyChanged && !tournamentId) setGames([]);
   useEffect(() => {
-    if (!tournamentId) { setGames([]); return; }
+    if (!tournamentId) return;
     api.get<{ games: AvailabilityGame[] }>(`/rooms/${roomId}/game-availability/${tournamentId}`)
       .then(data => setGames(data.games ?? []))
       .catch(() => setGames([]));
   }, [roomId, tournamentId]);
 
+  // Without a tournament and a player there is no queue (and no disposition
+  // below); both clear in the render that drops either.
+  const queueKeyChanged = useDepsChanged([roomId, tournamentId, player]);
+  if (queueKeyChanged && (!tournamentId || !player)) {
+    setQueue([]);
+    setDisposition(null);
+  }
+
   const refreshQueue = useCallback(() => {
-    if (!tournamentId || !player) { setQueue([]); return; }
+    if (!tournamentId || !player) return;
     api.get<{ queue: QueuedRow[]; queueMax?: number; exceptionsOn?: boolean }>(`/rooms/${roomId}/admin/tournaments/${tournamentId}/queue/${encodeURIComponent(player.userId)}`)
       .then(data => {
         setQueue(data.queue ?? []);
@@ -150,7 +161,7 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
   useEffect(() => { refreshQueue(); }, [refreshQueue]);
 
   const refreshDisposition = useCallback(() => {
-    if (!tournamentId || !player) { setDisposition(null); return; }
+    if (!tournamentId || !player) return;
     api.get<{ disposition: DispositionState | null }>(
       `/rooms/${roomId}/admin/tournaments/${tournamentId}/pick-disposition/${encodeURIComponent(player.userId)}`,
     )

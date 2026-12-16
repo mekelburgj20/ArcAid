@@ -2,7 +2,8 @@ import type { CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { Medal } from 'lucide-react';
 import PlayerNameLink from '../PlayerNameLink';
-import { PlayerAvatar, playerName } from '../ScoreboardComponents';
+import { PlayerAvatar } from '../ScoreboardComponents';
+import { playerName } from '../../lib/playerName';
 import FitRowName from '../scoreboard/FitRowName';
 import { ARCADE_RANK_TINTS } from '../scoreboard/arcadeNeon';
 import { useCoverFraming } from '../scoreboard/useCoverFraming';
@@ -49,7 +50,7 @@ interface Props {
 
 export default function EventRoundCard({ round, tag, showRoundNo, clock, attempts, roomSlug, viewerId }: Props) {
     const { bgImage, headerImage } = roundCardImages(round.art);
-    const fill = useCoverFraming(bgImage, round.art);
+    const { ref: fillRef, data: fillData, style: fillStyle } = useCoverFraming(bgImage, round.art);
     const status = STATUS[round.status] ?? { label: 'Finished', tone: 'done' };
     const title = round.art?.displayName || round.gameName;
     const notCounted = round.notCounted ?? [];
@@ -83,10 +84,10 @@ export default function EventRoundCard({ round, tag, showRoundNo, clock, attempt
             {bgImage && (
                 <div className="ev-card__art" aria-hidden="true" data-testid="event-round-art">
                     <div
-                        ref={fill.ref}
-                        {...fill.data}
+                        ref={fillRef}
+                        {...fillData}
                         className="absolute inset-0"
-                        style={{ backgroundImage: `url("${bgImage.replace(/"/g, '%22')}")`, ...fill.style }}
+                        style={{ backgroundImage: `url("${bgImage.replace(/"/g, '%22')}")`, ...fillStyle }}
                     />
                 </div>
             )}

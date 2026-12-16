@@ -19,7 +19,7 @@
  * `role="switch"` named "Carpet floor".
  */
 import { useId } from 'react';
-import { useTheme } from './ThemeProvider';
+import { useTheme } from './themeContext';
 
 export type FloorToggleLook = 'settings' | 'sheet' | 'account';
 

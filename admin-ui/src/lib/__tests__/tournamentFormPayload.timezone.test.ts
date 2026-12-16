@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { tournamentToFormState, type Tournament } from '../tournamentFormPayload';
-import { defaultFormState, defaultFormStateFor, parseCadence } from '../../components/TournamentForm';
+import { defaultFormState, defaultFormStateFor, parseCadence } from '../../components/tournamentFormState';
 
 /**
  * Room default timezone (`ROOM_TIMEZONE`): the room's zone SEEDS new forms

@@ -87,10 +87,6 @@ export default function Rankings() {
   const [formManagedBy, setFormManagedBy] = useState<{ id: string; name: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    loadData();
-  }, []);
-
   const loadData = async () => {
     try {
       const [groupsData, tournamentsData, settingsData] = await Promise.all([
@@ -110,6 +106,10 @@ export default function Rankings() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    loadData();
+  }, []);
 
   const handleSetStyle = async (value: string) => {
     if (value === rankingsStyle || styleSaving) return;

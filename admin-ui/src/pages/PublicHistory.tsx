@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { tournamentResultsPath } from '../lib/tournamentLinks';
 import { RESULTS_PAGE } from '../lib/pageLayout';
-import { TOURNAMENT_TYPE_COLORS } from '../components/TournamentTypeBadge';
+import { TOURNAMENT_TYPE_COLORS } from '../lib/tournamentTypeColors';
 import RunFeed from '../components/results/RunFeed';
 import { useRoom } from '../contexts/RoomContext';
 import { roomFetch } from '../lib/roomFetch';

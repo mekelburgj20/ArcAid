@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { useRoomAtGamesJoin } from '../useRoomAtGamesJoin';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 import { waitForRealDialog } from '../../test/dialogTestUtils';
 
 /** G23e: the "Join on AtGames" dialog is the Arcaid dialog. */
