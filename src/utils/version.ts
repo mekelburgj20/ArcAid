@@ -1,11 +1,18 @@
 import fs from 'fs';
 import path from 'path';
 import { logError } from './logger.js';
+import { arcaidEnv } from './outboundGuard.js';
 
 export interface VersionInfo {
     version: string;
     commit: string | null;
     builtAt: string | null;
+    /**
+     * X4: which copy of Arcaid this is (`ARCAID_ENV`): `production`, `staging`,
+     * `development`... Anything but `production` shows the admin UI's
+     * environment banner and has its outbound edges switched off.
+     */
+    env: string;
 }
 
 let cachedVersion: string | null = null;
@@ -47,5 +54,6 @@ export function getVersionInfo(): VersionInfo {
         version: resolveVersion(),
         commit: process.env.APP_GIT_SHA || null,
         builtAt: process.env.APP_BUILT_AT || null,
+        env: arcaidEnv(),
     };
 }

@@ -1,5 +1,6 @@
 import axios, { AxiosError, AxiosRequestConfig } from 'axios';
 import { logInfo, logWarn } from '../utils/logger.js';
+import { outboundAllowed, outboundBlockedMessage } from '../utils/outboundGuard.js';
 
 /**
  * AtGames **authenticated** API — private tournaments and their score sets.
@@ -150,6 +151,19 @@ export class AtGamesAuthError extends Error {
 }
 
 /**
+ * X4: this copy of Arcaid is not production, so it never signs in to AtGames
+ * (no read, create or join can follow). An `AtGamesAuthError` so every caller
+ * already handles it: the admin routes show its message, the event clock
+ * records a failed pull.
+ */
+export class AtGamesBlockedError extends AtGamesAuthError {
+    constructor() {
+        super(outboundBlockedMessage('atgames'));
+        this.name = 'AtGamesBlockedError';
+    }
+}
+
+/**
  * AtGames answered, and the answer was no.
  *
  * Distinct from `AtGamesAuthError` (credentials) and from a network failure
@@ -249,6 +263,8 @@ export class AtGamesPrivateClient {
      * back the very token that was just rejected.
      */
     async ensureSession(force = false): Promise<AtGamesSession> {
+        // X4: every AtGames call starts here, so one guard covers them all.
+        if (!outboundAllowed('atgames', 'sign-in')) throw new AtGamesBlockedError();
         if (!force) {
             const cached = sessions.get(this.cacheKey);
             // A minute of slack: a token that expires mid-flight would cost a

@@ -1,6 +1,7 @@
 import { IScoredClient } from './IScoredClient.js';
 import { IScoredCreds } from '../utils/iscoredCreds.js';
 import { logInfo, logWarn, logError } from '../utils/logger.js';
+import { outboundAllowed, OutboundBlockedError } from '../utils/outboundGuard.js';
 
 /**
  * Per-account serialized session manager for iScored Playwright operations.
@@ -84,6 +85,12 @@ export class IScoredSessionRegistry {
         creds: IScoredCreds,
         fn: (client: IScoredClient) => Promise<T>,
     ): Promise<T> {
+        // X4: a non-production copy never logs in to iScored, so it cannot
+        // create, lock, hide, delete or submit anything there. Thrown like a
+        // failed login (`fn` never runs), which every caller already handles.
+        if (!outboundAllowed('iscored-session', `session for ${creds.gameroomName} (${creds.source})`)) {
+            throw new OutboundBlockedError('iscored-session');
+        }
         const key = this.accountKey(creds);
 
         // Take the current tail (whatever's already queued for this account)

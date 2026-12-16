@@ -6,6 +6,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.333.0] - 2026-12-16 - A copy of Arcaid that is not production cannot post
+
+### Added
+- **A copy of Arcaid that is not the live site can no longer reach anyone.** Arcaid now knows which copy it is. Only the live site (arcaid.app) posts to Discord channels, sends Discord DMs, sends browser notifications, writes scores or boards to iScored, or signs in to AtGames. A copy run on a laptop or a test server does none of these, even with the live site's Discord token and iScored login in its settings file: it saves everything in its own database as usual and writes one line in its log for each thing it held back. Nothing changes on the live site (X4).
+- **A test copy says so on every page.** Every page of a copy that is not the live site shows a small tab at the top: for example "STAGING COPY · NOT THE LIVE ARCAID". It covers nothing you can click, and it never shows on arcaid.app (X4).
+
+### Internal
+- `src/utils/outboundGuard.ts`: `ARCAID_ENV` (`production`, `staging`, `development`; unset is `development`, or `test` under vitest, where every edge stays open) and `outboundAllowed(edge, summary)`. Six edges, each at its lowest shared helper: `discord-announce` (`sendChannelMessage`, `sendChannelEmbed`, `closeChannelEmbed`, the poll post/end/edit), `discord-dm` (`sendDirectMessage`), `web-push` (`WebPushService.sendToUser`), `iscored-submit` (`syncScoreToIScored` and `IScoredApiClient` writes), `iscored-session` (`IScoredSessionRegistry.withSession`), `atgames` (`AtGamesPrivateClient.ensureSession`). A held-back send returns what its callers already take for "not sent", or the error they already catch for a failed login. `ARCAID_OUTBOUND_ALLOW` (edge names or `all`) lets chosen edges through on a test server. Neither variable is ever read from the settings table (X4).
+- The image carries `ARCAID_ENV`: the Dockerfile defaults it to `development` and `deploy.yml` builds with `ARCAID_ENV=production`, so production needs no setting. `GET /api/version` now includes `env`, and the deploy's verify step fails if the live site does not report `production` (X4).
+- `docs/infrastructure-improvement-plan.md` §6 marked built; CLAUDE.md (invariant, deployment), `discord.md`, `iscored.md`, `atgames.md` and `admin-ui.md` updated (X4).
+
 ## [2.332.0] - 2026-12-16 - A Sanctioned tournament refuses typed scores
 
 ### Changed

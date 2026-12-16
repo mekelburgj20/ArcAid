@@ -6,6 +6,7 @@ import {
     isEncryptedKey,
     isMask,
 } from '../utils/secrets.js';
+import { PROCESS_ONLY_ENV_KEYS } from '../utils/outboundGuard.js';
 
 /**
  * Global key/value settings. Transparent encryption for keys listed in
@@ -52,6 +53,10 @@ export class SettingsService {
 
             // Skip the mask sentinel — means "user did not change this secret"
             if (isMask(strValue)) continue;
+
+            // X4: ARCAID_ENV / ARCAID_OUTBOUND_ALLOW come from the container
+            // only; a settings form can never switch the outbound guards.
+            if (PROCESS_ONLY_ENV_KEYS.has(key)) continue;
 
             // Empty value → delete (so clearing a field in the UI persists)
             if (strValue === '' && key !== 'SETUP_COMPLETE') {

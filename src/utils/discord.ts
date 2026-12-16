@@ -4,6 +4,7 @@ import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js'
 import { isDeletedUserId, isDiscordUserId, isGoogleUserId } from './identityProvider.js';
 import { DELETED_PLAYER_LABEL, presentableName } from '../services/PlayerProfileResolver.js';
 import { trackBackground } from './backgroundTasks.js';
+import { outboundAllowed } from './outboundGuard.js';
 import { escapeMd } from './runRecapText.js';
 import { DISCORD_ANNOUNCE_ROUTES_KEY, parseAnnounceRoutes, parseTournamentAnnounceRoutes, type AnnounceKind } from './discordAnnounceRoutes.js';
 
@@ -145,6 +146,8 @@ export async function sendChannelMessage(
     content: string,
     opts?: { threadName?: string; noMentions?: boolean },
 ): Promise<ChannelSendResult | void> {
+    // X4: a non-production copy posts nothing (one log line, no failure row).
+    if (!outboundAllowed('discord-announce', `message to channel ${channelId}`)) return;
     const token = process.env.DISCORD_BOT_TOKEN;
     if (!token) {
         logError('Cannot send Discord message: DISCORD_BOT_TOKEN is not set.');
@@ -243,6 +246,8 @@ export async function sendDirectMessage(
     content: string,
     context?: { type?: string; components?: MessageButtons },
 ): Promise<boolean> {
+    // X4: not sent, and not a "cannot DM" either (no nudge row for the player).
+    if (!outboundAllowed('discord-dm', `DM${context?.type ? ` (${context.type})` : ''}`)) return false;
     const token = process.env.DISCORD_BOT_TOKEN;
     if (!token) {
         logError('Cannot send Discord DM: DISCORD_BOT_TOKEN is not set.');
@@ -347,6 +352,8 @@ export async function sendChannelEmbed(
     embed: EmbedBuilder,
     opts?: { pingUserIds?: string[]; components?: MessageButtons },
 ): Promise<ChannelSendResult | void> {
+    // X4: a non-production copy posts nothing (one log line, no failure row).
+    if (!outboundAllowed('discord-announce', `embed to channel ${channelId}`)) return;
     const token = process.env.DISCORD_BOT_TOKEN;
     if (!token) {
         logError('Cannot send Discord embed: DISCORD_BOT_TOKEN is not set.');
@@ -386,6 +393,7 @@ export async function sendChannelEmbed(
  * be edited (deleted, no permission): the caller has nothing to undo.
  */
 export async function closeChannelEmbed(channelId: string, messageId: string, embed: EmbedBuilder): Promise<boolean> {
+    if (!outboundAllowed('discord-announce', `edit of message ${messageId} in channel ${channelId}`)) return false;
     const token = process.env.DISCORD_BOT_TOKEN;
     if (!token) return false;
     try {

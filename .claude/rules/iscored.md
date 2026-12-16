@@ -20,6 +20,7 @@ Loads when you touch the iScored clients, sync poller, tournament engine/cleanup
 ## Session registry
 - **Every Playwright iScored mutation goes through `IScoredSessionRegistry.withSession(creds, fn)`** (singleton, `src/engine/IScoredSessionRegistry.ts`). Calls for the same iScored account chain serially, one `fn` at a time per account; the client is held across calls within a 1.5s idle TTL so cron-fire batches reuse one Playwright login. (v2.10.0, ADR 0012)
 - **`new IScoredClient(...)` is allowed only inside the registry's `acquireClient`.** Every other call site (TournamentEngine, TimeoutManager, gameCreation, IScoredSubmitSync, the four rooms.ts admin endpoints, the four Discord commands, the admin backup endpoint) acquires sessions via the registry. Per-call clients caused dropdown-state-flip contention (rtx_pinball Wed 22:00 fire): `IScoredClient.deleteGame` short-circuited with `Game '<name>' not found in dropdown. Skipping delete.` and the local DB went HIDDEN while iScored kept the entry.
+- **A non-production copy opens no session (X4):** `withSession` throws `OutboundBlockedError` before `fn` runs (a failed login to its caller), and `syncScoreToIScored` / every `IScoredApiClient` write is refused; reads stay open. Rules in `discord.md` ("Non-production copies").
 - **`deleteGame` returns `Promise<boolean>`.** `false` = dropdown short-circuit (entity not found), `true` = completed delete. Callers (`runCleanup`, `deleteGameCompletely`, the rooms.ts admin endpoints) branch on the result and log accurately.
 
 ## Board creation on activation

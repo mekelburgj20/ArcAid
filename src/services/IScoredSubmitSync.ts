@@ -1,6 +1,7 @@
 import fs from 'fs';
 import { getDatabase } from '../database/database.js';
 import { logInfo, logWarn, logError } from '../utils/logger.js';
+import { outboundAllowed } from '../utils/outboundGuard.js';
 
 /**
  * v2.2.2 — shared iScored sync for web score submissions.
@@ -78,6 +79,10 @@ export async function syncScoreToIScored(opts: {
             logWarn(`No active iScored game found for "${gameName}" in room ${roomId}, skipping sync`);
             return;
         }
+
+        // X4: a non-production copy writes no score to a real iScored board.
+        // The score is already saved in Arcaid; this only skips the mirror.
+        if (!outboundAllowed('iscored-submit', `score for "${gameName}" in room ${roomId}`)) return;
 
         const useApi = process.env.ISCORED_API_ENABLED !== 'false';
         if (useApi) {

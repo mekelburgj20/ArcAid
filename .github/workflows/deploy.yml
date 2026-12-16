@@ -144,6 +144,7 @@ jobs:
           build-args: |
             GIT_SHA=${{ github.sha }}
             BUILT_AT=${{ env.BUILT_AT }}
+            ARCAID_ENV=production
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -208,6 +209,12 @@ jobs:
           for i in $(seq 1 30); do
             body=$(curl -fsS --max-time 10 https://arcaid.app/api/version || true)
             if echo "$body" | grep -q "\"commit\":\"${GITHUB_SHA}\""; then
+              # X4: an image that is not ARCAID_ENV=production has every
+              # announcement, DM, push and iScored/AtGames write switched off.
+              if ! echo "$body" | grep -q '"env":"production"'; then
+                echo "::error::Prod is running commit ${GITHUB_SHA} but does not report env production: $body. Its outbound edges (Discord, push, iScored, AtGames) are OFF. Check the ARCAID_ENV build-arg above and any ARCAID_ENV in /opt/arcaid/.env."
+                exit 1
+              fi
               echo "Verified: $body"
               exit 0
             fi

@@ -88,6 +88,7 @@ Each line is the rule; the named rule file has the detail and the why.
 - **Notifications:** adding a type touches `PREF_TYPE_KEYS`, the prefs interface, `getPrefsWithExplicit` defaults, the Discord `PREF_LABELS` and `AccountSettings.tsx`'s `NOTIF_TYPES`. → `discord.md`
 - **Fan-out try/catch swallows column errors silently.** When changing schema in any score table, verify every fan-out path's column references against the live schema.
 - **Every new event source writes an activity row** (`ActivityLogService.record` / `recordForDevice`; room decided at write time; `record` never throws; refusals are `problem` rows). A write path without one is invisible on Room Admin -> Activity (v2.227.0, ADR 0037). → `scores-identity.md`
+- **Every send to the outside world asks `outboundAllowed(edge, summary)`** (`src/utils/outboundGuard.ts`, X4) at its lowest shared helper: only `ARCAID_ENV=production` (baked into the image by deploy.yml) posts to Discord, DMs, web-pushes, writes to or logs in to iScored, or signs in to AtGames; any other copy blocks each edge unless `ARCAID_OUTBOUND_ALLOW` names it, and shows the environment banner. A new send path that bypasses the six guarded helpers can post from a laptop holding the repo `.env`. → `discord.md`
 
 ## Owner rulings (do not reopen)
 
@@ -150,7 +151,7 @@ SQLite at `data/arcaid.db` (git-ignored). Schema auto-creates on first run. Migr
 
 ## Deployment
 
-Production is always Docker (`docker compose up -d --build`); admin UI assets build inside the image and are served by Express. `deploy.yml` builds the image and deploys to Hetzner on push to `main`; `GET /api/version` → `{version, commit, builtAt}` from `package.json` + `APP_GIT_SHA`/`APP_BUILT_AT` build-args. **Every deploy snapshots the DB first** (`tools/pre-deploy-snapshot.cjs`, piped into the running container; `data/pre-deploy/pre-deploy-<UTC>.db`, newest 20) and stops, prod untouched, if that fails; rolling back code or a migration is `docs/runbooks/rollback.md` (X1). After deploy: `docker logs arcaid --tail 50` and verify no restart loop. `JWT_SECRET` must be set or auth breaks on first login. `ngrok http 3001` for ad-hoc public exposure during dev.
+Production is always Docker (`docker compose up -d --build`); admin UI assets build inside the image and are served by Express. `deploy.yml` builds the image and deploys to Hetzner on push to `main`; `GET /api/version` → `{version, commit, builtAt, env}` from `package.json` + `APP_GIT_SHA`/`APP_BUILT_AT`/`ARCAID_ENV` build-args; the verify step fails a deploy whose `env` is not `production` (X4: every outbound edge would be off). **Every deploy snapshots the DB first** (`tools/pre-deploy-snapshot.cjs`, piped into the running container; `data/pre-deploy/pre-deploy-<UTC>.db`, newest 20) and stops, prod untouched, if that fails; rolling back code or a migration is `docs/runbooks/rollback.md` (X1). After deploy: `docker logs arcaid --tail 50` and verify no restart loop. `JWT_SECRET` must be set or auth breaks on first login. `ngrok http 3001` for ad-hoc public exposure during dev.
 
 ## Cross-references
 
