@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 import { logInfo, logError } from '../utils/logger.js';
 import { gameRunWindowSql } from '../utils/gameRunWindow.js';
 
@@ -356,7 +357,7 @@ export class RankingService {
                     sh.submitted_by_user_id,
                     sh.score,
                     ROW_NUMBER() OVER (
-                        PARTITION BY g.id, COALESCE(sh.submitted_by_user_id, 'iscored:' || LOWER(sh.iscored_username))
+                        PARTITION BY g.id, ${playerKeySql('sh')}
                         ORDER BY sh.score DESC, sh.created_at ASC
                     ) AS rn
                 FROM games g

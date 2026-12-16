@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.329.6] - 2026-12-16 - An unlinked AtGames player is their own player
+
+### Fixed
+- An AtGames player whose AtGames account is not linked to an Arcaid account is now their own player, even when their AtGames name matches a room player's name. Before, the two were put on one row on the event board and in the event standings, on the tournament scores page, in run recaps, in player stats, on the room's score cards and rankings. A player who has not linked their AtGames account shows twice until they link it (Account Settings, "AtGames cabinet account"); once linked, their AtGames scores and their other scores are one player again (A52).
+- After an AtGames account is linked, its scores from an event that had already ended also count as that player, and show their name (A52).
+
+### Internal
+- One player key for every `score_history` board, recap and stats read: `playerKeySql` (`src/utils/playerKeySql.ts`). `EventResultService.IDENTITY_KEY_SQL` is built from it. Migration 272 empties the rankings cache once, so no ranking keeps the old merged row. Results frozen for events that finished before this release keep their old rows until a host presses "Re-run verification".
+
 ## [2.329.5] - 2026-12-16 - A login from a score form comes back to the form
 
 ### Fixed

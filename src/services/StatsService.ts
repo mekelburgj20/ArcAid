@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 import { AchievementService } from './AchievementService.js';
 import { isProviderUserId } from '../utils/identityProvider.js';
 import { resolveProfiles, presentableName } from './PlayerProfileResolver.js';
@@ -414,7 +415,7 @@ export class StatsService {
             : '';
         const stats = await db.get(`
             SELECT AVG(score) as avg_score,
-                   COUNT(DISTINCT COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username))) as unique_players
+                   COUNT(DISTINCT ${playerKeySql('')}) as unique_players
             FROM score_history
             WHERE LOWER(game_name) = LOWER(?) ${roomFilter}
               AND orphaned_at IS NULL
@@ -523,11 +524,11 @@ export class StatsService {
                 agg.last_played
             FROM (
                 SELECT
-                    COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username)) as player_key,
+                    ${playerKeySql('')} as player_key,
                     iscored_username,
                     score,
                     ROW_NUMBER() OVER (
-                        PARTITION BY COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username))
+                        PARTITION BY ${playerKeySql('')}
                         ORDER BY score DESC, created_at ASC
                     ) as rn
                 FROM score_history
@@ -536,7 +537,7 @@ export class StatsService {
             ) best
             JOIN (
                 SELECT
-                    COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username)) as player_key,
+                    ${playerKeySql('')} as player_key,
                     COUNT(*) as times_played,
                     MAX(created_at) as last_played
                 FROM score_history
@@ -585,7 +586,7 @@ export class StatsService {
             WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?)
               AND orphaned_at IS NULL
               ${excludeClause}
-            GROUP BY 1, COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username))
+            GROUP BY 1, ${playerKeySql('')}
         `, gameRoomId, gameName, ...excludeHistoryIds);
 
         return scoreLadder(rows);
@@ -1027,7 +1028,7 @@ export class StatsService {
             WITH scoped AS (
                 SELECT sh.game_room_id AS game_room_id, LOWER(sh.game_name) AS game_key,
                        sh.game_name AS game_name, sh.score AS score, sh.created_at AS timestamp,
-                       COALESCE(sh.submitted_by_user_id, um.discord_user_id, 'iscored:' || LOWER(sh.iscored_username)) AS player_key
+                       ${playerKeySql('sh', 'um')} AS player_key
                 FROM score_history sh
                 LEFT JOIN user_mappings um ON um.iscored_username = sh.iscored_username COLLATE NOCASE
                 WHERE sh.orphaned_at IS NULL
@@ -1140,7 +1141,7 @@ export class StatsService {
             WITH scoped AS (
                 SELECT sh.game_room_id AS game_room_id, LOWER(sh.game_name) AS game_key,
                        sh.game_name AS game_name, sh.score AS score, sh.created_at AS timestamp,
-                       COALESCE(sh.submitted_by_user_id, um.discord_user_id, 'iscored:' || LOWER(sh.iscored_username)) AS player_key
+                       ${playerKeySql('sh', 'um')} AS player_key
                 FROM score_history sh
                 LEFT JOIN user_mappings um ON um.iscored_username = sh.iscored_username COLLATE NOCASE
                 WHERE sh.orphaned_at IS NULL
@@ -1220,7 +1221,7 @@ export class StatsService {
             FROM score_history sh
             LEFT JOIN user_mappings um ON um.iscored_username = sh.iscored_username COLLATE NOCASE
             WHERE sh.orphaned_at IS NULL
-              AND COALESCE(sh.submitted_by_user_id, um.discord_user_id, 'iscored:' || LOWER(sh.iscored_username)) IN (${placeholders})
+              AND ${playerKeySql('sh', 'um')} IN (${placeholders})
               ${roomWhere}
         `, ...playerKeys, ...roomParams);
 
@@ -1257,7 +1258,7 @@ export class StatsService {
                        MIN(sh.created_at) AS week_start
                 FROM score_history sh
                 LEFT JOIN user_mappings um ON um.iscored_username = sh.iscored_username COLLATE NOCASE
-                WHERE COALESCE(sh.submitted_by_user_id, um.discord_user_id, 'iscored:' || LOWER(sh.iscored_username)) = ?
+                WHERE ${playerKeySql('sh', 'um')} = ?
                   ${roomFilter}
                   AND sh.orphaned_at IS NULL
                 GROUP BY week
@@ -1371,7 +1372,7 @@ export class StatsService {
                     LEFT JOIN user_mappings um ON um.iscored_username = sh.iscored_username COLLATE NOCASE
                     WHERE sh.game_room_id = ?
                       AND sh.orphaned_at IS NULL
-                      AND COALESCE(sh.submitted_by_user_id, um.discord_user_id, 'iscored:' || LOWER(sh.iscored_username)) = ?
+                      AND ${playerKeySql('sh', 'um')} = ?
                 )
                 WHERE rn = 1
             `, gameRoomId, playerKey);

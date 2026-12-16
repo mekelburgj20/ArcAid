@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 import { GameStatsScopeService } from './GameStatsScopeService.js';
 import { normalizeImageUrl, RankedEntry } from './LeaderboardService.js';
 import { UNKNOWN } from '../utils/scoreProvenance.js';
@@ -137,7 +138,7 @@ export class RoomScoresService {
         const games = await db.all(`
             SELECT
                 MAX(game_name) as game_name,
-                COUNT(DISTINCT COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username))) as player_count,
+                COUNT(DISTINCT ${playerKeySql('')}) as player_count,
                 COUNT(*) as total_scores,
                 MAX(created_at) as last_played
             FROM score_history
@@ -299,7 +300,7 @@ export class RoomScoresService {
                         photo_url,
                         ROW_NUMBER() OVER (
                             PARTITION BY LOWER(game_name),
-                                         COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username))
+                                         ${playerKeySql('')}
                             ORDER BY score DESC, created_at ASC
                         ) as rn
                     FROM score_history

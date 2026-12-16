@@ -4310,6 +4310,9 @@ async function doInitDatabase(): Promise<Database> {
             const { eventTableScoring } = await import('./migrations/eventTableScoring.js');
             await eventTableScoring(db);
         } },
+        // A52: rankings worked out before an unlinked AtGames player was kept apart from
+        // a room player of the same name. The watermark would not notice; empty it once.
+        { name: '272_ranking_cache_bust_atgames_apart', sql: `DELETE FROM ranking_groups_cache;` },
     ];
 
     for (const migration of migrations) {

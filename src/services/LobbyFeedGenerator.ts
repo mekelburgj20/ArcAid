@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 import { LobbyFeedService } from './LobbyFeedService.js';
 import { NotificationService } from './NotificationService.js';
 import { UserProfileService } from './UserProfileService.js';
@@ -318,7 +319,7 @@ export class LobbyFeedGenerator {
                     FROM score_history
                     WHERE game_room_id = ?
                       AND orphaned_at IS NULL
-                      AND COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username)) = ?
+                      AND ${playerKeySql('')} = ?
                 `, gameRoomId, playerKey);
 
                 const isFirstThisWeek = (weekCounts?.this_week ?? 0) === 1;

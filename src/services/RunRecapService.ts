@@ -11,6 +11,7 @@ import { computeRunRecap, type ComputedRunRecap, type RecapPrefs, type RecapScor
 import { buildRunRecapText, DISCORD_COPY_MAX } from '../utils/runRecapText.js';
 import { LeaderboardService, type RankedEntry } from './LeaderboardService.js';
 import { IDENTITY_KEY_SQL, roundRowsWhere } from './EventResultService.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 import { EventService, type EventRoundRow } from './EventService.js';
 import { PreferencesService } from './PreferencesService.js';
 import { AttemptService } from './AttemptService.js';
@@ -182,7 +183,7 @@ export class RunRecapService {
         if (!ctx.isEventRound) {
             const rows = await db.all<RawRow[]>(
                 `SELECT sh.id AS history_id,
-                        COALESCE(sh.submitted_by_user_id, 'iscored:' || LOWER(sh.iscored_username)) AS key,
+                        ${playerKeySql('sh')} AS key,
                         sh.iscored_username, sh.discord_user_id, sh.submitted_by_user_id, sh.score, sh.source, sh.created_at
                    FROM score_history sh
                   WHERE sh.game_room_id = ? AND sh.submitted_during_tournament_id = ? AND LOWER(sh.game_name) = LOWER(?)
@@ -355,7 +356,7 @@ export class RunRecapService {
                   WHERE t.game_room_id = ?
                     AND g.status IN (${statuses.map(() => '?').join(',')})
                     AND NOT (t.format = 'event' AND g.round_no IS NOT NULL)${extra}
-                    AND COALESCE(sh.submitted_by_user_id, 'iscored:' || LOWER(sh.iscored_username)) IN (${filter.keys.map(() => '?').join(',')})`,
+                    AND ${playerKeySql('sh')} IN (${filter.keys.map(() => '?').join(',')})`,
                 ...params, ...filter.keys,
             );
             const ids = new Set(hit.map(h => h.run_id));
@@ -368,7 +369,7 @@ export class RunRecapService {
         if (rotation.length > 0) {
             const all = await db.all<RawRow[]>(
                 `SELECT g.id AS run_id, sh.id AS history_id,
-                        COALESCE(sh.submitted_by_user_id, 'iscored:' || LOWER(sh.iscored_username)) AS key,
+                        ${playerKeySql('sh')} AS key,
                         sh.iscored_username, sh.discord_user_id, sh.submitted_by_user_id, sh.score, sh.source, sh.created_at
                    FROM games g
                    JOIN tournaments t ON t.id = g.tournament_id

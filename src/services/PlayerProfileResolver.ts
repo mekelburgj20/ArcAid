@@ -132,8 +132,9 @@ function isSyntheticRow(row: ProfileIdentityKey): boolean {
  * Resolve display identity for a batch of score rows. The returned array is
  * INDEX-ALIGNED with `rows`.
  *
- * Costs at most two queries regardless of batch size, and zero when the batch
- * needs neither lookup.
+ * Costs at most three queries regardless of batch size (the third only when a
+ * row is an AtGames score with no account on it), and zero when the batch
+ * needs no lookup.
  */
 export async function resolveProfiles(
     rows: ReadonlyArray<ProfileIdentityKey>,
@@ -165,6 +166,23 @@ export async function resolveProfiles(
         }
     }
 
+    // Leg 1b (A52) — an AtGames row with no account on it belongs to the
+    // account its `atgames:<id>` is linked to NOW, if any (a score of a
+    // concluded event, which the link's claim leaves alone, still shows as its
+    // player once they link). Unlinked, it stays its AtGames name.
+    const linkedAtGames = new Map<string, string>();
+    const atgamesIds = [...new Set(rows
+        .filter(row => !ownerId(row) && (row.discord_user_id ?? '').toLowerCase().startsWith('atgames:'))
+        .map(row => row.discord_user_id!))];
+    if (atgamesIds.length > 0) {
+        const links = await db.all(
+            `SELECT provider_user_id, canonical_user_id FROM user_identity_links
+              WHERE provider_user_id IN (${atgamesIds.map(() => '?').join(',')})`,
+            ...atgamesIds,
+        );
+        for (const l of links) linkedAtGames.set(l.provider_user_id, l.canonical_user_id);
+    }
+
     // Leg 2 — user_profiles, keyed on the profile key computed above.
     const profileKeys = new Set<string>();
     const perRow: Array<{ displayedId: string; profileKey: string | null }> = [];
@@ -174,7 +192,7 @@ export async function resolveProfiles(
         const mapped = (isSyntheticRow(row) && uname)
             ? mappedIdByAlias.get(uname.toLowerCase()) ?? null
             : null;
-        const owner = ownerId(row);
+        const owner = ownerId(row) ?? linkedAtGames.get(raw) ?? null;
         const profileKey = owner ?? mapped ?? null;
         if (profileKey) profileKeys.add(profileKey);
         perRow.push({

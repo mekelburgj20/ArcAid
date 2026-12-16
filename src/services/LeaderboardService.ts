@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 import { logInfo, logError } from '../utils/logger.js';
 import { getNextRunTime } from '../utils/cronUtils.js';
 import { roomTimezonesFor, resolveTimezone } from '../utils/roomTimezone.js';
@@ -533,7 +534,7 @@ export class LeaderboardService {
                     -- v2.109.0 (score-gesture-photos): same row, its photo.
                     photo_url,
                     ROW_NUMBER() OVER (
-                        PARTITION BY COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username))
+                        PARTITION BY ${playerKeySql('')}
                         ORDER BY score DESC, created_at ASC
                     ) as rn
                 FROM score_history

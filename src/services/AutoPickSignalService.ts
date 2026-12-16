@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 import { queueOrderSql } from '../utils/queueOrder.js';
 import { gameRunWindowSql } from '../utils/gameRunWindow.js';
 import {
@@ -100,7 +101,7 @@ export class AutoPickSignalService {
         // run window — never `score_history.game_id` (sparse on prod).
         const roundRows = await db.all(
             `SELECT g.name, g.start_date,
-                    (SELECT COUNT(DISTINCT COALESCE(sh.submitted_by_user_id, 'iscored:' || LOWER(sh.iscored_username)))
+                    (SELECT COUNT(DISTINCT ${playerKeySql('sh')})
                        FROM score_history sh
                       WHERE sh.submitted_during_tournament_id = g.tournament_id
                         AND LOWER(sh.game_name) = LOWER(g.name)
