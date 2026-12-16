@@ -37,7 +37,7 @@ describe('StyleProfileService', () => {
         it('carries no credential, policy or integration keys', () => {
             for (const key of [
                 'ISCORED_USERNAME', 'ISCORED_PASSWORD', 'DISCORD_GUILD_ID',
-                'DISCORD_ADMIN_ROLE_ID', 'JOIN_POLICY', 'ROOM_LISTED',
+                'JOIN_POLICY', 'ROOM_LISTED',
                 'REQUIRE_SCORE_PHOTO', 'PLATFORMS',
             ]) {
                 expect(PORTABLE_STYLE_KEYS).not.toContain(key);

@@ -1070,10 +1070,6 @@ export default function Settings() {
     // rooms read by deriveCardProps until Phase 1 retires that path, so they
     // must stay hidden from "Other" rather than surface as raw text inputs.
     'GLOBAL_CARD_CSS_TITLE', 'GLOBAL_CARD_CSS_SCORES', 'GLOBAL_CARD_CSS_BOX', 'GLOBAL_CARD_BG_COLOR',
-    // G2 — retired (no reader; admin bot commands need the server's
-    // Administrator permission). Migration 199 deleted the stored rows; still
-    // claimed so a stray value can never surface as a raw text input.
-    'DISCORD_ADMIN_ROLE_ID',
   ]);
   const uncategorizedKeys = Object.keys(settings).filter(k => !managedKeys.has(k));
 

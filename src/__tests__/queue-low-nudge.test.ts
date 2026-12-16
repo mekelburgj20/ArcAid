@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import crypto from 'crypto';
-import { setupTestDb, createTestRoom, createTestTournament } from './helpers.js';
+import { setupTestDb, createTestRoom, createTestTournament, createTestGame } from './helpers.js';
 import { getDatabase } from '../database/database.js';
 import { PickAwardGate } from '../services/PickAwardGate.js';
 import { NotificationService } from '../services/NotificationService.js';
@@ -151,6 +151,51 @@ describe('QueueLowNudgeService.maybeNudge', () => {
 
         await QueueLowNudgeService.maybeNudge(PLAYER, tournamentId);
 
+        expect(notify).not.toHaveBeenCalled();
+    });
+});
+
+describe('picks on hold (A53)', () => {
+    const message = (spy: ReturnType<typeof vi.spyOn>) => (spy.mock.calls.at(-1)![0] as { message: string; pushBody: string });
+    /** `held` picks of games played yesterday, after `ready` picks that can start. */
+    async function setup(ready: number, held: number) {
+        const { tournamentId } = await setupTournament();
+        const db = await getDatabase();
+        await db.run('UPDATE tournaments SET eligibility_days = 30 WHERE id = ?', tournamentId);
+        await seedQueue(tournamentId, ready + held);
+        const yesterday = new Date(Date.now() - 86_400_000).toISOString();
+        for (let i = ready + 1; i <= ready + held; i++) {
+            await createTestGame(tournamentId, { name: `Queued ${i}`, status: 'COMPLETED', startDate: yesterday, endDate: yesterday });
+            await db.run('UPDATE games SET queue_held_at = ? WHERE name = ? AND status = \'QUEUED\'', yesterday, `Queued ${i}`);
+        }
+        return tournamentId;
+    }
+    let notify: ReturnType<typeof vi.spyOn>;
+    beforeEach(async () => {
+        await setupTestDb();
+        PickAwardGate.invalidate();
+        notify = vi.spyOn(NotificationService, 'notify').mockResolvedValue(true);
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('do not keep the queue full: the player hears how many games can start', async () => {
+        const tournamentId = await setup(2, 5);
+        await QueueLowNudgeService.maybeNudge(PLAYER, tournamentId);
+        expect(message(notify).message).toContain('has 2 games ready to play (5 waiting for their cooldown)');
+        expect((await ledger(tournamentId)).last_count).toBe(2);
+    });
+
+    it('a queue of held picks only is not called empty', async () => {
+        await QueueLowNudgeService.maybeNudge(PLAYER, await setup(0, 1));
+        expect(message(notify).pushBody).toContain('has no game ready to play (1 waiting for its cooldown)');
+    });
+
+    it('a held pick an admin allowed once, or whose cooldown is over, counts', async () => {
+        const tournamentId = await setup(QUEUE_LOW_THRESHOLD - 1, 2);
+        const db = await getDatabase();
+        await db.run(`UPDATE games SET cooldown_override_granted_at = queue_held_at WHERE name = ? AND status = 'QUEUED'`, `Queued ${QUEUE_LOW_THRESHOLD}`);
+        await db.run(`DELETE FROM games WHERE name = ? AND status = 'COMPLETED'`, `Queued ${QUEUE_LOW_THRESHOLD + 1}`);
+        await QueueLowNudgeService.maybeNudge(PLAYER, tournamentId);
         expect(notify).not.toHaveBeenCalled();
     });
 });

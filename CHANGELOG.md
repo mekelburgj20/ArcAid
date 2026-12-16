@@ -6,6 +6,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.329.4] - 2026-12-16 - Linking a login brings your picks along
+
+### Fixed
+- Linking a Google login to Discord now moves the player's queued picks, open pick, "If I win next", exception requests and poll votes to the linked account. They stayed under the old one. Two queues become one, the Discord account's picks first, and no pick is dropped. Accounts linked before this are put right at startup (A53).
+- A browser still signed in with the linked Google login works on the joined queue (A53).
+- The "queue is low" reminder counts only picks that can start, and says how many wait for their cooldown (A53).
+- A queue of more than 20 games can be put in a new order (A53).
+
+### Removed
+- The Discord Admin Role ID setting, which nothing read (A53).
+
+### Internal
+- Migration 269 (`PickAccountLinkService.movePicks` for existing links). It logs counts only.
+
 ## [2.329.3] - 2026-12-16 - QR codes that scan, and ranking cards that fit
 
 ### Fixed

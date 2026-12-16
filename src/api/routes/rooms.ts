@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { getDatabase } from '../../database/database.js';
 import { logInfo, logError, logWarn } from '../../utils/logger.js';
-import { requireAuth, requireRoomAccess, requireDiscordUser, optionalDiscordUser, optionalUser, roomVisibilityGate, requireNotBanned } from '../middleware.js';
+import { requireAuth, requireRoomAccess, requireDiscordUser, requireLinkedUser, optionalDiscordUser, optionalUser, roomVisibilityGate, requireNotBanned } from '../middleware.js';
 import type { TokenPayload } from '../auth.js';
 import { validate } from '../validate.js';
 import { DELETED_USER_SENTINEL, isProviderUserId, isDiscordUserId } from '../../utils/identityProvider.js';
@@ -1067,7 +1067,7 @@ router.get('/:roomId/game-availability/:tournamentId', async (req, res) => {
 });
 
 // Pick status — returns pending picks and queued games for the logged-in Discord user
-router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
+router.get('/:roomId/pick-status', requireLinkedUser, async (req, res) => {
     try {
         const db = await getDatabase();
         const roomId = req.params.roomId as string;
@@ -1184,7 +1184,7 @@ router.get('/:roomId/pick-status', requireDiscordUser, async (req, res) => {
 // Limiter sits AFTER requireDiscordUser so it can key on req.user.discordId
 // (same requirement as globalSubmitLimiter). Unauthenticated floods are
 // short-circuited by the 401 ahead of it and still covered by generalLimiter.
-router.get('/:roomId/pick-alerts', requireDiscordUser, pickAlertsLimiter, async (req, res) => {
+router.get('/:roomId/pick-alerts', requireLinkedUser, pickAlertsLimiter, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
         const discordId = req.user!.discordId!;
@@ -1198,7 +1198,7 @@ router.get('/:roomId/pick-alerts', requireDiscordUser, pickAlertsLimiter, async 
 });
 
 // Pick/queue a game — requires Discord login
-router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/:roomId/pick-game', pickLimiter, requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const validationResult = validate(PickGameSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
@@ -1374,7 +1374,7 @@ router.post('/:roomId/pick-game', pickLimiter, requireDiscordUser, requireNotBan
 });
 
 // A6: ask the room's admins to let a queued game in cooldown play once.
-router.post('/:roomId/queue/:gameId/ask-exception', pickLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/:roomId/queue/:gameId/ask-exception', pickLimiter, requireLinkedUser, requireNotBanned, async (req, res) => {
     const { CooldownOverrideService, CooldownOverrideError } = await import('../../services/CooldownOverrideService.js');
     try {
         const roomId = req.params.roomId as string;
@@ -1389,7 +1389,7 @@ router.post('/:roomId/queue/:gameId/ask-exception', pickLimiter, requireDiscordU
 });
 
 // Delete a queued game — requires Discord login + ownership
-router.delete('/:roomId/queue/:gameId', requireDiscordUser, requireNotBanned, async (req, res) => {
+router.delete('/:roomId/queue/:gameId', requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const db = await getDatabase();
         const roomId = req.params.roomId as string;
@@ -1428,7 +1428,7 @@ router.delete('/:roomId/queue/:gameId', requireDiscordUser, requireNotBanned, as
 });
 
 // Reorder queued games — requires Discord login + ownership
-router.put('/:roomId/queue/reorder', requireDiscordUser, requireNotBanned, async (req, res) => {
+router.put('/:roomId/queue/reorder', requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const validationResult = validate(ReorderQueueSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
@@ -1510,7 +1510,7 @@ router.put('/:roomId/queue/reorder', requireDiscordUser, requireNotBanned, async
 // /:roomId/admin/tournaments/:tournamentId/pick-disposition below); every
 // route here validates the tournament belongs to this room before touching
 // PickDispositionService.
-router.get('/:roomId/tournaments/:tournamentId/pick-disposition', requireDiscordUser, requireNotBanned, async (req, res) => {
+router.get('/:roomId/tournaments/:tournamentId/pick-disposition', requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const db = await getDatabase();
         const roomId = req.params.roomId as string;
@@ -1532,7 +1532,7 @@ router.get('/:roomId/tournaments/:tournamentId/pick-disposition', requireDiscord
     }
 });
 
-router.put('/:roomId/tournaments/:tournamentId/pick-disposition', requireDiscordUser, requireNotBanned, async (req, res) => {
+router.put('/:roomId/tournaments/:tournamentId/pick-disposition', requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const validationResult = validate(SetPickDispositionSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
@@ -1612,7 +1612,7 @@ router.put('/:roomId/tournaments/:tournamentId/pick-disposition', requireDiscord
     }
 });
 
-router.delete('/:roomId/tournaments/:tournamentId/pick-disposition', requireDiscordUser, requireNotBanned, async (req, res) => {
+router.delete('/:roomId/tournaments/:tournamentId/pick-disposition', requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const db = await getDatabase();
         const roomId = req.params.roomId as string;

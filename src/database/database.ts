@@ -4299,6 +4299,11 @@ async function doInitDatabase(): Promise<Database> {
             const { cooldownOverrides } = await import('./migrations/cooldownOverrides.js');
             await cooldownOverrides(db);
         } },
+        // A53: picks left behind under a Google login that was linked to Discord.
+        { name: '269_picks_follow_link', handler: async (db) => {
+            const { picksFollowLink } = await import('./migrations/picksFollowLink.js');
+            await picksFollowLink(db);
+        } },
         // A21: an event scored by its tables, with the Rankings methods. 269 and 270 are
         // taken on open branches (A53, A54).
         { name: '271_event_table_scoring', handler: async (db) => {
