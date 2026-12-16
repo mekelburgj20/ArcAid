@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import TourOverlay from './TourOverlay';
+import { cameBackToForm } from '../lib/submissionResume';
 import { TOUR_STEPS } from '../lib/tourSteps';
 
 const DISMISSED_KEY = 'arcaid_tutorial_dismissed';
@@ -25,7 +26,8 @@ export default function TourController() {
 
   // PendingSubmissionWatcher owns this moment — do not mark seen here; the
   // tour will appear on the player's next room visit instead.
-  const hasDraftParam = searchParams.has('submit-draft') || searchParams.has('submit-cancelled');
+  // The same for a score form that came back after the login (B52).
+  const hasDraftParam = cameBackToForm() || searchParams.has('submit-draft') || searchParams.has('submit-cancelled');
 
   useEffect(() => {
     if (!discordUser || !playerToken) return;

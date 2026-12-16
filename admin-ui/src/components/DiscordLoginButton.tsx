@@ -15,6 +15,9 @@ export default function DiscordLoginButton({ onClick, label = 'Login', className
         <button
             type="button"
             onClick={onClick}
+            // On a phone the word is hidden and only the icon shows; on any
+            // screen the two buttons beside each other need different names.
+            aria-label={`${label} with Discord`}
             className={`flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded border border-[#5865F2]/40 bg-[#5865F2]/10 text-[#5865F2] text-xs font-medium hover:bg-[#5865F2]/20 hover:border-[#5865F2]/60 transition-colors cursor-pointer ${className ?? ''}`}
         >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">

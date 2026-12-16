@@ -38,6 +38,9 @@ import {
 import { preparePhoto } from '../lib/preparePhoto';
 import { canPasteWithButton, onPhotoPaste, readPhotoFromClipboard } from '../lib/pastePhoto';
 import { joinErrorMessage } from '../lib/joinErrors';
+import { noteRefusal } from '../lib/playerRefused';
+import { dropPhoto, takeStashedPhoto } from '../lib/sharePhoto';
+import { forgetResume, keepForLogin, type SubmissionResume } from '../lib/submissionResume';
 
 /**
  * Unified submission sheet (Sprint 3 + Sprint 10, plan §10 / §13 / §15;
@@ -61,6 +64,12 @@ import { joinErrorMessage } from '../lib/joinErrors';
  * The server-side draft/commit endpoints (`/api/submission-drafts/...`)
  * still exist for `PendingSubmissionWatcher` to resolve any in-flight draft
  * from before this change, but nothing in this file creates new ones.
+ *
+ * B52 — a login from this sheet comes back to it. `logIn` keeps the form in
+ * this browser (`lib/submissionResume`) and returns to the page the player is
+ * on, where `resume` fills the form again: the same game, and the score,
+ * platform and photo when they were already in (a login that ran out is met at
+ * Submit, with a full form). It never submits by itself.
  *
  * G23d (v2.272.0) — the shell is the Arcaid dialog (`parts/Dialog` with
  * `sheet`): a centred slab on a desktop, a bottom sheet on a phone that drags
@@ -114,6 +123,8 @@ export interface SubmissionSheetProps {
     initialPhoto?: File;
     /** B19 - fired once the server has the score, before the player presses Done. */
     onScorePosted?: () => void;
+    /** B52 - the form as it was when the player left it to log in. */
+    resume?: SubmissionResume;
     /** Optional initial player-name override. */
     initialPlayerName?: string;
     /**
@@ -133,6 +144,12 @@ export interface SubmissionSheetProps {
      */
     discordEnabled?: boolean;
 }
+
+/** B52 - what the player reads when a login cost them something. */
+const PHOTO_WONT_KEEP = "This browser can't keep the photo while you log in. Log in anyway, then add the photo again.";
+const PHOTO_NOT_KEPT = "Your photo wasn't kept through the login. Please add it again.";
+const OTHER_PLAYER = 'You logged in as a different player, so what the other player entered has been cleared.';
+const LOGIN_RENEWED = 'Your login was renewed. Press Submit Score again.';
 
 type Phase =
     | 'form'
@@ -342,6 +359,7 @@ export default function SubmissionSheet({
     onSubmitted,
     initialPhoto,
     onScorePosted,
+    resume,
     initialPlayerName,
     commitDraftState,
     roomSlug,
@@ -369,12 +387,21 @@ export default function SubmissionSheet({
             localStorage.getItem('arcaid-player-name') ??
             (target.kind === 'global' ? target.presetDisplayName ?? '' : ''),
     );
-    const [score, setScore] = useState('');
+    /**
+     * B52 - what the form held before the login, for the player who put it
+     * there. Somebody else logging in on this device gets the form empty.
+     */
+    const [otherPlayer] = useState(() =>
+        !!resume?.ownerId && !!discordUser && discordUser.discordId !== resume.ownerId);
+    const restored = resume && !otherPlayer ? resume : null;
+    const [score, setScore] = useState(() => reformatScoreEdit(restored?.typed.score ?? '', null).value);
     const [photoFile, setPhotoFile] = useState<File | null>(null);
     const [photoPreview, setPhotoPreview] = useState<string | null>(null);
     /** Set when a selected photo can't be used (unsupported format that also
      *  failed client-side re-encode — see `lib/photoNormalize.ts`). */
-    const [photoError, setPhotoError] = useState<string | null>(null);
+    const [photoError, setPhotoError] = useState<string | null>(
+        restored?.photoIsPages && restored.photoId && !initialPhoto ? PHOTO_NOT_KEPT : null,
+    );
     /**
      * v2.137.0 — seeded from the player's account preference so the box shows
      * what will actually happen, and ALWAYS sent explicitly (see the submit
@@ -382,7 +409,7 @@ export default function SubmissionSheet({
      * could never share a single score: unchecking the box would omit the field
      * and the server would fall back to their opt-out.
      */
-    const [excludeFromGlobal, setExcludeFromGlobal] = useState(false);
+    const [excludeFromGlobal, setExcludeFromGlobal] = useState(restored?.typed.excludeFromGlobal === true);
     // v2.5.0: per-score platform stratification. `null` until the resolver
     // endpoint replies. `[]` means the resolver returned no submittable
     // platforms (game has no platforms or active tournament excluded all).
@@ -472,7 +499,12 @@ export default function SubmissionSheet({
      * the score read as the same person on the game page.
      */
     const [submittedAs, setSubmittedAs] = useState<string | null>(null);
-    const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(null);
+    const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(
+        () => (otherPlayer && (resume?.typed.score || resume?.photoId) ? { text: OTHER_PLAYER, type: 'info' } : null),
+    );
+    /** The login ran out with the form open: the token the server refused, or '' when it was already gone. */
+    const [expiredToken, setExpiredToken] = useState<string | null>(null);
+    const [loginProblem, setLoginProblem] = useState<string | null>(null);
     // v2.213.0 - the last submit was refused JOIN_REQUIRED; the error panel
     // offers "Join the room" instead of only "Try Again".
     const [joinNeeded, setJoinNeeded] = useState(false);
@@ -508,6 +540,11 @@ export default function SubmissionSheet({
         };
     }, [photoPreview]);
 
+    /** B52 - the platform chosen before the login stands in for the remembered one. */
+    const chosenBefore = useRef<RememberedProvenance | null>(
+        restored?.typed.engine ? { engine: restored.typed.engine, device: restored.typed.device } : null,
+    );
+
     // v2.5.0: fetch the submittable platform set from the resolver endpoint.
     // - tournament/freeplay: scoped by roomId+gameName, intersected with
     //   active tournament rules.
@@ -516,7 +553,7 @@ export default function SubmissionSheet({
     useEffect(() => {
         if (commitDraftState) return; // draft-commit path skips the form entirely.
         let cancelled = false;
-        const remembered0 = readRememberedProvenance(target);
+        const remembered0 = chosenBefore.current ?? readRememberedProvenance(target);
         (async () => {
             const params = new URLSearchParams();
             if (target.kind === 'global') {
@@ -595,7 +632,8 @@ export default function SubmissionSheet({
             if (options.length === 1) return options[0];
             // Per-game choice first, then the global "last device anywhere"
             // key that has backed this since v2.53.0.
-            return rememberedChoice(options, readRememberedProvenance(target).device, LAST_DEVICE_KEY) ?? '';
+            const before = chosenBefore.current ?? readRememberedProvenance(target);
+            return rememberedChoice(options, before.device, LAST_DEVICE_KEY) ?? '';
         });
     }, [engine, submittablePlatforms, gameFeatures, excludedProvenance, target]);
 
@@ -674,6 +712,68 @@ export default function SubmissionSheet({
         if (initialPhotoRef.current) void takePhoto(initialPhotoRef.current);
     }, [takePhoto]);
 
+    // B52 - the photo that was in the form before the login. The form holds it
+    // from here on, so the stash lets go of it (and of one that was somebody else's).
+    const photoBefore = useRef(resume?.photoIsPages ? null : resume?.photoId ?? null);
+    const photoWanted = useRef(!!restored);
+    useEffect(() => {
+        const id = photoBefore.current;
+        if (!id) return;
+        photoBefore.current = null;
+        void (async () => {
+            const kept = photoWanted.current ? await takeStashedPhoto() : null;
+            if (photoWanted.current) {
+                if (kept?.id === id) await takePhoto(kept.file);
+                else if (mountedRef.current) setPhotoError(PHOTO_NOT_KEPT);
+            }
+            void dropPhoto(id);
+        })();
+    }, [takePhoto]);
+
+    /** Who filled this form in: whoever was logged in last while it was open. */
+    const ownerRef = useRef<string | null>(resume?.ownerId ?? null);
+    const viewerId = discordUser?.discordId;
+    useEffect(() => { if (viewerId) ownerRef.current = viewerId; }, [viewerId]);
+
+    // The login that had run out was renewed after all (`ViewerAuthContext`
+    // does that when it hears of a refusal): straight back to the form.
+    if (phase === 'loginRequired' && expiredToken !== null && playerToken && playerToken !== expiredToken) {
+        setExpiredToken(null);
+        setPhase('form');
+        setMessage({ text: LOGIN_RENEWED, type: 'info' });
+    }
+
+    /** The record of a login that was started from here, until this page goes or the form closes. */
+    const keptId = useRef<string | null>(null);
+    const letGoOfKept = () => {
+        if (keptId.current) void forgetResume(keptId.current);
+        keptId.current = null;
+    };
+    const close = () => {
+        letGoOfKept();
+        onClose();
+    };
+
+    /** Keep the form, then leave for the login; it comes back to this page with the form open. */
+    const photoRefused = useRef(false);
+    const logIn = async (login: typeof loginWithDiscord) => {
+        setLoginProblem(null);
+        const kept = await keepForLogin({
+            target,
+            roomSlug,
+            discordEnabled,
+            ownerId: ownerRef.current,
+            typed: { score, engine, device, excludeFromGlobal },
+        }, photoRefused.current ? null : photoFile);
+        if (!kept.ok) {
+            photoRefused.current = true;
+            setLoginProblem(PHOTO_WONT_KEEP);
+            return;
+        }
+        keptId.current = kept.id;
+        login(roomSlug || '__global__', kept.returnPath);
+    };
+
     // Ctrl+V while the form is open. The other phases have no photo control.
     useEffect(() => {
         if (phase !== 'form') return;
@@ -704,6 +804,12 @@ export default function SubmissionSheet({
         // v2.53.0: both provenance axes must be resolved — guard against a stray
         // click before the picker has settled.
         if (!engine || !device) return;
+        // B52: the login ran out while the form was open. It stays filled in.
+        if (!playerToken) {
+            setExpiredToken('');
+            setPhase('loginRequired');
+            return;
+        }
 
         setPhase('submitting');
         setMessage(null);
@@ -736,8 +842,13 @@ export default function SubmissionSheet({
                 url = '/api/global/scores';
             }
 
-            const res = await fetch(url, { method: 'POST', headers, body: formData });
+            const res = noteRefusal(await fetch(url, { method: 'POST', headers, body: formData }), playerToken);
             const data = await res.json().catch(() => ({}));
+            if (res.status === 401) {
+                setExpiredToken(playerToken);
+                setPhase('loginRequired');
+                return;
+            }
             if (!res.ok) {
                 // v2.213.0 - a room that requires membership refuses a
                 // non-member's score; offer the join instead of a bare error.
@@ -761,6 +872,7 @@ export default function SubmissionSheet({
             setPlayerName(resolvedName);
             // v2.131.0: the success card's comment posts under this same name.
             setSubmittedAs(resolvedName);
+            letGoOfKept();
             onScorePosted?.();
             // Remember the provenance so the next submission pre-selects it:
             // globally (the player's rig) and against this game (the override
@@ -1169,7 +1281,7 @@ export default function SubmissionSheet({
     return (
         <Dialog
             open
-            onOpenChange={o => { if (!o) onClose(); }}
+            onOpenChange={o => { if (!o) close(); }}
             tone="cyan"
             size="md"
             sheet
@@ -1473,25 +1585,28 @@ export default function SubmissionSheet({
                             </div>
                             <div className="flex-1">
                                 <p className="text-sm text-primary font-display font-bold mb-1">
-                                    Log in to submit a score
+                                    {expiredToken !== null ? 'Your login has run out' : 'Log in to submit a score'}
                                 </p>
                                 <p className="text-xs text-muted leading-relaxed">
-                                    Scores tie to your account, so submitting requires a login. Log in to submit on <span className="text-primary font-medium">{target.gameName}</span>.
+                                    {expiredToken !== null ? (
+                                        <>Your score for <span className="text-primary font-medium">{target.gameName}</span> was not sent. Log in again and you come back to this form, filled in as you left it.</>
+                                    ) : (
+                                        <>Scores tie to your account, so submitting requires a login. You come back to this form for <span className="text-primary font-medium">{target.gameName}</span>.</>
+                                    )}
                                 </p>
+                                {loginProblem && <p className="text-xs ink-danger mt-2" role="alert">{loginProblem}</p>}
                             </div>
                         </div>
                         <div className="grid grid-cols-1 gap-2">
                             <NeonButton
-                                onClick={() => roomSlug && loginWithDiscord(roomSlug)}
-                                disabled={!roomSlug}
+                                onClick={() => { void logIn(loginWithDiscord); }}
                                 className="w-full inline-flex items-center justify-center gap-2"
                             >
                                 <LogIn size={16} /> Log in with Discord
                             </NeonButton>
                             <button
                                 type="button"
-                                onClick={() => roomSlug && loginWithGoogle(roomSlug)}
-                                disabled={!roomSlug}
+                                onClick={() => { void logIn(loginWithGoogle); }}
                                 className="w-full px-4 py-2 rounded border border-border bg-surface text-primary text-sm font-medium hover:bg-raised hover:border-border/80 transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
                             >
                                 <LogIn size={16} /> Log in with Google
@@ -1503,7 +1618,7 @@ export default function SubmissionSheet({
                             )}
                             <button
                                 type="button"
-                                onClick={onClose}
+                                onClick={close}
                                 className="w-full px-4 py-2 rounded border border-border text-muted text-sm hover:text-primary hover:border-border/80 transition-colors cursor-pointer"
                             >
                                 Cancel

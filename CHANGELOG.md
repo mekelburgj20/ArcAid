@@ -6,6 +6,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.329.5] - 2026-12-16 - A login from a score form comes back to the form
+
+### Fixed
+- A player who logs in from inside a score form now comes back to that same form. It used to land in the lobby and the form was gone. This covers the room score form, the Global score form, the score sheet on a game page, the QR submit page and the Submit a photo page. The score, the platform and the Global choice come back as they were typed, and the photo comes back too. Nothing is sent until the player presses Submit (B52).
+- If a player's login runs out while the form is open, the form says so and keeps what was typed; logging in again returns to it filled in. If somebody else logs in on that device, the form comes back empty and says why (B52).
+- What a player typed is kept in that browser only, never in the address. It is cleared when the form is closed or cancelled, when the score is sent, when the player signs out, and after 24 hours (B52).
+- A login now returns only to a page of Arcaid itself. An address that points to another site is ignored and the player goes to the room lobby (or home from a Global page, which no longer lands on a room called "__global__") (B52).
+- Logged out, the "+" on a Global card and the search palette's Enter open the form at its login step, with both Discord and Google, instead of throwing the player straight into one provider or scrolling the page (B52).
+- The Discord and Google login buttons on a phone, where only the icon shows, now have names a screen reader reads ("Login with Discord", "Login with Google") (B52).
+
+### Internal
+- Two admin-ui tests that timed out only on a busy machine now wait for the thing they depend on (the menu chunk) instead of a clock: the room switcher's early-press test and the style guide page.
+
 ## [2.329.4] - 2026-12-16 - Linking a login brings your picks along
 
 ### Fixed

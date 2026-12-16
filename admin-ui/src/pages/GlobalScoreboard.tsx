@@ -5,6 +5,8 @@ import { getSocket } from '../lib/websocket';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import LoadingState from '../components/LoadingState';
 import SubmissionSheet from '../components/SubmissionSheet';
+import PendingSubmissionWatcher from '../components/PendingSubmissionWatcher';
+import { useReloadOnResumedScore } from '../hooks/useSubmissionResume';
 import UserMenu from '../components/UserMenu';
 import LoginButtons from '../components/LoginButtons';
 import GlobalThemeToggle from '../components/GlobalThemeToggle';
@@ -444,6 +446,7 @@ export default function GlobalScoreboard() {
   // the players (friends, a country, a state, a decade) it cannot be added up here;
   // the board reads itself again instead. Held in a ref so a change of filter does
   // not drop and re-add the socket listener.
+  useReloadOnResumedScore(() => { void loadBoard(true); });
   const sliceReloadRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     sliceReloadRef.current = view.slice !== 'everyone' ? () => loadBoard(true) : null;
@@ -586,33 +589,18 @@ export default function GlobalScoreboard() {
   }, []);
 
   /**
-   * A3 — the palette's Submit / ↵ path. Unlike the card path (which redirects
-   * straight into OAuth), a logged-out palette user is bounced to the page's
-   * own provider-agnostic login affordance: Google is a full IdP, so the
-   * palette must never imply Discord is the only way in.
+   * A3 — the palette's Submit / ↵ path. Logged out, this and the card's "+"
+   * open the form at its login step (B52): both providers, and the login comes
+   * back to this game's form.
    */
   const handlePaletteSubmit = (game: PaletteGame) => {
-    if (!playerToken) {
-      setShowSubheadLogin(true);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
     const full = games.find(g => g.global_game_id === game.global_game_id);
     // The palette result carries everything SubmissionSheet needs, so a game
     // that isn't on the current page of the grid still submits fine.
     setSubmitGame(full ?? ({ ...game, top_scores: game.top_scores ?? [] } as TopGame));
   };
 
-  const handleSubmitClick = (game: TopGame) => {
-    if (!playerToken) {
-      // Unchanged from pre-v2.50.0: submitting while logged out kicks straight
-      // into the OAuth redirect rather than revealing the (off-screen) subhead
-      // buttons. Provider choice for this path is a separate concern.
-      handleLogin();
-      return;
-    }
-    setSubmitGame(game);
-  };
+  const handleSubmitClick = (game: TopGame) => setSubmitGame(game);
 
   /**
    * §4 — built once and rendered in one of two slots (above an empty grid,
@@ -1081,9 +1069,10 @@ export default function GlobalScoreboard() {
         </div>
       )}
 
-      {/* Sprint 10 — SubmissionSheet handles the global submit flow. Login
-          already required upstream (handleSubmitClick reveals the providers). */}
-      {submitGame && playerToken && (
+      {/* Sprint 10 — SubmissionSheet handles the global submit flow, its login
+          step included (B52). */}
+      <PendingSubmissionWatcher />
+      {submitGame && (
         <SubmissionSheet
           target={{
             kind: 'global',

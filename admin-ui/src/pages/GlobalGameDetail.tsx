@@ -11,6 +11,8 @@ import TableOwnersLine from '../components/TableOwnersLine';
 import { useScrollToHash } from '../hooks/useScrollToHash';
 import LoadingState from '../components/LoadingState';
 import SubmissionSheet from '../components/SubmissionSheet';
+import PendingSubmissionWatcher from '../components/PendingSubmissionWatcher';
+import { useReloadOnResumedScore } from '../hooks/useSubmissionResume';
 import ReportProblemModal from '../components/ReportProblemModal';
 import ReportContentModal from '../components/ReportContentModal';
 import ConfirmModal from '../components/ConfirmModal';
@@ -478,14 +480,8 @@ export default function GlobalGameDetail() {
   const handleGoogleLogin = () => { loginWithGoogle('__global__', loginReturnPath()); };
 
   const handleSubmitClick = () => {
-    // v2.0.1 — when navigated from a room (?from=<slug>), let SubmissionSheet
-    // render its own login-required state (v2.79.0: every submission needs
-    // login regardless of the room's setting, so the sheet gates on mount).
-    // Direct global submissions short-circuit here instead, same as before.
-    if (!fromRoom && !playerToken) {
-      handleLogin();
-      return;
-    }
+    // Logged out, SubmissionSheet opens at its own login step and the login
+    // comes back to the form (B52), from a room (?from=<slug>) or not.
     setShowSubmit(true);
   };
 
@@ -571,6 +567,7 @@ export default function GlobalGameDetail() {
     if (page !== 0) { setPage(0); return; }
     loadBoard(0);
   };
+  useReloadOnResumedScore(refreshRankings);
 
   if (loading) {
     return (
@@ -1320,6 +1317,7 @@ export default function GlobalGameDetail() {
       </div>
 
       {/* Submit modal — v2.0.1: room-context freeplay when ?from=<slug>, else global. */}
+      <PendingSubmissionWatcher />
       {showSubmit && game && (
         <SubmissionSheet
           target={fromRoom

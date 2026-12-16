@@ -3,6 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { isAdminPath } from '../lib/routeClass';
 import { onPhotoPaste } from '../lib/pastePhoto';
 import { holdPhoto, sweepExpiredPhoto } from '../lib/sharePhoto';
+import { sweepExpiredResume } from '../lib/submissionResume';
 
 /** Pages with no player in front of them, or in the middle of a login. */
 const NO_PASTE_TOP_SEGMENTS = new Set(['login', 'superadmin', 'auth', 'invite', 'cabinet-frame']);
@@ -20,7 +21,8 @@ function takesPaste(pathname: string): boolean {
  * any other dialog open the paste is left alone, so a half-filled form is
  * never lost to a page change.
  *
- * Also throws out a shared photo nobody came back for within 24 hours.
+ * Also throws out a shared photo, and a score form kept for a login (B52),
+ * that nobody came back for within 24 hours.
  */
 export default function PhotoPasteHost() {
   const { pathname } = useLocation();
@@ -28,7 +30,10 @@ export default function PhotoPasteHost() {
   const latest = useRef({ pathname, navigate });
   useEffect(() => { latest.current = { pathname, navigate }; });
 
-  useEffect(() => { void sweepExpiredPhoto(); }, []);
+  useEffect(() => {
+    sweepExpiredResume();
+    void sweepExpiredPhoto();
+  }, []);
 
   useEffect(() => onPhotoPaste(file => {
     const now = latest.current;

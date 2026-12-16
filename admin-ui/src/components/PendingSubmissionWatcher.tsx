@@ -5,6 +5,8 @@ import SubmissionSheet, {
     type SubmissionTarget,
 } from './SubmissionSheet';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
+import { useSubmissionResume } from '../hooks/useSubmissionResume';
+import { announceResumedScore } from '../lib/submissionResume';
 import { Dialog } from './parts/Dialog';
 import Button from './parts/Button';
 
@@ -25,6 +27,17 @@ import Button from './parts/Button';
  *                                 saved draft (the "submit as guest" fallback
  *                                 this used to offer called a route that's
  *                                 gone now — every submission requires login).
+ *
+ * B52 — and the score form a player logged in from:
+ *   • ?submit-resume=<id>       — open the form again with what was in it, kept
+ *                                 in this browser (`lib/submissionResume`). It
+ *                                 is an open form like any other: nothing is
+ *                                 sent until the player presses Submit. A login
+ *                                 that was cancelled comes back the same way,
+ *                                 at the form's login step.
+ * Mounted by PublicLayout (every room page) and by the two global pages with a
+ * score form. The QR submit page and `/share` own their form, so they read
+ * `useSubmissionResume` themselves.
  */
 
 interface LocalDraft {
@@ -51,6 +64,7 @@ export default function PendingSubmissionWatcher({ roomSlug }: { roomSlug?: stri
     const [commitDraft, setCommitDraft] = useState<ResolvedDraft | null>(null);
     const [cancelDraft, setCancelDraft] = useState<ResolvedDraft | null>(null);
     const [cancelBusy, setCancelBusy] = useState(false);
+    const { resume, done: resumeDone } = useSubmissionResume();
 
     const stateParam = searchParams.get('submit-draft');
     const cancelledState = searchParams.get('submit-cancelled');
@@ -165,6 +179,17 @@ export default function PendingSubmissionWatcher({ roomSlug }: { roomSlug?: stri
                     commitDraftState={commitDraft.stateParam}
                     roomSlug={commitDraft.roomSlug}
                     onClose={clearCommit}
+                />
+            )}
+
+            {resume && !commitDraft && (
+                <SubmissionSheet
+                    target={resume.target}
+                    resume={resume}
+                    roomSlug={resume.roomSlug}
+                    discordEnabled={resume.discordEnabled}
+                    onClose={resumeDone}
+                    onSubmitted={() => { resumeDone(); announceResumedScore(); }}
                 />
             )}
 

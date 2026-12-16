@@ -14,6 +14,8 @@ import {
   dropPhoto, heldPhoto, holdPhoto, onPhotoDroppedElsewhere, settlePhoto, stashPhoto, takeStashedPhoto,
   type HeldPhoto,
 } from '../lib/sharePhoto';
+import { useSubmissionResume } from '../hooks/useSubmissionResume';
+import { scorePagePath } from '../lib/submissionResume';
 
 /**
  * B19 - `/share`: a score photo you already took, then which game it is for.
@@ -50,7 +52,11 @@ export default function ShareIntake() {
   const [busy, setBusy] = useState(true);
   const [problem, setProblem] = useState<string | null>(() => SHARE_PROBLEMS[params.get('problem') ?? ''] ?? null);
   const [note, setNote] = useState<string | null>(() => (params.get('more') ? ONE_AT_A_TIME : null));
-  const [chosen, setChosen] = useState<(ChosenGame & { photo: HeldPhoto }) | null>(null);
+  const [chosen, setChosen] = useState<(ChosenGame & { photo: HeldPhoto | null }) | null>(null);
+  /** B52: the form the player logged in from opens again, once its photo has been looked for. */
+  const { resume, done: resumeDone } = useSubmissionResume();
+  const open = resume ? (!busy && { target: resume.target, roomSlug: resume.roomSlug, photo }) : chosen;
+  const closeForm = () => { setChosen(null); resumeDone(); };
 
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -168,18 +174,22 @@ export default function ShareIntake() {
     <ArcaidPage
       title="Submit a photo"
       width="column"
-      overlays={chosen && (
+      overlays={open && (
         <SubmissionSheet
-          target={chosen.target}
-          roomSlug={chosen.roomSlug}
-          initialPhoto={chosen.photo.file}
+          target={open.target}
+          resume={resume ?? undefined}
+          roomSlug={open.roomSlug}
+          initialPhoto={open.photo?.file}
           onScorePosted={() => {
-            void dropPhoto(chosen.photo.id);
+            // The form outlives the photo: what it shows next is the result.
+            setChosen(open);
+            resumeDone();
+            if (open.photo) void dropPhoto(open.photo.id);
             setPhoto(null);
             setNote('Your score is in. You can submit another photo.');
           }}
-          onClose={() => setChosen(null)}
-          onSubmitted={() => navigate(chosen.donePath(localStorage.getItem('arcaid-player-name') || ''))}
+          onClose={closeForm}
+          onSubmitted={() => navigate(scorePagePath(open.target, open.roomSlug, localStorage.getItem('arcaid-player-name') || ''))}
         />
       )}
     >

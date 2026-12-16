@@ -4,6 +4,7 @@ import { Search } from 'lucide-react';
 import ScoreCardGrid from './ScoreCardGrid';
 import GameQuickView from './GameQuickView';
 import SubmissionSheet from './SubmissionSheet';
+import { useReloadOnResumedScore } from '../hooks/useSubmissionResume';
 import LoadFailedNotice from './LoadFailedNotice';
 import type { GameLeaderboard } from './ScoreboardComponents';
 import { catalogueImageFor } from '../lib/catalogueImage';
@@ -162,6 +163,8 @@ export default function GlobalScoresView({ roomId, slug, config, roomName, viewe
     listGeneration.current += 1;
     load();
   }, [search, load]);
+  // B52: a score sent from a form that came back after a login.
+  useReloadOnResumedScore(load);
 
   // The next page, appended. A failure keeps the cards and the Load more
   // button (pressing it again asks again).

@@ -4,6 +4,8 @@ import SubmissionSheet from '../components/SubmissionSheet';
 import RoomMessageToast from '../components/RoomMessageToast';
 import { getPortal } from '../lib/portal';
 import { roomFetch } from '../lib/roomFetch';
+import { useSubmissionResume } from '../hooks/useSubmissionResume';
+import { scorePagePath } from '../lib/submissionResume';
 
 /**
  * Standalone score-submit page (e.g. the QR code target from scoreboard cards).
@@ -21,6 +23,8 @@ export default function ScoreSubmit() {
     const [gameStatus, setGameStatus] = useState<string | undefined>(undefined);
     const [requirePhoto, setRequirePhoto] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // B52: this page is its form, so a login simply fills it in again.
+    const { resume } = useSubmissionResume();
 
     useEffect(() => {
         if (!slug || !gameId) return;
@@ -73,6 +77,7 @@ export default function ScoreSubmit() {
         <RoomMessageToast roomId={roomId} />
         <SubmissionSheet
             target={{ kind: 'tournament', roomId, gameName, gameStatus, requirePhoto, gameId }}
+            resume={resume ?? undefined}
             roomSlug={slug}
             onClose={() => navigate(`/${slug}`)}
             onSubmitted={() => {
@@ -81,8 +86,9 @@ export default function ScoreSubmit() {
                 // onSubmitted, so reading it here yields the canonical name. We
                 // deep-link to the game's room detail page with a ?highlight=
                 // query param so the just-submitted row gets highlighted.
-                const highlight = localStorage.getItem('arcaid-player-name') || '';
-                navigate(`/${slug}/games/${encodeURIComponent(gameName)}?highlight=${encodeURIComponent(highlight)}`);
+                navigate(scorePagePath(
+                    { kind: 'tournament', roomId, gameName }, slug, localStorage.getItem('arcaid-player-name') || '',
+                ));
             }}
         />
         </>

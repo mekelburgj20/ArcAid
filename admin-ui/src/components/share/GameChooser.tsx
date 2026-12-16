@@ -25,11 +25,10 @@ import { SkeletonRows } from '../parts/Skeleton';
  * scores go to Room Scores. The Global Scoreboard is one more place to send it.
  */
 
-/** Where the score goes, ready for `SubmissionSheet`, and the page to open once it is in. */
+/** Where the score goes, ready for `SubmissionSheet`. */
 export interface ChosenGame {
   target: SubmissionTarget;
   roomSlug?: string;
-  donePath: (playerName: string) => string;
 }
 
 interface SubmitTable {
@@ -65,9 +64,6 @@ const NO_HITS: CatalogueHit[] = [];
 
 const makerYear = (hit: CatalogueHit) =>
   [hit.manufacturer, hit.year].filter(Boolean).join(` ${String.fromCharCode(0xb7)} `) || undefined;
-
-const roomGamePath = (slug: string, gameName: string) => (playerName: string) =>
-  `/${slug}/games/${encodeURIComponent(gameName)}?highlight=${encodeURIComponent(playerName)}`;
 
 /** The catalogue's matches for what is typed; null until the answer to exactly that text is in. */
 function useCatalogueSearch(typed: string): { hits: CatalogueHit[] | null; failed: boolean } {
@@ -163,11 +159,9 @@ export default function GameChooser({ onChoose }: { onChoose: (game: ChosenGame)
           ? {
               target: { kind: 'freeplay', roomId: room.roomId, globalGameId: hit.id, gameName: name },
               roomSlug: room.slug,
-              donePath: roomGamePath(room.slug, name),
             }
           : {
               target: { kind: 'global', globalGameId: hit.id, gameName: name },
-              donePath: () => `/games/${hit.id}`,
             })}
       />
     );
@@ -219,7 +213,6 @@ export default function GameChooser({ onChoose }: { onChoose: (game: ChosenGame)
                         gameStatus: 'ACTIVE', requirePhoto: targets.requirePhoto,
                       },
                       roomSlug: room.slug,
-                      donePath: roomGamePath(room.slug, t.gameName),
                     }) : undefined}
                   />
                 );

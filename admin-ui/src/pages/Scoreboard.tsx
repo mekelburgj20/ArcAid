@@ -17,6 +17,7 @@ import RoomScoresView from '../components/RoomScoresView';
 import GlobalScoresView from '../components/GlobalScoresView';
 import GameQuickView from '../components/GameQuickView';
 import SubmissionSheet from '../components/SubmissionSheet';
+import { useReloadOnResumedScore } from '../hooks/useSubmissionResume';
 import {
   DISPLAY_SETTINGS_LIVE_EVENT, DISPLAY_SETTINGS_SAVED_EVENT, prefsDevice, readGuestPrefs, type DisplaySettingsLiveDetail,
 } from '../lib/displaySettingsLive';
@@ -298,6 +299,7 @@ export default function Scoreboard() {
   // a reconnect that missed events, a phone tab coming back to the
   // foreground, and a socket that died without saying so. See the hook.
   useLiveRefresh(() => { loadData(); loadRankings(); bumpSeason(); }, { enabled: !!roomId });
+  useReloadOnResumedScore(() => { loadData(); loadRankings(); });
 
   const viewerUsername = discordUser?.username || undefined;
   // Not a rendering derivation — the surface owns every one of those. This one
