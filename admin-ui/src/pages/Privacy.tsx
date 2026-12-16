@@ -52,19 +52,26 @@ export default function Privacy() {
           <h2 className="text-sm font-medium mb-1.5">What we collect</h2>
           <ul className="mt-2 space-y-2 text-sm text-muted list-disc pl-5 marker:text-faint">
             <li>
-              <strong className="font-medium text-primary">Discord account info</strong> — only if you
-              choose to log in. We use Discord sign-in with the <span className="font-mono text-xs">identify</span>{' '}
-              scope only, which gives us your Discord user ID, username, and avatar <em>hash</em>. We do
-              not store a copy of your avatar image — it loads directly from Discord. We do not request
-              your email address or your list of Discord servers.
+              <strong className="font-medium text-primary">Discord account info</strong> — if you sign in with Discord. We ask Discord
+              for the <span className="font-mono text-xs">identify</span> scope only, which gives us your Discord
+              user ID, username and avatar <em>hash</em>. We do not store a copy of your avatar image: it loads
+              directly from Discord. We do not ask Discord for your email address. If you use
+              "Connect Discord", we also ask for permission to add you to the Arcaid server.
+            </li>
+            <li>
+              <strong className="font-medium text-primary">Google account info</strong> — if you sign in with Google. We store your Google
+              account ID, your name, a link to your profile picture, and the part of your email address before
+              the @. That last part is used only to recognise a game name that is already yours. We do not store
+              your full email address. If you link Google and Discord, we store that they are the same person.
             </li>
             <li>
               <strong className="font-medium text-primary">Chosen display name</strong> — an optional
               name you can set so it appears on leaderboards instead of your game handle.
             </li>
             <li>
-              <strong className="font-medium text-primary">Linked game handles</strong> — the iScored
-              names you submit scores under, linked to your account so scores are credited to you.
+              <strong className="font-medium text-primary">Linked game names and accounts</strong> — the names you play under, and your
+              AtGames account ID if you link one. Your AtGames email and password are used once to sign in to
+              AtGames and are not stored.
             </li>
             <li>
               <strong className="font-medium text-primary">Scores and score history</strong> — each score
@@ -75,12 +82,24 @@ export default function Privacy() {
               attach a photo to a score, that image file is stored on our server and shown alongside the score.
             </li>
             <li>
+              <strong className="font-medium text-primary">Cabinets and PCs you pair (Arcaid Witness, Castcade)</strong> — the
+              device's ID and name, when it was last seen, and what it reports: the tables played, when each game
+              started and ended, the scores, the table and settings used to check a score, and who was
+              playing on a shared device. If you send us a device's log file, we keep it for 7 days, or 30 days if
+              you shared it with Arcaid support.
+            </li>
+            <li>
               <strong className="font-medium text-primary">Preferences and memberships</strong> — your
               notification and scoreboard settings, and which rooms you have joined.
             </li>
             <li>
+              <strong className="font-medium text-primary">Browser notifications (optional)</strong> — if you turn them on, the address
+              your browser gives us to send them to.
+            </li>
+            <li>
               <strong className="font-medium text-primary">Community activity</strong> — players you follow,
-              and any comments, tips, and ratings you leave on games.
+              any comments, tips and ratings you leave on games, the tables you say you own, votes in room
+              polls, and reports you send us.
             </li>
             <li>
               <strong className="font-medium text-primary">Country, state and birth decade (optional)</strong> — only
@@ -92,7 +111,7 @@ export default function Privacy() {
             <li>
               <strong className="font-medium text-primary">Technical information</strong> — to keep you
               signed in, we store login tokens in your browser's localStorage (we do not use tracking
-              cookies). We also store a random device identifier (<span className="font-mono text-xs">arcaid_anon_id</span>)
+              cookies). Our server logs record errors and activity for a short time. We also store a random device identifier (<span className="font-mono text-xs">arcaid_anon_id</span>)
               in localStorage. When administrators take certain actions, we record the IP address involved
               in an audit log for security.
             </li>
@@ -105,7 +124,7 @@ export default function Privacy() {
             <li>Run tournaments and keep leaderboards and rankings accurate.</li>
             <li>Credit each score to the right player.</li>
             <li>Show your name and avatar to other players, which is how leaderboards work.</li>
-            <li>Send the Discord notifications you have opted into.</li>
+            <li>Send the Discord and browser notifications you have turned on, and answers to things you asked us.</li>
             <li>Detect and prevent cheating and abuse, and keep the service secure.</li>
           </ul>
         </section>
@@ -113,10 +132,10 @@ export default function Privacy() {
         <div className="mb-6 rounded border border-border bg-surface/50 px-4 py-3">
           <h2 className="text-sm font-medium mb-1.5">If you don't log in (guests)</h2>
           <p className="text-sm text-muted leading-relaxed">
-            You can use Arcaid without logging in with Discord. If you do, we do not store a Discord
-            identity for you. All that remains is the random device id in your browser's localStorage and
-            any scores you choose to submit under a guest name (plus any proof photo you attach to them).
-            Clearing your browser storage removes the device id.
+            You can look around Arcaid without logging in. We then store no identity for you: all that remains is
+            the random device id in your browser's localStorage, and clearing your browser storage removes it.
+            Posting a score, comment or rating needs a login. Some scores posted before logins were required still
+            stand under the name that was typed.
           </p>
         </div>
 
@@ -124,10 +143,18 @@ export default function Privacy() {
           <h2 className="text-sm font-medium mb-1.5">Who we share it with</h2>
           <p className="text-sm text-muted leading-relaxed">
             We do not sell your data or run advertising trackers. We share only what's needed with the
-            services that make Arcaid work: <strong className="font-medium text-primary">Discord</strong>{' '}
-            (to sign you in and send notifications) and <strong className="font-medium text-primary">iScored</strong>{' '}
-            (to sync scores in rooms that use it). Your display name, avatar, scores, and community
-            activity are visible to other players by design.
+            services that make Arcaid work:
+          </p>
+          <ul className="mt-2 space-y-1 text-sm text-muted list-disc pl-5 marker:text-faint">
+            <li><strong className="font-medium text-primary">Discord</strong>, to sign you in, send notifications and post results in a room's server.</li>
+            <li><strong className="font-medium text-primary">Google</strong>, to sign you in if you choose it. Our pages also load their fonts from Google.</li>
+            <li><strong className="font-medium text-primary">AtGames</strong>, to link your account or join an AtGames tournament, when you ask for it.</li>
+            <li><strong className="font-medium text-primary">iScored</strong>, to sync names and scores in rooms that use it.</li>
+            <li><strong className="font-medium text-primary">Cloudflare and our hosting provider</strong>, which carry the site's traffic and run its server.</li>
+          </ul>
+          <p className="mt-3 text-sm text-muted leading-relaxed">
+            Your display name, avatar, scores and community activity are visible to other players by design. The
+            administrators of a room can also see what happened in it, such as when you played a game there.
           </p>
           <p className="mt-3 text-sm text-muted leading-relaxed">
             Your <strong className="font-medium text-primary">country, state and birth decade</strong> are shown to
@@ -144,22 +171,35 @@ export default function Privacy() {
           <p className="text-sm text-muted leading-relaxed">
             We keep your personal data while your account is active. You can remove it at any time from{' '}
             <strong className="font-medium text-primary">Account Settings → Delete Account</strong>, or by
-            asking a room administrator to delete your account for you.
+            asking the site operator to delete it for you (see Contact).
           </p>
           <div className="mt-3 rounded border border-border bg-surface/50 px-4 py-3">
             <p className="text-sm text-muted leading-relaxed">
               <strong className="font-medium text-primary">What deletion does.</strong> We remove your
-              personal data — Discord ID, avatar, display name, linked handles, country, state and birth decade, preferences, sessions,
-              comments, ratings, friendships, and any score-proof photos. Your{' '}
+              personal data: your profile, avatar, display name, linked names, country, state and birth decade,
+              preferences, logins, browser notification address, room memberships, comments, tips, ratings, the
+              tables you own, who you follow and who follows you, score-proof photos, attempts and game starts,
+              queued picks, votes in polls that are still open, paired devices and any log files. A device you
+              shared stays paired for the other players on it. Your{' '}
               <strong className="font-medium text-primary">scores stay on the leaderboards under the game
-              handle you used</strong>, but they are de-identified: the link to your Discord identity is
-              removed. This keeps historical leaderboards and rankings intact while erasing who you are.
+              handle you used</strong>, but the link to your account is
+              removed. This keeps old leaderboards and rankings intact. If that name is your real name, contact
+              us before you delete.
             </p>
           </div>
           <p className="mt-3 text-sm text-muted leading-relaxed">
-            A few records are kept even after deletion for legitimate reasons, and we disclose them here
-            so you know they exist: security audit logs (which may include a Discord ID and IP address
-            from past administrative actions) and any moderation or ban records needed to prevent abuse.
+            A few records are kept after deletion, and we list them here so you know they exist: security logs of
+            account deletions and administrator actions (these hold an account ID and an IP address); bans, and the
+            link between your Google and Discord logins, so that a ban cannot be avoided by starting again; a
+            marker holding your account ID for each automatic score that was deleted, so it does not come back; and
+            the words of reports you sent, without your name.
+            Two more are kept for a short time and do not name you: for up to two days, a scrambled code
+            that stops logins from before the deletion, and for up to nine days, the times a player who is
+            gone was playing on a shared cabinet, so their late scores are not given to someone else.
+          </p>
+          <p className="mt-3 text-sm text-muted leading-relaxed">
+            Backups are copies of the whole site, so older ones still hold what you deleted until newer ones
+            replace them. We use them only to repair the site.
           </p>
         </section>
 

@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.329.1] - 2026-12-15 - Privacy, Terms and delete-account wording
+
+### Changed
+- **The Privacy page says what Arcaid does today** (D25, wording approved by the owner 2026-12-14): Google sign-in, AtGames accounts, paired cabinets and PCs, browser notifications and server logs; everyone data is shared with; everything deleting an account removes, and the few records that stay, for how long and why.
+- **The Terms say you can sign in with Discord or Google**, and that you are responsible for devices you pair (D25).
+- **The delete-account box lists queued picks and paired devices too** (D25), and says your scores stay under the name you played as.
+
 ## [2.329.0] - 2026-12-15 - Event rounds with several tables, ranked like Rankings
 
 ### Added

@@ -1010,8 +1010,8 @@ export default function AccountSettings() {
         >
           <p className="text-sm text-muted mb-3">
             This permanently removes your profile, avatar, display name, proof photos,
-            comments, ratings, and friends, and unlinks Discord. Your scores stay on the
-            leaderboards under your handle but are de-identified. This can't be undone.
+            comments, ratings, friends, queued picks and paired devices, and unlinks your logins.
+            Your scores stay on the leaderboards under the name you played as. This can't be undone.
           </p>
           <TextInput
             ref={deleteConfirmRef}
