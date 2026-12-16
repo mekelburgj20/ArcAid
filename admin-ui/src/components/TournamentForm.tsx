@@ -994,7 +994,7 @@ function IntegritySection({ mode, rules, onModeChange, onRulesChange }: {
   return (
     <div className="mb-4" data-testid="integrity-section">
       <label className={labelClass.replace('mb-1.5', 'mb-2')}>
-        Integrity <InfoTip text="How strictly a Castcade-reported score has to match this tournament's conditions before it lands on its board. Conditions are measured on the player's PC and sent with every score in both modes; only Sanctioned play holds a failing score out. Room boards never filter or re-rank on a verdict." />
+        Integrity <InfoTip text="How strictly a Castcade-reported score has to match this tournament's conditions before it lands on its board. Conditions are measured on the player's PC and sent with every score in both modes; only Sanctioned play holds a failing score out, and it refuses typed scores. Room boards never filter or re-rank on a verdict." />
       </label>
       <div className="inline-flex rounded border border-border overflow-hidden">
         {(['open', 'sanctioned'] as const).map(m => (

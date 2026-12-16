@@ -6,6 +6,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.332.0] - 2026-12-16 - A Sanctioned tournament refuses typed scores
+
+### Changed
+- A Sanctioned tournament now refuses typed scores. Its board takes only scores recorded by Arcaid Witness or Castcade, or pulled from AtGames. A player who has neither Witness nor Castcade can no longer post to a Sanctioned tournament; Open play is unchanged (W146).
+- Every place a score can be typed says so: the score form on the room board, the game page, the QR submit page, free play from a Global game page, the score held while a player logs in, a Throwdown in Sanctioned play and Discord `/submit-score`. The answer is "This tournament is Sanctioned: it takes only scores recorded by Arcaid Witness or Castcade, not typed scores." Nothing is saved, and the score does not go to the Global Scoreboard either, the same as a typed score on a Limited attempts table (W146).
+- The score form shows that reason in place of the form before anything is typed, with a Back button. It does the same for a Limited attempts table, which already took no typed score. Submit a photo lists a Sanctioned table last, with the reason and no button. The game info popup on a card says it too (W146).
+- The Integrity help on the tournament form and the Integrity panel now say that Sanctioned play refuses typed scores, instead of saying only that failing scores are held out (W146).
+
+### Internal
+- One gate, `checkSanctionedTypedSubmission` (`EventSubmissionGate.ts`, beside `checkAttemptLimitSubmission`), reads the mode through `normalizeIntegrityMode` and answers 409 `SANCTIONED_TYPED_REFUSED`. A refused web or Discord score leaves a `problem` row on Room Admin -> Activity. `GET /api/submit/platforms` carries a new `typedRefusal` field. The Witness and AtGames ingest are untouched (W146).
+- ADR 0027 decision 4 amended (the old clause kept, struck through); CLAUDE.md (write-path order, owner ruling), `witness.md`, `scores-identity.md` and `admin-ui.md` updated (W146).
+
 ## [2.331.0] - 2026-12-16 - Wizard edition names find their table
 
 ### Added

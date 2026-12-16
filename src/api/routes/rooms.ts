@@ -113,7 +113,7 @@ import { isAutoScoreSource } from '../../services/AutoScoreSuppressionService.js
 import { activityRequestContext } from '../../utils/activityRequestContext.js';
 import { AtGamesJoinService } from '../../services/AtGamesJoinService.js';
 import { describeChanges, diffSettings, diffTournament, tournamentSnapshotForDiff, ROOM_TOGGLES_DEFAULT_ON } from '../../utils/activityDiff.js';
-import { checkEventSubmission, checkAttemptLimitSubmission } from '../../services/EventSubmissionGate.js';
+import { checkEventSubmission, checkAttemptLimitSubmission, checkSanctionedTypedSubmission } from '../../services/EventSubmissionGate.js';
 import { TournamentEntryService } from '../../services/TournamentEntryService.js';
 import { EventService, EventConfigError } from '../../services/EventService.js';
 import { EventSlugService } from '../../services/EventSlugService.js';
@@ -3382,6 +3382,13 @@ router.post('/:roomId/community-scores/:gameName', writeLimiter, requireLinkedUs
             logScoreRefusal(req, roomId, { gameName: gameName, score, tournamentId: resolvedTournamentId, gate: 'limited attempts', code: attemptGate.code, message: attemptGate.message });
             return res.status(409).json({ error: attemptGate.message, code: attemptGate.code });
         }
+        // W146 (owner 2026-12-14, ADR 0027 amended) - a Sanctioned tournament
+        // takes only machine-reported scores (Witness / Castcade, AtGames).
+        const sanctionedGate = await checkSanctionedTypedSubmission(resolvedTournamentId);
+        if (!sanctionedGate.ok) {
+            logScoreRefusal(req, roomId, { gameName: gameName, score, tournamentId: resolvedTournamentId, gate: 'sanctioned', code: sanctionedGate.code, message: sanctionedGate.message });
+            return res.status(409).json({ error: sanctionedGate.message, code: sanctionedGate.code });
+        }
         // v2.179.0 (W39, ADR 0033 §6) — an invite-only tournament takes typed scores from its roster only.
         const rosterGate = await TournamentEntryService.checkRosterSubmission(resolvedTournamentId, req.user!.discordId!);
         if (!rosterGate.ok) {
@@ -3542,6 +3549,13 @@ router.post('/:roomId/submit-score/:gameName', writeLimiter, requireLinkedUser, 
         if (!attemptGate.ok) {
             logScoreRefusal(req, roomId, { gameName: gameName, score, tournamentId: resolvedTournamentId, gate: 'limited attempts', code: attemptGate.code, message: attemptGate.message });
             return res.status(409).json({ error: attemptGate.message, code: attemptGate.code });
+        }
+        // W146 (owner 2026-12-14, ADR 0027 amended) - a Sanctioned tournament
+        // takes only machine-reported scores (Witness / Castcade, AtGames).
+        const sanctionedGate = await checkSanctionedTypedSubmission(resolvedTournamentId);
+        if (!sanctionedGate.ok) {
+            logScoreRefusal(req, roomId, { gameName: gameName, score, tournamentId: resolvedTournamentId, gate: 'sanctioned', code: sanctionedGate.code, message: sanctionedGate.message });
+            return res.status(409).json({ error: sanctionedGate.message, code: sanctionedGate.code });
         }
         // v2.179.0 (W39, ADR 0033 §6) — an invite-only tournament takes typed scores from its roster only.
         const rosterGate = await TournamentEntryService.checkRosterSubmission(resolvedTournamentId, req.user!.discordId!);
@@ -3772,6 +3786,13 @@ router.post('/:roomId/freeplay-score', writeLimiter, requireLinkedUser, requireN
         if (!attemptGate.ok) {
             logScoreRefusal(req, roomId, { gameName: globalGame.name, score, tournamentId: resolvedTournamentId, gate: 'limited attempts', code: attemptGate.code, message: attemptGate.message });
             return res.status(409).json({ error: attemptGate.message, code: attemptGate.code });
+        }
+        // W146 (owner 2026-12-14, ADR 0027 amended) - a Sanctioned tournament
+        // takes only machine-reported scores (Witness / Castcade, AtGames).
+        const sanctionedGate = await checkSanctionedTypedSubmission(resolvedTournamentId);
+        if (!sanctionedGate.ok) {
+            logScoreRefusal(req, roomId, { gameName: globalGame.name, score, tournamentId: resolvedTournamentId, gate: 'sanctioned', code: sanctionedGate.code, message: sanctionedGate.message });
+            return res.status(409).json({ error: sanctionedGate.message, code: sanctionedGate.code });
         }
         // v2.179.0 (W39, ADR 0033 §6) — an invite-only tournament takes typed scores from its roster only.
         const rosterGate = await TournamentEntryService.checkRosterSubmission(resolvedTournamentId, req.user!.discordId!);

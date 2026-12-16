@@ -2,7 +2,7 @@ import { LeaderboardService, type LiveCard } from './LeaderboardService.js';
 import { GameRoomSettingsService } from './GameRoomSettingsService.js';
 import { RoomAccessService } from './RoomAccessService.js';
 import { TournamentEntryService } from './TournamentEntryService.js';
-import { checkEventSubmission, checkAttemptLimitSubmission } from './EventSubmissionGate.js';
+import { checkEventSubmission, checkAttemptLimitSubmission, checkSanctionedTypedSubmission } from './EventSubmissionGate.js';
 import type { TokenPayload } from '../api/auth.js';
 
 /**
@@ -14,8 +14,8 @@ import type { TokenPayload } from '../api/auth.js';
  * ask, through the same gate functions, and a card that would be refused comes
  * back with the refusal's own words instead of a dead end.
  *
- * A Sanctioned table is offered: its rules judge Witness scores, and a typed
- * one is taken there by every form (ADR 0027, decision 4).
+ * A Sanctioned table takes no typed score (owner 2026-12-14, W146; ADR 0027
+ * decision 4 amended): it is listed with the reason, like a Limited-attempts one.
  *
  * Advice for a screen only. The submit routes decide again when the score
  * arrives; nothing here lets one in.
@@ -64,6 +64,8 @@ export class SubmitTargetsService {
         }
         const attempts = await checkAttemptLimitSubmission(card.tournamentId);
         if (!attempts.ok) return attempts.message;
+        const sanctioned = await checkSanctionedTypedSubmission(card.tournamentId);
+        if (!sanctioned.ok) return sanctioned.message;
         const roster = await TournamentEntryService.checkRosterSubmission(card.tournamentId, userId);
         return roster.ok ? null : roster.message;
     }

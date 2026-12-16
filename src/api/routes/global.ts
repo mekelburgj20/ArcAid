@@ -3174,9 +3174,12 @@ router.post('/submission-drafts/:stateParam/commit', requireLinkedUser, requireN
         // v2.167.0 (ADR 0029) — a tournament that limits attempts takes
         // Castcade scores only; the delayed submit is still a typed score.
         {
-            const { checkAttemptLimitSubmission } = await import('../../services/EventSubmissionGate.js');
+            const { checkAttemptLimitSubmission, checkSanctionedTypedSubmission } = await import('../../services/EventSubmissionGate.js');
             const attemptGate = await checkAttemptLimitSubmission(resolvedTournamentId);
             if (!attemptGate.ok) return res.status(409).json({ error: attemptGate.message, code: attemptGate.code });
+            // W146 (owner 2026-12-14) - a Sanctioned tournament takes no typed score.
+            const sanctionedGate = await checkSanctionedTypedSubmission(resolvedTournamentId);
+            if (!sanctionedGate.ok) return res.status(409).json({ error: sanctionedGate.message, code: sanctionedGate.code });
             // v2.179.0 (W39, ADR 0033 §6) — an invite-only tournament takes typed scores from its roster only.
             const { TournamentEntryService } = await import('../../services/TournamentEntryService.js');
             const rosterGate = await TournamentEntryService.checkRosterSubmission(resolvedTournamentId, discordId);
@@ -3713,7 +3716,7 @@ router.post('/throwdowns/:code/scores', globalSubmitLimiter, requireLinkedUser, 
         const event = await ThrowdownService.getByCode(req.params.code as string);
         if (!event) return res.status(404).json({ error: 'Throwdown not found' });
 
-        const { checkThrowdownSubmission, checkAttemptLimitSubmission } = await import('../../services/EventSubmissionGate.js');
+        const { checkThrowdownSubmission, checkAttemptLimitSubmission, checkSanctionedTypedSubmission } = await import('../../services/EventSubmissionGate.js');
         const gate = await checkThrowdownSubmission({
             tournamentId: event.id, userId: req.user!.discordId!,
         });
@@ -3723,6 +3726,9 @@ router.post('/throwdowns/:code/scores', globalSubmitLimiter, requireLinkedUser, 
         // v2.167.0 (ADR 0029) — Limited attempts: Castcade scores only.
         const attemptGate = await checkAttemptLimitSubmission(gate.event.tournamentId);
         if (!attemptGate.ok) return res.status(409).json({ error: attemptGate.message, code: attemptGate.code });
+        // W146 (owner 2026-12-14) - a Throwdown in Sanctioned play takes no typed score.
+        const sanctionedGate = await checkSanctionedTypedSubmission(gate.event.tournamentId);
+        if (!sanctionedGate.ok) return res.status(409).json({ error: sanctionedGate.message, code: sanctionedGate.code });
 
         // Display name comes from the player's global profile — there is no room
         // to run a first-claim-wins name check against.
@@ -4553,7 +4559,11 @@ router.get('/global/me/display-name', requireLinkedUser, async (req, res) => {
  *     tournamentRules: {
  *       engines: { required: string[]; excluded: string[] },
  *       devices: { required: string[]; excluded: string[] },
- *     } | null
+ *     } | null,
+ *     // W146 - why this card takes no typed score (Limited attempts or
+ *     // Sanctioned play), else null. Room scope only; the sheet shows it
+ *     // instead of the form.
+ *     typedRefusal: { code: string; message: string } | null
  *   }
  *
  * Public endpoint — no auth. The submit handlers re-validate, so an attacker
@@ -4680,7 +4690,19 @@ router.get('/submit/platforms', async (req, res) => {
             }
 
             const submittable = resolveSubmittablePlatforms(effective, rules);
-            return res.json({ platforms: effective, submittable, features, tournamentRules: rules });
+
+            // W146 - a card that takes no typed score says so before the form
+            // is filled in: the submit routes' own gates, asked about the SAME
+            // tournament they resolve (Limited attempts, then Sanctioned play).
+            // Advice for the sheet only; the submit route decides again.
+            let typedRefusal: { code: string; message: string } | null = null;
+            if (activeGame) {
+                const { checkAttemptLimitSubmission, checkSanctionedTypedSubmission } = await import('../../services/EventSubmissionGate.js');
+                const attempts = await checkAttemptLimitSubmission(activeGame.tournament_id);
+                const sanctioned = attempts.ok ? await checkSanctionedTypedSubmission(activeGame.tournament_id) : attempts;
+                if (!sanctioned.ok) typedRefusal = { code: sanctioned.code, message: sanctioned.message };
+            }
+            return res.json({ platforms: effective, submittable, features, tournamentRules: rules, typedRefusal });
         }
 
         return res.status(400).json({ error: 'Provide either globalGameId, OR roomId + gameName' });

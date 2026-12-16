@@ -414,6 +414,12 @@ export default function SubmissionSheet({
     // endpoint replies. `[]` means the resolver returned no submittable
     // platforms (game has no platforms or active tournament excluded all).
     const [submittablePlatforms, setSubmittablePlatforms] = useState<string[] | null>(null);
+    /**
+     * W146 - the card takes no typed score (a Sanctioned or Limited-attempts
+     * tournament), in the server's words, from the same resolver read; the
+     * sheet shows it in place of the form. Null while unknown or when it takes one.
+     */
+    const [typedRefusal, setTypedRefusal] = useState<string | null>(null);
 
     useEffect(() => {
         // MUST use the player client. `api.*` is the ADMIN client: it sends a
@@ -574,6 +580,7 @@ export default function SubmissionSheet({
                 const data = await res.json().catch(() => ({}));
                 if (cancelled) return;
                 const resolved = parseSubmitPlatformsResponse(data);
+                setTypedRefusal(resolved.typedRefusal);
                 setSubmittablePlatforms(resolved.submittable);
                 setFullGamePlatforms(resolved.platforms);
                 setGameFeatures(resolved.features);
@@ -591,6 +598,7 @@ export default function SubmissionSheet({
                 }
             } catch {
                 if (cancelled) return;
+                setTypedRefusal(null);
                 setSubmittablePlatforms([]);
                 setGameFeatures([]);
                 // Don't carry a previous target's exclusions into this one.
@@ -1267,7 +1275,8 @@ export default function SubmissionSheet({
         && (!needsPhoto || !!photoFile) && platformsResolved && provenanceChosen && !submitting;
     const nameLabel = target.kind === 'global' ? 'Display Name' : 'Player Name';
     // The form is the phase that renders when none of the others does.
-    const formPhase = phase === 'form' || phase === 'submitting';
+    // W146: a card that takes no typed score shows why instead of the form.
+    const formPhase = (phase === 'form' || phase === 'submitting') && !typedRefusal;
     /**
      * Where focus starts: the score field, the thing a player came to type.
      * Not on a touch screen, where focusing it opens the on-screen keypad
@@ -1624,6 +1633,26 @@ export default function SubmissionSheet({
                                 Cancel
                             </button>
                         </div>
+                    </div>
+                ) : typedRefusal ? (
+                    /* W146 - a Sanctioned or Limited-attempts card: its board
+                       holds only scores a machine reported, so there is no
+                       form to fill in, only the reason (the server's words). */
+                    <div className="sheet-phase py-4 space-y-4" data-base-ui-swipe-ignore="" data-testid="typed-refusal">
+                        <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-neon-amber/10 border border-neon-amber/30">
+                            <AlertTriangle size={14} className="text-neon-amber flex-shrink-0 mt-0.5" />
+                            <p className="text-sm text-neon-amber leading-relaxed">{typedRefusal}</p>
+                        </div>
+                        <p className="text-xs text-muted leading-relaxed">
+                            Scores for this table come from games played with Arcaid Witness or Castcade running, not from this form.
+                        </p>
+                        <button
+                            type="button"
+                            onClick={close}
+                            className="w-full px-4 py-2 rounded border border-border text-muted text-sm hover:text-primary hover:border-border/80 transition-colors cursor-pointer"
+                        >
+                            Back
+                        </button>
                     </div>
                 ) : (
                     <>

@@ -1,6 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { EventService } from './EventService.js';
 import { entryAllowed } from '../utils/tournamentEntry.js';
+import { normalizeIntegrityMode } from '../utils/sanctionedRules.js';
 
 /**
  * Live Event submission gate (v2.135.0, ADR 0017) — THE one enforcement point.
@@ -317,6 +318,38 @@ export async function checkAttemptLimitSubmission(
     );
     if (row?.max_attempts != null && row.max_attempts >= 1) {
         return { ok: false, code: 'ATTEMPTS_WITNESS_ONLY', message: ATTEMPTS_WITNESS_ONLY_MESSAGE };
+    }
+    return { ok: true };
+}
+
+/** The ONE message a typed score to a Sanctioned tournament is refused with (W146, ADR 0027 amended 2026-12-14). */
+export const SANCTIONED_TYPED_REFUSED_MESSAGE =
+    'This tournament is Sanctioned: it takes only scores recorded by Arcaid Witness or Castcade, not typed scores.';
+
+/**
+ * Sanctioned play refuses typed scores (owner ruling 2026-12-14, W146; ADR 0027
+ * decision 4 amended). A Sanctioned board holds only scores a machine reported:
+ * Arcaid Witness / Castcade (`vpx`, judged by `evaluateSanctioned` at ingest) or
+ * an AtGames pull. A score a person typed carries no evidence, so it cannot land
+ * there. Every MANUAL submit path calls this beside `checkAttemptLimitSubmission`,
+ * once it knows the target tournament: the three web routes, the OAuth draft
+ * commit, the Throwdown submit and Discord `/submit-score`; `SubmitTargetsService`
+ * and `GET /api/submit/platforms` ask it to say so before a score is typed.
+ * The Witness / AtGames ingest never calls it.
+ *
+ * Refused means nothing is written (no board row, no Global copy), as the other
+ * typed-score gates do. `tournamentId` null (a pinned or free-play board) passes.
+ */
+export async function checkSanctionedTypedSubmission(
+    tournamentId: string | null | undefined,
+): Promise<{ ok: true } | { ok: false; code: 'SANCTIONED_TYPED_REFUSED'; message: string }> {
+    if (!tournamentId) return { ok: true };
+    const db = await getDatabase();
+    const row = await db.get<{ integrity_mode: string | null }>(
+        'SELECT integrity_mode FROM tournaments WHERE id = ?', tournamentId,
+    );
+    if (row && normalizeIntegrityMode(row.integrity_mode) === 'sanctioned') {
+        return { ok: false, code: 'SANCTIONED_TYPED_REFUSED', message: SANCTIONED_TYPED_REFUSED_MESSAGE };
     }
     return { ok: true };
 }

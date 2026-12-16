@@ -202,5 +202,5 @@ export const INTEGRITY_MODE_LABEL: Record<IntegrityMode, string> = {
 
 export const INTEGRITY_MODE_HELP: Record<IntegrityMode, string> = {
   open: 'Any table of the game counts. Conditions are recorded and shown as badges, never used to hold a score out.',
-  sanctioned: 'Only the named table, stock physics, factory adjustments and a known build count. A score that fails is held out of this tournament and recorded on the player\'s Global Scoreboard instead.',
+  sanctioned: 'Only scores recorded by Arcaid Witness or Castcade count, on the named table with stock physics, factory adjustments and a known build. A typed score is refused, so a player without Witness or Castcade cannot post here. A Witness score that fails a rule is held out of this tournament and recorded on the player\'s Global Scoreboard instead.',
 };

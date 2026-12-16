@@ -60,9 +60,22 @@ export interface SubmitPlatformsResolution {
      * starts shipping it, with no frontend change.
      */
     restrictedText: string | null;
+    /**
+     * W146 - why this card takes no typed score (a Sanctioned or a
+     * Limited-attempts tournament: only Arcaid Witness / Castcade scores
+     * count there), in the server's own words; null when it takes one. The
+     * score sheet shows it instead of the form. The submit route decides again.
+     */
+    typedRefusal: string | null;
 }
 
 const asStringArray = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+
+/** The refusal's message, when the response names one (`{ code, message }`). */
+function typedRefusalText(v: unknown): string | null {
+    const message = (v as { message?: unknown } | null | undefined)?.message;
+    return typeof message === 'string' && message.trim() ? message.trim() : null;
+}
 
 /** Parse the resolver response into the shape both surfaces consume. */
 export function parseSubmitPlatformsResponse(data: unknown): SubmitPlatformsResolution {
@@ -84,6 +97,7 @@ export function parseSubmitPlatformsResponse(data: unknown): SubmitPlatformsReso
         },
         hasTournament: !!rules,
         restrictedText,
+        typedRefusal: typedRefusalText(d.typedRefusal),
     };
 }
 

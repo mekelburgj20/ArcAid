@@ -768,7 +768,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                             </span>
                             {' — '}
                             {mode === 'sanctioned'
-                                ? 'a Castcade score that fails a rule is held out of this tournament and lands on the player\'s Global Scoreboard. Change the mode and rules on Edit.'
+                                ? 'typed scores are refused, and a Castcade score that fails a rule is held out of this tournament and lands on the player\'s Global Scoreboard. Change the mode and rules on Edit.'
                                 : `${refuseMidnight ? 'every score except a midnight game' : 'every score'} lands on the board; what Castcade measured is shown as a badge. Change the mode and rules on Edit.`}
                         </p>
                         {refuseMidnight && (
