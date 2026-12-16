@@ -15,6 +15,7 @@ import { IScoredSessionRegistry } from '../engine/IScoredSessionRegistry.js';
 import { UserProfileService } from '../services/UserProfileService.js';
 import { BLOCKED_TERMS } from '../utils/blocklistTerms.js';
 import * as resolver from '../services/SubmissionGameResolver.js';
+import { SANCTIONED_TYPED_REFUSED_MESSAGE } from '../services/EventSubmissionGate.js';
 
 /**
  * E1 — Discord `/submit-score` and the two-active-games-of-one-name bug.
@@ -315,6 +316,23 @@ describe('/submit-score: which game the score lands on', () => {
         }
         expect(await db.all('SELECT global_game_id AS g, rating FROM global_game_ratings ORDER BY rating DESC'))
             .toEqual([{ g: one.id, rating: 5 }, { g: two.id, rating: 1 }]);
+    });
+
+    it('W146: a Sanctioned card refuses the typed score with the reason and writes nothing; its Open-play twin takes it', async () => {
+        const f = await seedTwins();
+        const db = await getDatabase();
+        await db.run(`UPDATE tournaments SET integrity_mode = 'sanctioned' WHERE id = ?`, f.weekly);
+        const lobby = vi.spyOn(LobbyFeedGenerator, 'onScoreSubmitted').mockResolvedValue();
+
+        const refused = await submit({ game: `${SUBMIT_CHOICE_PREFIX}${f.weeklyGame}` });
+        expect(refused.reply).toBe(SANCTIONED_TYPED_REFUSED_MESSAGE);
+        expect(await counts()).toEqual(NOTHING);
+        expect(lobby).not.toHaveBeenCalled();
+        const problem = await db.get<{ severity: string; details: string }>(
+            `SELECT severity, details FROM activity_log WHERE event_type = 'score_refused'`);
+        expect(problem?.severity).toBe('problem');
+
+        expect((await submit({ game: `${SUBMIT_CHOICE_PREFIX}${f.dailyGame}` })).reply).toContain('Successfully submitted');
     });
 });
 

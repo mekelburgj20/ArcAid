@@ -98,6 +98,15 @@ describe('parseSubmitPlatformsResponse', () => {
         expect(parseSubmitPlatformsResponse({ tournamentRules: null }).restrictedText).toBeNull();
     });
 
+    it('W146: reads typedRefusal\'s message, and null when the card takes a typed score', () => {
+        expect(parseSubmitPlatformsResponse({
+            typedRefusal: { code: 'SANCTIONED_TYPED_REFUSED', message: 'This tournament is Sanctioned.' },
+        }).typedRefusal).toBe('This tournament is Sanctioned.');
+        expect(parseSubmitPlatformsResponse({ typedRefusal: null }).typedRefusal).toBeNull();
+        expect(parseSubmitPlatformsResponse({}).typedRefusal).toBeNull();
+        expect(parseSubmitPlatformsResponse({ typedRefusal: 'x' }).typedRefusal).toBeNull();
+    });
+
     it('survives a garbage payload without throwing', () => {
         const parsed = parseSubmitPlatformsResponse({ platforms: 'nope', submittable: null, tournamentRules: 'x' });
         expect(parsed.platforms).toEqual([]);

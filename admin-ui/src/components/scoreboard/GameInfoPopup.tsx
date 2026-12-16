@@ -385,6 +385,12 @@ export default function GameInfoPopup({
                       {allowed.restrictedText}
                     </p>
                   )}
+                  {/* W146 - a Sanctioned or Limited-attempts card takes no typed score. */}
+                  {allowed.typedRefusal && (
+                    <p className="text-[10px] text-neon-amber/90 mb-1" data-testid="typed-refusal-note">
+                      {allowed.typedRefusal}
+                    </p>
+                  )}
                   {engines.length > 0 && (
                     <div className="mb-1">
                       <p className="text-[9px] text-muted mb-0.5">Engines</p>

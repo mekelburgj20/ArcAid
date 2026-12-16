@@ -5,7 +5,7 @@ import request from 'supertest';
 import { setupTestDb, createTestRoom } from './helpers.js';
 import { getDatabase } from '../database/database.js';
 import { signToken } from '../api/auth.js';
-import { ATTEMPTS_WITNESS_ONLY_MESSAGE } from '../services/EventSubmissionGate.js';
+import { ATTEMPTS_WITNESS_ONLY_MESSAGE, SANCTIONED_TYPED_REFUSED_MESSAGE } from '../services/EventSubmissionGate.js';
 import { NOT_ON_ROSTER_MESSAGE } from '../services/TournamentEntryService.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { RoomMembershipService } from '../services/RoomMembershipService.js';
@@ -103,15 +103,16 @@ describe('GET /:roomId/submit-targets', () => {
         expect(tables.get('Invited')).toMatchObject({ takesTyped: false, reason: NOT_ON_ROSTER_MESSAGE });
     });
 
-    it('offers a Sanctioned table, which the submit route takes too', async () => {
+    it('W146: says why a Sanctioned table takes no typed score, and agrees with the submit route', async () => {
         const { gameId } = await addTable(roomId, 'Sanctioned', { integrity_mode: 'sanctioned' });
         await (await getDatabase()).run(
             `INSERT INTO global_games (id, name, type, platforms, status) VALUES ('gg-s', 'Sanctioned', 'pinball', '["real","vpx"]', 'approved')`);
-        expect((await byName()).get('Sanctioned')).toMatchObject({ takesTyped: true, reason: null });
+        expect((await byName()).get('Sanctioned')).toMatchObject({ takesTyped: false, reason: SANCTIONED_TYPED_REFUSED_MESSAGE });
         const res = await request(app).post(`/api/rooms/${roomId}/submit-score/Sanctioned`)
             .set('Authorization', `Bearer ${token()}`)
             .field('score', '100').field('engine', 'real').field('device', 'real_cabinet').field('gameId', gameId);
-        expect(res.status).toBe(201);
+        expect(res.status).toBe(409);
+        expect(res.body).toEqual({ error: SANCTIONED_TYPED_REFUSED_MESSAGE, code: 'SANCTIONED_TYPED_REFUSED' });
     });
 
     it('agrees with the submit route about a Limited table', async () => {

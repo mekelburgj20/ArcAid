@@ -640,3 +640,38 @@ describe('SubmissionSheet — kept-off-Global note (B27)', () => {
         expect(screen.queryByTestId('kept-off-global-note')).not.toBeInTheDocument();
     });
 });
+
+describe('SubmissionSheet — a card that takes no typed score (W146)', () => {
+    beforeEach(() => {
+        vi.restoreAllMocks();
+        localStorage.clear();
+    });
+
+    const REASON = 'This tournament is Sanctioned: it takes only scores recorded by Arcaid Witness or Castcade, not typed scores.';
+
+    it('shows the reason in place of the form, with no Submit button and nothing posted', async () => {
+        signIn();
+        const { fetchMock } = await renderSheet({
+            platformsResponse: {
+                ...platformsPayload({ submittable: ['vpx'] }),
+                typedRefusal: { code: 'SANCTIONED_TYPED_REFUSED', message: REASON },
+            },
+        });
+        expect(await screen.findByText(REASON)).toBeInTheDocument();
+        expect(screen.getByTestId('typed-refusal')).toHaveTextContent('not from this form');
+        expect(screen.queryByRole('button', { name: 'Submit Score' })).not.toBeInTheDocument();
+        expect(screen.queryByPlaceholderText('0')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+        expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/submit-score/'))).toBe(false);
+    });
+
+    it('keeps the form when the card takes a typed score', async () => {
+        signIn();
+        await renderSheet({
+            platformsResponse: { ...platformsPayload({ submittable: ['vpx'] }), typedRefusal: null },
+        });
+        await screen.findByText('Visual Pinball X');
+        expect(screen.queryByTestId('typed-refusal')).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Submit Score' })).toBeInTheDocument();
+    });
+});

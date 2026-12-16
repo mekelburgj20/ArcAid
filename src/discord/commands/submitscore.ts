@@ -427,7 +427,7 @@ export const submitscore: Command = {
             // v2.135.0 (ADR 0017) — Live Event window enforcement, before ANY
             // write. A live round wins over a rotation card of the same name
             // (the gate's precedence rule), exactly as on the web.
-            const { checkEventSubmission, checkAttemptLimitSubmission } = await import('../../services/EventSubmissionGate.js');
+            const { checkEventSubmission, checkAttemptLimitSubmission, checkSanctionedTypedSubmission } = await import('../../services/EventSubmissionGate.js');
             const gate = await checkEventSubmission({ roomId, gameName, userId: interaction.user.id });
             if (!gate.ok) {
                 logDiscordScoreRefusal(interaction.user.id, roomId, null, gameName, score, 'event', gate.message ?? null);
@@ -460,6 +460,14 @@ export const submitscore: Command = {
             if (!attemptGate.ok) {
                 logDiscordScoreRefusal(interaction.user.id, roomId, game, gameName, score, 'limited attempts', attemptGate.message);
                 await interaction.editReply(attemptGate.message);
+                return;
+            }
+            // W146 (owner 2026-12-14, ADR 0027 amended) - a Sanctioned tournament
+            // takes only machine-reported scores; the reply says why.
+            const sanctionedGate = await checkSanctionedTypedSubmission(game.tournament_id);
+            if (!sanctionedGate.ok) {
+                logDiscordScoreRefusal(interaction.user.id, roomId, game, gameName, score, 'sanctioned', sanctionedGate.message);
+                await interaction.editReply(sanctionedGate.message);
                 return;
             }
             // v2.179.0 (W39, ADR 0033 §6) — invite-only: the roster's scores only.

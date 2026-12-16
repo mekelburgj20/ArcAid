@@ -80,6 +80,8 @@ describe('TournamentForm — Integrity section', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sanctioned play' }));
 
     expect(screen.getByText(/held out of this tournament/)).toBeInTheDocument();
+    // W146 (owner 2026-12-14): the help says typed scores are refused, not merely uncounted.
+    expect(screen.getByText(/A typed score is refused/)).toBeInTheDocument();
     expect(screen.getByTestId('sanctioned-rules')).toBeInTheDocument();
     expect(box('Require the named table').checked).toBe(true);
     expect(box('Require stock physics').checked).toBe(true);

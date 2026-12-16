@@ -1,6 +1,6 @@
 # ADR 0027 — Integrity mode: Open play and Sanctioned play, and the one place evidence gates
 
-**Status:** Accepted (2026-10-20)
+**Status:** Accepted (2026-10-20); amended 2026-11-24 (decision 2) and 2026-12-14 (decision 4: typed scores refused, W146)
 **Builds on:** ADR 0016 (provenance is never inferred), ADR 0017/0020/0021 (a verdict is a badge, never a
 gate), ADR 0022 (VPXS scores come from the launcher), ADR 0023 (every score reaches the Global Scoreboard).
 **Mirrors:** Castcade ADR 0005 (https://github.com/mekelburgj20/castcade/blob/main/docs/decisions/0005-open-play-and-sanctioned-play.md)
@@ -63,8 +63,20 @@ in which a tournament can genuinely require a named table and stock conditions.
    reasons (a cabinet, which has no screen for reasons and no evidence to send, is told `no_match`, a status
    its contract already knows), and the play **falls through to the player's Global record** exactly as an
    unmatched score does (ADR 0023 is not weakened: the opt-out stays the player's). Nothing else gates:
-   room boards never filter or re-rank, a typed score carries no evidence and is never touched, and an
+   room boards never filter or re-rank, ~~a typed score carries no evidence and is never touched,~~ and an
    Open-play tournament never refuses.
+
+   **Amended 2026-12-14 (owner, W146):** the struck clause is superseded. A Sanctioned tournament REFUSES
+   typed scores: a score a person typed carries no evidence, so it cannot land on a board whose point is
+   evidence. Its board takes only machine-reported scores, from Arcaid Witness / Castcade (judged by
+   `evaluateSanctioned` as above) or an AtGames pull. One gate, `checkSanctionedTypedSubmission`
+   (`EventSubmissionGate.ts`, beside `checkAttemptLimitSubmission`), runs on every manual path: the three
+   web submit routes, the OAuth draft commit, the Throwdown submit and Discord `/submit-score`. A refusal is
+   409 `SANCTIONED_TYPED_REFUSED`, writes nothing (no board row and no Global copy, exactly as the
+   Limited-attempts refusal of ADR 0029), and leaves a `problem` row in the room's activity log. The screens
+   say so before a score is typed (`/share`'s list, the score sheet). The cost the owner accepted: a player
+   with neither Witness nor Castcade cannot post to a Sanctioned tournament. Open play is unchanged, the
+   Witness / AtGames ingest is unchanged, and room boards still never filter or re-rank.
 
 5. **Matching prefers the VPS game id.** `vps_game` → `global_games.vps_id` → that catalogue row's names
    (and any `games.global_game_id` pointing at it) are tried before the device's own names; the name match
@@ -83,7 +95,8 @@ in which a tournament can genuinely require a named table and stock conditions.
   from the same function and the same rules.
 - **Harder:** a Sanctioned tournament excludes cabinet Witness players and hand-typed scores from its
   auto-ingest by design; the runner must say so when they choose the mode. The UI (next PR) must make the
-  mode's cost visible before it is switched on.
+  mode's cost visible before it is switched on. Since 2026-12-14 (decision 4 amended) it also refuses every
+  typed score, so a player with neither Witness nor Castcade cannot post to it at all.
 - **Harder:** the evidence is measured on the player's machine from files the player owns, and VPX's own
   in-game menus can change difficulty and (on the Panasony build) nudge settings in memory without touching
   a file. The verdict is the best evidence available, not anti-cheat; Castcade's Phase 3 hook reads the live
