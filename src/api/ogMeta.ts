@@ -294,11 +294,12 @@ export async function maybeBuildOgShell(req: Request, frontendPath: string): Pro
             // actually be playing when they follow the link.
             const firstRound = await db.get<{ name: string }>(
                 `SELECT name FROM games WHERE tournament_id = ? AND round_no IS NOT NULL
-                  ORDER BY round_no ASC LIMIT 1`,
+                  ORDER BY round_no ASC, rowid ASC LIMIT 1`,
                 eventId,
             );
+            // A21: a round may hold several tables; this counts rounds.
             const roundCount = await db.get<{ n: number }>(
-                'SELECT COUNT(*) AS n FROM games WHERE tournament_id = ? AND round_no IS NOT NULL',
+                'SELECT COUNT(DISTINCT round_no) AS n FROM games WHERE tournament_id = ? AND round_no IS NOT NULL',
                 eventId,
             );
 

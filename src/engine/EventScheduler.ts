@@ -78,6 +78,31 @@ export function atgamesPullDue(
     return nowMs - lastAttemptMs >= wait - ATGAMES_AUTO_PULL_SLACK_MS;
 }
 
+/** A21: rows of several events and rounds, as one list per (event, round), in first-seen order. */
+function groupByRound<T extends { tournament_id: string; round_no: number }>(rows: T[]): T[][] {
+    const groups = new Map<string, T[]>();
+    for (const row of rows) {
+        const key = `${row.tournament_id}\n${row.round_no}`;
+        groups.set(key, [...(groups.get(key) ?? []), row]);
+    }
+    return [...groups.values()];
+}
+
+/** Joins sections under Discord's embed description limit (4,096), dropping whole sections past it. */
+function fitEmbedText(sections: string[]): string {
+    const LIMIT = 4000;
+    let out = '';
+    for (let i = 0; i < sections.length; i++) {
+        const next = out ? `${out}\n\n${sections[i]}` : sections[i]!;
+        if (next.length > LIMIT) {
+            const rest = sections.length - i;
+            return `${out}\n\n_${rest} more table${rest === 1 ? '' : 's'} on the event page._`;
+        }
+        out = next;
+    }
+    return out;
+}
+
 interface DueRoundRow extends EventRoundRow {
     tournament_name: string;
     tournament_type: string;
@@ -156,7 +181,9 @@ export class EventScheduler {
 
             const rounds = await EventService.getRounds(event.id);
             const first = rounds[0];
-            logInfo(`Event check-in open: '${event.name}' (${event.id}), ${rounds.length} round(s).`);
+            // A21: a round may hold several tables; the post counts rounds.
+            const roundCount = EventService.roundCount(rounds);
+            logInfo(`Event check-in open: '${event.name}' (${event.id}), ${roundCount} round(s), ${rounds.length} table(s).`);
 
             // The event page IS where a player checks in, so an announcement
             // without its link tells them to do something and not where —
@@ -171,10 +198,10 @@ export class EventScheduler {
                 .setDescription(
                     (event.checkin_required === 1
                         ? `Check in before round 1 starts${first ? ` <t:${Math.floor(Date.parse(first.scheduled_start_at) / 1000)}:R>` : ''} — only checked-in players can post a score.`
-                        : `${event.name} is open. ${rounds.length} round${rounds.length === 1 ? '' : 's'} to play.`) + eventLink,
+                        : `${event.name} is open. ${roundCount} round${roundCount === 1 ? '' : 's'} to play.`) + eventLink,
                 )
                 .setColor(EVENT_COLOR)
-                .setFooter({ text: `${rounds.length} round${rounds.length === 1 ? '' : 's'}` })
+                .setFooter({ text: `${roundCount} round${roundCount === 1 ? '' : 's'}` })
                 .setTimestamp());
 
             await this.feed(event, 'event_checkin_open', '📋', `Check-in open: ${event.name}`,
@@ -201,6 +228,7 @@ export class EventScheduler {
             nowIso, nowIso,
         );
 
+        const opened: DueRoundRow[] = [];
         for (const round of due) {
             // THE FLIP COMES FIRST, the iScored board second.
             //
@@ -247,17 +275,28 @@ export class EventScheduler {
                 tournamentId: round.tournament_id, tournamentName: round.tournament_name, gameId: round.id, gameName: round.name,
                 summary: `Round ${round.round_no} (${round.name}) started`,
             });
+            opened.push(round);
+        }
 
+        // A21: ONE post per round, naming every table that opened with it, not
+        // one post per table (a ten-table round would be ten posts).
+        for (const tables of groupByRound(opened)) {
+            const round = tables[0]!;
+            const names = tables.map(t => t.name);
             const endsAt = Math.floor(Date.parse(round.scheduled_end_at) / 1000);
             await this.announce(round, new EmbedBuilder()
-                .setTitle(`Round ${round.round_no} is LIVE: ${round.name}`)
-                .setDescription(`Scores count until <t:${endsAt}:t> (<t:${endsAt}:R>). Get them in.`)
+                .setTitle(tables.length === 1
+                    ? `Round ${round.round_no} is LIVE: ${round.name}`
+                    : `Round ${round.round_no} is LIVE: ${tables.length} tables`)
+                .setDescription((tables.length === 1 ? '' : `${names.map(n => `**${escapeMd(n)}**`).join('\n')}\n\n`)
+                    + `Scores count until <t:${endsAt}:t> (<t:${endsAt}:R>). Get them in.`)
                 .setColor(EVENT_COLOR)
                 .setFooter({ text: round.tournament_name })
                 .setTimestamp());
 
             await this.feed(round, 'event_round_start', '🔴',
-                `Round ${round.round_no} live: ${round.name}`, round.tournament_name, round.name);
+                `Round ${round.round_no} live: ${names.join(', ')}`, round.tournament_name,
+                tables.length === 1 ? round.name : undefined);
         }
     }
 
@@ -366,6 +405,7 @@ export class EventScheduler {
                 AND g.status IN ('ACTIVE', 'SCHEDULED') AND g.round_no IS NOT NULL`,
         );
 
+        const closed: DueRoundRow[] = [];
         for (const round of active) {
             // The SAME grace the gate honours, via the SAME helper — a round
             // that closed while the gate was still accepting scores would drop
@@ -408,41 +448,58 @@ export class EventScheduler {
             if (round.game_room_id) emitLeaderboardUpdated(round.game_room_id, { gameId: round.id });
 
             logInfo(`Event round ${round.round_no} closed: '${round.name}' for '${round.tournament_name}'.`);
-            await this.announceRoundResults(round);
+            closed.push(round);
         }
+
+        // A21: one results post per round, every table that closed with it.
+        for (const tables of groupByRound(closed)) await this.announceRoundResults(tables);
     }
 
-    private async announceRoundResults(round: DueRoundRow): Promise<void> {
+    /** The top three of each table of one round, in ONE post (A21). */
+    private async announceRoundResults(tables: DueRoundRow[]): Promise<void> {
+        const round = tables[0]!;
         const event = await EventService.getEvent(round.tournament_id);
         if (!event) return;
-        const rounds = await EventService.getRounds(round.tournament_id);
-        const row = rounds.find(r => r.id === round.id);
-        if (!row) return;
+        const rows = await EventService.getRounds(round.tournament_id);
 
         const { EventResultService } = await import('../services/EventResultService.js');
-        const board = await EventResultService.getRoundBoard(event, row);
-        const top = board.scores.slice(0, 3);
+        const sections: Array<{ name: string; lines: string; leader: string | null }> = [];
+        for (const table of tables) {
+            const row = rows.find(r => r.id === table.id);
+            if (!row) continue;
+            const board = await EventResultService.getRoundBoard(event, row);
+            const top = board.scores.slice(0, 3);
+            // A42 (v2.239.0): no "+MM:SS since the round opened" here. Round timing
+            // is for the tournament runner (Room Admin -> Activity), not the post.
+            sections.push({
+                name: table.name,
+                lines: top.length
+                    ? top.map((s, i) => {
+                        const name = escapeMd(s.display_name || s.iscored_username);
+                        return `${MEDALS[i] ?? ''} **${name}** — ${s.score.toLocaleString()}${s.flagged ? ' ⚠️' : ''}`;
+                    }).join('\n')
+                    : (tables.length === 1 ? '_No scores were posted this round._' : '_No scores were posted._'),
+                leader: top[0]
+                    ? `${top[0].display_name || top[0].iscored_username} took it with ${top[0].score.toLocaleString()}.`
+                    : null,
+            });
+        }
+        if (sections.length === 0) return;
 
-        // A42 (v2.239.0): no "+MM:SS since the round opened" here. Round timing
-        // is for the tournament runner (Room Admin -> Activity), not the post.
-        const lines = top.length
-            ? top.map((s, i) => {
-                const name = escapeMd(s.display_name || s.iscored_username);
-                return `${MEDALS[i] ?? ''} **${name}** — ${s.score.toLocaleString()}${s.flagged ? ' ⚠️' : ''}`;
-            }).join('\n')
-            : '_No scores were posted this round._';
-
+        const single = sections.length === 1;
         await this.announce(round, new EmbedBuilder()
-            .setTitle(`Round ${round.round_no} results: ${round.name}`)
-            .setDescription(lines)
+            .setTitle(single ? `Round ${round.round_no} results: ${sections[0]!.name}` : `Round ${round.round_no} results`)
+            .setDescription(single
+                ? sections[0]!.lines
+                : fitEmbedText(sections.map(s => `**${escapeMd(s.name)}**\n${s.lines}`)))
             .setColor(EVENT_COLOR)
             .setFooter({ text: round.tournament_name })
             .setTimestamp());
 
         await this.feed(round, 'event_round_end', '🏁',
-            `Round ${round.round_no} finished: ${round.name}`,
-            top[0] ? `${top[0].display_name || top[0].iscored_username} took it with ${top[0].score.toLocaleString()}.` : undefined,
-            round.name);
+            `Round ${round.round_no} finished: ${sections.map(s => s.name).join(', ')}`,
+            single ? (sections[0]!.leader ?? undefined) : undefined,
+            single ? sections[0]!.name : undefined);
     }
 
     // --- Step 4: the event finishes ---------------------------------------
@@ -495,7 +552,7 @@ export class EventScheduler {
         );
 
         for (const event of candidates) {
-            const { EventResultService } = await import('../services/EventResultService.js');
+            const { EventResultService, formatEventTotal, eventMethodLabel } = await import('../services/EventResultService.js');
             // Computed ONCE: the frozen blob is the display-stripped view of the
             // same standings the announcement reads names from.
             const standings = await EventResultService.computeStandings(event.id);
@@ -531,10 +588,10 @@ export class EventScheduler {
             await this.announce(event, new EmbedBuilder()
                 .setTitle(`${event.name} — final standings`)
                 .setDescription(podium.length
-                    ? podium.map((p, i) => `${MEDALS[i] ?? ''} **${escapeMd(p.display_name || p.iscored_username)}** — ${Math.round(p.total).toLocaleString()}`).join('\n')
+                    ? podium.map(p => `${MEDALS[p.rank - 1] ?? `${p.rank}.`} **${escapeMd(p.display_name || p.iscored_username)}** — ${formatEventTotal(standings.aggregateMethod, p.total)}`).join('\n')
                     : '_No scores were posted._')
                 .setColor(EVENT_COLOR)
-                .setFooter({ text: `Aggregate: ${result.aggregateMethod}` })
+                .setFooter({ text: `Ranked by ${eventMethodLabel(result.aggregateMethod)}` })
                 .setTimestamp());
 
             await this.feed(event, 'event_finished', '🏆', `${event.name} is done`,

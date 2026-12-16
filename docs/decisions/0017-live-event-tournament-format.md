@@ -170,3 +170,33 @@ casual gear-up and nothing more. Do not oversell either.
   Merged into this design 2026-08-24; to be recorded properly in ADR 0018 when that flow is built.
 - `applyLibraryDefaults` was extracted from `TournamentEngine.activateGame` so rounds and rotation games
   get identical catalogue styling. Both creators must call it; a round that skips it renders unstyled.
+
+## Amendment 2026-12-15 (A21, v2.329.0): a round holds several tables; events rank like Rankings
+
+Owner ruling 2026-12-15, from a host's request for a two-week event with two tables open the whole time
+("Dunesday"): a round may hold any number of tables (up to 20; 60 in all), and the event's ranking
+offers the Rankings page's methods.
+
+- **A round is a time window; a table is what gets scored.** Each table is its own `games` row, with the
+  round's `round_no` and the round's window (every table of a round shares it, `ROUND_WINDOW_MISMATCH`
+  otherwise; no table twice in a round, `DUPLICATE_TABLE`). Rounds stay sequential and non-overlapping.
+  Because the unit stays one `games` row, the gate (keyed on the table's name), the boards, Witness and
+  AtGames routing needed no change. The API's `rounds` list is one entry per table.
+- **Editing.** A round that has started is frozen as a whole: its tables and window must come back as
+  stored. An upcoming round's tables are matched by name, a renamed table takes over a leftover row
+  (so its `games.id` survives), leftovers are deleted.
+- **Ranking.** Besides the raw-score methods (`best`, `sum`, `average`), `aggregate_method` takes
+  `max_10`, `best_game_papa`, `best_game_linear` (Countdown) and `average_rank`. Each table is ranked
+  on its own (equal scores share the place) and places earn points through `utils/placementPoints.ts`,
+  the same function `RankingService` uses, so an event and a ranking group can never score a place
+  differently. Options (migration 271): `event_best_n` (best N tables count), `event_min_tables`
+  (Average Rank's minimum), `event_points_top` (Countdown's top), `event_tie_break`.
+- **Ties share the place**, as on the Rankings page (competition ranks). The raw methods first compare
+  the best single score; the host may add "best single finish" (`best_finish`): a tied total goes to
+  the better single-table place, then the next. The old alphabetical tie-break is gone: a place is never
+  decided by a name.
+- **Raw-score methods across different games** add scores that are not comparable (an Avengers score
+  dwarfs a Dune score). The form offers them on a new event only when every table is the same game;
+  saved events keep theirs.
+- **Discord** posts one "round is live" and one results post per round, listing each table.
+- Every event saved before reads NULL in each option and ranks exactly as it did.

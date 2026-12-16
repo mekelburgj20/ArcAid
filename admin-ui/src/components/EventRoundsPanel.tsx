@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import NeonButton from './NeonButton';
 import { LOBBY_STATUS_META, lobbyCopyFor, lobbyDeviceWord, type LobbyDeviceType, type LobbyStatus } from '../lib/lobbyStatus';
 import { api } from '../lib/api';
-import { roundStatusLabel, formatRelative } from '../lib/eventDisplay';
+import { groupEventRounds, roundStatusLabel, formatRelative } from '../lib/eventDisplay';
 import { nameOrPlayer } from '../lib/nameOrId';
 import { eventPagePath } from '../lib/tournamentLinks';
 import type { EventRoundRow, Tournament } from '../lib/tournamentFormPayload';
@@ -360,13 +360,17 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                 <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-2">Rounds</h3>
                 <div className="space-y-2 mb-6">
                     {rounds.length === 0 && <p className="text-sm text-faint">No rounds configured.</p>}
-                    {rounds.map(round => {
+                    {/* A21: one row per ROUND; its tables share the window, so
+                        Start now / End now act on all of them together. */}
+                    {groupEventRounds(rounds).map(round => {
                         const live = round.status === 'ACTIVE';
                         const scheduled = round.status === 'SCHEDULED';
                         return (
-                            <div key={round.id} className="flex items-center gap-3 p-3 rounded border border-border bg-raised flex-wrap">
-                                <span className="text-xs font-display uppercase tracking-wider text-muted w-8">R{round.round_no}</span>
-                                <span className="text-sm text-primary flex-1 min-w-[8rem]">{round.name}</span>
+                            <div key={round.roundNo} data-testid="event-panel-round" className="flex items-center gap-3 p-3 rounded border border-border bg-raised flex-wrap">
+                                <span className="text-xs font-display uppercase tracking-wider text-muted w-8">R{round.roundNo}</span>
+                                <span className="text-sm text-primary flex-1 min-w-[8rem] break-words">
+                                    {round.tables.map(t => t.name).join(' · ')}
+                                </span>
                                 <span className={`text-xs px-2 py-0.5 rounded border ${
                                     live ? 'bg-neon-magenta/15 text-neon-magenta border-neon-magenta/40'
                                         : scheduled ? 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/40'
@@ -383,15 +387,15 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                                     {scheduled && (
                                         <NeonButton
                                             variant="ghost" className="text-xs px-2 py-1"
-                                            disabled={busy === `${round.round_no}-start-now`}
-                                            onClick={() => runAction(round.round_no, 'start-now')}
+                                            disabled={busy === `${round.roundNo}-start-now`}
+                                            onClick={() => runAction(round.roundNo, 'start-now')}
                                         >Start now</NeonButton>
                                     )}
                                     {live && (
                                         <NeonButton
                                             variant="secondary" className="text-xs px-2 py-1"
-                                            disabled={busy === `${round.round_no}-end-now`}
-                                            onClick={() => runAction(round.round_no, 'end-now')}
+                                            disabled={busy === `${round.roundNo}-end-now`}
+                                            onClick={() => runAction(round.roundNo, 'end-now')}
                                         >End now</NeonButton>
                                     )}
                                 </div>

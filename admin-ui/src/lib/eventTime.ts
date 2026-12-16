@@ -23,6 +23,8 @@
  * same thing every calendar app does and is the only sane answer available.
  */
 
+import type { EventAggregateMethod } from './rankMethods';
+
 /**
  * `datetime-local` shape. A LENGTH check is not enough: `Date.parse` is
  * famously lenient, and V8 turns `'not-a-date-at-al:00Z'` into a real instant
@@ -95,9 +97,21 @@ export function addMinutes(startLocal: string, minutes: number): string {
     return new Date(a + minutes * 60000).toISOString().slice(0, 16);
 }
 
+/** A21 — the most tables one round may hold, rounds in an event, and tables in all (the server's limits). */
+export const MAX_TABLES_PER_ROUND = 20;
+export const MAX_ROUNDS = 12;
+export const MAX_EVENT_TABLES = 60;
+
+/**
+ * One round of an event: a time window and the tables played in it (A21,
+ * owner 2026-12-15). Every table of a round shares the round's one window;
+ * rounds run one after another. On the wire a round is one entry PER TABLE
+ * (`tournamentFormPayload.ts` flattens and regroups).
+ */
 export interface RoundDraft {
     roundNo: number;
-    gameName: string;
+    /** The round's tables, in the order the host listed them. Never empty. */
+    gameNames: string[];
     /** datetime-local, in the event's timezone. */
     startLocal: string;
     /**
@@ -128,7 +142,19 @@ export function validateRoundDrafts(
     const sorted = [...rounds].sort((a, b) => a.roundNo - b.roundNo);
 
     for (const r of sorted) {
-        if (!r.gameName.trim()) errors[r.roundNo] = 'Pick a game for this round.';
+        const names = r.gameNames.map(n => n.trim());
+        const seen = new Set<string>();
+        const duplicate = names.find(n => {
+            const key = n.toLowerCase();
+            if (!key) return false;
+            if (seen.has(key)) return true;
+            seen.add(key);
+            return false;
+        });
+        if (names.length === 0 || names.some(n => !n)) {
+            errors[r.roundNo] = names.length > 1 ? 'Pick a game for every table.' : 'Pick a game for this round.';
+        } else if (duplicate) errors[r.roundNo] = `${duplicate} is in this round twice.`;
+        else if (names.length > MAX_TABLES_PER_ROUND) errors[r.roundNo] = `A round can have at most ${MAX_TABLES_PER_ROUND} tables.`;
         else if (!r.startLocal) errors[r.roundNo] = 'Set a start time.';
         else if (!r.endLocal) errors[r.roundNo] = 'Set an end time.';
         else if (!(parseNaive(r.endLocal) > parseNaive(r.startLocal))) errors[r.roundNo] = 'Must end after it starts.';
@@ -155,7 +181,19 @@ export function validateRoundDrafts(
         }
     }
 
+    const last = sorted[sorted.length - 1];
+    const tables = sorted.reduce((n, r) => n + r.gameNames.length, 0);
+    if (last && tables > MAX_EVENT_TABLES && !errors[last.roundNo]) {
+        errors[last.roundNo] = `An event can have at most ${MAX_EVENT_TABLES} tables in all (this one has ${tables}).`;
+    }
+
     return errors;
+}
+
+/** True when every named table in the event is the same game (blank tables are ignored). */
+export function allTablesSameGame(rounds: RoundDraft[]): boolean {
+    const names = new Set(rounds.flatMap(r => r.gameNames).map(n => n.trim().toLowerCase()).filter(Boolean));
+    return names.size <= 1;
 }
 
 /**
@@ -171,24 +209,49 @@ export interface EventFormState {
     /** datetime-local in `timezone`; empty = check-in opens as soon as the event is saved. */
     checkinOpensLocal: string;
     checkinRequired: boolean;
-    aggregateMethod: 'best' | 'average' | 'sum';
+    /** A21 — the four Rankings methods, or one of the three raw-score methods. */
+    aggregateMethod: EventAggregateMethod;
+    /**
+     * The method the event was saved with, when editing one (null for a new
+     * event). Never sent: it keeps a saved raw-score method on offer even when
+     * the tables are not all the same game.
+     */
+    savedAggregateMethod: EventAggregateMethod | null;
+    /** Tables that count toward the total (the best N). 0 = every table. Rankings methods only. */
+    bestN: number;
+    /** Average Rank: the fewest tables a player must play to be ranked. 0 = every table. */
+    minTables: number;
+    /** Countdown: points for 1st place. */
+    pointsTop: number;
+    /** What breaks a tied total: 'none' shares the place (as Rankings does). */
+    tieBreak: EventTieBreak;
     /** 0 = no gear-up badge. */
     minElapsedSec: number;
     endGraceSec: number;
     rounds: RoundDraft[];
-    /** Editing convenience only — never sent. Keeps every round on one table. */
-    sameGameForAllRounds: boolean;
+    /** Editing convenience only — never sent. Keeps every round on the same tables. */
+    sameTablesForAllRounds: boolean;
 }
+
+export type EventTieBreak = 'none' | 'best_finish';
+
+/** Countdown's top value when none is set (the server's `DEFAULT_POINTS_TOP`). */
+export const DEFAULT_POINTS_TOP = 100;
 
 export const defaultEventState: EventFormState = {
     timezone: 'America/Chicago',
     checkinOpensLocal: '',
     checkinRequired: true,
-    aggregateMethod: 'best',
+    aggregateMethod: 'best_game_papa',
+    savedAggregateMethod: null,
+    bestN: 0,
+    minTables: 0,
+    pointsTop: DEFAULT_POINTS_TOP,
+    tieBreak: 'none',
     minElapsedSec: 0,
     endGraceSec: 60,
-    rounds: [{ roundNo: 1, gameName: '', startLocal: '', endLocal: '' }],
-    sameGameForAllRounds: false,
+    rounds: [{ roundNo: 1, gameNames: [''], startLocal: '', endLocal: '' }],
+    sameTablesForAllRounds: false,
 };
 
 /** True when any round is misconfigured — the save button gates on this. */

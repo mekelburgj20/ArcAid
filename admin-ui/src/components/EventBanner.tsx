@@ -88,9 +88,13 @@ export default function EventBanner({ roomId, roomSlug, roomName }: { roomId: st
                     const rounds = t.rounds ?? [];
                     const liveRound = rounds.find(r => r.status === 'ACTIVE');
                     if (liveRound) {
+                        // A21: a round may have several tables; name every live one.
+                        const liveNames = rounds
+                            .filter(r => r.round_no === liveRound.round_no && r.status === 'ACTIVE')
+                            .map(r => r.name).join(', ');
                         found.push({
                             id: t.id, slug: t.event_slug || t.id, name: t.name, live: true, key: eventNoticeKey(t.id, true, false),
-                            detail: `Round ${liveRound.round_no} — ${liveRound.name} · ends ${relative(liveRound.scheduled_end_at)}`,
+                            detail: `Round ${liveRound.round_no} — ${liveNames} · ends ${relative(liveRound.scheduled_end_at)}`,
                         });
                         continue;
                     }

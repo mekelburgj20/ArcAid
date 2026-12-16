@@ -17,12 +17,12 @@ const { default: EventSettingsFields } = await import('../EventSettingsFields');
 function Harness() {
     const [state, setState] = useState<EventFormState>({
         ...defaultEventState,
-        rounds: [{ ...defaultEventState.rounds[0]!, roundNo: 1, gameName: '' }],
+        rounds: [{ ...defaultEventState.rounds[0]!, roundNo: 1, gameNames: [''] }],
     });
     return (
         <>
             <EventSettingsFields state={state} onChange={setState} roomId="room-1" />
-            <output data-testid="picked">{state.rounds[0]?.gameName}</output>
+            <output data-testid="picked">{state.rounds[0]?.gameNames[0]}</output>
         </>
     );
 }

@@ -2,7 +2,10 @@ import { getDatabase } from '../database/database.js';
 import { logInfo, logError } from '../utils/logger.js';
 import { gameRunWindowSql } from '../utils/gameRunWindow.js';
 
-export type RankMethod = 'max_10' | 'average_rank' | 'best_game_papa' | 'best_game_linear';
+import { placementPoints, countedGames, placementTotal, compareTotals, type RankMethod } from '../utils/placementPoints.js';
+
+/** A21: the type and the points live in `utils/placementPoints.ts`, shared with Live Events. */
+export type { RankMethod };
 
 export interface RankingGroup {
     id: string;
@@ -48,9 +51,6 @@ export interface OverallRanking {
     /** Per-game breakdown: game name -> { rank, points } */
     breakdown: Array<{ game_name: string; game_rank: number; points: number }>;
 }
-
-/** Points table for Max 10 method */
-const MAX_10_POINTS = [100, 80, 65, 50, 40, 30, 20, 15, 10, 5];
 
 export const RANK_METHOD_INFO: Record<RankMethod, { label: string; description: string }> = {
     max_10: {
@@ -544,26 +544,26 @@ export class RankingService {
             if (group.rank_method === 'average_rank') {
                 // Average rank: need min_games to qualify
                 if (gamesPlayed < group.min_games) continue;
-                // Take best N ranks (lowest ranks = best)
-                const sorted = [...player.games].sort((a, b) => a.game_rank - b.game_rank);
-                const bestGames = sorted.slice(0, group.best_n);
-                const avgRank = bestGames.reduce((sum, g) => sum + g.game_rank, 0) / bestGames.length;
+                // Take best N ranks (lowest ranks = best); the shared rule (A21).
+                const bestGames = countedGames(group.rank_method, player.games.map(g => ({ ...g, place: g.game_rank })), group.best_n)
+                    .map(({ place: _place, ...g }) => g);
+                const avgRank = placementTotal(group.rank_method, bestGames.map(g => ({ place: g.game_rank, points: g.points })));
                 results.push({
                     rank: 0, // assigned after sorting
                     iscored_username: player.iscored_username,
                     display_name: resolvedDisplayName,
                     discord_user_id: resolvedDiscordId,
-                    total_points: Math.round(avgRank * 100) / 100, // 2 decimal places
+                    total_points: avgRank, // 2 decimal places
                     games_played: gamesPlayed,
                     avatar_hash: resolvedAvatar,
                     avatar_url: resolvedAvatarUrl,
                     breakdown: bestGames,
                 });
             } else {
-                // Points-based: take best N point totals
-                const sorted = [...player.games].sort((a, b) => b.points - a.points);
-                const bestGames = sorted.slice(0, group.best_n);
-                const totalPoints = bestGames.reduce((sum, g) => sum + g.points, 0);
+                // Points-based: take best N point totals; the shared rule (A21).
+                const bestGames = countedGames(group.rank_method, player.games.map(g => ({ ...g, place: g.game_rank })), group.best_n)
+                    .map(({ place: _place, ...g }) => g);
+                const totalPoints = placementTotal(group.rank_method, bestGames.map(g => ({ place: g.game_rank, points: g.points })));
                 results.push({
                     rank: 0,
                     iscored_username: player.iscored_username,
@@ -579,11 +579,7 @@ export class RankingService {
         }
 
         // Sort: for average_rank, lower is better; for points methods, higher is better
-        if (group.rank_method === 'average_rank') {
-            results.sort((a, b) => a.total_points - b.total_points);
-        } else {
-            results.sort((a, b) => b.total_points - a.total_points);
-        }
+        results.sort((a, b) => compareTotals(group.rank_method, a.total_points, b.total_points));
 
         assignCompetitionRanks(results);
 
@@ -789,33 +785,7 @@ export class RankingService {
      * `pointsTop` is only read by best_game_linear (default 100).
      */
     static calculatePoints(method: RankMethod, rank: number, _totalPlayers: number, pointsTop = 100): number {
-        switch (method) {
-            case 'max_10':
-                // Only top 10 get points
-                if (rank > 10) return 0;
-                return MAX_10_POINTS[rank - 1] ?? 0;
-
-            case 'best_game_papa':
-                // 1st: 100, 2nd: 90, 3rd: 85, then -1 per place
-                if (rank === 1) return 100;
-                if (rank === 2) return 90;
-                if (rank === 3) return 85;
-                // 4th: 84, 5th: 83, etc.
-                const papaPoints = 85 - (rank - 3);
-                return Math.max(papaPoints, 0);
-
-            case 'best_game_linear':
-                // 1st: points_top, 2nd: points_top-1 ... floored at 0
-                // (points_top defaults to 100 — existing groups unchanged).
-                const linearPoints = pointsTop + 1 - rank;
-                return Math.max(linearPoints, 0);
-
-            case 'average_rank':
-                // For average rank, we use the rank itself (not points)
-                return rank;
-
-            default:
-                return 0;
-        }
+        // A21: the one rule, shared with Live Events (utils/placementPoints.ts).
+        return placementPoints(method, rank, pointsTop);
     }
 }

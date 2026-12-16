@@ -127,7 +127,8 @@ async function buildEventRow(
             format: 'event',
             event_state: state,
             round_no: shown?.round_no ?? null,
-            round_count: rounds.length,
+            // A21: rounds, not tables (a round may hold several).
+            round_count: EventService.roundCount(rounds),
             round_status: shown?.status ?? null,
             round_start_at: shown?.scheduled_start_at ?? null,
             round_end_at: shown?.scheduled_end_at ?? null,

@@ -83,10 +83,25 @@ const eventRoundSchema = z.object({
 });
 
 export const EventConfigSchema = z.object({
-    rounds: z.array(eventRoundSchema).min(1, 'An event needs at least one round').max(12),
+    /**
+     * A21: ONE ENTRY PER TABLE. The tables of a round share its `roundNo` and
+     * its window; the per-round and per-event caps are `EventService`'s.
+     */
+    rounds: z.array(eventRoundSchema).min(1, 'An event needs at least one round').max(60),
     checkinOpensAt: isoDateTime.nullish(),
     checkinRequired: z.boolean().default(true),
-    aggregateMethod: z.enum(['best', 'average', 'sum']).default('best'),
+    /** A21: the raw-score methods, then the four Rankings methods. */
+    aggregateMethod: z.enum([
+        'best', 'average', 'sum', 'max_10', 'best_game_papa', 'best_game_linear', 'average_rank',
+    ]).default('best'),
+    /** A21: how many of a player's tables count; null = all. */
+    bestN: z.number().int().min(1).max(60).nullish(),
+    /** A21, Average Rank only: tables a player must have played to be ranked; null = all. */
+    minTables: z.number().int().min(1).max(60).nullish(),
+    /** A21, Countdown only: the points for 1st; null = 100. Same bound as a ranking group's. */
+    pointsTop: z.number().int().min(1).max(1000).nullish(),
+    /** A21: 'best_finish' breaks a tied total by the better single-table place. */
+    tieBreak: z.enum(['none', 'best_finish']).default('none'),
     /**
      * Display-only gear-up threshold. Capped at 24h: it is compared against
      * elapsed-since-round-start, so anything longer than a round can last would

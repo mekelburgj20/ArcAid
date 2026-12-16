@@ -17,6 +17,8 @@ import { playerApi } from '../lib/playerApi';
 import AtGamesJoinPanel from '../components/AtGamesJoinPanel';
 import type { AtGamesJoinedVia } from '../components/scoreboard/cardAtGamesJoinContext';
 import RoomNoticeSlot from '../components/RoomNoticeSlot';
+import { ordinal } from '../lib/runLineText';
+import { eventRankedByText, eventTotalHeader, isRankMethod } from '../lib/rankMethods';
 
 /**
  * `/:slug/events/:id` — the public face of a Live Event (v2.135.0, ADR 0017).
@@ -39,6 +41,11 @@ import RoomNoticeSlot from '../components/RoomNoticeSlot';
  * event's address is its name (`/:slug/events/last_call_congo`). `:id` may be
  * that slug or the event's id; a link by id (or an odd spelling) is swapped
  * for the slug in place. Everything after the first read uses `event.id`.
+ *
+ * A21 (owner 2026-12-15) — a round may hold several tables, all sharing its
+ * window. `rounds` is one board (and one card) per TABLE; the standings have
+ * one column per table, and with a Rankings method each cell is the place and
+ * the points it earned.
  */
 
 interface StandingRow {
@@ -48,12 +55,40 @@ interface StandingRow {
     discord_user_id: string;
     iscored_username: string;
     display_name: string | null;
+    /** The raw best score per column (per table). */
     roundScores: Array<number | null>;
+    /** A21 — the place on each column's table (points methods); null = no score there. */
+    columnPlaces?: Array<number | null>;
+    /** A21 — the points each column earned (points methods). */
+    columnPoints?: Array<number | null>;
+    /** A21 — whether each column counted toward the total (best N). */
+    counted?: boolean[];
+    /** Points (points methods), the average place (average_rank, lower is better), else the raw total. */
     total: number;
     roundsPlayed: number;
     flagged: boolean;
     /** Any counted round score whose table was launched before the round opened. */
     witnessFlagged?: boolean;
+}
+
+/** A21 — the four Rankings methods plus the three raw-score ones. */
+type EventMethod = 'best' | 'average' | 'sum' | 'max_10' | 'best_game_papa' | 'best_game_linear' | 'average_rank';
+
+/** An average place, e.g. 1.5; whole numbers stay whole. */
+function formatPlace(n: number): string {
+    return String(Math.round(n * 100) / 100);
+}
+
+/**
+ * The standings' column headers: the table with its round ("R1 · Dune") when
+ * the event has several rounds, the table alone in a one-round event, and
+ * "R{n}" for a result frozen before tables were named.
+ */
+function columnHeaders(standings: NonNullable<EventPayload['standings']>): string[] {
+    const cols = standings.columns;
+    if (!cols || cols.length !== standings.roundNumbers.length) return standings.roundNumbers.map(n => `R${n}`);
+    const severalRounds = new Set(cols.map(c => c.roundNo)).size > 1;
+    return cols.map(c => (severalRounds ? `R${c.roundNo} · ${c.gameName}` : c.gameName));
 }
 
 interface EventPayload {
@@ -64,7 +99,7 @@ interface EventPayload {
         tag?: string | null;
         name: string;
         state: 'upcoming' | 'checkin' | 'live' | 'between_rounds' | 'finished' | 'cancelled';
-        aggregateMethod: 'best' | 'average' | 'sum';
+        aggregateMethod: EventMethod;
         minElapsedSec: number | null;
         endGraceSec: number | null;
         startDate: string | null;
@@ -81,9 +116,16 @@ interface EventPayload {
     };
     rounds: EventRoundBoard[];
     standings: {
-        aggregateMethod: 'best' | 'average' | 'sum';
+        aggregateMethod: EventMethod;
         checkinRequired: boolean;
+        /** One entry PER COLUMN (per table, board order); a round's tables repeat its number. */
         roundNumbers: number[];
+        /** A21 — the table behind each column. Absent on a result frozen before A21: headers fall back to "R{n}". */
+        columns?: Array<{ roundNo: number; gameId: string; gameName: string }>;
+        bestN?: number | null;
+        minTables?: number | null;
+        pointsTop?: number | null;
+        tieBreak?: 'none' | 'best_finish';
         standings: StandingRow[];
         incomplete: StandingRow[];
     } | null;
@@ -236,9 +278,14 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
         return () => clearInterval(pollRef.current);
     }, [isRunning, load, loadAttempts]);
 
+    // A21: a round may have several tables (one board each), all sharing the
+    // window, so this is the round's FIRST table; `liveTables` is all of them.
     const liveRound = data?.rounds.find(r => r.status === 'ACTIVE')
         ?? data?.rounds.find(r => r.status === 'SCHEDULED')
         ?? null;
+    const liveTables = liveRound
+        ? (data?.rounds ?? []).filter(r => r.roundNo === liveRound.roundNo && r.status === liveRound.status)
+        : [];
     const countdownTarget = liveRound
         ? (liveRound.status === 'ACTIVE' ? liveRound.scheduledEndAt : liveRound.scheduledStartAt)
         : null;
@@ -353,12 +400,15 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
 
     const { event, checkin, rounds, standings, viewer } = data;
     const chip = STATE_CHIP[event.state];
-    const totalRounds = rounds.length;
+    // A21: rounds are counted by number (a round's tables share it); cards are one per table.
+    const totalRounds = new Set(rounds.map(r => r.roundNo)).size;
+    const cardCount = rounds.length;
+    const pointsMethod = !!standings && isRankMethod(standings.aggregateMethod);
 
     return (
         <main className={`${PAGE_WIDTH.wide} py-6`} style={mainStyle}>
-            {/* One round: one big card, centred. Several: two across on a wide screen. */}
-            <div className={totalRounds > 1 ? undefined : 'mx-auto w-full max-w-[72rem]'}>
+            {/* One table: one big card, centred. Several: two across on a wide screen. */}
+            <div className={cardCount > 1 ? undefined : 'mx-auto w-full max-w-[72rem]'}>
             {backLink}
 
             <header className="mt-3 mb-6">
@@ -396,15 +446,16 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
                 {/* The clock is on the round's card; with several rounds this says
                     which card to look at. */}
                 {liveRound && countdown && totalRounds > 1 && (
-                    <p className="text-sm text-muted mt-2">
-                        Round {liveRound.roundNo} of {totalRounds}: <span className="text-primary">{liveRound.gameName}</span>
-                        {liveRound.status === 'ACTIVE' ? ' is live' : ' is next'}
+                    <p className="text-sm text-muted mt-2" data-testid="event-round-line">
+                        Round {liveRound.roundNo} of {totalRounds}: <span className="text-primary">{liveTables.map(t => t.gameName).join(', ')}</span>
+                        {liveRound.status === 'ACTIVE'
+                            ? (liveTables.length > 1 ? ' are live' : ' is live')
+                            : (liveTables.length > 1 ? ' are next' : ' is next')}
                     </p>
                 )}
                 {event.state === 'finished' && (
                     <p className="text-sm text-muted mt-2">
-                        Final standings — ranked by {event.aggregateMethod === 'best' ? 'best single round'
-                            : event.aggregateMethod === 'sum' ? 'total across all rounds' : 'average across all rounds'}.
+                        Final standings — ranked by {eventRankedByText(event.aggregateMethod, standings?.bestN)}.
                     </p>
                 )}
             </header>
@@ -586,11 +637,19 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
             })()}
 
             {/* Standings */}
-            {/* With one round the standings ARE the round board — same players,
+            {/* With one table the standings ARE the table's board — same players,
                 same order, same numbers in two tables. Only show them once a
-                second round makes the aggregate say something new. */}
-            {standings && standings.standings.length > 0 && standings.roundNumbers.length > 1 && (
-                <section className="mb-6">
+                second table (A21: in this round or another) makes the result say
+                something new. */}
+            {standings && standings.standings.length > 0 && standings.roundNumbers.length > 1 && (() => {
+                const headers = columnHeaders(standings);
+                const method = standings.aggregateMethod;
+                const columnCount = standings.roundNumbers.length;
+                const totalText = (row: StandingRow) => (method === 'average_rank'
+                    ? formatPlace(row.total)
+                    : formatScore(Math.round(row.total)));
+                return (
+                <section className="mb-6" data-testid="event-standings">
                     <h2 className="font-display text-sm font-bold uppercase tracking-wider text-muted mb-2">Standings</h2>
                     <div className="overflow-x-auto rounded border border-border">
                         <table className="w-full text-sm">
@@ -598,12 +657,11 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
                                 <tr className="text-xs uppercase tracking-wider text-muted border-b border-border">
                                     <th className="text-left py-2 px-3 font-display">#</th>
                                     <th className="text-left py-2 px-3 font-display">Player</th>
-                                    {standings.roundNumbers.map(n => (
-                                        <th key={n} className="text-right py-2 px-3 font-display whitespace-nowrap">R{n}</th>
+                                    {headers.map((h, i) => (
+                                        <th key={i} className="text-right align-bottom py-2 px-3 font-display min-w-[7rem] break-words">{h}</th>
                                     ))}
-                                    <th className="text-right py-2 px-3 font-display">
-                                        {standings.aggregateMethod === 'sum' ? 'Total'
-                                            : standings.aggregateMethod === 'average' ? 'Average' : 'Best'}
+                                    <th className="text-right align-bottom py-2 px-3 font-display whitespace-nowrap">
+                                        {eventTotalHeader(method)}
                                     </th>
                                 </tr>
                             </thead>
@@ -616,13 +674,40 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
                                             {row.flagged && <span className="ml-1 text-neon-amber" title="One or more scores arrived unusually fast">⚡</span>}
                                             {row.witnessFlagged && <span className="ml-1 text-neon-amber" title="A cabinet witness saw a table launched before its round opened">⚠</span>}
                                         </td>
-                                        {row.roundScores.map((s, i) => (
-                                            <td key={i} className="py-2 px-3 text-right font-mono text-muted">
-                                                {s == null ? '—' : <span title={scoreTitle(s)}>{formatScore(s)}</span>}
-                                            </td>
-                                        ))}
-                                        <td className="py-2 px-3 text-right font-mono text-primary" title={scoreTitle(Math.round(row.total))}>
-                                            {formatScore(Math.round(row.total))}
+                                        {row.roundScores.map((s, i) => {
+                                            const place = row.columnPlaces?.[i] ?? null;
+                                            const points = row.columnPoints?.[i] ?? null;
+                                            // A column left out of the best N is shown, but muted.
+                                            const dropped = row.counted?.[i] === false && s != null;
+                                            const title = dropped ? 'Not counted: only the best tables count toward the total' : undefined;
+                                            if (pointsMethod && place != null) {
+                                                return (
+                                                    <td
+                                                        key={i} data-testid="standings-cell" data-counted={dropped ? 'false' : 'true'}
+                                                        className={`py-2 px-3 text-right font-mono ${dropped ? 'text-faint' : 'text-muted'}`}
+                                                        title={title ?? (s != null ? `Score: ${s.toLocaleString()}` : undefined)}
+                                                    >
+                                                        <span className={`block whitespace-nowrap ${dropped ? '' : 'text-primary'}`}>
+                                                            {ordinal(place)}{method !== 'average_rank' && points != null ? ` · ${points}` : ''}
+                                                        </span>
+                                                        {s != null && <span className="block text-xs">{formatScore(s)}</span>}
+                                                        {dropped && <span className="sr-only"> (not counted)</span>}
+                                                    </td>
+                                                );
+                                            }
+                                            return (
+                                                <td
+                                                    key={i} data-testid="standings-cell" data-counted={dropped ? 'false' : 'true'}
+                                                    className={`py-2 px-3 text-right font-mono ${dropped ? 'text-faint' : 'text-muted'}`}
+                                                    title={title}
+                                                >
+                                                    {s == null ? '—' : <span title={title ? undefined : scoreTitle(s)}>{formatScore(s)}</span>}
+                                                    {dropped && <span className="sr-only"> (not counted)</span>}
+                                                </td>
+                                            );
+                                        })}
+                                        <td className="py-2 px-3 text-right font-mono text-primary" title={method === 'average_rank' ? 'Average place, lower is better' : scoreTitle(Math.round(row.total))}>
+                                            {totalText(row)}
                                         </td>
                                     </tr>
                                 ))}
@@ -632,25 +717,30 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
                     {standings.incomplete.length > 0 && (
                         <div className="mt-2 text-xs text-faint">
                             <p className="mb-1">
-                                Not ranked — an average needs a score in every round:
+                                {method === 'average_rank'
+                                    ? `Not ranked — Average Rank needs ${standings.minTables && standings.minTables > 0
+                                        ? `at least ${standings.minTables} table${standings.minTables === 1 ? '' : 's'}`
+                                        : 'a score on every table'}:`
+                                    : 'Not ranked — an average needs a score on every table:'}
                             </p>
                             <p className="text-muted">
-                                {standings.incomplete.map(r => `${name(r)} (${r.roundsPlayed}/${standings.roundNumbers.length})`).join(' · ')}
+                                {standings.incomplete.map(r => `${name(r)} (${r.roundsPlayed}/${columnCount})`).join(' · ')}
                             </p>
                         </div>
                     )}
                 </section>
-            )}
+                );
+            })()}
 
             {/* The rounds, each a large score card */}
-            <section className={totalRounds > 1 ? 'grid items-start gap-6 xl:grid-cols-2' : undefined}>
+            <section className={cardCount > 1 ? 'grid items-start gap-6 xl:grid-cols-2' : undefined}>
                 {rounds.map(round => (
                     <EventRoundCard
                         key={round.gameId}
                         round={round}
                         tag={event.tag}
                         showRoundNo={totalRounds > 1}
-                        clock={round === liveRound && countdown
+                        clock={liveTables.includes(round) && countdown
                             ? (round.status === 'ACTIVE' ? `${countdown} left` : `Starts in ${countdown}`)
                             : null}
                         attempts={attempts

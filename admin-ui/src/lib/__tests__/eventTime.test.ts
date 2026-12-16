@@ -5,6 +5,10 @@ import {
   durationMinutes,
   addMinutes,
   validateRoundDrafts,
+  allTablesSameGame,
+  defaultEventState,
+  MAX_EVENT_TABLES,
+  MAX_TABLES_PER_ROUND,
   type RoundDraft,
 } from '../eventTime';
 
@@ -81,7 +85,7 @@ describe('validateRoundDrafts', () => {
   // Drafts carry start + END (v2.167.2); the helper still takes a duration so
   // the cases below read as windows.
   const round = (roundNo: number, startLocal: string, durationMin = 25, gameName = 'Medieval Madness'): RoundDraft =>
-    ({ roundNo, gameName, startLocal, endLocal: startLocal ? addMinutes(startLocal, durationMin) : '' });
+    ({ roundNo, gameNames: [gameName], startLocal, endLocal: startLocal ? addMinutes(startLocal, durationMin) : '' });
 
   it('accepts a clean two-round schedule', () => {
     const errors = validateRoundDrafts(
@@ -113,8 +117,8 @@ describe('validateRoundDrafts', () => {
       round(1, '2026-09-01T20:00', 25, '   '),
       round(2, '', 25),
       round(3, '2026-09-01T22:00', 0),
-      { roundNo: 4, gameName: 'Medieval Madness', startLocal: '2026-09-02T08:00', endLocal: '' },
-      { roundNo: 5, gameName: 'Medieval Madness', startLocal: '2026-09-02T10:00', endLocal: '2026-09-02T09:30' },
+      { roundNo: 4, gameNames: ['Medieval Madness'], startLocal: '2026-09-02T08:00', endLocal: '' },
+      { roundNo: 5, gameNames: ['Medieval Madness'], startLocal: '2026-09-02T10:00', endLocal: '2026-09-02T09:30' },
     ], '');
     expect(errors[1]).toContain('game');
     expect(errors[2]).toContain('start time');
@@ -125,9 +129,9 @@ describe('validateRoundDrafts', () => {
 
   it('accepts a multi-day window (the Friday-to-Sunday test event shape)', () => {
     const errors = validateRoundDrafts([
-      { roundNo: 1, gameName: 'Monster Bash', startLocal: '2026-10-23T18:00', endLocal: '2026-10-24T12:00' },
-      { roundNo: 2, gameName: 'Tales from the Crypt', startLocal: '2026-10-24T12:00', endLocal: '2026-10-25T06:00' },
-      { roundNo: 3, gameName: 'Terminator 2', startLocal: '2026-10-25T06:00', endLocal: '2026-10-25T18:00' },
+      { roundNo: 1, gameNames: ['Monster Bash'], startLocal: '2026-10-23T18:00', endLocal: '2026-10-24T12:00' },
+      { roundNo: 2, gameNames: ['Tales from the Crypt'], startLocal: '2026-10-24T12:00', endLocal: '2026-10-25T06:00' },
+      { roundNo: 3, gameNames: ['Terminator 2'], startLocal: '2026-10-25T06:00', endLocal: '2026-10-25T18:00' },
     ], '2026-10-23T12:00');
     expect(errors).toEqual({});
   });
@@ -147,5 +151,67 @@ describe('validateRoundDrafts', () => {
       '',
     );
     expect(errors[2]).toContain('before round 1 ends');
+  });
+
+  // A21 (owner 2026-12-15): a round holds any number of tables sharing its window.
+  it('accepts a round of several tables (the Dunesday shape)', () => {
+    const errors = validateRoundDrafts([
+      { roundNo: 1, gameNames: ['Dune', 'Avengers, The (Stern 2012)'], startLocal: '2026-12-15T18:00', endLocal: '2026-12-29T18:00' },
+    ], '');
+    expect(errors).toEqual({});
+  });
+
+  it('flags a table with no game, and the same table twice in one round (any case)', () => {
+    const errors = validateRoundDrafts([
+      { roundNo: 1, gameNames: ['Dune', '  '], startLocal: '2026-12-15T18:00', endLocal: '2026-12-15T20:00' },
+      { roundNo: 2, gameNames: ['Dune', 'dune '], startLocal: '2026-12-15T20:00', endLocal: '2026-12-15T22:00' },
+      { roundNo: 3, gameNames: [], startLocal: '2026-12-15T22:00', endLocal: '2026-12-15T23:00' },
+    ], '');
+    expect(errors[1]).toBe('Pick a game for every table.');
+    expect(errors[2]).toBe('dune is in this round twice.');
+    expect(errors[3]).toContain('Pick a game');
+  });
+
+  it('lets the same game appear in two different rounds', () => {
+    const errors = validateRoundDrafts([
+      { roundNo: 1, gameNames: ['Dune', 'Congo'], startLocal: '2026-12-15T18:00', endLocal: '2026-12-15T20:00' },
+      { roundNo: 2, gameNames: ['Dune', 'Congo'], startLocal: '2026-12-15T20:00', endLocal: '2026-12-15T22:00' },
+    ], '');
+    expect(errors).toEqual({});
+  });
+
+  it('caps a round at 20 tables and an event at 60', () => {
+    const names = (n: number) => Array.from({ length: n }, (_, i) => `Table ${i + 1}`);
+    expect(validateRoundDrafts([
+      { roundNo: 1, gameNames: names(MAX_TABLES_PER_ROUND + 1), startLocal: '2026-12-15T18:00', endLocal: '2026-12-15T20:00' },
+    ], '')[1]).toContain('at most 20 tables');
+    const rounds = [1, 2, 3, 4].map(n => ({
+      roundNo: n, gameNames: names(MAX_TABLES_PER_ROUND),
+      startLocal: `2026-12-1${n}T18:00`, endLocal: `2026-12-1${n}T20:00`,
+    }));
+    expect(MAX_EVENT_TABLES).toBe(60);
+    const errors = validateRoundDrafts(rounds, '');
+    expect(errors[4]).toContain('at most 60 tables in all');
+    expect(errors[1]).toBeUndefined();
+  });
+});
+
+describe('allTablesSameGame', () => {
+  it('is true for one game everywhere (any case, blanks ignored) and false for two', () => {
+    const r = (roundNo: number, gameNames: string[]): RoundDraft => ({ roundNo, gameNames, startLocal: '', endLocal: '' });
+    expect(allTablesSameGame([r(1, ['Dune']), r(2, ['dune ', ''])])).toBe(true);
+    expect(allTablesSameGame([r(1, [''])])).toBe(true);
+    expect(allTablesSameGame([r(1, ['Dune', 'Congo'])])).toBe(false);
+    expect(allTablesSameGame([r(1, ['Dune']), r(2, ['Congo'])])).toBe(false);
+  });
+});
+
+describe('defaultEventState', () => {
+  it('starts a new event on Best Game (PAPA), one round of one empty table, every table counting', () => {
+    expect(defaultEventState.aggregateMethod).toBe('best_game_papa');
+    expect(defaultEventState.rounds).toEqual([{ roundNo: 1, gameNames: [''], startLocal: '', endLocal: '' }]);
+    expect(defaultEventState.bestN).toBe(0);
+    expect(defaultEventState.pointsTop).toBe(100);
+    expect(defaultEventState.tieBreak).toBe('none');
   });
 });

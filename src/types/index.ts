@@ -85,7 +85,16 @@ export type SeasonTieFallback = 'random' | 'first_nominated';
 
 export type TournamentFormat = 'rotation' | 'event';
 
-export type EventAggregateMethod = 'best' | 'average' | 'sum';
+/**
+ * How an event's tables combine into standings. The raw-score methods (`best`,
+ * `average`, `sum`) add table scores as they are; the Rankings methods (A21)
+ * rank each table on its own and add placement points
+ * (`utils/placementPoints.ts`, the rule ranking groups use too).
+ */
+export type EventAggregateMethod = 'best' | 'average' | 'sum' | RankMethod;
+
+/** A21: what breaks a tied event total. 'none' shares the place, as Rankings does. */
+export type EventTieBreak = 'none' | 'best_finish';
 
 /**
  * 'SCHEDULED' (v2.135.0) is a pre-created Live Event round: it exists so the

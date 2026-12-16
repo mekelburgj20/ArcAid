@@ -917,6 +917,14 @@ export default function Help() {
               </tbody>
             </table>
           </div>
+          <p className="text-muted text-sm mb-4">
+            A <strong>Live Event</strong> tournament is scored with these same four methods. An event's round is one time window
+            with one or more tables, and every table is ranked on its own: equal scores share the place, and each place earns
+            points. <strong>Tables that count</strong> keeps only each player's best tables. When every table is the same game, an
+            event can also rank by raw scores (best single table score, sum, or average). A tie on the total is shared unless
+            the event's <strong>Tie-breaker</strong> is <strong>Best single finish</strong>: whoever placed higher on any one
+            table wins.
+          </p>
 
           <SubHeading>Managing Rankings</SubHeading>
           <p className="text-muted text-sm mb-2">Each ranking group card shows:</p>

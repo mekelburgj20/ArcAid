@@ -6337,34 +6337,40 @@ router.post('/:roomId/events/:id/rounds/:roundNo/:action', requireAuth, requireR
 
         const roundNo = Number(req.params.roundNo);
         const rounds = await EventService.getRounds(event.id);
-        const round = rounds.find(r => r.round_no === roundNo);
+        // A21: a round may hold several tables; the window moves for all of them.
+        const tables = rounds.filter(r => r.round_no === roundNo);
+        const round = tables[0];
         if (!round) return res.status(404).json({ error: 'Round not found' });
 
         const db = await getDatabase();
         const now = new Date();
 
         if (action === 'start-now') {
-            if (round.status !== 'SCHEDULED') {
+            if (tables.some(t => t.status !== 'SCHEDULED')) {
                 return res.status(409).json({ error: `Round ${roundNo} has already started.`, code: 'ROUND_NOT_SCHEDULED' });
             }
             // Pull the start back to now, keeping the round LENGTH intact so a
             // "25-minute round" is still 25 minutes when started early.
             const lengthMs = Date.parse(round.scheduled_end_at) - Date.parse(round.scheduled_start_at);
-            await db.run(
-                'UPDATE games SET scheduled_start_at = ?, scheduled_end_at = ? WHERE id = ? AND status = ?',
-                now.toISOString(), new Date(now.getTime() + lengthMs).toISOString(), round.id, 'SCHEDULED',
-            );
+            for (const table of tables) {
+                await db.run(
+                    'UPDATE games SET scheduled_start_at = ?, scheduled_end_at = ? WHERE id = ? AND status = ?',
+                    now.toISOString(), new Date(now.getTime() + lengthMs).toISOString(), table.id, 'SCHEDULED',
+                );
+            }
         } else {
-            if (round.status !== 'ACTIVE') {
+            if (!tables.some(t => t.status === 'ACTIVE')) {
                 return res.status(409).json({ error: `Round ${roundNo} is not running.`, code: 'ROUND_NOT_ACTIVE' });
             }
             // End in the past by the full grace, so THIS tick closes it instead
             // of leaving it open for another grace period.
             const graceMs = (event.end_grace_sec ?? 60) * 1000;
-            await db.run(
-                'UPDATE games SET scheduled_end_at = ? WHERE id = ? AND status = ?',
-                new Date(now.getTime() - graceMs - 1000).toISOString(), round.id, 'ACTIVE',
-            );
+            for (const table of tables) {
+                await db.run(
+                    'UPDATE games SET scheduled_end_at = ? WHERE id = ? AND status = ?',
+                    new Date(now.getTime() - graceMs - 1000).toISOString(), table.id, 'ACTIVE',
+                );
+            }
         }
 
         const { EventScheduler } = await import('../../engine/EventScheduler.js');

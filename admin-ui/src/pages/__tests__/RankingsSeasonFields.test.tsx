@@ -57,7 +57,7 @@ describe('Rankings — season fields', () => {
         expect(points.value).toBe('100');
         expect(points.disabled).toBe(false);
         expect((screen.getByLabelText('Best N Games') as HTMLInputElement).max).toBe('200');
-        expect(screen.getByText(/1st = the group's top value/)).toBeTruthy();
+        expect(screen.getByText(/1st = the top value you set/)).toBeTruthy();
         expect(screen.getByRole('option', { name: 'Countdown' })).toBeTruthy();
 
         fireEvent.change(method, { target: { value: 'max_10' } });

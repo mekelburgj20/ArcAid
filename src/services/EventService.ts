@@ -4,7 +4,7 @@ import { IdentityLinkService } from './IdentityLinkService.js';
 import { applyLibraryDefaults } from '../utils/gameLibraryDefaults.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 import { settleRoomRatings } from '../utils/ratingTarget.js';
-import type { EventAggregateMethod } from '../types/index.js';
+import type { EventAggregateMethod, EventTieBreak } from '../types/index.js';
 import { catalogueLinkFor } from './CatalogueEntryResolver.js';
 
 /**
@@ -31,7 +31,10 @@ export type EventConfigErrorCode =
     | 'ROUNDS_OVERLAP'
     | 'CHECKIN_AFTER_START'
     | 'ROUND_LOCKED'
-    | 'GAME_NAME_IN_ROTATION';
+    | 'GAME_NAME_IN_ROTATION'
+    | 'TOO_MANY_TABLES'
+    | 'DUPLICATE_TABLE'
+    | 'ROUND_WINDOW_MISMATCH';
 
 export class EventConfigError extends Error {
     constructor(public code: EventConfigErrorCode, message: string) {
@@ -42,7 +45,16 @@ export class EventConfigError extends Error {
 
 /** Hard ceiling on rounds per event — a sanity bound, not a product limit. */
 export const MAX_EVENT_ROUNDS = 12;
+/** A21: tables in one round, and in the whole event. Sanity bounds too. */
+export const MAX_TABLES_PER_ROUND = 20;
+export const MAX_EVENT_TABLES = 60;
 
+/**
+ * ONE TABLE of a round (A21). A round with several tables is several inputs
+ * with the same `roundNo` and the same window; each becomes its own `games`
+ * row, so every per-game reader (boards, the gate, Witness, AtGames) works on
+ * a table exactly as it did on a one-table round.
+ */
 export interface EventRoundInput {
     roundNo: number;
     gameName: string;
@@ -59,6 +71,13 @@ export interface EventConfigInput {
     aggregateMethod?: EventAggregateMethod;
     minElapsedSec?: number | null;
     endGraceSec?: number;
+    /** A21: tables that count toward a player's total; null = all. */
+    bestN?: number | null;
+    /** A21, Average Rank: tables needed to be ranked; null = all. */
+    minTables?: number | null;
+    /** A21, Countdown: points for 1st; null = 100. */
+    pointsTop?: number | null;
+    tieBreak?: EventTieBreak;
 }
 
 export interface EventRoundRow {
@@ -87,6 +106,11 @@ export interface EventTournamentRow {
     checkin_opens_at: string | null;
     checkin_required: number;
     aggregate_method: EventAggregateMethod;
+    /** A21 (migration 271): NULL on every event saved before. */
+    event_best_n?: number | null;
+    event_min_tables?: number | null;
+    event_points_top?: number | null;
+    event_tie_break?: string | null;
     min_elapsed_sec: number | null;
     end_grace_sec: number | null;
     checkin_announced_at: string | null;
@@ -146,7 +170,11 @@ export class EventService {
         return rest as EventTournamentRow;
     }
 
-    /** Rounds in schedule order. Empty for a rotation tournament. */
+    /**
+     * Round TABLES in schedule order: one row per table (A21), by round number,
+     * then in the order the tables were added (rowid). Empty for a rotation
+     * tournament. Group them with `groupRounds` where a round is meant.
+     */
     static async getRounds(tournamentId: string): Promise<EventRoundRow[]> {
         const db = await getDatabase();
         return db.all<EventRoundRow[]>(
@@ -154,9 +182,28 @@ export class EventService {
                     scheduled_start_at, scheduled_end_at, start_date, end_date, iscored_id
                FROM games
               WHERE tournament_id = ? AND round_no IS NOT NULL
-              ORDER BY round_no ASC`,
+              ORDER BY round_no ASC, rowid ASC`,
             tournamentId,
         );
+    }
+
+    /**
+     * The tables grouped into rounds, in round order (A21). Every table of a
+     * round shares its window, so `tables[0]`'s window is the round's.
+     */
+    static groupRounds<T extends { round_no: number }>(tables: T[]): Array<{ roundNo: number; tables: T[] }> {
+        const out: Array<{ roundNo: number; tables: T[] }> = [];
+        for (const table of tables) {
+            const last = out[out.length - 1];
+            if (last && last.roundNo === table.round_no) last.tables.push(table);
+            else out.push({ roundNo: table.round_no, tables: [table] });
+        }
+        return out;
+    }
+
+    /** How many ROUNDS (not tables) these round rows hold. */
+    static roundCount(tables: Array<{ round_no: number }>): number {
+        return new Set(tables.map(t => t.round_no)).size;
     }
 
     /**
@@ -169,8 +216,10 @@ export class EventService {
      *   - a round removed from the input is deleted ONLY while SCHEDULED.
      *   - `tournaments.start_date/end_date` are kept as MIN/MAX of the rounds.
      *
-     * Rounds are upserted by `(tournament_id, round_no)`, so an admin editing
-     * an upcoming round keeps its `games.id` — and therefore its scores.
+     * Each input is one TABLE of a round (A21). Tables are upserted by
+     * `(round_no, table name)`, a renamed table taking over a leftover row of
+     * its round (`planRoundWrites`), so an admin editing an upcoming round
+     * keeps its `games.id` — and therefore its scores.
      */
     static async createOrUpdateEvent(tournamentId: string, config: EventConfigInput): Promise<EventRoundRow[]> {
         const db = await getDatabase();
@@ -182,63 +231,38 @@ export class EventService {
         const rounds = EventService.validateRounds(config);
         await EventService.assertNoRotationNameClash(tournament.game_room_id, tournamentId, rounds);
 
+        // Locked-round guard runs BEFORE any write (inside the plan) so a
+        // rejected save changes nothing at all.
         const existing = await EventService.getRounds(tournamentId);
-        const byRoundNo = new Map(existing.map(r => [r.round_no, r]));
-        const keptRoundNos = new Set(rounds.map(r => r.roundNo));
-
-        // Locked-round guard runs BEFORE any write so a rejected save changes
-        // nothing at all.
-        for (const input of rounds) {
-            const prior = byRoundNo.get(input.roundNo);
-            if (!prior || prior.status === 'SCHEDULED') continue;
-            const changed = prior.name.toLowerCase() !== input.gameName.toLowerCase()
-                || prior.scheduled_start_at !== input.scheduledStartAt
-                || prior.scheduled_end_at !== input.scheduledEndAt;
-            if (changed) {
-                throw new EventConfigError('ROUND_LOCKED',
-                    `Round ${input.roundNo} has already ${prior.status === 'ACTIVE' ? 'started' : 'finished'} and can no longer be changed.`);
-            }
-        }
-        for (const prior of existing) {
-            if (keptRoundNos.has(prior.round_no)) continue;
-            if (prior.status !== 'SCHEDULED') {
-                throw new EventConfigError('ROUND_LOCKED',
-                    `Round ${prior.round_no} has already ${prior.status === 'ACTIVE' ? 'started' : 'finished'} and can no longer be removed.`);
-            }
-        }
+        const plan = EventService.planRoundWrites(existing, rounds);
 
         await db.exec('BEGIN TRANSACTION');
         try {
-            for (const prior of existing) {
-                if (!keptRoundNos.has(prior.round_no)) {
-                    await db.run('DELETE FROM games WHERE id = ? AND status = ?', prior.id, 'SCHEDULED');
+            for (const id of plan.deletes) {
+                await db.run('DELETE FROM games WHERE id = ? AND status = ?', id, 'SCHEDULED');
+            }
+
+            for (const { prior, input } of plan.updates) {
+                await db.run(
+                    `UPDATE games SET name = ?, scheduled_start_at = ?, scheduled_end_at = ?, game_room_id = ?
+                      WHERE id = ? AND status = 'SCHEDULED'`,
+                    input.gameName, input.scheduledStartAt, input.scheduledEndAt,
+                    tournament.game_room_id, prior.id,
+                );
+                // C23.4: link first (the one chain), so the defaults read the new game's row.
+                // C23.4.3: a name the chain cannot settle keeps the link the round has
+                // (a person chose it), as long as it is still the same game.
+                const sameGame = prior.name.toLowerCase() === input.gameName.toLowerCase();
+                await db.run(
+                    `UPDATE games SET global_game_id = COALESCE(?, CASE WHEN ? THEN global_game_id END) WHERE id = ?`,
+                    await roundCatalogueId(db, input.gameName, tournamentId, tournament.game_room_id), sameGame ? 1 : 0, prior.id,
+                );
+                if (!sameGame) {
+                    await applyLibraryDefaults(db, tournament.game_room_id, prior.id, input.gameName);
                 }
             }
 
-            for (const input of rounds) {
-                const prior = byRoundNo.get(input.roundNo);
-                if (prior) {
-                    if (prior.status === 'SCHEDULED') {
-                        await db.run(
-                            `UPDATE games SET name = ?, scheduled_start_at = ?, scheduled_end_at = ?, game_room_id = ?
-                              WHERE id = ? AND status = 'SCHEDULED'`,
-                            input.gameName, input.scheduledStartAt, input.scheduledEndAt,
-                            tournament.game_room_id, prior.id,
-                        );
-                        // C23.4: link first (the one chain), so the defaults read the new game's row.
-                        // C23.4.3: a name the chain cannot settle keeps the link the round has
-                        // (a person chose it), as long as it is still the same game.
-                        const sameGame = prior.name.toLowerCase() === input.gameName.toLowerCase();
-                        await db.run(
-                            `UPDATE games SET global_game_id = COALESCE(?, CASE WHEN ? THEN global_game_id END) WHERE id = ?`,
-                            await roundCatalogueId(db, input.gameName, tournamentId, tournament.game_room_id), sameGame ? 1 : 0, prior.id,
-                        );
-                        if (!sameGame) {
-                            await applyLibraryDefaults(db, tournament.game_room_id, prior.id, input.gameName);
-                        }
-                    }
-                    continue;
-                }
+            for (const input of plan.inserts) {
                 const gameId = uuidv4();
                 await db.run(
                     `INSERT INTO games (id, tournament_id, name, status, game_room_id, round_no, scheduled_start_at, scheduled_end_at)
@@ -258,15 +282,22 @@ export class EventService {
                     SET format = 'event',
                         start_date = ?, end_date = ?,
                         checkin_opens_at = ?, checkin_required = ?,
-                        aggregate_method = ?, min_elapsed_sec = ?, end_grace_sec = COALESCE(?, end_grace_sec)
+                        aggregate_method = ?, min_elapsed_sec = ?, end_grace_sec = COALESCE(?, end_grace_sec),
+                        event_best_n = ?, event_min_tables = ?, event_points_top = ?, event_tie_break = ?
                   WHERE id = ?`,
                 rounds[0]!.scheduledStartAt,
-                rounds[rounds.length - 1]!.scheduledEndAt,
+                // The latest end, not the last input's: every table of the last
+                // round shares its end, but say what is meant.
+                rounds.reduce((max, r) => (Date.parse(r.scheduledEndAt) > Date.parse(max) ? r.scheduledEndAt : max), rounds[0]!.scheduledEndAt),
                 config.checkinOpensAt ?? null,
                 config.checkinRequired === false ? 0 : 1,
                 config.aggregateMethod ?? 'best',
                 config.minElapsedSec ?? null,
                 config.endGraceSec ?? null,
+                config.bestN ?? null,
+                config.minTables ?? null,
+                config.pointsTop ?? null,
+                config.tieBreak === 'best_finish' ? 'best_finish' : null,
                 tournamentId,
             );
             await db.exec('COMMIT');
@@ -281,7 +312,7 @@ export class EventService {
                 .catch(err => logWarn(`Event ${tournamentId}: moving the ratings of "${gameName}" failed (they move when next read):`, err));
         }
 
-        logInfo(`Event '${tournament.name}' (${tournamentId}) saved with ${rounds.length} round(s).`);
+        logInfo(`Event '${tournament.name}' (${tournamentId}) saved with ${EventService.roundCount(rounds.map(r => ({ round_no: r.roundNo })))} round(s), ${rounds.length} table(s).`);
         // v2.140.0 — saving a round whose window is still ahead REOPENS a
         // finished event. An event created with its only round already in the
         // past marks itself finished within the minute, after which adding a
@@ -306,6 +337,72 @@ export class EventService {
     }
 
     /**
+     * What a save writes, decided before anything is written (A21).
+     *
+     * A round that has STARTED or ENDED is immutable: its tables, names and
+     * window must come back exactly as stored, or the save is `ROUND_LOCKED`
+     * (rewriting a live round would retroactively invalidate scores the gate
+     * already accepted). A round that has not started is free: each input table
+     * keeps the row of the same name in that round, a renamed table takes over
+     * a leftover row (so a one-table round renamed keeps its `games.id`, as it
+     * always did), leftover rows go and new tables are added.
+     */
+    static planRoundWrites(
+        existing: EventRoundRow[],
+        inputs: EventRoundInput[],
+    ): { deletes: string[]; updates: Array<{ prior: EventRoundRow; input: EventRoundInput }>; inserts: EventRoundInput[] } {
+        const deletes: string[] = [];
+        const updates: Array<{ prior: EventRoundRow; input: EventRoundInput }> = [];
+        const inserts: EventRoundInput[] = [];
+        const inputsByRound = new Map<number, EventRoundInput[]>();
+        for (const input of inputs) inputsByRound.set(input.roundNo, [...(inputsByRound.get(input.roundNo) ?? []), input]);
+        const existingByRound = new Map(EventService.groupRounds(existing).map(r => [r.roundNo, r.tables]));
+        const lockedWord = (rows: EventRoundRow[]) =>
+            (rows.some(r => r.status === 'ACTIVE') ? 'started' : 'finished');
+
+        for (const [roundNo, rows] of existingByRound) {
+            const wanted = inputsByRound.get(roundNo);
+            const started = rows.some(r => r.status !== 'SCHEDULED');
+            if (!wanted) {
+                if (started) {
+                    throw new EventConfigError('ROUND_LOCKED',
+                        `Round ${roundNo} has already ${lockedWord(rows)} and can no longer be removed.`);
+                }
+                deletes.push(...rows.map(r => r.id));
+                continue;
+            }
+            if (started) {
+                const names = (list: string[]) => list.map(n => n.toLowerCase()).sort().join('\n');
+                const unchanged = names(rows.map(r => r.name)) === names(wanted.map(w => w.gameName))
+                    && wanted.every(w => w.scheduledStartAt === rows[0]!.scheduled_start_at
+                        && w.scheduledEndAt === rows[0]!.scheduled_end_at);
+                if (!unchanged) {
+                    throw new EventConfigError('ROUND_LOCKED',
+                        `Round ${roundNo} has already ${lockedWord(rows)} and can no longer be changed.`);
+                }
+                continue;
+            }
+            const free = [...rows];
+            const unmatched: EventRoundInput[] = [];
+            for (const input of wanted) {
+                const i = free.findIndex(r => r.name.toLowerCase() === input.gameName.toLowerCase());
+                if (i >= 0) updates.push({ prior: free.splice(i, 1)[0]!, input });
+                else unmatched.push(input);
+            }
+            for (const input of unmatched) {
+                const prior = free.shift();
+                if (prior) updates.push({ prior, input });
+                else inserts.push(input);
+            }
+            deletes.push(...free.map(r => r.id));
+        }
+        for (const [roundNo, wanted] of inputsByRound) {
+            if (!existingByRound.has(roundNo)) inserts.push(...wanted);
+        }
+        return { deletes, updates, inserts };
+    }
+
+    /**
      * Holds every round to a catalogue game (v2.233.0, A34; owner 2026-11-08:
      * block a name the catalogue does not have).
      *
@@ -325,12 +422,14 @@ export class EventService {
     ): Promise<{ rounds: EventRoundInput[]; missing: string[] }> {
         const db = await getDatabase();
         const existing = tournamentId ? await EventService.getRounds(tournamentId) : [];
-        const priorName = new Map(existing.map(r => [r.round_no, r.name.toLowerCase()]));
+        // A21: a round holds several tables, so "the name it already has" is a
+        // (round, table name) pair.
+        const kept = new Set(existing.map(r => `${r.round_no}\n${r.name.toLowerCase()}`));
         const missing: string[] = [];
         const out: EventRoundInput[] = [];
         for (const round of rounds) {
             const name = (round.gameName ?? '').trim();
-            if (priorName.get(round.roundNo) === name.toLowerCase()) { out.push(round); continue; }
+            if (kept.has(`${round.roundNo}\n${name.toLowerCase()}`)) { out.push(round); continue; }
             const hit = name
                 ? await db.get<{ name: string }>(
                     `SELECT name FROM global_games WHERE status = 'approved' AND LOWER(name) = LOWER(?) LIMIT 1`, name,
@@ -347,21 +446,41 @@ export class EventService {
      * which is also guaranteed to be chronological order.
      */
     private static validateRounds(config: EventConfigInput): EventRoundInput[] {
-        const rounds = [...(config.rounds ?? [])].sort((a, b) => a.roundNo - b.roundNo);
-        if (rounds.length === 0) throw new EventConfigError('NO_ROUNDS', 'An event needs at least one round.');
+        // Stable sort: a round's tables keep the order they were listed in.
+        const tables = [...(config.rounds ?? [])].sort((a, b) => a.roundNo - b.roundNo);
+        if (tables.length === 0) throw new EventConfigError('NO_ROUNDS', 'An event needs at least one round.');
+        if (tables.length > MAX_EVENT_TABLES) {
+            throw new EventConfigError('TOO_MANY_TABLES', `An event can have at most ${MAX_EVENT_TABLES} tables in all.`);
+        }
+        const rounds = EventService.groupRounds(tables.map(t => ({ ...t, round_no: t.roundNo })));
         if (rounds.length > MAX_EVENT_ROUNDS) {
             throw new EventConfigError('TOO_MANY_ROUNDS', `An event can have at most ${MAX_EVENT_ROUNDS} rounds.`);
         }
 
-        const seen = new Set<number>();
-        for (const r of rounds) {
-            if (seen.has(r.roundNo)) throw new EventConfigError('DUPLICATE_ROUND_NO', `Round ${r.roundNo} is listed twice.`);
-            seen.add(r.roundNo);
-            const start = Date.parse(r.scheduledStartAt);
-            const end = Date.parse(r.scheduledEndAt);
-            if (!r.gameName?.trim() || Number.isNaN(start) || Number.isNaN(end) || end <= start) {
-                throw new EventConfigError('INVALID_ROUND_WINDOW',
-                    `Round ${r.roundNo} needs a game and an end time after its start time.`);
+        // A21: a round is one window, holding up to MAX_TABLES_PER_ROUND
+        // different tables. Two entries of one table in a round would be one
+        // board twice: the gate finds a round's table by its name.
+        for (const { roundNo, tables: list } of rounds) {
+            if (list.length > MAX_TABLES_PER_ROUND) {
+                throw new EventConfigError('TOO_MANY_TABLES', `Round ${roundNo} can have at most ${MAX_TABLES_PER_ROUND} tables.`);
+            }
+            const names = new Set<string>();
+            for (const r of list) {
+                const start = Date.parse(r.scheduledStartAt);
+                const end = Date.parse(r.scheduledEndAt);
+                if (!r.gameName?.trim() || Number.isNaN(start) || Number.isNaN(end) || end <= start) {
+                    throw new EventConfigError('INVALID_ROUND_WINDOW',
+                        `Round ${roundNo} needs a game for each table and an end time after its start time.`);
+                }
+                if (start !== Date.parse(list[0]!.scheduledStartAt) || end !== Date.parse(list[0]!.scheduledEndAt)) {
+                    throw new EventConfigError('ROUND_WINDOW_MISMATCH',
+                        `Every table in round ${roundNo} must share the round's start and end time.`);
+                }
+                const key = r.gameName.trim().toLowerCase();
+                if (names.has(key)) {
+                    throw new EventConfigError('DUPLICATE_TABLE', `"${r.gameName.trim()}" is listed twice in round ${roundNo}.`);
+                }
+                names.add(key);
             }
         }
 
@@ -370,20 +489,22 @@ export class EventService {
         // columns read backwards and break the "check-in closes at round 1
         // start" rule.
         for (let i = 1; i < rounds.length; i++) {
-            if (Date.parse(rounds[i]!.scheduledStartAt) < Date.parse(rounds[i - 1]!.scheduledEndAt)) {
+            const prev = rounds[i - 1]!.tables[0]!;
+            const cur = rounds[i]!.tables[0]!;
+            if (Date.parse(cur.scheduledStartAt) < Date.parse(prev.scheduledEndAt)) {
                 throw new EventConfigError('ROUNDS_OVERLAP',
-                    `Round ${rounds[i]!.roundNo} starts before round ${rounds[i - 1]!.roundNo} ends.`);
+                    `Round ${cur.roundNo} starts before round ${prev.roundNo} ends.`);
             }
         }
 
         if (config.checkinOpensAt) {
             const opens = Date.parse(config.checkinOpensAt);
-            if (Number.isNaN(opens) || opens >= Date.parse(rounds[0]!.scheduledStartAt)) {
+            if (Number.isNaN(opens) || opens >= Date.parse(tables[0]!.scheduledStartAt)) {
                 throw new EventConfigError('CHECKIN_AFTER_START',
                     'Check-in must open before round 1 starts (it closes when round 1 starts).');
             }
         }
-        return rounds;
+        return tables;
     }
 
     /**
