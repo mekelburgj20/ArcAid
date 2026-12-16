@@ -286,6 +286,21 @@ export async function resolveUserLabels(ids: Iterable<string>): Promise<Record<s
                 if (!names[a.discord_user_id] && a.iscored_username) names[a.discord_user_id] = a.iscored_username;
             }
         }
+        // A Google login that was linked has no profile of its own any more; a
+        // row that still holds it belongs to the linked account (A53).
+        const logins = unresolved.filter(id => !names[id] && id.startsWith('google:'));
+        if (logins.length) {
+            const links = await db.all(
+                `SELECT provider_user_id, canonical_user_id FROM user_identity_links
+                  WHERE provider_user_id IN (${logins.map(() => '?').join(',')})`,
+                ...logins,
+            ) as Array<{ provider_user_id: string; canonical_user_id: string }>;
+            const accounts = links.length ? await resolveUserLabels(links.map(l => l.canonical_user_id)) : {};
+            for (const l of links) {
+                const label = accounts[l.canonical_user_id];
+                if (label) names[l.provider_user_id] = label;
+            }
+        }
     } catch (err) {
         logError('resolveUserLabels failed (rendering raw ids):', err);
     }

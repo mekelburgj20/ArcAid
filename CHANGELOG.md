@@ -6,6 +6,39 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.329.4] - 2026-12-16 - Linking a login brings your picks along
+
+### Fixed
+- Linking a Google login to Discord now moves the player's queued picks, open pick, "If I win next", exception requests and poll votes to the linked account. They stayed under the old one. Two queues become one, the Discord account's picks first, and no pick is dropped. Accounts linked before this are put right at startup (A53).
+- A browser still signed in with the linked Google login works on the joined queue (A53).
+- The "queue is low" reminder counts only picks that can start, and says how many wait for their cooldown (A53).
+- A queue of more than 20 games can be put in a new order (A53).
+
+### Removed
+- The Discord Admin Role ID setting, which nothing read (A53).
+
+### Internal
+- Migration 269 (`PickAccountLinkService.movePicks` for existing links). It logs counts only.
+
+## [2.329.3] - 2026-12-16 - QR codes that scan, and ranking cards that fit
+
+### Fixed
+- QR codes on score cards are black on white with a clear border on every theme. They were white on transparent, so they all but vanished on light themes. On Showcase cards a code no longer covers the title or the scores (G46).
+- Ranking cards beside score cards with a QR code no longer lose their bottom line ("Full standings") (G46).
+- Rankings pinned to the board fit a phone screen instead of running off its right edge (G46).
+- A stored glass opacity of 0 is read as 0, not as the default 60 (G46).
+
+## [2.329.2] - 2026-12-16 - Submit a score from a photo you already took
+
+### Added
+- **Submit a photo** (B19). The user menu opens a new page where you take, choose or paste a score photo first, then pick the room and the table, or the Global Scoreboard. The usual score form opens with the photo in it.
+- **Paste a photo**, a button on that page and in every score form. On a computer, Ctrl+V with a picture copied works on any player page (B19).
+- **Share to Arcaid on Android**: with Arcaid installed, share a photo from the gallery and pick Arcaid (B19).
+- A photo stays on the device until the score is submitted. It is kept through a login, and goes on submit, remove, sign-out, or after 24 hours (B19).
+
+### Internal
+- `GET /api/rooms/:roomId/submit-targets` lists a room's open tables and says why one takes no typed score, through the submit routes' own gates. `share` and `share-target` are reserved room addresses.
+
 ## [2.329.1] - 2026-12-15 - Privacy, Terms and delete-account wording
 
 ### Changed

@@ -33,8 +33,8 @@ const RESEND_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 
 export class QueueLowNudgeService {
     /**
-     * Count `userId`'s remaining queued picks in `tournamentId` and, if the
-     * queue is low and the dedupe ledger allows it, send the nudge.
+     * Count `userId`'s remaining queued picks that can start in `tournamentId`
+     * and, if the queue is low and the dedupe ledger allows it, send the nudge.
      *
      * Never throws — every caller is inside a maintenance/timeout path where a
      * failed courtesy DM must not abort the rotation.
@@ -53,13 +53,9 @@ export class QueueLowNudgeService {
             if (!tournament?.game_room_id) return;
             if (!(await PickAwardGate.isEnabled(tournament.game_room_id, tournament.id))) return;
 
-            const countRow = await db.get(
-                `SELECT COUNT(*) AS count FROM games
-                 WHERE tournament_id = ? AND status = 'QUEUED' AND name != '[Pending Pick]'
-                   AND picker_discord_id = ?`,
-                tournamentId, userId,
-            );
-            const count: number = countRow?.count ?? 0;
+            // A pick on hold starts nothing, so it does not keep the queue full (A53).
+            const { countPicks } = await import('./PickQueueService.js');
+            const { ready: count, onHold } = await countPicks(tournamentId, userId);
             if (count > QUEUE_LOW_THRESHOLD) return;
 
             const previous = await db.get(
@@ -77,9 +73,10 @@ export class QueueLowNudgeService {
             const room = await db.get('SELECT slug, name FROM game_rooms WHERE id = ?', tournament.game_room_id);
             const link = room?.slug ? roomPicksUrl(room.slug, tournament.name) : '';
             const roomName = room?.name || 'your game room';
-            const state = count === 0
-                ? 'is empty'
-                : `is down to ${count} game${count === 1 ? '' : 's'}`;
+            const games = (n: number) => `${n} game${n === 1 ? '' : 's'}`;
+            const state = onHold === 0
+                ? (count === 0 ? 'is empty' : `is down to ${games(count)}`)
+                : `has ${count === 0 ? 'no game' : games(count)} ready to play (${onHold} waiting for ${onHold === 1 ? 'its' : 'their'} cooldown)`;
 
             // The ledger is written BEFORE delivery, exactly like
             // `rotation_nudges`: a DM that fails to send must not license a

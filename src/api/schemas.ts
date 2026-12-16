@@ -498,6 +498,8 @@ export const RESERVED_ROOM_SLUGS = [
     'castcade',
     // B32.2: /standings is the Global Standings page.
     'standings',
+    // B19: /share is where a score photo you already took goes.
+    'share', 'share-target',
 ];
 
 // Public self-serve room creation (v2.33.0). Deliberately narrower than
@@ -890,8 +892,9 @@ export const ScoreImportCommitSchema = z.object({
     rows: z.array(ScoreImportRowSchema).min(1).max(500),
 });
 
+/** The bound is for storage, not `PICK_QUEUE_MAX`: two joined queues can be longer than that (A53). */
 export const ReorderQueueSchema = z.object({
-    gameIds: z.array(z.string().min(1)).min(1).max(20),
+    gameIds: z.array(z.string().min(1)).min(1).max(200),
 });
 
 /**

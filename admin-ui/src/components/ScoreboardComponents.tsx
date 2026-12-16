@@ -2,7 +2,8 @@ import { useContext, useEffect, useState, useRef, useMemo, type ReactNode } from
 import { Link } from 'react-router-dom';
 import { Lock, Plus, Minus, Camera, Upload, ChevronRight } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark, type WitnessVerdict } from './WitnessBadge';
-import QRCode from 'qrcode';
+import { qrPath } from '../lib/qrPath';
+import { qrBoxSize } from '../lib/scoreboardConfig';
 import ScorePhotoModal from './ScorePhotoModal';
 import GameInfoPopup from './scoreboard/GameInfoPopup';
 import FitRowName from './scoreboard/FitRowName';
@@ -380,19 +381,18 @@ export function formatCountdown(targetDate: string): string | null {
 // --- QR Code Component ---
 
 export function GameQRCode({ slug, gameId, size = 48 }: { slug: string; gameId: string; size?: number }) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    if (!canvasRef.current) return;
-    const url = `${window.location.origin}/${slug}/submit/${gameId}`;
-    QRCode.toCanvas(canvasRef.current, url, {
-      width: size,
-      margin: 1,
-      color: { dark: '#ffffff', light: '#00000000' },
-    }).catch(() => {});
-  }, [slug, gameId, size]);
-
-  return <canvas ref={canvasRef} className="rounded" style={{ width: size, height: size }} />;
+  const qr = useMemo(() => qrPath(`${window.location.origin}/${slug}/submit/${gameId}`), [slug, gameId]);
+  if (!qr) return null;
+  const box = qrBoxSize(size);
+  return (
+    // Black on a white plate under every theme, with the 4 clear modules a side a reader needs.
+    <svg
+      className="block flex-shrink-0 rounded bg-white text-black" width={box} height={box}
+      viewBox={`-4 -4 ${qr.n + 8} ${qr.n + 8}`} role="img" aria-label="QR code to submit a score" data-testid="game-qr"
+    >
+      <path d={qr.d} fill="currentColor" />
+    </svg>
+  );
 }
 
 // --- Components ---
@@ -1065,7 +1065,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
   cardOpacity?: number;
   scoreboardStyle?: string;
   showcaseThemeName?: string;
-  qrTopPad?: number; // extra top margin to align with game cards that have QR above them
+  qrTopPad?: number; // extra top room, inside the card's own height, to align with game cards that have QR above them
   /** v2.13.9 — independent rendering style for ranking cards. When 'match'
    *  (default), mirrors the parent scoreboardStyle/theme (legacy behavior).
    *  Other values pick a structurally distinct layout that still borrows the
@@ -1182,7 +1182,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
       // stretch by default), so ranking cards match the tallest game card's
       // height. In vertical layout the parent's height is indeterminate and
       // 100% falls back to auto, so cards keep their natural height there.
-      <div style={{ position: 'relative', paddingTop: showcaseTopPad, marginTop: qrTopPad || undefined, height: '100%', maxWidth: '100%', display: 'flex', justifyContent: 'center' }}>
+      <div style={{ position: 'relative', paddingTop: showcaseTopPad + qrTopPad, height: '100%', maxWidth: '100%', display: 'flex', justifyContent: 'center' }}>
         {tokens.fontsHref && <link rel="stylesheet" href={tokens.fontsHref} />}
         {children}
       </div>
@@ -1591,7 +1591,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
 
   // ── Banner style (default) ──
   return (
-    <div className="scoreboard-card-slot" style={{ position: 'relative', width: 280, display: 'flex', flexDirection: 'column', height: '100%', marginTop: qrTopPad || undefined }}>
+    <div className="scoreboard-card-slot" style={{ position: 'relative', width: 280, display: 'flex', flexDirection: 'column', height: '100%', paddingTop: qrTopPad || undefined }}>
       {/* D4: theme-derived gradient replaces the flat `bg-surface` fill; border
           color is set inline (overriding the `border-border` utility class)
           so the accent tint carries through here too. */}
@@ -1656,9 +1656,9 @@ export function RankingsRow({ rankingGroups, cardOpacity, scoreboardStyle, showc
     : scoreboardStyle === 'banner' ? 280 : 320;
   return (
     <div className="mb-6">
-      <div className="flex gap-5 overflow-x-auto pb-2">
+      <div className="scoreboard-rankings-row flex gap-5 overflow-x-auto pb-2">
         {rankingGroups.map(({ group, rankings }) => (
-          <div key={group.id} className="flex-shrink-0" style={{ width: cardW }}>
+          <div key={group.id} className="flex-shrink-0" style={{ width: cardW, maxWidth: '100%' }}>
             <RankingGroupCard group={group} rankings={rankings} cardOpacity={cardOpacity} scoreboardStyle={scoreboardStyle} showcaseThemeName={showcaseThemeName} rankingsStyle={rankingsStyle} slug={slug} />
             {renderUnderCard?.(group)}
           </div>

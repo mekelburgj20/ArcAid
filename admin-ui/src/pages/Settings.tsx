@@ -1070,10 +1070,6 @@ export default function Settings() {
     // rooms read by deriveCardProps until Phase 1 retires that path, so they
     // must stay hidden from "Other" rather than surface as raw text inputs.
     'GLOBAL_CARD_CSS_TITLE', 'GLOBAL_CARD_CSS_SCORES', 'GLOBAL_CARD_CSS_BOX', 'GLOBAL_CARD_BG_COLOR',
-    // G2 — retired (no reader; admin bot commands need the server's
-    // Administrator permission). Migration 199 deleted the stored rows; still
-    // claimed so a stray value can never surface as a raw text input.
-    'DISCORD_ADMIN_ROLE_ID',
   ]);
   const uncategorizedKeys = Object.keys(settings).filter(k => !managedKeys.has(k));
 
@@ -1519,15 +1515,6 @@ export default function Settings() {
                             {(key === 'GAME_ROOM_NAME' ? room.roomName : room.roomSlug) || value || '—'}
                           </p>
                           <p className="text-xs text-faint mt-1">Contact your server admin to rename this room.</p>
-                        </div>
-                      ) : (key === 'SCOREBOARD_CARD_OPACITY' || key === 'SCOREBOARD_BG_OPACITY' || key === 'SCOREBOARD_GLASS_OPACITY') ? (
-                        <div className="flex items-center gap-3 flex-1">
-                          <input type="range" min="0" max="100" step="5"
-                            value={Math.round((parseFloat(value || '1') * 100))}
-                            onChange={e => handleChange(key, String(parseInt(e.target.value, 10) / 100))}
-                            className="flex-1 accent-neon-cyan cursor-pointer"
-                          />
-                          <span className="text-sm text-muted w-12 text-right">{Math.round((parseFloat(value || '1') * 100))}%</span>
                         </div>
                       ) : key === 'KIOSK_ZOOM' ? (
                         <input

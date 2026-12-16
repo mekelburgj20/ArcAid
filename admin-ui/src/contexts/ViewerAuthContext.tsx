@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import { PLAYER_REFUSED_EVENT } from '../lib/playerRefused';
+import { dropAnyPhoto } from '../lib/sharePhoto';
 
 interface DiscordUser {
   discordId: string;
@@ -272,6 +273,8 @@ export function ViewerAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logoutPlayer = useCallback(() => {
+    // B19: a score photo waiting for its game goes with the player who brought it.
+    void dropAnyPhoto();
     localStorage.removeItem(PLAYER_TOKEN_KEY);
     localStorage.removeItem(PLAYER_USER_KEY);
     localStorage.removeItem(PLAYER_REFRESH_KEY);

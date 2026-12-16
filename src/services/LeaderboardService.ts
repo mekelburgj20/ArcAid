@@ -244,6 +244,17 @@ interface ScoreWindow {
     game_name: string;
 }
 
+/** One open card of a room's board (`getLiveCards`). */
+export interface LiveCard {
+    gameId: string;
+    gameName: string;
+    displayName: string | null;
+    tournamentId: string | null;
+    tournamentName: string | null;
+    globalGameId: string | null;
+    imageUrl: string | null;
+}
+
 export class LeaderboardService {
     /**
      * In-flight recalculations, keyed by game id — v2.74.0 (S24.3).
@@ -1195,12 +1206,7 @@ export class LeaderboardService {
      * Queries: the board's card reads (two, a third when a tournament retains
      * completed cards) plus the card-order settings read.
      */
-    static async getLiveCards(gameRoomId: string): Promise<Array<{
-        gameId: string;
-        gameName: string;
-        displayName: string | null;
-        tournamentId: string | null;
-    }>> {
+    static async getLiveCards(gameRoomId: string): Promise<LiveCard[]> {
         const { cards } = await this.loadBoardCards(gameRoomId);
         return cards
             .filter(card => (card.status || 'ACTIVE') === 'ACTIVE')
@@ -1209,6 +1215,9 @@ export class LeaderboardService {
                 gameName: card.game_name,
                 displayName: card.display_name || null,
                 tournamentId: card.tournament_id || null,
+                tournamentName: card.tournament_name || null,
+                globalGameId: card.global_game_id || null,
+                imageUrl: normalizeImageUrl(card.image_url),
             }));
     }
 

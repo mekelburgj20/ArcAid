@@ -249,7 +249,7 @@ describe('Leaderboard admin card controls (legacy card path)', () => {
     // so the card slot reserves the QR's space itself. Either way it is
     // positioned and z-indexed, which is what makes the comparison below
     // meaningful — so this asserts "not static" rather than a specific value.)
-    const qr = container.querySelector('canvas')?.parentElement as HTMLElement;
+    const qr = container.querySelector('[data-testid="game-qr"]')?.parentElement as HTMLElement;
     expect(qr, 'expected a QR overlay to render for this config').toBeTruthy();
     expect(['absolute', 'relative']).toContain(qr.style.position);
 
@@ -282,7 +282,7 @@ describe('Leaderboard admin card controls (legacy card path)', () => {
     });
     const { container } = renderLeaderboard();
     await screen.findByTestId('admin-card-controls');
-    expect(container.querySelectorAll('canvas')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-testid="game-qr"]')).toHaveLength(1);
   });
 
   it('flags a verified score and only a verified score', async () => {

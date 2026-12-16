@@ -1,8 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { File } from 'node:buffer'; // jsdom's own File is not one Node's Response can read
 import { fileURLToPath } from 'node:url';
 import { computeBuildId, injectBuildId, BUILD_ID_PLACEHOLDER } from '../../scripts/swBuildId';
+import { SHARE_CACHE as PAGE_SHARE_CACHE, SHARE_KEY } from '../lib/sharePhoto';
 
 // S19 — admin-ui/public/sw.js is a classic (non-module) script, so it cannot
 // be imported. We read it as text and evaluate it via `new Function` with a
@@ -19,6 +21,7 @@ const SW_SOURCE = fs.readFileSync(path.resolve(__dirname, '../../public/sw.js'),
 // under test is deterministic and stable across runs.
 const STATIC_CACHE = `arcaid-static-${BUILD_ID_PLACEHOLDER}`;
 const IMAGE_CACHE = 'arcaid-images-v1';
+const SHARE_CACHE = 'arcaid-share-v1';
 
 type FakeResponse = { ok: boolean; url: string; clone: () => FakeResponse };
 
@@ -89,10 +92,19 @@ function createCacheStorage(seed: Record<string, [string, FakeResponse][]> = {})
 
 function loadServiceWorker(opts: {
   seedCaches?: Record<string, [string, FakeResponse][]>;
+  /** The browser refuses to store anything (a full phone). */
+  noStorage?: boolean;
   fetchImpl?: (request: { url: string; method: string }) => Promise<FakeResponse>;
 }) {
   const listeners: Record<string, Array<(event: any) => void>> = {};
   const { caches, store } = createCacheStorage(opts.seedCaches);
+  if (opts.noStorage) {
+    const open = caches.open;
+    caches.open = async (name: string) => ({
+      ...(await open(name)),
+      put: async () => { throw new DOMException('full', 'QuotaExceededError'); },
+    });
+  }
 
   const clientsStub = {
     claim: vi.fn(),
@@ -234,6 +246,123 @@ describe('sw.js', () => {
 
       expect(response?.ok).toBe(true);
       expect(sw.store.get(IMAGE_CACHE)?.size ?? 0).toBe(0);
+    });
+  });
+
+  // B19 - a photo shared from the phone's share sheet.
+  describe('POST /share-target', () => {
+    const jpeg = (name: string, size = 10, type = 'image/jpeg') => new File([new Uint8Array(size)], name, { type });
+
+    async function share(files: (File | string)[], opts: Parameters<typeof loadServiceWorker>[0] = {}) {
+      const fetchImpl = vi.fn(async (request: { url: string }) => makeResponse(request.url));
+      const sw = loadServiceWorker({ fetchImpl, ...opts });
+      const request = {
+        ...makeRequest('https://arcaid.app/share-target', { method: 'POST', mode: 'navigate' }),
+        formData: async () => ({ getAll: (name: string) => (name === 'photo' ? files : []) }),
+      };
+      const response = await dispatchFetch(sw, request) as unknown as Response;
+      const kept = sw.store.get(SHARE_CACHE)?.get(SHARE_KEY) as unknown as Response | undefined;
+      return { sw, fetchImpl, status: response.status, to: response.headers.get('location'), kept };
+    }
+
+    it('keeps the photo on the device, where the page looks for it, and sends the player to /share', async () => {
+      const { kept, status, to, fetchImpl } = await share([jpeg('my score.jpg', 42)]);
+      expect(status).toBe(303);
+      expect(to).toBe('https://arcaid.app/share');
+      expect(fetchImpl).not.toHaveBeenCalled(); // never uploaded
+      expect((await kept!.blob()).size).toBe(42);
+      expect(kept!.headers.get('content-type')).toBe('image/jpeg');
+      expect(decodeURIComponent(kept!.headers.get('x-share-name')!)).toBe('my score.jpg');
+      expect(kept!.headers.get('x-share-id')).toBeTruthy();
+      expect(Number(kept!.headers.get('x-share-at'))).toBeGreaterThan(Date.now() - 60_000);
+    });
+
+    it('takes a photo whose type the phone did not give, by its file name', async () => {
+      const { to, kept } = await share([jpeg('IMG_1.HEIC', 5, '')]);
+      expect(to).toBe('https://arcaid.app/share');
+      expect(kept).toBeTruthy();
+    });
+
+    it('keeps the first of several photos and says so', async () => {
+      const { to, kept } = await share([jpeg('first.jpg', 11), jpeg('second.jpg', 22)]);
+      expect(to).toBe('https://arcaid.app/share?more=1');
+      expect((await kept!.blob()).size).toBe(11);
+    });
+
+    it.each([
+      ['no file at all', [], 'no-photo'],
+      ['only text', ['hello'], 'no-photo'],
+      ['an empty file', [new File([], 'a.jpg', { type: 'image/jpeg' })], 'empty'],
+      ['a file that is no photo', [new File(['%PDF'], 'a.pdf', { type: 'application/pdf' })], 'not-photo'],
+      ['a huge photo', [Object.defineProperty(jpeg('big.jpg'), 'size', { value: 31 * 1024 * 1024 })], 'too-big'],
+    ])('explains %s', async (_what, files, problem) => {
+      const { status, to, kept } = await share(files as File[]);
+      expect(status).toBe(303);
+      expect(to).toBe(`https://arcaid.app/share?problem=${problem}`);
+      expect(kept).toBeUndefined();
+    });
+
+    it('a failed share never leaves the previous photo to be submitted by mistake', async () => {
+      const { kept } = await share(['hello'], {
+        seedCaches: { [SHARE_CACHE]: [[SHARE_KEY, makeResponse('old')]] },
+      });
+      expect(kept).toBeUndefined();
+    });
+
+    it('lands on the page, not on an error, when the phone will not store the photo', async () => {
+      const { status, to } = await share([jpeg('a.jpg')], { noStorage: true });
+      expect(status).toBe(303);
+      expect(to).toBe('https://arcaid.app/share?problem=not-kept');
+    });
+
+    it('leaves every other POST alone', async () => {
+      const fetchImpl = vi.fn(async (request: { url: string }) => makeResponse(request.url));
+      const sw = loadServiceWorker({ fetchImpl });
+      await dispatchFetch(sw, makeRequest('https://arcaid.app/api/share-target', { method: 'POST' }));
+      await dispatchFetch(sw, makeRequest('https://elsewhere.example/share-target', { method: 'POST' }));
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(sw.store.size).toBe(0);
+    });
+
+    it('a deploy (the cache sweep) does not lose a waiting photo', async () => {
+      const sw = loadServiceWorker({
+        seedCaches: { 'arcaid-static-old': [], [SHARE_CACHE]: [[SHARE_KEY, makeResponse('photo')]] },
+      });
+      await dispatchActivate(sw);
+      expect(await sw.caches.keys()).toEqual([SHARE_CACHE]);
+    });
+
+    it('uses the same names as the page that reads the photo', () => {
+      expect(SW_SOURCE).toContain(`const SHARE_CACHE = '${PAGE_SHARE_CACHE}'`);
+      expect(SW_SOURCE).toContain(`const SHARE_KEY = '${SHARE_KEY}'`);
+    });
+
+    it('is what the manifest points the share sheet at', () => {
+      const manifest = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../public/manifest.json'), 'utf8'));
+      expect(manifest.share_target).toMatchObject({
+        action: '/share-target', method: 'POST', enctype: 'multipart/form-data',
+      });
+      expect(manifest.share_target.params.files[0].name).toBe('photo');
+    });
+  });
+
+  describe('offline navigation', () => {
+    const offline = async () => { throw new TypeError('offline'); };
+    const visit = (sw: ReturnType<typeof loadServiceWorker>, url: string) =>
+      dispatchFetch(sw, makeRequest(url, { mode: 'navigate' }));
+
+    it('serves the page last seen at that address, as before', async () => {
+      const page = makeResponse('https://arcaid.app/rtx');
+      const sw = loadServiceWorker({ fetchImpl: offline, seedCaches: { [STATIC_CACHE]: [['https://arcaid.app/rtx', page]] } });
+      expect(await visit(sw, 'https://arcaid.app/rtx')).toBe(page);
+      expect(await visit(sw, 'https://arcaid.app/other')).toBeUndefined();
+    });
+
+    it('opens /share from the start page shell, so a photo shared with no signal is there', async () => {
+      const shell = makeResponse('https://arcaid.app/');
+      const sw = loadServiceWorker({ fetchImpl: offline, seedCaches: { [STATIC_CACHE]: [['https://arcaid.app/', shell]] } });
+      expect(await visit(sw, 'https://arcaid.app/share')).toBe(shell);
+      expect(await visit(sw, 'https://arcaid.app/share?more=1')).toBe(shell);
     });
   });
 

@@ -140,11 +140,13 @@ export default function ShowcaseCard({
   const hasFloatImage = !!styleHeaderUrl && gameHeaderEnabled;
   const floatPadTop = 42;
 
-  // Bottom-center QR needs extra bottom margin so next card isn't overlapped
   const qrMetrics = qrEdgeMetrics(qrSize, qrMode !== 'disabled', qrPosition, qrOffsetPx);
 
+  /** A top QR code sits in room of its own above the card, as on the other styles. */
+  const qrTop = qrPosition === 'top-center' ? qrMetrics.outside : 0;
+
   return (
-    <div style={{ position: 'relative', paddingTop: floatPadTop, maxWidth: '100%' }}>
+    <div style={{ position: 'relative', paddingTop: floatPadTop + qrTop, maxWidth: '100%' }}>
       {/* Google Fonts */}
       <link rel="stylesheet" href={theme.googleFontsUrl} />
 
@@ -152,7 +154,7 @@ export default function ShowcaseCard({
       {hasFloatImage && (
         <div style={{
           position: 'absolute',
-          top: 0,
+          top: qrTop,
           left: '50%',
           transform: 'translateX(-50%)',
           zIndex: 10,
@@ -492,7 +494,7 @@ export default function ShowcaseCard({
             <GameQRCode slug={slug} gameId={lb.gameId} size={qrSize} />
           </div>
         ) : (
-          <div style={{ position: 'absolute', top: -qrMetrics.outside, left: '50%', transform: 'translateX(-50%)', zIndex: 15 }}>
+          <div style={{ position: 'absolute', top: 0, left: '50%', transform: 'translateX(-50%)', zIndex: 15 }}>
             <GameQRCode slug={slug} gameId={lb.gameId} size={qrSize} />
           </div>
         )

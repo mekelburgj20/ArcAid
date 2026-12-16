@@ -119,6 +119,26 @@ export function normalizeQrPosition(stored: string | undefined): 'top-center' | 
   }
 }
 
+/**
+ * A stored opacity (0 to 1), for the slider and the board alike; unset is 1.
+ * A browser shows anything outside that range as its nearest end.
+ */
+export function parseOpacity(stored: string | undefined): number {
+  const n = parseFloat(stored ?? '');
+  return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 1;
+}
+
+/**
+ * `SCOREBOARD_GLASS_OPACITY` as a percentage, 60 when unset. Its slider stored
+ * whole numbers in steps of 5. 0 to 1, the other opacities' scale, is read as
+ * that scale: the slider could never store a 1, and 0 is the same in both.
+ */
+export function parseGlassOpacity(stored: string | undefined): number {
+  const n = parseFloat(stored ?? '');
+  if (!Number.isFinite(n)) return 60;
+  return Math.round(Math.min(100, Math.max(0, n <= 1 ? n * 100 : n)));
+}
+
 /** Default signed offset — negative overlaps into the card. Reproduces the
  *  previous fixed 10px overlap. */
 export const DEFAULT_QR_OFFSET_PX = -10;
@@ -252,7 +272,7 @@ export function deriveScoreboardConfig(config: Record<string, string>, roomName?
     })(),
     bgUrl: config.SCOREBOARD_BG_URL || '',
     bgMode: config.SCOREBOARD_BG_MODE || 'cover',
-    bgOpacity: config.SCOREBOARD_BG_OPACITY ? parseFloat(config.SCOREBOARD_BG_OPACITY) : 1,
+    bgOpacity: parseOpacity(config.SCOREBOARD_BG_OPACITY),
     logoUrl: config.SCOREBOARD_LOGO_ENABLED === 'false' ? '' : (config.LOGO_URL || ''),
     logoPosition: config.LOGO_POSITION || 'left',
     logoMaxHeight: parseInt(config.LOGO_MAX_HEIGHT || '64', 10) || 64,
@@ -293,6 +313,17 @@ export function getCardWidth(style: ScoreboardStyle): number {
   return STYLE_WIDTHS[style] || STYLE_WIDTHS.banner;
 }
 
+/** A setting below this has always been drawn at `QR_NATURAL_PX` instead: the code needs a pixel a module. */
+const QR_SMALLEST_PX = 39;
+const QR_NATURAL_PX = 148;
+/** The white border a reader needs: 4 modules a side, on the 37 a score link takes. */
+const QR_WITH_BORDER = 45 / 37;
+
+/** The px a card's QR code takes, white border included. Even, so centring it never blurs it by half a pixel. */
+export function qrBoxSize(qrSize: number): number {
+  return 2 * Math.round(((qrSize < QR_SMALLEST_PX ? QR_NATURAL_PX : qrSize) * QR_WITH_BORDER) / 2);
+}
+
 /**
  * QR edge geometry (owner call, 2026-08-15).
  *
@@ -322,8 +353,9 @@ export function qrEdgeMetrics(
   if (!qrEnabled || qrSize <= 0) {
     return { outside: 0, peek: 0, footerExtra: 0 };
   }
-  const peek = Math.max(0, Math.min(qrSize, -offsetPx));
-  const outside = Math.max(0, qrSize + offsetPx);
+  const box = qrBoxSize(qrSize);
+  const peek = Math.max(0, Math.min(box, -offsetPx));
+  const outside = Math.max(0, box + offsetPx);
   return {
     outside,
     peek,
@@ -407,8 +439,8 @@ export function deriveCardProps(config: Record<string, string>, roomName?: strin
     cardWidth: cardWidthMap[cardSize] || 288,
     rankingsPosition: config.SCOREBOARD_RANKINGS_POSITION || 'left',
     requirePhoto: config.REQUIRE_SCORE_PHOTO === 'true',
-    cardOpacity: config.SCOREBOARD_CARD_OPACITY ? parseFloat(config.SCOREBOARD_CARD_OPACITY) : undefined,
-    bgOpacity: config.SCOREBOARD_BG_OPACITY ? parseFloat(config.SCOREBOARD_BG_OPACITY) : 1,
+    cardOpacity: config.SCOREBOARD_CARD_OPACITY ? parseOpacity(config.SCOREBOARD_CARD_OPACITY) : undefined,
+    bgOpacity: parseOpacity(config.SCOREBOARD_BG_OPACITY),
     scoreColumns: parseInt(config.SCOREBOARD_SCORE_COLUMNS || '1', 10) || 1,
     qrMode: config.SCOREBOARD_QR_MODE || 'disabled',
     headerStyle,
@@ -416,7 +448,7 @@ export function deriveCardProps(config: Record<string, string>, roomName?: strin
     bgSize: config.SCOREBOARD_BG_SIZE || 'cover',
     wheelScale: parseInt(config.SCOREBOARD_WHEEL_SCALE || '150', 10) || 150,
     gameColumns: config.SCOREBOARD_GAME_COLUMNS || 'auto',
-    glassOpacity: parseInt(config.SCOREBOARD_GLASS_OPACITY || '60', 10) || 60,
+    glassOpacity: parseGlassOpacity(config.SCOREBOARD_GLASS_OPACITY),
     scoreStyle: config.SCOREBOARD_SCORE_STYLE || 'glass',
     gameTitleStyle: config.SCOREBOARD_GAME_TITLE_STYLE || 'default',
     gameTitleEnhance: config.SCOREBOARD_GAME_TITLE_ENHANCE === 'true',

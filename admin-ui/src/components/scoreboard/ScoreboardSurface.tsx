@@ -393,12 +393,9 @@ export default function ScoreboardSurface({
   // the QR's overhang area was rendered outside the scrollable region and
   // unreachable even at max scroll. Moving the margin up one level makes flex
   // line cross-size and grid track sizing include the QR space.
-  // The QR now lives IN FLOW inside the card slot at both edges (v2.11x QR
-  // rework), so the slot grows to contain it on its own and this external
-  // reservation would double-count. Showcase is the one family that still
-  // positions its QR absolutely — its shell owns the card height — so the
-  // bottom reservation is kept for that style alone.
-  const cardMarginBottom = useNewCards && newConfig.style === 'showcase'
+  // Every card makes its own room for the QR but one: Showcase hangs a bottom
+  // QR off its shell, which owns the card height, so it is reserved here.
+  const cardMarginBottom = useNewCards && newConfig.style === 'showcase' && newConfig.qrPosition === 'bottom-center'
     ? qrEdgeMetrics(newConfig.qrSize, !isMobileViewport && newConfig.qrMode !== 'disabled', newConfig.qrPosition, newConfig.qrOffsetPx).outside
     : 0;
 
@@ -501,8 +498,8 @@ export default function ScoreboardSurface({
    *  (grid/vertical/horizontal). RankingsRow/RankingsColumn (the
    *  top/left/right/bottom, non-inline positions) take `renderUnderCard`
    *  directly as a prop instead — see the call sites below. */
-  const renderRankingSlot = (group: RankingGroupData['group'], rankings: RankingGroupData['rankings']) => {
-    const card = <RankingGroupCard group={group} rankings={rankings} cardOpacity={cardOpacity} scoreboardStyle={newConfig.style} showcaseThemeName={newConfig.theme} rankingsStyle={newConfig.rankingsStyle} qrTopPad={rankQrTopPad} slug={slug} />;
+  const renderRankingSlot = (group: RankingGroupData['group'], rankings: RankingGroupData['rankings'], layout: SlotLayout) => {
+    const card = <RankingGroupCard group={group} rankings={rankings} cardOpacity={cardOpacity} scoreboardStyle={newConfig.style} showcaseThemeName={newConfig.theme} rankingsStyle={newConfig.rankingsStyle} qrTopPad={layout === 'vertical' ? 0 : rankQrTopPad} slug={slug} />;
     return renderUnderRankingCard ? (
       <div className="flex flex-col h-full min-w-0">
         {card}
@@ -665,6 +662,8 @@ export default function ScoreboardSurface({
             flex-shrink: 1 !important;
             max-width: 100% !important;
           }
+          .scoreboard-mobile-vertical .scoreboard-rankings-row { flex-direction: column; }
+          .scoreboard-mobile-vertical .scoreboard-rankings-row > div { width: 100% !important; }
           .scoreboard-mobile-vertical .scoreboard-grid-layout {
             grid-template-columns: 1fr !important;
             justify-items: center;
@@ -838,7 +837,7 @@ export default function ScoreboardSurface({
               {renderBoard('grid')}
               {inlineRankings && rankingGroups.map(({ group, rankings }) => (
                 <div key={`rank-${group.id}`} {...rankingOnPage} className={`scoreboard-card-slot${slotFillClass}`} style={{ overflow: 'visible', minWidth: 0, marginBottom: cardMarginBottom || undefined }}>
-                  {renderRankingSlot(group, rankings)}
+                  {renderRankingSlot(group, rankings, 'grid')}
                 </div>
               ))}
             </div>
@@ -850,7 +849,7 @@ export default function ScoreboardSurface({
               {renderBoard('vertical')}
               {inlineRankings && rankingGroups.map(({ group, rankings }) => (
                 <div key={`rank-${group.id}`} {...rankingOnPage} className={`scoreboard-card-slot${slotFillClass}`} style={{ width: `min(${cardWidth}px, calc(100vw - 2rem))`, maxWidth: '100%', marginBottom: cardMarginBottom || undefined }}>
-                  {renderRankingSlot(group, rankings)}
+                  {renderRankingSlot(group, rankings, 'vertical')}
                 </div>
               ))}
             </div>
@@ -863,7 +862,7 @@ export default function ScoreboardSurface({
                 {renderBoard('horizontal')}
                 {inlineRankings && rankingGroups.map(({ group, rankings }) => (
                   <div key={`rank-${group.id}`} {...rankingOnPage} className="flex-shrink-0 scoreboard-card-slot" style={{ width: `min(${cardWidth}px, calc(100vw - 2rem))`, marginBottom: cardMarginBottom || undefined }}>
-                    {renderRankingSlot(group, rankings)}
+                    {renderRankingSlot(group, rankings, 'horizontal')}
                   </div>
                 ))}
               </div>
