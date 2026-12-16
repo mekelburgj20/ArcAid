@@ -2,6 +2,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { setToken } from '../lib/api';
 import { maybeSeedAdminSlot } from '../lib/adminSlotSeed';
+import { safeReturnPath } from '../lib/returnPath';
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   try {
@@ -131,7 +132,7 @@ export default function DiscordCallback({ onLogin }: { onLogin: () => void }) {
       // instead of committing. Applies only to player flows.
       const isPlayerCancel = errorParam === 'access_denied' && state?.startsWith('player:');
       if (isPlayerCancel) {
-        const stored = localStorage.getItem('arcaid_player_return');
+        const stored = safeReturnPath(localStorage.getItem('arcaid_player_return'));
         localStorage.removeItem('arcaid_player_return');
         if (stored) {
           const parsed = new URL(stored, window.location.origin);
@@ -142,7 +143,8 @@ export default function DiscordCallback({ onLogin }: { onLogin: () => void }) {
             window.location.href = parsed.pathname + parsed.search;
             return;
           }
-          // No draft associated — drop the marker and return to origin.
+          // No draft associated — return to origin. A score form kept for this
+          // login (B52, `submit-resume`) opens again there, at its login step.
           window.location.href = parsed.pathname + parsed.search;
           return;
         }
@@ -231,13 +233,13 @@ export default function DiscordCallback({ onLogin }: { onLogin: () => void }) {
           window.dispatchEvent(new Event('arcaid_player_login'));
 
           // Redirect back to the public page
-          const returnPath = localStorage.getItem('arcaid_player_return');
+          const returnPath = safeReturnPath(localStorage.getItem('arcaid_player_return'));
           localStorage.removeItem('arcaid_player_return');
           if (returnPath) {
             window.location.href = returnPath;
           } else if (state?.startsWith('player:')) {
             const slug = state.slice('player:'.length);
-            window.location.href = `/${slug}/lobby`;
+            window.location.href = slug && slug !== '__global__' ? `/${slug}/lobby` : '/';
           } else {
             window.location.href = '/';
           }

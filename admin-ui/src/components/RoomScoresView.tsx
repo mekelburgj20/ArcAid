@@ -4,6 +4,7 @@ import { Search } from 'lucide-react';
 import ScoreCardGrid from './ScoreCardGrid';
 import GameQuickView from './GameQuickView';
 import SubmissionSheet from './SubmissionSheet';
+import { useReloadOnResumedScore } from '../hooks/useSubmissionResume';
 import LoadFailedNotice from './LoadFailedNotice';
 import RemoveTableDialog from './RemoveTableDialog';
 import { useToast } from './Toast';
@@ -136,6 +137,8 @@ export default function RoomScoresView({ roomId, slug, config, roomName, viewerU
     listGeneration.current += 1;
     load();
   }, [roomId, query, load]);
+  // B52: a score sent from a form that came back after a login.
+  useReloadOnResumedScore(load);
 
   // The next page, appended. A failure keeps the cards and the Load more
   // button (pressing it again asks again) and leaves `offset` where it was.

@@ -12,6 +12,7 @@ import { STATS_SCOPES, readStatsScope, withStatsScope, type StatsScope } from '.
 import { RailTabs } from '../components/parts/Tabs';
 import { tabPanelProps } from '../components/parts/tabPanel';
 import SubmissionSheet from '../components/SubmissionSheet';
+import { useReloadOnResumedScore } from '../hooks/useSubmissionResume';
 import ShareButton from '../components/ShareButton';
 import PlayerNameLink from '../components/PlayerNameLink';
 import ProvenanceTags from '../components/ProvenanceTags';
@@ -984,6 +985,7 @@ export default function GameDetail() {
    * has heard of (B46: the counts came back empty and took every expand arrow).
    */
   const refreshAfterScoreDelete = () => refreshScoresRef.current();
+  useReloadOnResumedScore(() => { refreshScoresRef.current(); loadStats(); });
 
   /** Whether the viewer can delete `entry`. v2.108.0 delegates to the shared
    *  `canDeleteRow` gate (admin → any row in their rooms; player → own rows

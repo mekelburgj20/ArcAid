@@ -15,6 +15,9 @@ export default function GoogleLoginButton({ onClick, label = 'Login', className 
         <button
             type="button"
             onClick={onClick}
+            // On a phone the word is hidden and only the icon shows; on any
+            // screen the two buttons beside each other need different names.
+            aria-label={`${label} with Google`}
             className={`flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded border border-border bg-surface text-primary text-xs font-medium hover:bg-raised hover:border-border/80 transition-colors cursor-pointer ${className ?? ''}`}
         >
             <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">

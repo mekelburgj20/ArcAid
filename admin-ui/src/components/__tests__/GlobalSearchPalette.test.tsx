@@ -245,25 +245,21 @@ describe('GlobalSearchPalette (v2.51.0 A3)', () => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
-  it('a logged-out ↵ routes to the page login affordance, not a submission sheet', async () => {
-    // jsdom has no layout, so scrollTo is a noop stub — silence its warning.
-    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  it("a logged-out ↵ opens that game's form at its login step, with both providers (B52)", async () => {
     mockFetch();
     renderScoreboard();
     await settle();
-
-    // Header login block only, before the palette asks for a score.
-    const before = screen.getAllByRole('button', { name: 'Login' }).length;
 
     openPalette();
     await typeQuery('haunt');
     fireEvent.keyDown(getInput(), { key: 'Enter' });
     await settle();
 
-    // No submission sheet for an anonymous viewer; instead the page's inline
-    // Discord + Google buttons are revealed (both providers, never just one).
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Login' })).toHaveLength(before + 2);
+    // Never just one provider, and no score field before the login.
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('button', { name: 'Log in with Discord' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Log in with Google' })).toBeInTheDocument();
+    expect(within(dialog).queryByPlaceholderText('0')).not.toBeInTheDocument();
   });
 
   it('typing debounces to a single palette request', async () => {

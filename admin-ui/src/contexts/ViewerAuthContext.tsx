@@ -1,6 +1,8 @@
 import { createContext, useContext, useState, useCallback, useEffect, type ReactNode } from 'react';
 import { PLAYER_REFUSED_EVENT } from '../lib/playerRefused';
 import { dropAnyPhoto } from '../lib/sharePhoto';
+import { forgetResume } from '../lib/submissionResume';
+import { safeReturnPath } from '../lib/returnPath';
 
 interface DiscordUser {
   discordId: string;
@@ -58,6 +60,12 @@ function decodeJwtPayload(token: string): Record<string, unknown> | null {
   } catch {
     return null;
   }
+}
+
+/** The page to come back to: the one asked for when it is a page of this site, else the room's lobby. */
+function returnPathFor(returnSlug: string, returnPath?: string): string {
+  const lobby = returnSlug === '__global__' ? '/' : `/${returnSlug}/lobby`;
+  return safeReturnPath(returnPath) ?? lobby;
 }
 
 function isTokenExpired(token: string): boolean {
@@ -209,7 +217,7 @@ export function ViewerAuthProvider({ children }: { children: ReactNode }) {
     // Default for room pages: /:slug/lobby. Global pages pass returnPath explicitly.
     // (Previously /:slug/picks — users now expect to land on the social hub, not
     // the game-picking surface, after a fresh login.)
-    const path = returnPath || `/${returnSlug}/lobby`;
+    const path = returnPathFor(returnSlug, returnPath);
     localStorage.setItem('arcaid_player_return', path);
 
     try {
@@ -239,7 +247,7 @@ export function ViewerAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const loginWithGoogle = useCallback(async (returnSlug: string, returnPath?: string) => {
-    const path = returnPath || `/${returnSlug}/lobby`;
+    const path = returnPathFor(returnSlug, returnPath);
     localStorage.setItem('arcaid_player_return', path);
 
     try {
@@ -273,7 +281,9 @@ export function ViewerAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logoutPlayer = useCallback(() => {
-    // B19: a score photo waiting for its game goes with the player who brought it.
+    // B19, B52: a score photo waiting for its game, and a score form kept for a
+    // login, go with the player who brought them.
+    void forgetResume();
     void dropAnyPhoto();
     localStorage.removeItem(PLAYER_TOKEN_KEY);
     localStorage.removeItem(PLAYER_USER_KEY);
