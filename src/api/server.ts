@@ -13,6 +13,7 @@ import { correlationId } from './correlationId.js';
 import { realClientIp } from './clientIp.js';
 import { maybeBuildOgShell, isPreviewBot } from './ogMeta.js';
 import { mountCastcadeJoin } from './castcadeJoin.js';
+import { mountShareTarget } from './shareTarget.js';
 
 // Route modules
 import authRouter from './routes/auth.js';
@@ -285,6 +286,9 @@ export function startApiServer(port: number = 3001) {
     // --- Castcade join page (W96): server-rendered, public, before the SPA so
     // neither express.static nor the catch-all sees the path. ---
     mountCastcadeJoin(app);
+
+    // --- A shared photo whose service worker is missing (B19): nothing is kept. ---
+    mountShareTarget(app);
 
     // --- Serve React Frontend (Production) ---
     const frontendPath = path.join(process.cwd(), 'admin-ui', 'dist');

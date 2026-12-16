@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Camera, Image as ImageIcon, Trash2, Keyboard, AlertTriangle, LogIn, UserCheck, Trophy } from 'lucide-react';
+import { Camera, ClipboardPaste, Image as ImageIcon, Trash2, Keyboard, AlertTriangle, LogIn, UserCheck, Trophy } from 'lucide-react';
 import NeonButton from './NeonButton';
 import { Dialog } from './parts/Dialog';
 import Button from './parts/Button';
@@ -35,7 +35,8 @@ import {
     reformatScoreEdit,
     skipSeparatorBack,
 } from '../lib/scoreInput';
-import { normalizePhotoFile } from '../lib/photoNormalize';
+import { preparePhoto } from '../lib/preparePhoto';
+import { canPasteWithButton, onPhotoPaste, readPhotoFromClipboard } from '../lib/pastePhoto';
 import { joinErrorMessage } from '../lib/joinErrors';
 
 /**
@@ -106,6 +107,13 @@ export interface SubmissionSheetProps {
     target: SubmissionTarget;
     onClose: () => void;
     onSubmitted?: () => void;
+    /**
+     * B19 - a photo that arrived before the game was chosen (`/share`). It goes
+     * through the same door as a picked one (`preparePhoto`).
+     */
+    initialPhoto?: File;
+    /** B19 - fired once the server has the score, before the player presses Done. */
+    onScorePosted?: () => void;
     /** Optional initial player-name override. */
     initialPlayerName?: string;
     /**
@@ -332,6 +340,8 @@ export default function SubmissionSheet({
     target,
     onClose,
     onSubmitted,
+    initialPhoto,
+    onScorePosted,
     initialPlayerName,
     commitDraftState,
     roomSlug,
@@ -485,7 +495,10 @@ export default function SubmissionSheet({
      * continuation below checks this before touching state.
      */
     const mountedRef = useRef(true);
-    useEffect(() => () => { mountedRef.current = false; }, []);
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => { mountedRef.current = false; };
+    }, []);
 
     const isTouchDevice = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
 
@@ -619,28 +632,56 @@ export default function SubmissionSheet({
         })();
     }, [commitDraftState, playerToken]);
 
-    const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        setPhotoError(null);
+    /** Counts photo picks, so a slow one never lands on top of a newer one. */
+    const photoPick = useRef(0);
 
-        // Unsupported formats (e.g. an iPhone's default `image/heic` capture)
-        // get re-encoded to JPEG on-device before we ever touch the network —
-        // see `lib/photoNormalize.ts` for why.
-        const normalized = await normalizePhotoFile(file);
-        if (!normalized) {
-            setPhotoError("That photo format isn't supported — please use a PNG or JPEG.");
+    /**
+     * Taken, chosen, pasted or handed in (`initialPhoto`): every photo comes
+     * through here. Unsupported formats (e.g. an iPhone's default `image/heic`
+     * capture) get re-encoded to JPEG on-device before we ever touch the
+     * network — see `lib/photoNormalize.ts` for why.
+     */
+    const takePhoto = useCallback(async (file: File) => {
+        const pick = ++photoPick.current;
+        setPhotoError(null);
+        const prepared = await preparePhoto(file);
+        if (pick !== photoPick.current || !mountedRef.current) return;
+        if (!prepared.ok) {
+            setPhotoError(prepared.message);
             if (fileInputRef.current) fileInputRef.current.value = '';
             return;
         }
+        // The old preview's URL is released by the effect on `photoPreview`.
+        setPhotoFile(prepared.file);
+        setPhotoPreview(URL.createObjectURL(prepared.file));
+    }, []);
 
-        if (photoPreview) URL.revokeObjectURL(photoPreview);
-        setPhotoFile(normalized);
-        setPhotoPreview(URL.createObjectURL(normalized));
+    const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (file) void takePhoto(file);
     };
 
+    const pastePhoto = async () => {
+        setPhotoError(null);
+        const pasted = await readPhotoFromClipboard();
+        if (!mountedRef.current) return;
+        if (pasted.ok) await takePhoto(pasted.file);
+        else setPhotoError(pasted.message);
+    };
+
+    const initialPhotoRef = useRef(initialPhoto);
+    useEffect(() => {
+        if (initialPhotoRef.current) void takePhoto(initialPhotoRef.current);
+    }, [takePhoto]);
+
+    // Ctrl+V while the form is open. The other phases have no photo control.
+    useEffect(() => {
+        if (phase !== 'form') return;
+        return onPhotoPaste(file => { void takePhoto(file); });
+    }, [phase, takePhoto]);
+
     const clearPhoto = () => {
-        if (photoPreview) URL.revokeObjectURL(photoPreview);
+        photoPick.current += 1;
         setPhotoFile(null);
         setPhotoPreview(null);
         setPhotoError(null);
@@ -720,6 +761,7 @@ export default function SubmissionSheet({
             setPlayerName(resolvedName);
             // v2.131.0: the success card's comment posts under this same name.
             setSubmittedAs(resolvedName);
+            onScorePosted?.();
             // Remember the provenance so the next submission pre-selects it:
             // globally (the player's rig) and against this game (the override
             // for someone who plays this table on different hardware). Wrapped
@@ -1688,7 +1730,7 @@ export default function SubmissionSheet({
                                         </button>
                                     </div>
                                 ) : (
-                                    <div className="flex gap-2">
+                                    <div className="flex flex-wrap gap-2">
                                         <button
                                             type="button"
                                             onClick={() => cameraInputRef.current?.click()}
@@ -1705,13 +1747,23 @@ export default function SubmissionSheet({
                                             <ImageIcon size={20} />
                                             <span className="text-sm">Choose photo</span>
                                         </button>
+                                        {canPasteWithButton() && (
+                                            <button
+                                                type="button"
+                                                onClick={() => { void pastePhoto(); }}
+                                                className="basis-full flex items-center justify-center gap-2 px-4 py-3 border-2 border-dashed border-border rounded-lg text-muted hover:text-neon-cyan hover:border-neon-cyan/30 transition-colors cursor-pointer"
+                                            >
+                                                <ClipboardPaste size={20} />
+                                                <span className="text-sm">Paste a photo</span>
+                                            </button>
+                                        )}
                                     </div>
                                 )}
                                 {needsPhoto && !photoFile && (
                                     <p className="text-xs text-neon-magenta mt-1">A photo is required to submit your score.</p>
                                 )}
                                 {photoError && (
-                                    <p className="text-xs ink-danger mt-1">{photoError}</p>
+                                    <p className="text-xs ink-danger mt-1" role="alert">{photoError}</p>
                                 )}
                             </div>
 

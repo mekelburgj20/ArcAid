@@ -26,6 +26,12 @@ describe('UserMenu', () => {
     expect(item.getAttribute('href')).toBe('/my-stats');
   });
 
+  it('shows "Submit a photo", which opens /share (B19)', () => {
+    renderMenu();
+    fireEvent.click(screen.getByLabelText('User menu'));
+    expect(screen.getByRole('menuitem', { name: /Submit a photo/ }).getAttribute('href')).toBe('/share');
+  });
+
   // G35c retired the My Rooms page: its item went, and "All Game Rooms" (the
   // landing page, where your rooms are now) follows "My Stats".
   it('has no "My Rooms" item; "My Stats" comes before "All Game Rooms", which opens the landing page', () => {

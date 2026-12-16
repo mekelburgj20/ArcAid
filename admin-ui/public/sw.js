@@ -9,6 +9,78 @@ const STATIC_CACHE = `arcaid-static-${BUILD_ID}`; // new name every build — no
 const IMAGE_CACHE = 'arcaid-images-v1'; // stable name — survives deploys, LRU-capped below
 const IMAGE_CACHE_MAX_ENTRIES = 200;
 
+// B19 - a photo shared to Arcaid from the phone's share sheet (Android). It
+// waits here, on this device only, until the `/share` page takes it. One
+// photo at a time: a new share replaces the last. The name, the key and the
+// three headers are read by `src/lib/sharePhoto.ts`, which also removes it
+// (submit, remove, sign-out, after 24 hours); keep the two in step. Never
+// swept by `activate`: a deploy must not lose a photo mid-submit.
+const SHARE_CACHE = 'arcaid-share-v1';
+const SHARE_KEY = '/__share/photo';
+const SHARE_MAX_BYTES = 30 * 1024 * 1024; // the server's own upload limit
+const SHARE_IMAGE_NAME_RE = /\.(jpe?g|png|webp|heic|heif)$/i;
+
+function isSharedPhoto(file) {
+  if (file.type) {
+    if (file.type.startsWith('image/')) return true;
+    if (file.type !== 'application/octet-stream') return false;
+  }
+  return SHARE_IMAGE_NAME_RE.test(file.name || '');
+}
+
+// Keeps the shared photo and returns where the player goes next. Every way it
+// can go wrong lands on the same page, which says what happened (`problem`).
+async function keepSharedPhoto(request) {
+  const files = (await request.formData())
+    .getAll('photo')
+    .filter((entry) => typeof entry !== 'string');
+  const cache = await caches.open(SHARE_CACHE);
+  await cache.delete(SHARE_KEY);
+  if (files.length === 0) return '/share?problem=no-photo';
+  const withBytes = files.filter((file) => file.size > 0);
+  if (withBytes.length === 0) return '/share?problem=empty';
+  const photos = withBytes.filter(isSharedPhoto);
+  if (photos.length === 0) return '/share?problem=not-photo';
+  const photo = photos.find((file) => file.size <= SHARE_MAX_BYTES);
+  if (!photo) return '/share?problem=too-big';
+  await cache.put(
+    SHARE_KEY,
+    new Response(photo, {
+      headers: {
+        'content-type': photo.type || 'application/octet-stream',
+        'x-share-id': `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+        'x-share-at': String(Date.now()),
+        'x-share-name': encodeURIComponent(photo.name || 'photo'),
+      },
+    })
+  );
+  return files.length > 1 ? '/share?more=1' : '/share';
+}
+
+async function handleShareTarget(request) {
+  let next;
+  try {
+    next = await keepSharedPhoto(request);
+  } catch {
+    // No room left in storage, storage switched off, or an unreadable share.
+    next = '/share?problem=not-kept';
+  }
+  // 303: the browser follows with a GET, so a reload never shares it again.
+  return Response.redirect(new URL(next, self.location.origin).href, 303);
+}
+
+// The page a navigation falls back to when the network fails: that page's own
+// copy; for `/share` (whose address can carry a `problem`) any copy of it or
+// of the start page, the same shell, so a photo shared with no signal is still
+// there to see instead of the browser's offline page.
+async function cachedNavigation(request) {
+  const exact = await caches.match(request);
+  if (exact) return exact;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || url.pathname !== '/share') return exact;
+  return (await caches.match(`${url.origin}/share`)) || caches.match(`${url.origin}/`);
+}
+
 // Same-origin path prefixes served from data/ (see src/api/server.ts) — cover
 // art, style images, room assets, score photos. Checked BEFORE the static
 // asset extension regex so these never leak into STATIC_CACHE.
@@ -67,10 +139,11 @@ self.addEventListener('activate', (event) => {
         keys
           // Delete every legacy/stale cache (old `arcaid-v###` generations AND
           // old `arcaid-static-*` generations from prior deploys) but ALWAYS
-          // keep the current STATIC_CACHE and the stable IMAGE_CACHE — a naive
+          // keep the current STATIC_CACHE, the stable IMAGE_CACHE and the
+          // shared photo in SHARE_CACHE — a naive
           // "delete everything but today's static cache" filter would wipe the
           // image cache on every single deploy.
-          .filter((key) => key !== STATIC_CACHE && key !== IMAGE_CACHE)
+          .filter((key) => key !== STATIC_CACHE && key !== IMAGE_CACHE && key !== SHARE_CACHE)
           .map((key) => caches.delete(key))
       )
     )
@@ -80,6 +153,15 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
+
+  // A photo shared to Arcaid (B19): answered here, so it never leaves the phone.
+  if (request.method === 'POST') {
+    const url = new URL(request.url);
+    if (url.origin === self.location.origin && url.pathname === '/share-target') {
+      event.respondWith(handleShareTarget(request));
+      return;
+    }
+  }
 
   // Non-GET (POST/PUT/DELETE/...): pass through untouched, never cache.
   if (request.method !== 'GET') {
@@ -104,7 +186,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => caches.match(request))
+        .catch(() => cachedNavigation(request))
     );
     return;
   }

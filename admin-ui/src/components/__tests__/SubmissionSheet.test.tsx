@@ -1,10 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import SubmissionSheet, { type SubmissionTarget } from '../SubmissionSheet';
 import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
 import { waitForRealDialog } from '../../test/dialogTestUtils';
 import * as photoNormalize from '../../lib/photoNormalize';
+import { CLIPBOARD_REFUSED } from '../../lib/pastePhoto';
 
 /**
  * SubmissionSheet — engine/device derivation + remembered-device restore.
@@ -74,6 +75,8 @@ interface RenderOpts {
     fail?: boolean;
     /** Body for the score POST (`/submit-score/...`) — identity P2's `claimOffer` lives here. */
     submitResponse?: object;
+    initialPhoto?: File;
+    onScorePosted?: () => void;
     /** Body + status for the identity-claim POST (`/identity/claims`). */
     claimResponse?: { ok?: boolean; body?: object };
 }
@@ -117,7 +120,13 @@ async function renderSheet(opts: RenderOpts = {}) {
     const rendered = render(
         <MemoryRouter>
             <ViewerAuthProvider>
-                <SubmissionSheet target={target} onClose={() => {}} roomSlug="room-1" />
+                <SubmissionSheet
+                    target={target}
+                    onClose={() => {}}
+                    roomSlug="room-1"
+                    initialPhoto={opts.initialPhoto}
+                    onScorePosted={opts.onScorePosted}
+                />
             </ViewerAuthProvider>
         </MemoryRouter>,
     );
@@ -437,6 +446,83 @@ describe('SubmissionSheet — photo format handling', () => {
 
         expect(await screen.findByText("That photo format isn't supported — please use a PNG or JPEG.")).toBeInTheDocument();
         expect(screen.queryByAltText('Score photo')).not.toBeInTheDocument();
+    });
+});
+
+/**
+ * B19 - the photo that comes in without a file picker: handed over by `/share`,
+ * the Paste a photo button, and Ctrl+V. All three go through the same
+ * `normalizePhotoFile` as a picked one.
+ */
+describe('SubmissionSheet — a photo handed over or pasted (B19)', () => {
+    const jpeg = new File(['x'], 'photo.jpg', { type: 'image/jpeg' });
+    const heic = new File(['x'], 'IMG_0003.heic', { type: 'image/heic' });
+    beforeEach(() => {
+        vi.restoreAllMocks();
+        localStorage.clear();
+        signIn();
+    });
+    afterEach(() => {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    });
+    const clipboard = (read: () => Promise<unknown>) =>
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { read } });
+    const ready = async (opts: RenderOpts = {}) => {
+        const view = await renderSheet({ platformsResponse: platformsPayload({ submittable: ['real'] }), ...opts });
+        await screen.findByText('Real Cabinet');
+        return view;
+    };
+    function pasteImage() {
+        const event = new Event('paste', { bubbles: true, cancelable: true });
+        Object.assign(event, { clipboardData: { files: [heic], items: [] } });
+        fireEvent(document.activeElement ?? document.body, event);
+    }
+
+    it('opens with the photo it was handed, normalized', async () => {
+        const normalize = vi.spyOn(photoNormalize, 'normalizePhotoFile').mockResolvedValue(jpeg);
+        await ready({ initialPhoto: heic });
+        expect(await screen.findByAltText('Score photo')).toBeInTheDocument();
+        expect(normalize).toHaveBeenCalledWith(heic);
+    });
+
+    it('the Paste a photo button attaches the copied image', async () => {
+        vi.spyOn(photoNormalize, 'normalizePhotoFile').mockResolvedValue(jpeg);
+        clipboard(async () => [{ types: ['image/png'], getType: async () => new Blob(['p'], { type: 'image/png' }) }]);
+        await ready();
+        fireEvent.click(screen.getByRole('button', { name: 'Paste a photo' }));
+        expect(await screen.findByAltText('Score photo')).toBeInTheDocument();
+    });
+
+    it('says so when the clipboard is refused, and has no button where the browser cannot paste', async () => {
+        clipboard(async () => { throw new DOMException('no', 'NotAllowedError'); });
+        const view = await ready();
+        fireEvent.click(screen.getByRole('button', { name: 'Paste a photo' }));
+        expect(await screen.findByRole('alert')).toHaveTextContent(CLIPBOARD_REFUSED);
+        view.unmount();
+
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+        await ready();
+        expect(screen.queryByRole('button', { name: 'Paste a photo' })).toBeNull();
+    });
+
+    it('takes Ctrl+V, but never while the score is being typed', async () => {
+        vi.spyOn(photoNormalize, 'normalizePhotoFile').mockResolvedValue(jpeg);
+        await ready();
+        screen.getByPlaceholderText('0').focus();
+        pasteImage();
+        expect(screen.queryByAltText('Score photo')).toBeNull();
+        screen.getByRole('button', { name: /Choose photo/ }).focus();
+        pasteImage();
+        expect(await screen.findByAltText('Score photo')).toBeInTheDocument();
+    });
+
+    it('tells the caller the score is in before Done is pressed', async () => {
+        const onScorePosted = vi.fn();
+        await ready({ onScorePosted, submitResponse: { displayName: 'Tester' } });
+        fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: '4200' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Submit Score' }));
+        await screen.findByText('Score submitted!');
+        expect(onScorePosted).toHaveBeenCalledTimes(1);
     });
 });
 

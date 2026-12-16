@@ -498,6 +498,8 @@ export const RESERVED_ROOM_SLUGS = [
     'castcade',
     // B32.2: /standings is the Global Standings page.
     'standings',
+    // B19: /share is where a score photo you already took goes.
+    'share', 'share-target',
 ];
 
 // Public self-serve room creation (v2.33.0). Deliberately narrower than
