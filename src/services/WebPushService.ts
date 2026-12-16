@@ -2,6 +2,7 @@ import webpush from 'web-push';
 import { getDatabase } from '../database/database.js';
 import { SettingsService } from './SettingsService.js';
 import { logError, logInfo } from '../utils/logger.js';
+import { outboundAllowed } from '../utils/outboundGuard.js';
 
 /**
  * Browser Web Push dispatch (S15). Second notification channel beside Discord
@@ -62,6 +63,8 @@ export class WebPushService {
      * Returns the delivered count.
      */
     static async sendToUser(discordUserId: string, payload: WebPushPayload): Promise<number> {
+        // X4: a non-production copy pushes to no browser (0 delivered).
+        if (!outboundAllowed('web-push', `push${payload.tag ? ` (${payload.tag})` : ''}`)) return 0;
         try {
             const cfg = await this.getVapid();
             if (!cfg || !discordUserId) return 0;

@@ -74,6 +74,17 @@ ARG BUILT_AT=""
 ENV APP_GIT_SHA=$GIT_SHA
 ENV APP_BUILT_AT=$BUILT_AT
 
+# X4 (docs/infrastructure-improvement-plan.md section 6): which copy of Arcaid
+# this image is. Anything but "production" switches off every outbound edge
+# (Discord posts and DMs, web push, iScored, AtGames) and shows the
+# environment banner. deploy.yml passes ARCAID_ENV=production, so the image
+# production pulls is production with no setting on the server; a local
+# `docker compose up --build` gets "development" and can never post with the
+# repo .env's production Discord token. A server's .env value beats this
+# (a staging server sets ARCAID_ENV=staging; ARCAID_OUTBOUND_ALLOW opens edges).
+ARG ARCAID_ENV=development
+ENV ARCAID_ENV=$ARCAID_ENV
+
 # Expose the API/Frontend port
 EXPOSE 3001
 

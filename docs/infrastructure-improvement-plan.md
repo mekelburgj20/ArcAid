@@ -314,7 +314,7 @@ Local Docker with a **dedicated Discord Application** (its own token — F2) and
 
 ## 6. Recommended code change — `ARCAID_ENV`
 
-**Not built. Belt-and-braces over §4.4.** A sanitize script that misses one key means UAT DMs a
+**Built in X4 (see "As built" below). Belt-and-braces over §4.4.** A sanitize script that misses one key means UAT DMs a
 real player; an env guard cannot miss.
 
 Set `ARCAID_ENV=staging` in UAT's `.env` and hard-gate the outbound edges — roughly six places:
@@ -332,6 +332,18 @@ Plus **a visible environment banner** in the admin UI and public pages whenever
 `ARCAID_ENV !== 'production'`. This pays for itself the first time someone else tests for you
 and files a UAT bug as a prod bug — or, worse, dismisses a real prod bug because they thought
 they were on UAT.
+
+**As built (X4).** Only `ARCAID_ENV=production` reaches anyone. deploy.yml passes it as a build-arg
+(Dockerfile default `development`), so prod needs no server setting and the verify step fails a
+deploy whose `/api/version` `env` is not `production`; UAT sets `ARCAID_ENV=staging` in its `.env`.
+The guards sit one level below the table above, at the shared send helpers, so every caller is
+covered: `sendChannelMessage` / `sendChannelEmbed` / `closeChannelEmbed` and the poll helpers
+(announcements; `resolveAnnouncementChannelId` is untouched, so staging still exercises routing),
+`sendDirectMessage` (DMs, every caller, not only `notify`), `WebPushService.sendToUser`,
+`syncScoreToIScored` + `IScoredApiClient` writes, `IScoredSessionRegistry.withSession`, and
+`AtGamesPrivateClient.ensureSession` (every AtGames call signs in first). Step 5 of §4.4 (a test
+guild) needs `ARCAID_OUTBOUND_ALLOW=discord-announce,discord-dm` in UAT's `.env`. Neither variable
+is ever read from the settings table. Rules: `.claude/rules/discord.md` "Non-production copies".
 
 ## 7. The routing rule — how to stay fast
 
@@ -384,7 +396,7 @@ CI suite that already exists.
 - [ ] **T1.3** `scripts/sanitize-uat-db.sql` + nightly clone cron on the UAT host
 - [ ] **T1.4** `uat` branch trigger in `deploy.yml` + `/api/version` verification against UAT
 - [ ] **T2.1** Local Docker with a dedicated Discord Application (do first — unblocks scheduler testing)
-- [ ] **T3.1** `ARCAID_ENV` outbound guards + environment banner
+- [x] **T3.1** `ARCAID_ENV` outbound guards + environment banner (X4)
 - [ ] **T4.1** Reconcile `docker-compose.prod.yml` with the server's copy
 
 ## 11. Cross-references

@@ -1,6 +1,7 @@
 import { REST, Routes } from 'discord.js';
 import { logWarn } from './logger.js';
 import { getChannelType, isForumChannelType, FORUM_POST_NAME_MAX } from './discord.js';
+import { outboundAllowed, outboundBlockedMessage } from './outboundGuard.js';
 
 /**
  * Discord poll I/O for the Season poll queue (docs/season-format-plan.md §5.3).
@@ -43,6 +44,11 @@ function restClient(): REST | null {
 }
 
 const NO_TOKEN: DiscordFailure = { ok: false, status: null, code: null, message: 'DISCORD_BOT_TOKEN is not set' };
+
+/** X4: a non-production copy posts, ends and edits no poll (a failure result, as for no token). */
+function blocked(): DiscordFailure {
+    return { ok: false, status: null, code: null, message: outboundBlockedMessage('discord-announce') };
+}
 
 function toFailure(err: unknown, what: string, channelId: string): DiscordFailure {
     const e = err as { status?: unknown; code?: unknown; message?: unknown };
@@ -106,6 +112,7 @@ export interface PostedPoll {
  * left behind is harmless (no delete is attempted).
  */
 export async function postPoll(input: PostPollInput): Promise<DiscordResult<PostedPoll>> {
+    if (!outboundAllowed('discord-announce', `poll to channel ${input.channelId}`)) return blocked();
     const rest = restClient();
     if (!rest) return NO_TOKEN;
     const body = {
@@ -217,6 +224,7 @@ export async function fetchAnswerVoters(
 
 /** `POST /channels/:id/polls/:messageId/expire` — end the poll now. */
 export async function expirePoll(channelId: string, messageId: string): Promise<DiscordResult<void>> {
+    if (!outboundAllowed('discord-announce', `end of poll ${messageId} in channel ${channelId}`)) return blocked();
     const rest = restClient();
     if (!rest) return NO_TOKEN;
     try {
@@ -233,6 +241,7 @@ export async function editMessageContent(
     messageId: string,
     content: string,
 ): Promise<DiscordResult<void>> {
+    if (!outboundAllowed('discord-announce', `edit of poll message ${messageId} in channel ${channelId}`)) return blocked();
     const rest = restClient();
     if (!rest) return NO_TOKEN;
     try {

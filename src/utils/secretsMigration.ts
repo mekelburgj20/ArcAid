@@ -80,7 +80,15 @@ export async function runSecretsMigration(db: Database): Promise<void> {
 export async function loadSettingsToEnv(db: Database): Promise<void> {
     const rows = (await db.all('SELECT key, value FROM settings')) as Array<{ key: string; value: string }>;
     const { decryptSecret } = await import('./secrets.js');
+    const { PROCESS_ONLY_ENV_KEYS } = await import('./outboundGuard.js');
     for (const row of rows) {
+        // X4: which copy of Arcaid this is comes from the container only. A
+        // copy of production's database must never make a staging server (or
+        // a laptop) think it is production.
+        if (PROCESS_ONLY_ENV_KEYS.has(row.key)) {
+            logError(`settings.${row.key} ignored: it is read from the process environment only.`);
+            continue;
+        }
         if (ENCRYPTED_SETTING_KEYS.has(row.key) && row.value && isEncrypted(row.value)) {
             try {
                 process.env[row.key] = decryptSecret(row.value);

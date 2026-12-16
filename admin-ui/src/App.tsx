@@ -6,6 +6,7 @@ import DisplaySettingsHost from './components/DisplaySettingsHost';
 import { ViewerAuthProvider } from './contexts/ViewerAuthContext';
 import LoadingState from './components/LoadingState';
 import ChunkErrorBoundary from './components/ChunkErrorBoundary';
+import EnvironmentBanner from './components/EnvironmentBanner';
 
 // Layouts
 import PublicLayout from './components/PublicLayout';
@@ -150,6 +151,8 @@ function App() {
           boundary catches stale-chunk failures after a deploy (auto-reload
           once, then a manual retry screen). */}
       <PhotoPasteHost />
+      {/* X4: a copy that is not production says so on every page. */}
+      <EnvironmentBanner />
       <ChunkErrorBoundary>
       <Suspense fallback={<LoadingState />}>
       <Routes>

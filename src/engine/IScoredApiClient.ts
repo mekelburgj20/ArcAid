@@ -1,4 +1,5 @@
 import { logInfo, logError, logDebug } from '../utils/logger.js';
+import { outboundAllowed, OutboundBlockedError } from '../utils/outboundGuard.js';
 
 export interface IScoredApiScore {
     name: string;
@@ -57,6 +58,15 @@ export class IScoredApiClient {
         return match ? match[1] as string : null;
     }
 
+    /**
+     * X4: every write (score, event) is refused on a non-production copy. A
+     * throw, like any failed write: every caller already catches one. Reads
+     * stay open (public data, written only to this copy's database).
+     */
+    private assertWriteAllowed(summary: string): void {
+        if (!outboundAllowed('iscored-submit', summary)) throw new OutboundBlockedError('iscored-submit');
+    }
+
     /** Check whether the iScored API is reachable and enabled for this gameroom. */
     async isAvailable(): Promise<boolean> {
         try {
@@ -110,6 +120,7 @@ export class IScoredApiClient {
      * iScored rejects scores lower than existing best for the same player.
      */
     async submitScore(gameNameOrId: string, playerName: string, score: number): Promise<IScoredApiSubmitResult> {
+        this.assertWriteAllowed(`submitScore on ${this.gameroomName}`);
         const url = `${this.baseUrl}/${encodeURIComponent(this.gameroomName)}/${encodeURIComponent(gameNameOrId)}/submitScore`;
         logDebug(`iScored API: POST ${url} (${playerName}: ${score})`);
         const res = await fetch(url, {
@@ -139,6 +150,7 @@ export class IScoredApiClient {
      * Create an event on iScored.
      */
     async createEvent(eventName: string): Promise<{ eventId: string; eventName: string; eventStatus: string }> {
+        this.assertWriteAllowed(`createEvent on ${this.gameroomName}`);
         const url = `${this.baseUrl}/${encodeURIComponent(this.gameroomName)}/createEvent`;
         logDebug(`iScored API: POST ${url} (${eventName})`);
         const res = await fetch(url, {
@@ -156,6 +168,7 @@ export class IScoredApiClient {
 
     /** Start an event. */
     async startEvent(eventId: string): Promise<any> {
+        this.assertWriteAllowed(`startEvent on ${this.gameroomName}`);
         const url = `${this.baseUrl}/${encodeURIComponent(this.gameroomName)}/startEvent`;
         logDebug(`iScored API: POST ${url} (${eventId})`);
         const res = await fetch(url, {
@@ -170,6 +183,7 @@ export class IScoredApiClient {
 
     /** Stop an event. */
     async stopEvent(eventId: string): Promise<any> {
+        this.assertWriteAllowed(`stopEvent on ${this.gameroomName}`);
         const url = `${this.baseUrl}/${encodeURIComponent(this.gameroomName)}/stopEvent`;
         logDebug(`iScored API: POST ${url} (${eventId})`);
         const res = await fetch(url, {
