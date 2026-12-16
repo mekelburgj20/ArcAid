@@ -9,7 +9,7 @@ import { ArrowLeft, Home, ScrollText } from 'lucide-react';
  * the operator (and, where required, legal counsel) before launch — especially
  * the disclaimer and liability section.
  */
-const LAST_UPDATED = 'July 2026';
+const LAST_UPDATED = 'December 2026';
 
 export default function Terms() {
   return (
@@ -60,8 +60,9 @@ export default function Terms() {
         <section className="mb-6">
           <h2 className="text-sm font-medium mb-1.5">3. Your account</h2>
           <p className="text-sm text-muted leading-relaxed">
-            You can browse as a guest or sign in with Discord. You are responsible for activity under
-            your account and for keeping your Discord login secure. Do not impersonate other players or
+            You can browse as a guest, or sign in with Discord or Google to post scores and join in. You are
+            responsible for activity under your account, including devices you pair with it, and for keeping
+            your login secure. Do not impersonate other players or
             choose a name designed to mislead.
           </p>
         </section>
