@@ -1345,7 +1345,7 @@ router.get('/catalogue/games', async (req, res) => {
                 limit: limit ? parseInt(limit as string) : undefined,
                 cursor: cursor as string,
             });
-            res.json(result);
+            res.json({ ...result, data: await GlobalGameService.attachWizardAliases(result.data) });
         } else {
             const result = await GlobalGameService.getAll({
                 status: status as string,
@@ -1354,7 +1354,7 @@ router.get('/catalogue/games', async (req, res) => {
                 limit: limit ? parseInt(limit as string) : undefined,
                 offset: offset ? parseInt(offset as string) : undefined,
             });
-            res.json(result);
+            res.json({ ...result, data: await GlobalGameService.attachWizardAliases(result.data) });
         }
     } catch (error) {
         logError('API Error (GET /api/admin/catalogue/games):', error);

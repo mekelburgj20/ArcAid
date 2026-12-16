@@ -14,6 +14,7 @@ import { Search, RefreshCw, ChevronDown, ChevronUp, Check, X, Trash2, ExternalLi
 import { parseServerDate } from '../lib/format';
 import { nameOrId } from '../lib/nameOrId';
 import AvailabilityChips from '../components/AvailabilityChips';
+import WizardAliasesNote from '../components/WizardAliasesNote';
 
 interface GlobalGame {
   id: string;
@@ -26,6 +27,8 @@ interface GlobalGame {
   platforms: string;
   themes: string;
   features: string;
+  /** C10: edition names the Wizard holds for this game (a subset of `aliases`). */
+  wizard_aliases?: string[];
   status: string;
   imported_from: string | null;
   /** v2.12.0: JSON array of additional source names absorbed via merge or
@@ -1261,6 +1264,7 @@ function GameRow({
 
       {expanded && (
         <div className="border-t border-border px-4 py-3 space-y-3 text-sm">
+          <WizardAliasesNote names={game.wizard_aliases} />
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Detail label="Platforms" value={platforms.join(', ') || 'None'} />
             <Detail label="Subtype" value={game.subtype || '-'} />

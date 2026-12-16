@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.331.0] - 2026-12-16 - Wizard edition names find their table
+
+### Added
+- **A table's other names on the Wizard now find it.** Legends Unchained ships some editions of a table (Getaway: Baby Driver Edition, Dracula BLOOD EDITION, the three Playboy editions and more) as their own folders on the same game. They still show as one game, but each edition name is now kept on it, so searching "Baby Driver" in the catalogue (public and admin) finds the Getaway row. The game's card (Game Library details, the game page and the admin catalogue) says "Also on the Wizard as ...", with the names wrapping rather than cut off. The nightly Wizard sync keeps these names current: an edition LU takes down is removed, and names added by anyone else are left alone. Run a manual Wizard sync once to fill them in right away.
+
 ## [2.330.0] - 2026-12-16 - Availability chips on the library and catalogue
 
 ### Added

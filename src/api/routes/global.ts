@@ -3874,6 +3874,8 @@ router.get('/global/games/:id', async (req, res) => {
             table_download_urls: distinctLinks(parseLinks(game.table_download_urls)),
             tutorial_urls: distinctLinks(parseLinks(game.tutorial_urls)),
             rules_urls: distinctLinks(parseLinks(game.rules_urls)),
+            // C10: other names the Table Manager gives this game's editions.
+            wizard_aliases: (await GlobalGameService.attachWizardAliases([game]))[0]?.wizard_aliases ?? [],
         };
 
         res.json(parsed);
