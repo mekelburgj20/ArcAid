@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.329.3] - 2026-12-16 - QR codes that scan, and ranking cards that fit
+
+### Fixed
+- QR codes on score cards are black on white with a clear border on every theme. They were white on transparent, so they all but vanished on light themes. On Showcase cards a code no longer covers the title or the scores (G46).
+- Ranking cards beside score cards with a QR code no longer lose their bottom line ("Full standings") (G46).
+- Rankings pinned to the board fit a phone screen instead of running off its right edge (G46).
+- A stored glass opacity of 0 is read as 0, not as the default 60 (G46).
+
 ## [2.329.2] - 2026-12-16 - Submit a score from a photo you already took
 
 ### Added

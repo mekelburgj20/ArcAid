@@ -262,7 +262,7 @@ describe('ArcadeCard — maintenance countdown', () => {
 describe('ArcadeCard — QR block', () => {
   it('renders no QR when disabled', () => {
     const { container } = renderCard(makeLb());
-    expect(container.querySelector('canvas')).toBeNull();
+    expect(container.querySelector('[data-testid="game-qr"]')).toBeNull();
   });
 
   // Owner call, 2026-08-15: the QR anchors to an EDGE, always horizontally
@@ -270,7 +270,7 @@ describe('ArcadeCard — QR block', () => {
   it('renders one QR for each enabled edge', () => {
     for (const qrPosition of ['top-center', 'bottom-center'] as const) {
       const view = renderCard(makeLb(), { qrMode: 'all', qrPosition, qrSize: 40 });
-      expect(view.container.querySelectorAll('canvas')).toHaveLength(1);
+      expect(view.container.querySelectorAll('[data-testid="game-qr"]')).toHaveLength(1);
       view.unmount();
     }
   });
@@ -278,7 +278,7 @@ describe('ArcadeCard — QR block', () => {
   it('centres the QR horizontally at both edges', () => {
     for (const qrPosition of ['top-center', 'bottom-center'] as const) {
       const view = renderCard(makeLb(), { qrMode: 'all', qrPosition, qrSize: 40 });
-      const box = view.container.querySelector('canvas')!.parentElement as HTMLElement;
+      const box = view.container.querySelector('[data-testid="game-qr"]')!.parentElement as HTMLElement;
       expect(box.style.justifyContent).toBe('center');
       view.unmount();
     }
@@ -286,12 +286,12 @@ describe('ArcadeCard — QR block', () => {
 
   it('applies the signed offset to the anchored edge — negative overlaps', () => {
     const top = renderCard(makeLb(), { qrMode: 'all', qrPosition: 'top-center', qrSize: 40, qrOffsetPx: -10 });
-    const topBox = top.container.querySelector('canvas')!.parentElement as HTMLElement;
+    const topBox = top.container.querySelector('[data-testid="game-qr"]')!.parentElement as HTMLElement;
     expect(topBox.style.marginBottom).toBe('-10px');
     top.unmount();
 
     const bottom = renderCard(makeLb(), { qrMode: 'all', qrPosition: 'bottom-center', qrSize: 40, qrOffsetPx: 12 });
-    const bottomBox = bottom.container.querySelector('canvas')!.parentElement as HTMLElement;
+    const bottomBox = bottom.container.querySelector('[data-testid="game-qr"]')!.parentElement as HTMLElement;
     expect(bottomBox.style.marginTop).toBe('12px');
     bottom.unmount();
   });

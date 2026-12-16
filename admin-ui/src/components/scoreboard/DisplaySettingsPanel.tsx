@@ -6,7 +6,7 @@ import ImageCropper from '../ImageCropper';
 import TitleStyleSelect from '../TitleStyleSelect';
 import StyleProfiles from '../StyleProfiles';
 import StyleThemePicker from './StyleThemePicker';
-import { normalizeQrPosition, deriveQrOffsetPx, DEFAULT_QR_OFFSET_PX } from '../../lib/scoreboardConfig';
+import { parseOpacity, normalizeQrPosition, deriveQrOffsetPx, DEFAULT_QR_OFFSET_PX } from '../../lib/scoreboardConfig';
 import { SCOREBOARD_TOGGLES, TITLE_STYLE_OPTIONS, TITLE_SIZE_OPTIONS } from '../../lib/displaySettings';
 import { resizeImageToMaxBox } from '../../lib/imageResize';
 import { getTitleStyleClass, getTitleSizeClass } from '../ScoreboardComponents';
@@ -400,11 +400,11 @@ export default function DisplaySettingsPanel({
                   min="0"
                   max="100"
                   step="5"
-                  value={Math.round((parseFloat(settings.SCOREBOARD_BG_OPACITY || '1') * 100))}
+                  value={Math.round(parseOpacity(settings.SCOREBOARD_BG_OPACITY) * 100)}
                   onChange={e => onChange('SCOREBOARD_BG_OPACITY', String(parseInt(e.target.value, 10) / 100))}
                   className="flex-1 accent-neon-cyan cursor-pointer"
                 />
-                <span className="text-sm text-muted w-12 text-right">{Math.round((parseFloat(settings.SCOREBOARD_BG_OPACITY || '1') * 100))}%</span>
+                <span className="text-sm text-muted w-12 text-right">{Math.round(parseOpacity(settings.SCOREBOARD_BG_OPACITY) * 100)}%</span>
               </div>
             </div>
           </div>
