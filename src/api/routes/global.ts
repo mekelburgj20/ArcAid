@@ -4,7 +4,7 @@ import zlib from 'zlib';
 import multer from 'multer';
 import { logError, logInfo } from '../../utils/logger.js';
 import { looksLikeUserId, presentableName } from '../../services/PlayerProfileResolver.js';
-import { requireAuth, requireDiscordUser, requireLinkedUser, requireSuperAdmin, requireNotBanned, requireNotBannedGlobal, optionalDiscordUser, boardScopeGate } from '../middleware.js';
+import { requireAuth, requireLinkedUser, asLinkedAccount, requireSuperAdmin, requireNotBanned, requireNotBannedGlobal, optionalDiscordUser, boardScopeGate } from '../middleware.js';
 import { writeLimiter, globalSubmitLimiter, authLimiter, roomCreateLimiter, raSearchLimiter, raImportLimiter, witnessIngestLimiter, cabinetPairFramesLimiter } from '../rateLimit.js';
 import { parseWitnessEvidence } from '../../utils/sanctionedRules.js';
 import { parsePlayDevice } from '../../services/VpxScoreIngestService.js';
@@ -120,7 +120,7 @@ router.get('/version', (_req, res) => {
 });
 
 // User preferences
-router.get('/me/preferences', requireAuth, async (req, res) => {
+router.get('/me/preferences', requireAuth, asLinkedAccount, async (req, res) => {
     try {
         const userId = req.user!.discordId || req.user!.localAdminId || 'admin-password';
         const { PreferencesService } = await import('../../services/PreferencesService.js');
@@ -132,7 +132,7 @@ router.get('/me/preferences', requireAuth, async (req, res) => {
     }
 });
 
-router.post('/me/preferences', requireAuth, async (req, res) => {
+router.post('/me/preferences', requireAuth, asLinkedAccount, async (req, res) => {
     try {
         const validationResult = validate(UpdatePreferencesSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
@@ -161,7 +161,7 @@ router.post('/me/preferences', requireAuth, async (req, res) => {
 
 // Scoreboard display preferences (per-user overrides for room defaults)
 // ?device=mobile|desktop  (optional — defaults to desktop)
-router.get('/me/scoreboard-preferences', requireDiscordUser, async (req, res) => {
+router.get('/me/scoreboard-preferences', requireLinkedUser, async (req, res) => {
     try {
         const { PreferencesService } = await import('../../services/PreferencesService.js');
         const device = (req.query.device as string) === 'mobile' ? 'mobile' as const : 'desktop' as const;
@@ -173,7 +173,7 @@ router.get('/me/scoreboard-preferences', requireDiscordUser, async (req, res) =>
     }
 });
 
-router.post('/me/scoreboard-preferences', requireDiscordUser, async (req, res) => {
+router.post('/me/scoreboard-preferences', requireLinkedUser, async (req, res) => {
     try {
         if (!req.body || typeof req.body !== 'object') {
             return res.status(400).json({ error: 'Body must be a JSON object of preference keys' });
@@ -192,7 +192,7 @@ router.post('/me/scoreboard-preferences', requireDiscordUser, async (req, res) =
 // P8 — Arcaid Witness (device pairing + launch-time ingest).
 //
 // TWO audiences with different auth models:
-//   - PLAYER routes (`/me/witness/*`, requireDiscordUser) — mint a pairing
+//   - PLAYER routes (`/me/witness/*`, requireLinkedUser) — mint a pairing
 //     code, list/unpair devices. Normal Bearer auth.
 //   - DEVICE routes (`/witness/*`, witnessIngestLimiter, NO auth) — the
 //     on-device app pairs and reports over synchronous GETs (the AtGames SDK
@@ -918,7 +918,7 @@ router.delete('/me/witness/log-requests/:id', requireLinkedUser, async (req, res
 // others only ever see a count (GET /global/games/:id/owners).
 // ---------------------------------------------------------------------------
 
-router.get('/me/tables', requireDiscordUser, async (req, res) => {
+router.get('/me/tables', requireLinkedUser, async (req, res) => {
     try {
         const { PlayerTablesService } = await import('../../services/PlayerTablesService.js');
         res.json({ tables: await PlayerTablesService.listForUser(req.user!.discordId!) });
@@ -928,7 +928,7 @@ router.get('/me/tables', requireDiscordUser, async (req, res) => {
     }
 });
 
-router.put('/me/tables/:globalGameId', writeLimiter, requireDiscordUser, async (req, res) => {
+router.put('/me/tables/:globalGameId', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const platforms = req.body?.platforms;
         if (!Array.isArray(platforms)) {
@@ -952,7 +952,7 @@ router.put('/me/tables/:globalGameId', writeLimiter, requireDiscordUser, async (
     }
 });
 
-router.delete('/me/tables/:globalGameId', requireDiscordUser, async (req, res) => {
+router.delete('/me/tables/:globalGameId', requireLinkedUser, async (req, res) => {
     try {
         const { PlayerTablesService } = await import('../../services/PlayerTablesService.js');
         const removed = await PlayerTablesService.removeOwnership(
@@ -1959,7 +1959,7 @@ router.get('/witness/pair-frames/:id.jpg', cabinetPairFramesLimiter, async (req,
 // deliberate and safe: it is idempotent (there is nothing left to lift on the
 // second call), it is the only moment we know which room the viewer meant,
 // and it keeps the room-page read to a single request.
-router.get('/me/room-themes', requireDiscordUser, async (req, res) => {
+router.get('/me/room-themes', requireLinkedUser, async (req, res) => {
     try {
         const { PreferencesService } = await import('../../services/PreferencesService.js');
         const roomId = typeof req.query.roomId === 'string' ? req.query.roomId : undefined;
@@ -1971,7 +1971,7 @@ router.get('/me/room-themes', requireDiscordUser, async (req, res) => {
     }
 });
 
-router.put('/me/room-themes/:roomId', requireDiscordUser, async (req, res) => {
+router.put('/me/room-themes/:roomId', requireLinkedUser, async (req, res) => {
     try {
         const validationResult = validate(SetRoomThemeSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
@@ -1992,7 +1992,7 @@ router.put('/me/room-themes/:roomId', requireDiscordUser, async (req, res) => {
 // v2.236.0 (B23) — the tournaments whose "past games" pile this viewer keeps
 // open on room scoreboards. Per user, not per device or room (a tournament id
 // is unique across rooms); a guest keeps the same list in localStorage only.
-router.get('/me/pinned-piles', requireDiscordUser, async (req, res) => {
+router.get('/me/pinned-piles', requireLinkedUser, async (req, res) => {
     try {
         const { PreferencesService } = await import('../../services/PreferencesService.js');
         const pinnedPiles = await PreferencesService.getPinnedPiles(req.user!.discordId!);
@@ -2003,7 +2003,7 @@ router.get('/me/pinned-piles', requireDiscordUser, async (req, res) => {
     }
 });
 
-router.put('/me/pinned-piles/:tournamentId', requireDiscordUser, async (req, res) => {
+router.put('/me/pinned-piles/:tournamentId', requireLinkedUser, async (req, res) => {
     try {
         const validationResult = validate(SetPilePinnedSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
@@ -2027,7 +2027,7 @@ router.put('/me/pinned-piles/:tournamentId', requireDiscordUser, async (req, res
 
 // Tutorial status (first-login player tour, v2.48.0 — docs/contracts/first-login-tutorial-contract.md).
 // Dedicated nullable timestamp column via PreferencesService, not a JSON blob.
-router.get('/me/tutorial-status', requireDiscordUser, async (req, res) => {
+router.get('/me/tutorial-status', requireLinkedUser, async (req, res) => {
     try {
         const { PreferencesService } = await import('../../services/PreferencesService.js');
         const seenAt = await PreferencesService.getTutorialSeenAt(req.user!.discordId!);
@@ -2038,7 +2038,7 @@ router.get('/me/tutorial-status', requireDiscordUser, async (req, res) => {
     }
 });
 
-router.post('/me/tutorial-status', requireDiscordUser, async (req, res) => {
+router.post('/me/tutorial-status', requireLinkedUser, async (req, res) => {
     try {
         const { PreferencesService } = await import('../../services/PreferencesService.js');
         const seenAt = await PreferencesService.markTutorialSeen(req.user!.discordId!);
@@ -2051,7 +2051,7 @@ router.post('/me/tutorial-status', requireDiscordUser, async (req, res) => {
 
 // --- Friends ---
 
-router.get('/me/friends', requireDiscordUser, async (req, res) => {
+router.get('/me/friends', requireLinkedUser, async (req, res) => {
     try {
         const { FriendsService } = await import('../../services/FriendsService.js');
         const friends = await FriendsService.getFriends(req.user!.discordId!);
@@ -2062,7 +2062,7 @@ router.get('/me/friends', requireDiscordUser, async (req, res) => {
     }
 });
 
-router.post('/me/friends', requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/me/friends', requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const { discordUsername, friendUserId } = req.body;
         const { FriendsService } = await import('../../services/FriendsService.js');
@@ -2096,7 +2096,7 @@ router.post('/me/friends', requireDiscordUser, requireNotBanned, async (req, res
     }
 });
 
-router.delete('/me/friends/:friendUserId', requireDiscordUser, async (req, res) => {
+router.delete('/me/friends/:friendUserId', requireLinkedUser, async (req, res) => {
     try {
         const { FriendsService } = await import('../../services/FriendsService.js');
         await FriendsService.removeFriend(req.user!.discordId!, req.params.friendUserId as string);
@@ -2109,7 +2109,7 @@ router.delete('/me/friends/:friendUserId', requireDiscordUser, async (req, res) 
 
 // --- My Rooms (Sprint 7 / plan Q8 → b) ---
 
-router.get('/me/rooms', requireDiscordUser, async (req, res) => {
+router.get('/me/rooms', requireLinkedUser, async (req, res) => {
     try {
         const { RoomMembershipService } = await import('../../services/RoomMembershipService.js');
         const rooms = await RoomMembershipService.listRoomsForUser(req.user!.discordId!);
@@ -2123,7 +2123,7 @@ router.get('/me/rooms', requireDiscordUser, async (req, res) => {
 // Explicit join/leave (v2.38.0 — join-leave contract). Both idempotent: joining
 // an already-member room or leaving a non-member room is a 200 no-op, not an
 // error. Leave never touches game_room_admins — see RoomMembershipService.removeMember.
-router.post('/me/rooms/:roomId', requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/me/rooms/:roomId', requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
         const room = await GameRoomService.getById(roomId);
@@ -2191,7 +2191,7 @@ router.post('/me/rooms/:roomId', requireDiscordUser, requireNotBanned, async (re
     }
 });
 
-router.delete('/me/rooms/:roomId', requireDiscordUser, async (req, res) => {
+router.delete('/me/rooms/:roomId', requireLinkedUser, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
         const { RoomMembershipService } = await import('../../services/RoomMembershipService.js');
@@ -2377,7 +2377,7 @@ export function collapseToOverallBests(
  * iScored aliases. Unlinked room display-name claims are deliberately NOT
  * included (contract: beta-acceptable).
  */
-router.get('/me/stats', requireDiscordUser, async (req, res) => {
+router.get('/me/stats', requireLinkedUser, async (req, res) => {
     try {
         const tokenId = req.user!.discordId!;
         const scope = typeof req.query.scope === 'string' && req.query.scope ? req.query.scope : 'all';
@@ -2432,7 +2432,7 @@ router.get('/me/stats', requireDiscordUser, async (req, res) => {
 // Idempotent: already-member -> 200 {status:'member'}; existing pending
 // request -> 200 {status:'pending'} (the partial unique index backstops
 // races too). A prior denial does not block a fresh request.
-router.post('/me/rooms/:roomId/join-request', requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/me/rooms/:roomId/join-request', requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
         const room = await GameRoomService.getById(roomId);
@@ -2483,7 +2483,7 @@ router.post('/me/rooms/:roomId/join-request', requireDiscordUser, requireNotBann
 
 // --- Notification Preferences ---
 
-router.get('/me/notification-preferences', requireDiscordUser, async (req, res) => {
+router.get('/me/notification-preferences', requireLinkedUser, async (req, res) => {
     try {
         const db = await getDatabase();
         const row = await db.get('SELECT notification_prefs FROM user_preferences WHERE discord_user_id = ?', req.user!.discordId!);
@@ -2494,7 +2494,7 @@ router.get('/me/notification-preferences', requireDiscordUser, async (req, res) 
     }
 });
 
-router.put('/me/notification-preferences', requireDiscordUser, async (req, res) => {
+router.put('/me/notification-preferences', requireLinkedUser, async (req, res) => {
     try {
         const prefs = req.body;
         if (!prefs || typeof prefs !== 'object') {
@@ -2580,7 +2580,7 @@ async function buildNotificationSettings(userId: string) {
     };
 }
 
-router.get('/me/notification-settings', requireDiscordUser, async (req, res) => {
+router.get('/me/notification-settings', requireLinkedUser, async (req, res) => {
     try {
         res.json(await buildNotificationSettings(req.user!.discordId!));
     } catch (error) {
@@ -2589,7 +2589,7 @@ router.get('/me/notification-settings', requireDiscordUser, async (req, res) => 
     }
 });
 
-router.put('/me/notification-settings', requireDiscordUser, async (req, res) => {
+router.put('/me/notification-settings', requireLinkedUser, async (req, res) => {
     try {
         if (!req.body || typeof req.body !== 'object') {
             return res.status(400).json({ error: 'Body must be a JSON object' });
@@ -2684,7 +2684,7 @@ async function buildRoomDiscordLinkStatus(userId: string, roomId: string): Promi
     return { state: 'not_in_guild', roomName, inviteUrl };
 }
 
-router.get('/me/dm-nudge', requireDiscordUser, async (req, res) => {
+router.get('/me/dm-nudge', requireLinkedUser, async (req, res) => {
     try {
         // Optional `roomId` folds this room's Discord link status into the same
         // response, so the banner still costs the layout exactly one request.
@@ -2706,7 +2706,7 @@ router.get('/me/dm-nudge', requireDiscordUser, async (req, res) => {
  * 30-day snooze held in the browser. This one is stored server-side so the
  * choice follows the player across devices.
  */
-router.post('/me/dm-nudge/discord-link/opt-out', requireDiscordUser, async (req, res) => {
+router.post('/me/dm-nudge/discord-link/opt-out', requireLinkedUser, async (req, res) => {
     try {
         const roomId = typeof req.body?.roomId === 'string' ? req.body.roomId.trim() : '';
         if (!roomId) return res.status(400).json({ error: 'roomId is required' });
@@ -2719,7 +2719,7 @@ router.post('/me/dm-nudge/discord-link/opt-out', requireDiscordUser, async (req,
     }
 });
 
-router.post('/me/dm-nudge/dismiss', requireDiscordUser, async (req, res) => {
+router.post('/me/dm-nudge/dismiss', requireLinkedUser, async (req, res) => {
     try {
         await DmNudgeService.clear(req.user!.discordId!);
         res.json({ ok: true });
@@ -2742,7 +2742,7 @@ router.get('/push/vapid-public-key', async (_req, res) => {
     }
 });
 
-router.post('/me/push-subscriptions', requireDiscordUser, writeLimiter, async (req, res) => {
+router.post('/me/push-subscriptions', requireLinkedUser, writeLimiter, async (req, res) => {
     try {
         const parsed = PushSubscriptionSchema.safeParse(req.body);
         if (!parsed.success) {
@@ -2777,7 +2777,7 @@ router.post('/me/push-subscriptions', requireDiscordUser, writeLimiter, async (r
 // Device-level unsubscribe — removes ONE endpoint (this browser), own rows
 // only. The webPush channel flag deliberately stays set: other subscribed
 // devices keep receiving, and with zero rows left the dispatch no-ops.
-router.delete('/me/push-subscriptions', requireDiscordUser, writeLimiter, async (req, res) => {
+router.delete('/me/push-subscriptions', requireLinkedUser, writeLimiter, async (req, res) => {
     try {
         const parsed = PushUnsubscribeSchema.safeParse(req.body);
         if (!parsed.success) {
@@ -2812,7 +2812,7 @@ router.delete('/me/push-subscriptions', requireDiscordUser, writeLimiter, async 
  * DELETE /api/me/account — self-service account deletion. The target Discord
  * user id is taken ONLY from the verified token (req.user), never from the body.
  */
-router.delete('/me/account', requireDiscordUser, async (req, res) => {
+router.delete('/me/account', requireLinkedUser, async (req, res) => {
     const discordUserId = req.user!.discordId!;
     try {
         const result = await AccountDeletionService.anonymizeUser(discordUserId, { actor: 'self' });
@@ -3127,7 +3127,7 @@ router.delete('/submission-drafts/:stateParam', writeLimiter, async (req, res) =
 // Called by SubmissionSheet on OAuth return. The draft's target drives dispatch:
 // tournament/freeplay go through CommunityScoreService + the usual fan-out +
 // submissions upsert; global goes through GlobalScoreService.submit.
-router.post('/submission-drafts/:stateParam/commit', requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/submission-drafts/:stateParam/commit', requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const stateParam = req.params.stateParam as string;
         const { SubmissionDraftService } = await import('../../services/SubmissionDraftService.js');
@@ -3531,7 +3531,7 @@ async function buildRoomList(): Promise<unknown[]> {
 /**
  * POST /api/rooms — public self-serve room creation (v2.33.0).
  *
- * requireDiscordUser accepts any logged-in Discord identity, including plain
+ * requireLinkedUser accepts any logged-in Discord identity, including plain
  * 'player' role tokens — that's intentional, the guardrails below (kill
  * switch, per-user cap, rate limit, reserved slugs) are the actual gate, not
  * the auth role. Creator is granted 'owner' in game_room_admins atomically
@@ -3539,7 +3539,7 @@ async function buildRoomList(): Promise<unknown[]> {
  * the room is always created in 'standalone' mode (Discord/iScored off) —
  * mode is NOT accepted from the client payload.
  */
-router.post('/rooms', requireDiscordUser, requireNotBanned, roomCreateLimiter, async (req, res) => {
+router.post('/rooms', requireLinkedUser, requireNotBanned, roomCreateLimiter, async (req, res) => {
     try {
         const discordId = req.user?.discordId;
         if (!discordId) {
@@ -3615,7 +3615,7 @@ router.post('/rooms', requireDiscordUser, requireNotBanned, roomCreateLimiter, a
  * Rate-limited like other authenticated writes. The blocklist applies to the
  * game name because it is free text that ends up in a shareable link preview.
  */
-router.post('/throwdowns', writeLimiter, requireDiscordUser, requireNotBannedGlobal, async (req, res) => {
+router.post('/throwdowns', writeLimiter, requireLinkedUser, requireNotBannedGlobal, async (req, res) => {
     try {
         const validationResult = validate(CreateThrowdownSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
@@ -3703,7 +3703,7 @@ router.get('/throwdowns/:code', optionalDiscordUser, async (req, res) => {
  * the gate every room submit path uses; both resolve the window through one
  * shared helper so they cannot disagree about the buzzer.
  */
-router.post('/throwdowns/:code/scores', globalSubmitLimiter, requireDiscordUser, requireNotBannedGlobal, async (req, res) => {
+router.post('/throwdowns/:code/scores', globalSubmitLimiter, requireLinkedUser, requireNotBannedGlobal, async (req, res) => {
     try {
         const validationResult = validate(ThrowdownScoreSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
@@ -3749,7 +3749,7 @@ router.post('/throwdowns/:code/scores', globalSubmitLimiter, requireDiscordUser,
 });
 
 /** GET /api/me/throwdowns — the creator's own list, for their profile. */
-router.get('/me/throwdowns', requireDiscordUser, async (req, res) => {
+router.get('/me/throwdowns', requireLinkedUser, async (req, res) => {
     try {
         const { ThrowdownService } = await import('../../services/ThrowdownService.js');
         const rows = await ThrowdownService.listForCreator(req.user!.discordId!);
@@ -3816,7 +3816,7 @@ router.get('/global/games', async (req, res) => {
  * per-console game lists, which RA publishes freely, and the Global Scoreboard
  * needs it in the search empty state where the viewer may well be a guest —
  * gating it would mean a guest cannot even SEE that Donkey Kong is available
- * to add. What is gated is the import (`requireDiscordUser`); a guest sees the
+ * to add. What is gated is the import (`requireLinkedUser`); a guest sees the
  * row with a log-in prompt instead of a button.
  *
  * `raSearchLimiter` (30/min/IP) caps it — see the limiter's own note.
@@ -3829,14 +3829,14 @@ router.get('/global/ra-catalogue/search', raSearchLimiter, raSearchHandler);
  *
  * A player on the Global Scoreboard who cannot find Donkey Kong must be able
  * to add it: players are demand too, and demand is what approves a game under
- * this model. So the bar is `requireDiscordUser` — ANY logged-in identity, the
+ * this model. So the bar is `requireLinkedUser` — ANY logged-in identity, the
  * same bar as global score submission. A guest gets a log-in prompt from the
  * UI rather than a button, and never reaches this handler.
  *
  * Two limiters, deliberately: `writeLimiter` is the ordinary per-IP write cap,
  * and `raImportLimiter` adds 5/hour PER USER because an import is both an RA
  * fair-use cost and a write to the shared catalogue that a super-admin may
- * later have to review. `raImportLimiter` sits AFTER requireDiscordUser so it
+ * later have to review. `raImportLimiter` sits AFTER requireLinkedUser so it
  * can key on the Discord id rather than degrading to IP.
  *
  * The importing identity is recorded on `global_games.ra_imported_by` — with
@@ -3844,7 +3844,7 @@ router.get('/global/ra-catalogue/search', raSearchLimiter, raSearchHandler);
  */
 router.post(
     '/global/ra-catalogue/import/:raGameId',
-    writeLimiter, requireDiscordUser, raImportLimiter, requireNotBannedGlobal,
+    writeLimiter, requireLinkedUser, raImportLimiter, requireNotBannedGlobal,
     raImportHandler,
 );
 
@@ -4124,7 +4124,7 @@ async function readBoardNarrowing(
  * its `position` (its line on the board) and a row carries `my_position`. The
  * default response has none of these keys.
  *
- * v2.52.0 (A4) — `optionalDiscordUser`, NOT `requireAuth`/`requireDiscordUser`.
+ * v2.52.0 (A4) — `optionalDiscordUser`, NOT `requireAuth`/`requireLinkedUser`.
  * This route is the public /scoreboard page's only data source and must keep
  * answering token-less requests; the middleware decodes a Bearer token when one
  * is sent and is a pure no-op otherwise.
@@ -4290,7 +4290,7 @@ router.get('/global/scoreboard', boardScopeGate, optionalDiscordUser, async (req
  * Returns everything the "My Pins" rail chip renders, so opening /scoreboard
  * logged in costs one extra request, not one-per-pin. Ordered newest pin first.
  */
-router.get('/global/pins', requireDiscordUser, async (req, res) => {
+router.get('/global/pins', requireLinkedUser, async (req, res) => {
     try {
         const pins = await GlobalPinService.list(req.user!.discordId!);
         res.json({ pins });
@@ -4307,7 +4307,7 @@ router.get('/global/pins', requireDiscordUser, async (req, res) => {
  * viewer's current rank on the game (NULL when they have no score yet).
  * Pins are unlimited — there is deliberately no cap here.
  */
-router.post('/global/games/:globalGameId/pin', writeLimiter, requireDiscordUser, async (req, res) => {
+router.post('/global/games/:globalGameId/pin', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const globalGameId = req.params.globalGameId as string;
         const result = await GlobalPinService.pin(req.user!.discordId!, globalGameId);
@@ -4323,7 +4323,7 @@ router.post('/global/games/:globalGameId/pin', writeLimiter, requireDiscordUser,
  * DELETE /api/global/games/:globalGameId/pin — unpin (v2.52.0, A4).
  * Idempotent; unpinning something that was never pinned is a 200 no-op.
  */
-router.delete('/global/games/:globalGameId/pin', writeLimiter, requireDiscordUser, async (req, res) => {
+router.delete('/global/games/:globalGameId/pin', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const globalGameId = req.params.globalGameId as string;
         const result = await GlobalPinService.unpin(req.user!.discordId!, globalGameId);
@@ -4507,7 +4507,7 @@ router.get('/global/standings/players/:userId', optionalDiscordUser, async (req,
  * name (iscored_username in user_mappings), or null if they've never set one.
  * Used by the submit modal to pre-fill the display-name field.
  */
-router.get('/global/me/display-name', requireDiscordUser, async (req, res) => {
+router.get('/global/me/display-name', requireLinkedUser, async (req, res) => {
     try {
         const db = await getDatabase();
         const mapping = await db.get(
@@ -4691,7 +4691,7 @@ router.get('/submit/platforms', async (req, res) => {
  *
  * v2.54.0 username lock: the request's `displayName` field is IGNORED (older
  * clients still post it; `GlobalScoreSubmissionSchema` no longer declares it, so
- * Zod strips it rather than rejecting). This route is `requireDiscordUser`, so
+ * Zod strips it rather than rejecting). This route is `requireLinkedUser`, so
  * the submitter is always authenticated and their name is resolved server-side
  * via `UserProfileService.resolveSubmitName` (user_mappings alias →
  * user_profiles.display_name → JWT username claim → id). Pre-lock, an arbitrary
@@ -4699,7 +4699,7 @@ router.get('/submit/platforms', async (req, res) => {
  * `user_mappings` alias for the account. Renames now go through Account
  * Settings (`PATCH /api/users/me/profile`).
  */
-router.post('/global/scores', globalSubmitLimiter, requireDiscordUser, requireNotBanned, withUploadErrors(globalScoreUpload.single('photo')), async (req, res) => {
+router.post('/global/scores', globalSubmitLimiter, requireLinkedUser, requireNotBanned, withUploadErrors(globalScoreUpload.single('photo')), async (req, res) => {
     try {
         // v2.53.0: promoted from hand-rolled inline parsing to the shared Zod
         // schema, so the global path validates the same shape as the three
@@ -4843,7 +4843,7 @@ router.post('/global/scores', globalSubmitLimiter, requireDiscordUser, requireNo
  * Soft-delete only; the row stays for audit/restore. Verifies the authenticated
  * Discord user owns the score before delegating to GlobalScoreService.softDelete.
  */
-router.delete('/me/global-scores/:scoreId', requireDiscordUser, async (req, res) => {
+router.delete('/me/global-scores/:scoreId', requireLinkedUser, async (req, res) => {
     try {
         const scoreId = req.params.scoreId as string;
         const score = await GlobalScoreService.getById(scoreId);
@@ -4870,7 +4870,7 @@ router.delete('/me/global-scores/:scoreId', requireDiscordUser, async (req, res)
  * GET /api/me/global-scores/private — the viewer's own scores they kept off
  * the Global Scoreboard (per-score "Don't post" box).
  */
-router.get('/me/global-scores/private', requireDiscordUser, async (req, res) => {
+router.get('/me/global-scores/private', requireLinkedUser, async (req, res) => {
     try {
         const scores = await GlobalScoreService.listPrivateForPlayer(req.user!.discordId!);
         res.json({ scores });
@@ -4884,7 +4884,7 @@ router.get('/me/global-scores/private', requireDiscordUser, async (req, res) => 
  * PATCH /api/me/global-scores/:scoreId — post a kept-private score to the
  * Global Scoreboard afterwards, or take it off again. Body `{ share_to_global }`.
  */
-router.patch('/me/global-scores/:scoreId', requireDiscordUser, async (req, res) => {
+router.patch('/me/global-scores/:scoreId', requireLinkedUser, async (req, res) => {
     try {
         const validationResult = validate(UpdateGlobalScoreSharingSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
@@ -4936,7 +4936,7 @@ router.patch('/me/global-scores/:scoreId', requireDiscordUser, async (req, res) 
  * DELETE /api/me/global-scores/game/:globalGameId — delete ALL of the
  * authenticated user's scores for a specific game (soft-delete).
  */
-router.delete('/me/global-scores/game/:globalGameId', requireDiscordUser, async (req, res) => {
+router.delete('/me/global-scores/game/:globalGameId', requireLinkedUser, async (req, res) => {
     try {
         const globalGameId = req.params.globalGameId as string;
         const discordId = req.user!.discordId!;
@@ -4971,7 +4971,7 @@ router.delete('/me/global-scores/game/:globalGameId', requireDiscordUser, async 
  * POST /api/global/scores/:scoreId/report — flag a score.
  * Rate-limited via writeLimiter, requires Discord login.
  */
-router.post('/global/scores/:scoreId/report', writeLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/global/scores/:scoreId/report', writeLimiter, requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const scoreId = req.params.scoreId as string;
         const reason = typeof req.body?.reason === 'string' ? req.body.reason.slice(0, 500) : null;
@@ -5012,7 +5012,7 @@ router.post('/global/scores/:scoreId/report', writeLimiter, requireDiscordUser, 
  * the disputed field's current value. Lands in the super-admin queue on
  * /admin/catalogue.
  */
-router.post('/global/games/:id/feedback', writeLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/global/games/:id/feedback', writeLimiter, requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const parsed = (await import('../schemas.js')).GameFeedbackSchema.safeParse(req.body);
         if (!parsed.success) {
@@ -5049,7 +5049,7 @@ router.post('/global/games/:id/feedback', writeLimiter, requireDiscordUser, requ
 
 /**
  * POST /api/global/rooms/:roomId/report — flag a room. Discord/Google-authed
- * (requireDiscordUser passes for either — ids are namespaced through the
+ * (requireLinkedUser passes for either — ids are namespaced through the
  * same claims), rate-limited.
  *
  * v2.49.0 fix-round (#1) — uses `requireNotBannedGlobal`, NOT `requireNotBanned`.
@@ -5064,7 +5064,7 @@ router.post('/global/games/:id/feedback', writeLimiter, requireDiscordUser, requ
  * ACTS in (join, submit, comment, admin-write), so this is the only route
  * with this shape.
  */
-router.post('/global/rooms/:roomId/report', writeLimiter, requireDiscordUser, requireNotBannedGlobal, async (req, res) => {
+router.post('/global/rooms/:roomId/report', writeLimiter, requireLinkedUser, requireNotBannedGlobal, async (req, res) => {
     try {
         const parsed = (await import('../schemas.js')).RoomReportSchema.safeParse(req.body);
         if (!parsed.success) {
@@ -5097,7 +5097,7 @@ router.post('/global/rooms/:roomId/report', writeLimiter, requireDiscordUser, re
  * surface). `targetUserId`, when known, keys dedup on identity; otherwise
  * keys on (room, name-as-typed).
  */
-router.post('/global/report-name', writeLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/global/report-name', writeLimiter, requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const parsed = (await import('../schemas.js')).NameReportSchema.safeParse(req.body);
         if (!parsed.success) {
@@ -5134,7 +5134,7 @@ router.post('/global/report-name', writeLimiter, requireDiscordUser, requireNotB
  * report routes above — the comment id alone disambiguates, no roomId
  * needed on the path.
  */
-router.post('/global/comments/:id/report', writeLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/global/comments/:id/report', writeLimiter, requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const commentId = parseInt(req.params.id as string, 10);
         if (!Number.isFinite(commentId)) return res.status(400).json({ error: 'Invalid comment id' });
@@ -5180,7 +5180,7 @@ router.get('/global/games/:id/rating', async (req, res) => {
             try {
                 const { verifyToken } = await import('../auth.js');
                 const payload = verifyToken(authHeader.slice(7));
-                if (payload?.discordId) discordUserId = payload.discordId;
+                if (payload?.discordId) discordUserId = await IdentityLinkService.resolveCanonical(payload.discordId);
             } catch { /* no valid token — fine, just skip user rating */ }
         }
         const info = await GlobalRatingService.getGameRating(globalGameId, discordUserId);
@@ -5194,7 +5194,7 @@ router.get('/global/games/:id/rating', async (req, res) => {
 /**
  * POST /api/global/games/:id/rating — set user's rating (1-5). Requires Discord login.
  */
-router.post('/global/games/:id/rating', writeLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/global/games/:id/rating', writeLimiter, requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const globalGameId = req.params.id as string;
         const rating = parseInt(req.body.rating, 10);
@@ -5261,7 +5261,7 @@ router.get('/global/ratings', async (req, res) => {
             try {
                 const { verifyToken } = await import('../auth.js');
                 const payload = verifyToken(authHeader.slice(7));
-                if (payload?.discordId) discordUserId = payload.discordId;
+                if (payload?.discordId) discordUserId = await IdentityLinkService.resolveCanonical(payload.discordId);
             } catch { /* skip user ratings */ }
         }
         const result = await GlobalRatingService.getBulkRatings(discordUserId);
@@ -5308,7 +5308,7 @@ router.get('/global/games/:id/comments', optionalDiscordUser, async (req, res) =
 /**
  * POST /api/global/games/:id/comments — add a comment or tip. Requires Discord login.
  */
-router.post('/global/games/:id/comments', writeLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/global/games/:id/comments', writeLimiter, requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const globalGameId = req.params.id as string;
         const { type, body, display_name } = req.body;
@@ -5337,7 +5337,7 @@ router.post('/global/games/:id/comments', writeLimiter, requireDiscordUser, requ
  * the author alone (a super_admin deletes, never rewrites). Twin of the room
  * route in rooms.ts.
  */
-router.patch('/global/games/:id/comments/:commentId', writeLimiter, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.patch('/global/games/:id/comments/:commentId', writeLimiter, requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const commentId = parseInt(req.params.commentId as string, 10);
         if (!Number.isFinite(commentId)) return res.status(400).json({ error: 'Invalid comment id' });
@@ -5387,7 +5387,7 @@ router.patch('/global/games/:id/comments/:commentId', writeLimiter, requireDisco
  * delete their own comment by id regardless of which game's URL they hit,
  * i.e. `:id` was accepted but never verified against the comment row.
  */
-router.delete('/global/games/:id/comments/:commentId', requireDiscordUser, requireNotBanned, async (req, res) => {
+router.delete('/global/games/:id/comments/:commentId', requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const globalGameId = req.params.id as string;
         const commentId = parseInt(req.params.commentId as string, 10);

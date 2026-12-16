@@ -6,6 +6,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.329.7] - 2026-12-16 - Linking a Google login brings everything along
+
+### Fixed
+- **Linking a Google login to Discord now brings everything else along too.** Comments and tips, table ratings, My Tables, room and tournament join requests, iScored names, event results, saved room looks and the rest move to the linked account. Where both logins had the same thing, the newer rating counts, a table owned twice is one row, and two waiting join requests become one. Accounts linked before this are put right at startup (A54).
+- **A browser still signed in with the old Google login now acts as the linked account.** Scores, comments, ratings and My Tables it posts land on the linked account, and its pages show that account's things, instead of filling a second account nobody sees (A54).
+- **`/view-queue` with a long queue no longer fails.** Discord refused any reply over 2,000 characters; the queue now comes in several messages, each naming its tournament, and no game name is shortened (A54).
+
+### Internal
+- Migration 270 (`PlayerAccountLinkService` for existing links). It logs counts only. Migrations can now be a `repair`, run after all the others; 264, 269 and 270 are, so an old backup with linked logins restores cleanly.
+- `account-link-coverage.test.ts` fails when a new column that can hold a player id is not moved on linking, and a route test keeps the raw login (`requireDiscordUser`) to the four routes about the login itself.
+
 ## [2.329.6] - 2026-12-16 - An unlinked AtGames player is their own player
 
 ### Fixed

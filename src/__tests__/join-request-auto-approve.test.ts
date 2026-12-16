@@ -159,10 +159,11 @@ describe('AUTO_APPROVE_GUILD_MEMBERS', () => {
         const res = await joinRequest(app, roomId, googleId);
         expect(res.status).toBe(200);
         expect(res.body.status).toBe('member');
-        // The join_requests row (and membership) stay keyed on the original
-        // token id — only the guild membership CHECK uses the resolved id.
-        expect(await RoomMembershipService.isMember(googleId, roomId)).toBe(true);
-        expect(await RoomMembershipService.isMember(discordId, roomId)).toBe(false);
+        // A54: a Google token outlives the link by up to a day, and acts as the
+        // linked account (`requireLinkedUser`): the membership is the account's,
+        // never a second one under the Google login.
+        expect(await RoomMembershipService.isMember(discordId, roomId)).toBe(true);
+        expect(await RoomMembershipService.isMember(googleId, roomId)).toBe(false);
     });
 
     it('setting absent -> pending (default off)', async () => {

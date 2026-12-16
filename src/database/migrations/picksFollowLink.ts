@@ -1,20 +1,14 @@
 import type { Database } from 'sqlite';
 import { PickAccountLinkService } from '../../services/PickAccountLinkService.js';
+import { linkedGoogleLogins } from './linkedLogins.js';
 
 /**
  * Migration 269 (A53): Google logins linked before linking moved the picks get
- * what `IdentityLinkService.createLink` does now. Only links to a Discord
- * account that is not itself linked to another one; the rest are left alone.
- * A second run finds nothing to move.
+ * what `IdentityLinkService.createLink` does now. A second run finds nothing
+ * to move. Runs after every other migration (`repair` in `database.ts`).
  */
 export async function picksFollowLink(db: Database): Promise<void> {
-    const links = (await db.all(
-        `SELECT provider_user_id AS login, canonical_user_id AS account FROM user_identity_links
-          WHERE provider_user_id LIKE 'google:%' AND canonical_user_id NOT GLOB '*[^0-9]*' AND LENGTH(canonical_user_id) >= 17
-            AND canonical_user_id NOT IN (SELECT provider_user_id FROM user_identity_links)
-          ORDER BY created_at, provider_user_id`,
-    )) as Array<{ login: string; account: string }>;
-
+    const links = await linkedGoogleLogins(db);
     let moved = 0;
     let joined = 0;
     await db.exec('BEGIN');

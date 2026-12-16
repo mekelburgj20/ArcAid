@@ -1,7 +1,7 @@
 import { Router, type Request } from 'express';
 import { getDatabase } from '../../database/database.js';
 import { logError } from '../../utils/logger.js';
-import { requireAuth, requireRoomAccess, requireDiscordUser } from '../middleware.js';
+import { requireAuth, requireRoomAccess, requireLinkedUser } from '../middleware.js';
 import { TournamentEntryService, TournamentEntryError } from '../../services/TournamentEntryService.js';
 
 /**
@@ -140,7 +140,7 @@ router.post('/rooms/:roomId/admin/tournaments/:id/entry-requests/:requestId/:act
 // --- player ------------------------------------------------------------------
 
 // Where I stand: `{ mode, onRoster, request, canRequest }`.
-router.get('/rooms/:roomId/tournaments/:id/entry/me', requireDiscordUser, async (req, res) => {
+router.get('/rooms/:roomId/tournaments/:id/entry/me', requireLinkedUser, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
         const tournamentId = req.params.id as string;
@@ -153,7 +153,7 @@ router.get('/rooms/:roomId/tournaments/:id/entry/me', requireDiscordUser, async 
 });
 
 // Ask to be let in (only when the host takes requests).
-router.post('/rooms/:roomId/tournaments/:id/entry/request', requireDiscordUser, async (req, res) => {
+router.post('/rooms/:roomId/tournaments/:id/entry/request', requireLinkedUser, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
         const tournamentId = req.params.id as string;
@@ -182,7 +182,7 @@ router.get('/tournament-invites/:code', async (req, res) => {
 
 // Accept an invite: join the room (or file a request in an approval-only room)
 // and go on the tournament's roster.
-router.post('/tournament-invites/:code/accept', requireDiscordUser, async (req, res) => {
+router.post('/tournament-invites/:code/accept', requireLinkedUser, async (req, res) => {
     try {
         const invite = await TournamentEntryService.findInvite(req.params.code as string);
         if (!invite) return res.status(404).json({ error: 'This invite link is not valid any more' });

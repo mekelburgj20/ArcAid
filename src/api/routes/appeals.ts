@@ -1,6 +1,6 @@
 import { Router, type Response } from 'express';
 import { logError } from '../../utils/logger.js';
-import { requireAuth, requireDiscordUser, requireSuperAdmin } from '../middleware.js';
+import { requireAuth, requireLinkedUser, requireSuperAdmin } from '../middleware.js';
 import { writeLimiter } from '../rateLimit.js';
 import { StandingsAppealDecisionSchema, StandingsAppealSchema } from '../schemas.js';
 import { validate } from '../validate.js';
@@ -31,7 +31,7 @@ function fail(res: Response, error: unknown, where: string): void {
     res.status(500).json({ error: 'Internal Server Error' });
 }
 
-router.get('/me/standings/appeals/:scoreId', requireDiscordUser, async (req, res) => {
+router.get('/me/standings/appeals/:scoreId', requireLinkedUser, async (req, res) => {
     try {
         res.setHeader('Cache-Control', 'private, no-store');
         res.json(await StandingsAppealService.form(req.user!.discordId!, req.params.scoreId as string));
@@ -40,7 +40,7 @@ router.get('/me/standings/appeals/:scoreId', requireDiscordUser, async (req, res
     }
 });
 
-router.post('/me/standings/appeals/:scoreId', writeLimiter, requireDiscordUser, async (req, res) => {
+router.post('/me/standings/appeals/:scoreId', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         const body = validate(StandingsAppealSchema, req.body);
         if ('error' in body) { res.status(400).json({ error: body.error }); return; }
