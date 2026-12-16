@@ -9,6 +9,7 @@ import { loadLoginCutoffs, writeLoginCutoffs } from '../api/auth.js';
 import { DELETED_USER_SENTINEL, isDeletedUserId, isGoogleUserId } from '../utils/identityProvider.js';
 import { deleteScorePhotoFiles } from '../utils/scorePhotoCleanup.js';
 import { logInfo, logWarn } from '../utils/logger.js';
+import { unlinkedAtGamesRowSql } from '../utils/playerKeySql.js';
 
 /**
  * Single greppable placeholder written into NOT-NULL identity columns when a row
@@ -154,9 +155,13 @@ export class AccountDeletionService {
         const loginsJson = JSON.stringify(logins);
         const inLogins = 'IN (SELECT value FROM json_each(?))';
         // A `score_history sh` row an event board puts under this person (its
-        // `IDENTITY_KEY_SQL`): by account, else by a name linked to it. Two params.
+        // `IDENTITY_KEY_SQL`): by account, else an AtGames row by its linked
+        // AtGames login (never by its name, A52), else by a name linked to it.
+        // Three params.
         const theirScore = `(sh.submitted_by_user_id ${inLogins}
-                OR (sh.submitted_by_user_id IS NULL AND sh.iscored_username COLLATE NOCASE IN
+                OR (${unlinkedAtGamesRowSql('sh')} AND sh.discord_user_id ${inLogins})
+                OR (sh.submitted_by_user_id IS NULL AND NOT ${unlinkedAtGamesRowSql('sh')}
+                    AND sh.iscored_username COLLATE NOCASE IN
                       (SELECT iscored_username FROM user_mappings WHERE discord_user_id ${inLogins})))`;
 
         /**
@@ -209,7 +214,7 @@ export class AccountDeletionService {
                    JOIN tournaments t ON t.id = sh.submitted_during_tournament_id AND t.format = 'event'
                    LEFT JOIN games g ON g.id = sh.game_id
                   WHERE sh.source IN ('atgames', 'vpx') AND ${theirScore}`,
-                loginsJson, loginsJson);
+                loginsJson, loginsJson, loginsJson);
             const handles = [...new Set(eventScores.map(s => s.handle))];
 
             // A move still waiting for an answer has nobody to answer it.
@@ -355,7 +360,7 @@ export class AccountDeletionService {
                    FROM tournament_participants tp
                    JOIN score_history sh ON sh.submitted_during_tournament_id = tp.tournament_id
                   WHERE tp.user_id = ? AND ${theirScore}`,
-                id, loginsJson, loginsJson);
+                id, loginsJson, loginsJson, loginsJson);
             await del('tournament_participants', 'DELETE FROM tournament_participants WHERE user_id = ?', id);
             await anon('tournament_participants', 'UPDATE tournament_participants SET added_by = NULL WHERE added_by = ?', id);
             await del('tournament_roster', 'DELETE FROM tournament_roster WHERE user_id = ?', id);

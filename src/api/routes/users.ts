@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireDiscordUser, requireNotBanned } from '../middleware.js';
+import { requireAuth, requireLinkedUser, requireNotBanned } from '../middleware.js';
 import { UserProfileService } from '../../services/UserProfileService.js';
 import { logError } from '../../utils/logger.js';
 
@@ -11,7 +11,7 @@ const router = Router();
  * avatar_hash, and the iScored aliases linked to this account. The Account
  * Settings page reads this on mount.
  */
-router.get('/me/profile', requireAuth, requireDiscordUser, async (req, res) => {
+router.get('/me/profile', requireAuth, requireLinkedUser, async (req, res) => {
     try {
         const discordId = req.user!.discordId!;
         const profile = await UserProfileService.ensureProfile(discordId);
@@ -46,7 +46,7 @@ router.get('/me/profile', requireAuth, requireDiscordUser, async (req, res) => {
  * `reason` (`too_short`, `too_long`, `taken_display`, `taken_alias`,
  * `invalid_chars`) so the FE can render targeted copy.
  */
-router.patch('/me/profile', requireAuth, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.patch('/me/profile', requireAuth, requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const discordId = req.user!.discordId!;
         const raw = req.body?.display_name;
@@ -81,7 +81,7 @@ router.patch('/me/profile', requireAuth, requireDiscordUser, requireNotBanned, a
  * `{ available: boolean, reason?: string }` so the FE can render an inline
  * error before the user submits.
  */
-router.get('/me/profile/check-display-name', requireAuth, requireDiscordUser, async (req, res) => {
+router.get('/me/profile/check-display-name', requireAuth, requireLinkedUser, async (req, res) => {
     try {
         const discordId = req.user!.discordId!;
         const name = String(req.query.name ?? '');
@@ -105,7 +105,7 @@ router.get('/me/profile/check-display-name', requireAuth, requireDiscordUser, as
  * The preference is applied by rewriting the EFFECTIVE `avatar_url` column —
  * see migration 151 — so no read site has to know this endpoint exists.
  */
-router.patch('/me/avatar-preference', requireAuth, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.patch('/me/avatar-preference', requireAuth, requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const discordId = req.user!.discordId!;
         const raw = req.body?.preference;
@@ -135,7 +135,7 @@ router.patch('/me/avatar-preference', requireAuth, requireDiscordUser, requireNo
  * What this account holds and what is awaiting review — drives the Account
  * Settings aliases card.
  */
-router.get('/me/identity/claims', requireAuth, requireDiscordUser, async (req, res) => {
+router.get('/me/identity/claims', requireAuth, requireLinkedUser, async (req, res) => {
     try {
         const discordId = req.user!.discordId!;
         const { IdentityClaimService, MAX_ALIASES } = await import('../../services/IdentityClaimService.js');
@@ -167,7 +167,7 @@ router.get('/me/identity/claims', requireAuth, requireDiscordUser, async (req, r
  * room is resolved server-side — routed to the room where the name actually has
  * history, since those admins are the ones who can judge it.
  */
-router.post('/me/identity/claims', requireAuth, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.post('/me/identity/claims', requireAuth, requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const discordId = req.user!.discordId!;
         const requested = typeof req.body?.iscoredUsername === 'string' ? req.body.iscoredUsername : '';
@@ -193,7 +193,7 @@ router.post('/me/identity/claims', requireAuth, requireDiscordUser, requireNotBa
  * DELETE /api/users/me/identity/aliases/:name
  * Give up a name, so the 3-alias cap stays manageable.
  */
-router.delete('/me/identity/aliases/:name', requireAuth, requireDiscordUser, requireNotBanned, async (req, res) => {
+router.delete('/me/identity/aliases/:name', requireAuth, requireLinkedUser, requireNotBanned, async (req, res) => {
     try {
         const discordId = req.user!.discordId!;
         const name = req.params.name as string;

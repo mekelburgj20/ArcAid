@@ -13,6 +13,8 @@ import ReviewQueueCard from '../components/ReviewQueueCard';
 import { Search, RefreshCw, ChevronDown, ChevronUp, Check, X, Trash2, ExternalLink, GitMerge, AlertTriangle, Layers, Flag, Pencil } from 'lucide-react';
 import { parseServerDate } from '../lib/format';
 import { nameOrId } from '../lib/nameOrId';
+import AvailabilityChips from '../components/AvailabilityChips';
+import WizardAliasesNote from '../components/WizardAliasesNote';
 
 interface GlobalGame {
   id: string;
@@ -25,6 +27,8 @@ interface GlobalGame {
   platforms: string;
   themes: string;
   features: string;
+  /** C10: edition names the Wizard holds for this game (a subset of `aliases`). */
+  wizard_aliases?: string[];
   status: string;
   imported_from: string | null;
   /** v2.12.0: JSON array of additional source names absorbed via merge or
@@ -1187,6 +1191,9 @@ function GameRow({
   onEdit: (game: GlobalGame) => void;
 }) {
   const platforms: string[] = JSON.parse(game.platforms || '[]');
+  const features: string[] = (() => {
+    try { const v = JSON.parse(game.features || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
+  })();
   const sources = deriveSources(game);
   const eligibilityHint = game.score_eligibility
     ? ELIGIBILITY_HINTS[game.score_eligibility] || null
@@ -1204,7 +1211,7 @@ function GameRow({
         className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-white/5 transition-colors"
       >
         {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        <span className="font-medium truncate min-w-0">{game.name}</span>
+        <span className="font-medium min-w-0 break-words">{game.name}</span>
         {game.manufacturer && (
           <span className="text-muted text-xs hidden md:inline whitespace-nowrap">
             {game.manufacturer}{game.year ? `, ${game.year}` : ''}
@@ -1229,6 +1236,7 @@ function GameRow({
             ))}
           </div>
         )}
+        <span className="hidden lg:inline-flex min-w-0"><AvailabilityChips features={features} /></span>
         <span className="text-xs px-2 py-0.5 rounded bg-surface capitalize ml-auto whitespace-nowrap">
           {game.type.replace('_', ' ')}
         </span>
@@ -1256,6 +1264,7 @@ function GameRow({
 
       {expanded && (
         <div className="border-t border-border px-4 py-3 space-y-3 text-sm">
+          <WizardAliasesNote names={game.wizard_aliases} />
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Detail label="Platforms" value={platforms.join(', ') || 'None'} />
             <Detail label="Subtype" value={game.subtype || '-'} />

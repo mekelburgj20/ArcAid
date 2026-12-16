@@ -3,6 +3,7 @@ import { Command } from './index.js';
 import { getDatabase } from '../../database/database.js';
 import { logError } from '../../utils/logger.js';
 import { roomPicksUrl } from '../../utils/publicLinks.js';
+import { splitForDiscord } from '../../utils/discordMessageSplit.js';
 import { queueOrderSql, pollPickedStatusLine, withHoldFacts } from '../../services/PickQueueService.js';
 import {
     resolveGuildReadScope,
@@ -112,7 +113,7 @@ export const viewqueue: Command = {
 
             if (rows.length === 0) {
                 const head = pollLines.length > 0 ? pollLines.join('\n') : 'Your queue is empty.';
-                await interaction.editReply([head, ...links].join('\n\n'));
+                await replyInParts(interaction, [head, ...links].join('\n\n'), new Set(), 0);
                 return;
             }
 
@@ -120,13 +121,16 @@ export const viewqueue: Command = {
             let currentTournament: string | null = null;
             let position = 0;
             const lines: string[] = [];
+            const headings = new Set<string>();
 
             for (const row of await withHoldFacts(rows, interaction.user.id)) {
                 if (row.tournament_id !== currentTournament) {
                     currentTournament = row.tournament_id;
                     position = 0;
                     const tag = row.tournament_type ? ` \`${row.tournament_type}\`` : '';
-                    lines.push(`${lines.length > 0 ? '\n' : ''}**${row.tournament_name}**${tag}`);
+                    const heading = `**${row.tournament_name}**${tag}`;
+                    headings.add(heading);
+                    lines.push(`${lines.length > 0 ? '\n' : ''}${heading}`);
                 }
                 position += 1;
                 // A held pick is not broken and not going anywhere — say so,
@@ -142,10 +146,32 @@ export const viewqueue: Command = {
 
             sections.push(lines.join('\n'));
             if (pollLines.length > 0) sections.push(pollLines.join('\n'));
-            await interaction.editReply([...sections, ...links].join('\n\n'));
+            await replyInParts(interaction, [...sections, ...links].join('\n\n'), headings, sections.slice(0, 2).join('\n\n').split('\n').length);
         } catch (error) {
             logError('Error in view-queue command:', error);
             await interaction.editReply('An error occurred while fetching your queue.');
         }
     },
 };
+
+/**
+ * A long queue goes out as several messages (A54): one reply is at most 2,000
+ * characters and Discord refuses a longer one outright. The reply carries the
+ * first part, follow-ups the rest; a part that starts inside a tournament's
+ * list names the tournament again. Game names are never shortened.
+ */
+async function replyInParts(
+    interaction: ChatInputCommandInteraction, text: string, headings: Set<string>, queueLines: number,
+): Promise<void> {
+    const all = text.split('\n');
+    const under: Array<string | null> = [];
+    let heading: string | null = null;
+    all.forEach((line, i) => {
+        if (i >= queueLines) heading = null;
+        else if (headings.has(line)) heading = line;
+        under.push(heading);
+    });
+    const [first, ...rest] = splitForDiscord(text, undefined, i => under[i] ?? null);
+    await interaction.editReply(first!);
+    for (const part of rest) await interaction.followUp({ content: part, ephemeral: true });
+}

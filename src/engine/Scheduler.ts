@@ -1,5 +1,6 @@
 import cron from 'node-cron';
 import { getDatabase } from '../database/database.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 import { logInfo, logWarn, logError } from '../utils/logger.js';
 import { Tournament, CadenceConfig, CleanupRule } from '../types/index.js';
 import { TournamentEngine } from './TournamentEngine.js';
@@ -614,7 +615,7 @@ export class Scheduler {
             SELECT iscored_username, score FROM (
                 SELECT iscored_username, score,
                        ROW_NUMBER() OVER (
-                           PARTITION BY COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username))
+                           PARTITION BY ${playerKeySql('')}
                            ORDER BY score DESC, created_at ASC
                        ) as rn
                 FROM score_history

@@ -4,6 +4,7 @@ import { api } from '../lib/api';
 import LoadingState from './LoadingState';
 import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
 import { catalogueTypeLabel } from '../lib/catalogueType';
+import WizardAliasesNote from './WizardAliasesNote';
 
 interface GlobalGame {
   id: string;
@@ -18,6 +19,7 @@ interface GlobalGame {
   designers: string[];
   table_authors: string[];
   features: string[];
+  wizard_aliases?: string[];
   players: number | null;
   image_url: string | null;
   local_image_path: string | null;
@@ -98,7 +100,7 @@ export default function GameInfoModal({ gameId, seedName, seedManufacturer, seed
       >
         <div className="flex items-start justify-between p-5 border-b border-border sticky top-0 bg-surface z-10">
           <div className="min-w-0 mr-3">
-            <h2 className="font-display text-xl font-bold text-primary truncate">{headerName}</h2>
+            <h2 className="font-display text-xl font-bold text-primary break-words">{headerName}</h2>
             {headerSub && <p className="text-sm text-muted mt-1">{headerSub}</p>}
           </div>
           <button
@@ -127,6 +129,7 @@ export default function GameInfoModal({ gameId, seedName, seedManufacturer, seed
                   />
                 )}
                 <div className="flex-1 min-w-0 space-y-3">
+                  <WizardAliasesNote names={game.wizard_aliases} />
                   <Field label="Type">
                     <span className="text-sm">{catalogueTypeLabel(game.type)}{game.subtype && game.subtype !== game.type ? ` · ${game.subtype}` : ''}</span>
                   </Field>

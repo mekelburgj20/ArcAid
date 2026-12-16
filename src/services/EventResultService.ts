@@ -5,6 +5,7 @@ import { EventService, type EventRoundRow, type EventTournamentRow } from './Eve
 import { eventEndGraceSec } from './EventSubmissionGate.js';
 import { WitnessVerifyService, type WitnessVerdict } from './WitnessVerifyService.js';
 import { normalizeWitnessFlagMode } from '../utils/witnessFlagMode.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 import type { EventAggregateMethod, EventTieBreak } from '../types/index.js';
 import {
     competitionPlaces, placementPoints, countedGames, placementTotal, compareTotals, isRankMethod,
@@ -228,12 +229,14 @@ interface RawScoreRow {
 }
 
 /**
- * `COALESCE(submitted_by_user_id, user_mappings.discord_user_id, 'iscored:'||LOWER(name))`
- * — the canonical identity partition. Kept as one constant so the round board
- * and the standings can never drift apart on who counts as the same player.
+ * The canonical identity partition of an event board: `playerKeySql` with the
+ * `user_mappings` leg (`sh` + `um`): the account, else an unlinked AtGames
+ * row's account link or `atgames:<id>` (never its name, A52), else the
+ * account a name is linked to, else `'iscored:'||LOWER(name)`. Kept as one
+ * constant so the round board and the standings can never drift apart on who
+ * counts as the same player.
  */
-export const IDENTITY_KEY_SQL =
-    `COALESCE(sh.submitted_by_user_id, um.discord_user_id, 'iscored:' || LOWER(sh.iscored_username))`;
+export const IDENTITY_KEY_SQL = playerKeySql('sh', 'um');
 
 /**
  * The row predicate of ONE event round's board (alias `sh`, `um` joined for

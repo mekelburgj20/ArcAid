@@ -303,7 +303,7 @@ describe('S24.3 — in-flight dedup', () => {
                 LeaderboardService.getForGameByProvenance(gameId, { engine: 'unknown' }),
             ]);
             expect(a).toEqual(b);
-            const rankingQueries = queries.filter(q => q.includes('PARTITION BY COALESCE(submitted_by_user_id'));
+            const rankingQueries = queries.filter(q => q.includes('PARTITION BY (CASE WHEN (source = \'atgames\''));
             expect(rankingQueries).toHaveLength(1);
         });
     });
@@ -319,7 +319,7 @@ describe('S24.3 — in-flight dedup', () => {
                 LeaderboardService.getForGameByProvenance(gameId, { engine: 'vpx' }),
                 LeaderboardService.getForGameByProvenance(gameId, { engine: 'fx_classic' }),
             ]);
-            const rankingQueries = queries.filter(q => q.includes('PARTITION BY COALESCE(submitted_by_user_id'));
+            const rankingQueries = queries.filter(q => q.includes('PARTITION BY (CASE WHEN (source = \'atgames\''));
             expect(rankingQueries).toHaveLength(2);
         });
     });

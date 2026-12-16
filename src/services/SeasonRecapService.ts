@@ -1,6 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { getRecapPrefsVersion } from './PreferencesService.js';
 import { sqliteLower } from '../utils/sqliteLower.js';
+import { unlinkedAtGamesRowSql } from '../utils/playerKeySql.js';
 import { RunRecapService } from './RunRecapService.js';
 import { resolveProfiles } from './PlayerProfileResolver.js';
 import type { ComputedRunRecap } from '../utils/runRecapCompute.js';
@@ -104,6 +105,22 @@ export async function resolveRefs(roomId: string, keys: string[]): Promise<Map<s
               WHERE discord_user_id IN (${chunk.map(() => '?').join(',')}) GROUP BY discord_user_id`, ...chunk);
         for (const r of rows) found.set(r.discord_user_id, { submitted_by_user_id: r.discord_user_id, discord_user_id: r.discord_user_id, iscored_username: r.iscored_username });
     }
+    // An AtGames player is keyed on its account, never its name (A52): an
+    // unlinked one is `atgames:<id>`, a linked one may have only AtGames rows
+    // its link left unclaimed. Either way the name is on those rows.
+    const atgames = wanted.filter(k => !found.has(k) && !k.toLowerCase().startsWith('iscored:'));
+    for (let i = 0; i < atgames.length; i += 400) {
+        const chunk = atgames.slice(i, i + 400);
+        const rows = await db.all<Array<Row & { k: string }>>(
+            `SELECT COALESCE(l.canonical_user_id, sh.discord_user_id) AS k, NULL AS submitted_by_user_id,
+                    MAX(sh.discord_user_id) AS discord_user_id, MAX(sh.iscored_username) AS iscored_username
+               FROM score_history sh
+               LEFT JOIN user_identity_links l ON l.provider_user_id = sh.discord_user_id
+              WHERE sh.game_room_id = ? AND ${unlinkedAtGamesRowSql('sh')}
+                AND COALESCE(l.canonical_user_id, sh.discord_user_id) IN (${chunk.map(() => '?').join(',')})
+              GROUP BY 1`, roomId, ...chunk);
+        for (const r of rows) found.set(r.k, { submitted_by_user_id: null, discord_user_id: r.discord_user_id, iscored_username: r.iscored_username });
+    }
     const keyList = wanted.filter(k => found.has(k));
     const profiles = await resolveProfiles(keyList.map(k => found.get(k)!));
     keyList.forEach((k, i) => {
@@ -111,7 +128,7 @@ export async function resolveRefs(roomId: string, keys: string[]): Promise<Map<s
         const p = profiles[i]!;
         out.set(k, {
             key: k, iscored_username: row.iscored_username, display_name: p.display_name ?? null,
-            discord_user_id: p.discord_user_id && !p.discord_user_id.toLowerCase().startsWith('iscored:') ? p.discord_user_id : null,
+            discord_user_id: p.discord_user_id && !/^(iscored|atgames):/i.test(p.discord_user_id) ? p.discord_user_id : null,
             avatar_hash: p.avatar_hash ?? null, avatar_url: p.avatar_url ?? null,
         });
     });

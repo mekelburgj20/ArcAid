@@ -6,6 +6,37 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.331.0] - 2026-12-16 - Wizard edition names find their table
+
+### Added
+- **A table's other names on the Wizard now find it.** Legends Unchained ships some editions of a table (Getaway: Baby Driver Edition, Dracula BLOOD EDITION, the three Playboy editions and more) as their own folders on the same game. They still show as one game, but each edition name is now kept on it, so searching "Baby Driver" in the catalogue (public and admin) finds the Getaway row. The game's card (Game Library details, the game page and the admin catalogue) says "Also on the Wizard as ...", with the names wrapping rather than cut off. The nightly Wizard sync keeps these names current: an edition LU takes down is removed, and names added by anyone else are left alone. Run a manual Wizard sync once to fill them in right away.
+
+## [2.330.0] - 2026-12-16 - Availability chips on the library and catalogue
+
+### Added
+- **A table's availability now shows on the Game Library and the Global Catalogue.** Each row carries small chips for what it is available on: VPX Standalone, AtGames (hover for the cabinet models, such as 4K or HD), VR and BAM. Before, the rows showed only the game's engine, so a table that is on VPX Standalone looked untagged. The Global Catalogue's title now wraps instead of being cut off.
+- **Filter the catalogue by availability.** `GET /api/global/games` takes `features=vpxs,atgames,vr,bam` (several at once narrow the list), next to the existing name, type and engine filters.
+
+## [2.329.7] - 2026-12-16 - Linking a Google login brings everything along
+
+### Fixed
+- **Linking a Google login to Discord now brings everything else along too.** Comments and tips, table ratings, My Tables, room and tournament join requests, iScored names, event results, saved room looks and the rest move to the linked account. Where both logins had the same thing, the newer rating counts, a table owned twice is one row, and two waiting join requests become one. Accounts linked before this are put right at startup (A54).
+- **A browser still signed in with the old Google login now acts as the linked account.** Scores, comments, ratings and My Tables it posts land on the linked account, and its pages show that account's things, instead of filling a second account nobody sees (A54).
+- **`/view-queue` with a long queue no longer fails.** Discord refused any reply over 2,000 characters; the queue now comes in several messages, each naming its tournament, and no game name is shortened (A54).
+
+### Internal
+- Migration 270 (`PlayerAccountLinkService` for existing links). It logs counts only. Migrations can now be a `repair`, run after all the others; 264, 269 and 270 are, so an old backup with linked logins restores cleanly.
+- `account-link-coverage.test.ts` fails when a new column that can hold a player id is not moved on linking, and a route test keeps the raw login (`requireDiscordUser`) to the four routes about the login itself.
+
+## [2.329.6] - 2026-12-16 - An unlinked AtGames player is their own player
+
+### Fixed
+- An AtGames player whose AtGames account is not linked to an Arcaid account is now their own player, even when their AtGames name matches a room player's name. Before, the two were put on one row on the event board and in the event standings, on the tournament scores page, in run recaps, in player stats, on the room's score cards and rankings. A player who has not linked their AtGames account shows twice until they link it (Account Settings, "AtGames cabinet account"); once linked, their AtGames scores and their other scores are one player again (A52).
+- After an AtGames account is linked, its scores from an event that had already ended also count as that player, and show their name (A52).
+
+### Internal
+- One player key for every `score_history` board, recap and stats read: `playerKeySql` (`src/utils/playerKeySql.ts`). `EventResultService.IDENTITY_KEY_SQL` is built from it. Migration 272 empties the rankings cache once, so no ranking keeps the old merged row. Results frozen for events that finished before this release keep their old rows until a host presses "Re-run verification".
+
 ## [2.329.5] - 2026-12-16 - A login from a score form comes back to the form
 
 ### Fixed

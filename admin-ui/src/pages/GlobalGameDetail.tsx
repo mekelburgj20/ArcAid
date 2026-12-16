@@ -36,6 +36,7 @@ import { SmallBoardLabel } from '../components/BoardGroupNote';
 import BoardViewControls from '../components/BoardViewControls';
 import BoardViewEmpty from '../components/BoardViewEmpty';
 import FollowButton from '../components/FollowButton';
+import WizardAliasesNote from '../components/WizardAliasesNote';
 import { useBoardView } from '../hooks/useBoardView';
 import { useFollowing } from '../hooks/useFollowing';
 import { groupOf, isNarrowed, withBoardView } from '../lib/boardView';
@@ -62,6 +63,7 @@ interface GlobalGame {
   external_url: string | null;
   description: string | null;
   features: string[];
+  wizard_aliases?: string[];
   table_authors: string[];
   table_download_urls: Array<{ format?: string; url: string; version?: string }>;
   tutorial_urls: Array<{ title?: string; youtubeId?: string; url?: string }>;
@@ -712,6 +714,7 @@ export default function GlobalGameDetail() {
                 />
               )}
               </div>
+              <WizardAliasesNote names={game.wizard_aliases} className="mb-3" />
               <TableOwnersLine globalGameId={game.id} playerToken={playerToken} />
               {game.description && (
                 <p className="text-sm text-muted mb-4 line-clamp-4">{game.description}</p>

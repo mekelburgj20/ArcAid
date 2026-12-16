@@ -10,6 +10,7 @@ import { logInfo, logWarn, logError } from '../utils/logger.js';
 import { isWizardFileFeature } from '../utils/wizardLegacy.js';
 import { linkSource, parseLinks, storeLinks } from '../utils/catalogueLinks.js';
 import { trackBackground } from '../utils/backgroundTasks.js';
+import { normalizeGameName } from '../utils/catalogueUtils.js';
 
 /**
  * Legends Unchained publishes the Table Manager's catalogue as ONE JSON file on
@@ -193,6 +194,62 @@ export async function reconcileWizardPlatformTags(
             JSON.stringify([...new Set(platforms)]), JSON.stringify([...new Set(features)]), id,
         );
     }
+}
+
+/**
+ * C10: the Wizard's own names for a catalogue game, written into
+ * `global_games.aliases` (a JSON array of strings: the search-only column the
+ * catalogue and admin searches and the room Game Library read; NOT
+ * `dedup_aliases`, which is identity).
+ *
+ * LU ships some editions of a table as their own folder on the SAME VPS game
+ * ("Getaway: Baby Driver Edition" is `vpx-getawaypup`), so they fold onto one
+ * catalogue row and nothing is findable by the edition's name. `names` is every
+ * listed folder's base name for the row; the ones that are not the row's own
+ * name or display name become aliases. One row stays one row.
+ *
+ * Aliases are MERGED: another source's alias is never touched. `aliases` cannot
+ * tell who wrote an entry, so what the Wizard wrote is read from
+ * `wizard_table_slugs.name` (what the manifest called each folder at the last
+ * sync). A name that was there for this VPS game and is no longer listed is
+ * removed from the row's aliases; anything else stays. `previousNames` must be
+ * read BEFORE the slug map is rewritten.
+ */
+export async function reconcileWizardAliases(
+    namesByRow: ReadonlyMap<string, ReadonlySet<string>>,
+    previousNamesByRow: ReadonlyMap<string, ReadonlySet<string>>,
+): Promise<{ rowsChanged: number }> {
+    const db = await getDatabase();
+    let rowsChanged = 0;
+    for (const [id, listed] of namesByRow) {
+        const row = await db.get<{ name: string; display_name: string | null; aliases: string | null }>(
+            'SELECT name, display_name, aliases FROM global_games WHERE id = ?', id,
+        );
+        if (!row) continue;
+        let stored: string[] = [];
+        try {
+            const parsed = JSON.parse(row.aliases || '[]');
+            if (Array.isArray(parsed)) stored = parsed.filter((a): a is string => typeof a === 'string' && a.trim() !== '');
+        } catch { /* an unreadable column is rebuilt from what the Wizard names */ }
+
+        const own = new Set([row.name, row.display_name].filter((n): n is string => !!n).map(normalizeGameName));
+        const listedKeys = new Set([...listed].map(normalizeGameName));
+        const gone = new Set([...(previousNamesByRow.get(id) ?? [])]
+            .map(normalizeGameName).filter(k => !listedKeys.has(k)));
+
+        const next = stored.filter(a => !gone.has(normalizeGameName(a)));
+        const have = new Set(next.map(normalizeGameName));
+        for (const name of listed) {
+            const key = normalizeGameName(name);
+            if (!key || own.has(key) || have.has(key)) continue;
+            next.push(name);
+            have.add(key);
+        }
+        if (next.length === stored.length && next.every((a, i) => a === stored[i])) continue;
+        await db.run('UPDATE global_games SET aliases = ? WHERE id = ?', JSON.stringify(next), id);
+        rowsChanged++;
+    }
+    return { rowsChanged };
 }
 
 /**
@@ -585,6 +642,9 @@ export class WizardImportService {
             let updated = 0;
             let skipped = 0;
             const touchedIds = new Map<string, { auto: boolean; manual: boolean; fileFeatures: string[] }>();
+            // C10: every listed folder name per catalogue row (VPS-keyed folders only).
+            const namesByRow = new Map<string, Set<string>>();
+            const vpsByRow = new Map<string, string>();
 
             for (const table of tables) {
                 try {
@@ -625,6 +685,12 @@ export class WizardImportService {
                     if (result.action === 'inserted') inserted++;
                     else if (result.action === 'updated') updated++;
                     else skipped++;
+                    if (table.vpsId) {
+                        const names = namesByRow.get(result.id) ?? new Set<string>();
+                        for (const f of folders) names.add(f.name);
+                        namesByRow.set(result.id, names);
+                        vpsByRow.set(result.id, table.vpsId);
+                    }
                     // One VPS game can ship as several folders (stock + mod):
                     // the row carries the union of their file facts.
                     const prior = touchedIds.get(result.id)?.fileFeatures ?? [];
@@ -645,6 +711,27 @@ export class WizardImportService {
             // resolves a cabinet play's `slug` through. Its own step: a
             // failure here is reported (partial) but never undoes the
             // catalogue pass above.
+            // C10: the Wizard's variant names become search aliases. Reads the
+            // slug map's PREVIOUS names first, so it must run before the map is
+            // rewritten below. Its own step, like the map: a failure is
+            // reported (partial) and never undoes the catalogue pass.
+            try {
+                const db = await getDatabase();
+                const prior = await db.all<Array<{ vps_id: string; name: string | null }>>(
+                    'SELECT vps_id, name FROM wizard_table_slugs WHERE name IS NOT NULL',
+                );
+                const previousNamesByRow = new Map<string, Set<string>>();
+                for (const [rowId, vpsId] of vpsByRow) {
+                    previousNamesByRow.set(rowId, new Set(prior.filter(p => p.vps_id === vpsId).map(p => p.name as string)));
+                }
+                const aliases = await reconcileWizardAliases(namesByRow, previousNamesByRow);
+                if (aliases.rowsChanged > 0) logInfo(`Wizard Import: ${aliases.rowsChanged} game(s) got or lost Wizard edition names as search aliases`);
+            } catch (err) {
+                const msg = `Failed to write the Wizard edition names: ${err}`;
+                logError(msg);
+                errors.push(msg);
+            }
+
             try {
                 const slugs = await GlobalGameSlugService.storeFromManifest(tables);
                 // C23.3.2: each folder is the Wizard's record of its VPS game's row.

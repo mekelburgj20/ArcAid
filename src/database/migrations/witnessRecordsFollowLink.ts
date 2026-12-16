@@ -9,21 +9,27 @@ const PER_TOURNAMENT_OR_GAME = [
 ] as const;
 
 /**
- * Migration 264 (D30): Google logins linked before linking moved the Witness
- * records get what `IdentityLinkService.createLink` does now.
- *
- * `witness_device_players.merged_slots`: the slots of a place that was merged
- * into this one, for a device that still sends the old one.
+ * Migration 264 (D30), the column: `witness_device_players.merged_slots`, the
+ * slots of a place that was merged into this one, for a device that still sends
+ * the old one.
+ */
+export async function witnessMergedSlots(db: Database): Promise<void> {
+    const cols = (await db.all('PRAGMA table_info(witness_device_players)')) as Array<{ name: string }>;
+    if (!cols.some(c => c.name === 'merged_slots')) {
+        await db.exec('ALTER TABLE witness_device_players ADD COLUMN merged_slots TEXT');
+    }
+}
+
+/**
+ * Migration 264 (D30), the repair: Google logins linked before linking moved
+ * the Witness records get what `IdentityLinkService.createLink` does now. Runs
+ * after every other migration (`repair` in `database.ts`).
  *
  * Their tournament places and attempts move only where the linked account has
  * none of its own in that table for that tournament or game: adding two sets
  * up could put a running tournament's count over its limit.
  */
 export async function witnessRecordsFollowLink(db: Database): Promise<void> {
-    const cols = (await db.all('PRAGMA table_info(witness_device_players)')) as Array<{ name: string }>;
-    if (!cols.some(c => c.name === 'merged_slots')) {
-        await db.exec('ALTER TABLE witness_device_players ADD COLUMN merged_slots TEXT');
-    }
     const links = (await db.all(
         `SELECT provider_user_id AS login, canonical_user_id AS account FROM user_identity_links
           WHERE provider_user_id LIKE 'google:%' ORDER BY created_at, provider_user_id`,

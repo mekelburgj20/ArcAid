@@ -9,6 +9,7 @@ import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 import { ARTWORK_NOT_EDITED_SQL, editedFields, releaseFields, type ReleasableField } from '../utils/catalogueEdits.js';
 import { modeForCatalogueType } from '../utils/catalogueType.js';
 import { settleRoomRatings } from '../utils/ratingTarget.js';
+import { featureTokensFor } from '../utils/availabilityFacts.js';
 import { addLinks, labelLinks, parseLinks, replaceLinks, type CatalogueLink } from '../utils/catalogueLinks.js';
 import { CatalogueRecordService, recordKeysOf, type SourceRecordKey } from './CatalogueRecordService.js';
 import { CatalogueReviewService, startsProvisional } from './CatalogueReviewService.js';
@@ -452,6 +453,48 @@ export class GlobalGameService {
     static async getById(id: string): Promise<GlobalGame | undefined> {
         const db = await getDatabase();
         return db.get('SELECT * FROM global_games WHERE id = ?', id);
+    }
+
+    /**
+     * C10: the names LU's Table Manager gives this game's other folders (its
+     * editions), for "also on the Wizard as ...". The `aliases` column is
+     * search-only and cannot say who wrote an entry, so an alias counts only
+     * when `wizard_table_slugs` holds it as a folder name of the row's VPS game.
+     */
+    static async attachWizardAliases<T extends { vps_id: string | null; aliases: string | null }>(
+        rows: T[],
+    ): Promise<Array<T & { wizard_aliases: string[] }>> {
+        const wanted = rows.filter(r => r.vps_id && r.aliases && r.aliases !== '[]');
+        const byVps = new Map<string, Set<string>>();
+        if (wanted.length > 0) {
+            const db = await getDatabase();
+            const ids = [...new Set(wanted.map(r => r.vps_id as string))];
+            for (let i = 0; i < ids.length; i += 500) {
+                const chunk = ids.slice(i, i + 500);
+                const found = await db.all<Array<{ vps_id: string; name: string | null }>>(
+                    `SELECT vps_id, name FROM wizard_table_slugs WHERE name IS NOT NULL AND vps_id IN (${chunk.map(() => '?').join(',')})`,
+                    ...chunk,
+                );
+                for (const f of found) {
+                    const set = byVps.get(f.vps_id) ?? new Set<string>();
+                    set.add(normalizeGameName(f.name as string));
+                    byVps.set(f.vps_id, set);
+                }
+            }
+        }
+        return rows.map(r => {
+            const names = r.vps_id ? byVps.get(r.vps_id) : undefined;
+            let list: string[] = [];
+            if (names) {
+                try {
+                    const parsed = JSON.parse(r.aliases || '[]');
+                    if (Array.isArray(parsed)) {
+                        list = parsed.filter((a): a is string => typeof a === 'string' && names.has(normalizeGameName(a)));
+                    }
+                } catch { /* unreadable aliases show nothing */ }
+            }
+            return { ...r, wizard_aliases: list };
+        });
     }
 
     /**
@@ -1442,11 +1485,15 @@ export class GlobalGameService {
     }
 
     /**
-     * Searches the catalogue by name (partial, case-insensitive).
+     * Searches the catalogue by name or search alias (partial, case-insensitive).
      */
     static async search(query: string, options?: {
         type?: string;
         platforms?: string[];
+        /** C2.3: availability filters (`vpxs`, `atgames`, `vr`, `bam`, or a raw
+         *  feature token such as `atgames_4k`). AND-combined; the tokens one
+         *  fact stands for are OR-combined (`featureTokensFor`). */
+        features?: string[];
         status?: string;
         /** v2.12.2: align with `getAll` so admin search-with-source-filter
          *  doesn't silently drop the source filter. */
@@ -1460,8 +1507,11 @@ export class GlobalGameService {
         const params: any[] = [];
 
         if (query) {
-            conditions.push('name LIKE ? COLLATE NOCASE');
-            params.push(`%${query}%`);
+            // C10: a name OR a search alias (the Wizard's edition names, e.g.
+            // "Baby Driver" for the Getaway row). `aliases` is a JSON array text,
+            // so this is a substring test; alias-only hits rank last (tier 4).
+            conditions.push('(name LIKE ? COLLATE NOCASE OR aliases LIKE ? COLLATE NOCASE)');
+            params.push(`%${query}%`, `%${query}%`);
         }
         if (options?.type) {
             conditions.push('type = ?');
@@ -1470,6 +1520,13 @@ export class GlobalGameService {
         if (options?.status) {
             conditions.push('status = ?');
             params.push(options.status);
+        }
+        for (const requested of options?.features ?? []) {
+            const tokens = featureTokensFor(requested);
+            // A name that stands for nothing must not widen the result.
+            if (tokens.length === 0) { conditions.push('0'); continue; }
+            conditions.push(`(${tokens.map(() => 'features LIKE ?').join(' OR ')})`);
+            for (const t of tokens) params.push(`%"${t}"%`);
         }
         applySourceFilter(options?.source, conditions, params);
         // v2.4.x: the public catalogue browse should only surface rows with

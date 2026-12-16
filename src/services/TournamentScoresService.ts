@@ -1,6 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { UNKNOWN } from '../utils/scoreProvenance.js';
 import { resolveProfiles } from './PlayerProfileResolver.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 import { GameArtService } from './GameArtService.js';
 
 /**
@@ -36,7 +37,7 @@ import { GameArtService } from './GameArtService.js';
  * ## One asymmetry worth knowing
  *
  * The identity PARTITION folds aliases through `user_mappings` unconditionally
- * (`COALESCE(submitted_by_user_id, um.discord_user_id, 'iscored:' || …)`), while
+ * (`playerKeySql('sh', 'um')`; an unlinked AtGames row is its own player, A52), while
  * DISPLAY resolution (`resolveProfiles`) only consults `user_mappings` for rows
  * whose raw id is an `iscored:*` synthetic. That guard is deliberate and
  * load-bearing on the display side — a COMMUNITY/ANON row must not borrow a real
@@ -194,9 +195,7 @@ export class TournamentScoresService {
                     sh.device,
                     sh.photo_url,
                     ROW_NUMBER() OVER (
-                        PARTITION BY LOWER(sh.game_name),
-                                     COALESCE(sh.submitted_by_user_id, um.discord_user_id,
-                                              'iscored:' || LOWER(sh.iscored_username))
+                        PARTITION BY LOWER(sh.game_name), ${playerKeySql('sh', 'um')}
                         ORDER BY sh.score DESC, sh.created_at ASC
                     ) AS rn
                 FROM score_history sh

@@ -5,6 +5,8 @@ import { bumpRecapPrefsVersion } from './PreferencesService.js';
 import { PlayerAttributesService } from './PlayerAttributesService.js';
 import { WitnessAccountLinkService } from './WitnessAccountLinkService.js';
 import { PickAccountLinkService } from './PickAccountLinkService.js';
+import { PlayerAccountLinkService } from './PlayerAccountLinkService.js';
+import { IdentityAliasEffectsService, invalidateIdentityCaches } from './IdentityAliasEffectsService.js';
 
 /**
  * Google<->Discord canonical-identity linking (v2.36.0).
@@ -20,11 +22,15 @@ import { PickAccountLinkService } from './PickAccountLinkService.js';
  *     snowflake in v1) — so a player who logs in via Google and also logs in
  *     via Discord OAuth is recognized as the same account instead of forking
  *     into two.
- * Nothing in this service reads or writes `user_mappings`, and nothing in
+ * Linking carries the iScored names of the Google login over to the linked
+ * account (A54), and nothing else here touches `user_mappings`; nothing in
  * `MergeService`/`/map-user` reads or writes `user_identity_links`.
  *
- * Beta scope (per contract): `createLink`'s attribution rewrite is
- * last-write-wins, no merge-reversal. `deleteLink` (unlink) is a row delete
+ * EVERY column that holds a player id is handled by `createLink` or by one of
+ * the three `*AccountLinkService`s it calls; `account-link-coverage.test.ts`
+ * reads the schema and fails until a new one is, or says why it stays.
+ *
+ * Beta scope (per contract): no merge-reversal. `deleteLink` (unlink) is a row delete
  * ONLY — identities diverge going forward, no un-merge.
  */
 
@@ -247,14 +253,7 @@ export class IdentityLinkService {
             // Applied uniformly across all four tables instead. None of the
             // four have a PK/UNIQUE constraint on either column, so a plain
             // UPDATE cannot collide.
-            await db.run(`UPDATE submissions SET discord_user_id = ? WHERE discord_user_id = ?`, discordUserId, googleUserId);
-            await db.run(`UPDATE submissions SET submitted_by_user_id = ? WHERE submitted_by_user_id = ?`, discordUserId, googleUserId);
-            await db.run(`UPDATE score_history SET discord_user_id = ? WHERE discord_user_id = ?`, discordUserId, googleUserId);
-            await db.run(`UPDATE score_history SET submitted_by_user_id = ? WHERE submitted_by_user_id = ?`, discordUserId, googleUserId);
-            await db.run(`UPDATE community_scores SET discord_user_id = ? WHERE discord_user_id = ?`, discordUserId, googleUserId);
-            await db.run(`UPDATE community_scores SET submitted_by_user_id = ? WHERE submitted_by_user_id = ?`, discordUserId, googleUserId);
-            await db.run(`UPDATE global_scores SET player_id = ? WHERE player_id = ?`, discordUserId, googleUserId);
-            await db.run(`UPDATE global_scores SET submitted_by_user_id = ? WHERE submitted_by_user_id = ?`, discordUserId, googleUserId);
+            await PlayerAccountLinkService.moveScores(db, googleUserId, discordUserId);
 
             // --- Tournaments (D28): the place and the used attempts come along, or
             // linking halfway would be a fresh set. Where both have a row, the
@@ -401,11 +400,21 @@ export class IdentityLinkService {
                 }
             }
 
+            // --- Words, ratings, My Tables, requests, names, who did what (A54).
+            // After the memberships and the rosters: they answer a request.
+            const { aliases } = await PlayerAccountLinkService.moveRecords(db, googleUserId, discordUserId);
+            // A moved iScored name is a name newly linked to this account (the
+            // `user_mappings` writer rule). Its profile is hydrated at login.
+            for (const name of aliases) {
+                await IdentityAliasEffectsService.onAliasLinked(discordUserId, name, { db, skipHydration: true });
+            }
+
             await db.exec('COMMIT');
-            bumpRecapPrefsVersion();
         } catch (err) {
             await db.exec('ROLLBACK');
             throw err;
         }
+        // The boards are cached by player id, and no count or sum changed.
+        await invalidateIdentityCaches();
     }
 }

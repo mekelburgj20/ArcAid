@@ -85,7 +85,7 @@ export function optionalDiscordUser(req: Request, _res: Response, next: NextFunc
         const payload = verifyToken(token);
         if (payload?.discordId) req.user = payload;
     }
-    next();
+    asLinkedOrRaw(req, next);
 }
 
 /**
@@ -111,12 +111,33 @@ export function optionalUser(req: Request, _res: Response, next: NextFunction): 
         const payload = verifyToken(token);
         if (payload) req.user = payload;
     }
-    next();
+    asLinkedOrRaw(req, next);
 }
 
 /**
- * Validates JWT and confirms the user has a Discord identity (any role).
- * Used for public features that require Discord login (e.g. game picking).
+ * `req.user` as the account its login is linked to (A54), after `requireAuth` on
+ * a route about the caller's OWN things. A password login passes unchanged.
+ */
+export function asLinkedAccount(req: Request, _res: Response, next: NextFunction): void {
+    const user = req.user;
+    if (!user?.discordId) return next();
+    IdentityLinkService.resolveCanonical(user.discordId).then(discordId => {
+        req.user = { ...user, discordId };
+        next();
+    }, next);
+}
+
+/** The same for a route that never blocks: if the link cannot be read, the login itself. */
+function asLinkedOrRaw(req: Request, next: NextFunction): void {
+    asLinkedAccount(req, undefined as never, () => next());
+}
+
+/**
+ * Validates JWT and confirms the user has a Discord or Google identity (any role).
+ *
+ * This is the RAW login. A player route takes `requireLinkedUser` below; only a
+ * route about the login itself (starting a link, connecting Discord messages)
+ * takes this one (`account-follows-link.test.ts` lists them).
  */
 export function requireDiscordUser(req: Request, res: Response, next: NextFunction): void {
     const authHeader = req.headers['authorization'];
@@ -138,18 +159,13 @@ export function requireDiscordUser(req: Request, res: Response, next: NextFuncti
 }
 
 /**
- * `requireDiscordUser`, as the account the login is linked to (D30). Linking moves
- * the Witness records at once, while a browser signed in with the Google login
- * keeps its token for up to a day.
+ * `requireDiscordUser`, as the account the login is linked to (D30, A54). Linking
+ * moves everything at once, while a browser signed in with the Google login keeps
+ * its token for up to a day: under the raw id it would read empty pages, and
+ * write rows the linked account never sees.
  */
 export function requireLinkedUser(req: Request, res: Response, next: NextFunction): void {
-    requireDiscordUser(req, res, () => {
-        const user = req.user!;
-        IdentityLinkService.resolveCanonical(user.discordId!).then(discordId => {
-            req.user = { ...user, discordId };
-            next();
-        }, next);
-    });
+    requireDiscordUser(req, res, () => asLinkedAccount(req, res, next));
 }
 
 /**

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { logError } from '../../utils/logger.js';
-import { requireDiscordUser } from '../middleware.js';
+import { requireLinkedUser } from '../middleware.js';
 import { writeLimiter } from '../rateLimit.js';
 import { StandingsProfileSchema } from '../schemas.js';
 import { PlayerAttributesService, StandingsProfileError } from '../../services/PlayerAttributesService.js';
@@ -14,7 +14,7 @@ import { PlayerAttributesService, StandingsProfileError } from '../../services/P
  */
 const router = Router();
 
-router.get('/me/standings-profile', requireDiscordUser, async (req, res) => {
+router.get('/me/standings-profile', requireLinkedUser, async (req, res) => {
     try {
         res.setHeader('Cache-Control', 'private, no-store');
         res.json(await PlayerAttributesService.get(req.user!.discordId!));
@@ -24,7 +24,7 @@ router.get('/me/standings-profile', requireDiscordUser, async (req, res) => {
     }
 });
 
-router.patch('/me/standings-profile', writeLimiter, requireDiscordUser, async (req, res) => {
+router.patch('/me/standings-profile', writeLimiter, requireLinkedUser, async (req, res) => {
     try {
         res.setHeader('Cache-Control', 'private, no-store');
         const body = StandingsProfileSchema.safeParse(req.body);

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getDatabase } from '../../database/database.js';
 import { logError } from '../../utils/logger.js';
-import { requireAuth, requireRoomAccess, requireDiscordUser, requireLinkedUser } from '../middleware.js';
+import { requireAuth, requireRoomAccess, requireLinkedUser } from '../middleware.js';
 import { validate } from '../validate.js';
 import { GameRequirementsSchema } from '../schemas.js';
 import { WitnessEvidenceService } from '../../services/WitnessEvidenceService.js';
@@ -65,7 +65,7 @@ router.get('/rooms/:roomId/tournaments/:id/integrity', async (req, res) => {
 // Player: W38 (ADR 0033 §4) — when I pressed "Start attempts" on each of this
 // tournament's tables: `{ starts: { [gameId]: epochSeconds } }` (absent = not
 // pressed). Keyed on the viewer's canonical identity, like the attempts.
-router.get('/rooms/:roomId/tournaments/:id/attempt-starts/me', requireDiscordUser, async (req, res) => {
+router.get('/rooms/:roomId/tournaments/:id/attempt-starts/me', requireLinkedUser, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
         const tournamentId = req.params.id as string;
@@ -97,7 +97,7 @@ router.get('/rooms/:roomId/tournaments/:id/attempt-starts/me', requireDiscordUse
 // `{ games: [{ gameId, gameName, tournamentId, tournamentName, roundNo,
 //   started, startedTs, limit, used, left, requireStart }] }`
 // (`started`/`startedTs` are meaningful only when `requireStart` is true.)
-router.get('/rooms/:roomId/attempt-starts/me', requireDiscordUser, async (req, res) => {
+router.get('/rooms/:roomId/attempt-starts/me', requireLinkedUser, async (req, res) => {
     try {
         const roomId = req.params.roomId as string;
         const db = await getDatabase();
@@ -115,7 +115,7 @@ router.get('/rooms/:roomId/attempt-starts/me', requireDiscordUser, async (req, r
 // Player: W38 — press "Start attempts" on one table. From now on the player's
 // plays on it count (and use attempts); before it they went to Global. A second
 // press keeps the first time.
-router.post('/rooms/:roomId/tournaments/:id/games/:gameId/attempt-start', requireDiscordUser, async (req, res) => {
+router.post('/rooms/:roomId/tournaments/:id/games/:gameId/attempt-start', requireLinkedUser, async (req, res) => {
     try {
         const { AttemptService } = await import('../../services/AttemptService.js');
         const result = await AttemptService.startForPlayer({
@@ -138,7 +138,7 @@ router.post('/rooms/:roomId/tournaments/:id/games/:gameId/attempt-start', requir
 // 409 `NOT_OFFERED` / `NOT_OPEN` / `NOT_STARTED` / `NO_ATTEMPTS_LEFT` /
 // `NO_PRACTICE_LEFT`, 403 `NOT_ENTERED`, each with a sentence the page shows.
 // A second press keeps the open pause. Answers my new practice state.
-router.post('/rooms/:roomId/tournaments/:id/games/:gameId/attempt-pause', requireDiscordUser, async (req, res) => {
+router.post('/rooms/:roomId/tournaments/:id/games/:gameId/attempt-pause', requireLinkedUser, async (req, res) => {
     try {
         const { AttemptService } = await import('../../services/AttemptService.js');
         const result = await AttemptService.pauseForPlayer({
@@ -158,7 +158,7 @@ router.post('/rooms/:roomId/tournaments/:id/games/:gameId/attempt-pause', requir
 // Player: W126 — press "Resume attempts": the games I start from now on count
 // again. Never refused for a closed table (resuming is the safe direction); a
 // press with no open pause answers `resumed: false`.
-router.post('/rooms/:roomId/tournaments/:id/games/:gameId/attempt-resume', requireDiscordUser, async (req, res) => {
+router.post('/rooms/:roomId/tournaments/:id/games/:gameId/attempt-resume', requireLinkedUser, async (req, res) => {
     try {
         const { AttemptService } = await import('../../services/AttemptService.js');
         const result = await AttemptService.resumeForPlayer({

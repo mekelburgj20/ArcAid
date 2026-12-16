@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 import { logError } from '../utils/logger.js';
 import { gameRunWindowByIdSql } from '../utils/gameRunWindow.js';
 import { roomCardRowsSql } from './RoomScoresService.js';
@@ -14,8 +15,8 @@ import { roomCardRowsSql } from './RoomScoresService.js';
  *
  * Canonical partition (confirmed character-for-character against the rendered
  * leaderboards):
- *   - room:   COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username))
- *             (matches LeaderboardService.recalculate)
+ *   - room:   `playerKeySql('')` (an account, else an unlinked AtGames row's
+ *             account, else 'iscored:' || LOWER(name); A52; matches LeaderboardService)
  *   - global: COALESCE(submitted_by_user_id, 'iscored:' || LOWER(COALESCE(iscored_username, player_id)))
  *             (matches GlobalLeaderboardService.recalculate)
  *
@@ -186,7 +187,7 @@ export class ScoreRankService {
                 SELECT player_key, MAX(score) AS best_score
                 FROM (
                     SELECT
-                        COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username)) AS player_key,
+                        ${playerKeySql('')} AS player_key,
                         score
                     FROM score_history
                     WHERE ${rows}
@@ -212,7 +213,7 @@ export class ScoreRankService {
             SELECT MAX(score) AS prev_best
             FROM score_history
             WHERE ${rows}
-              AND COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username)) = ?
+              AND ${playerKeySql('')} = ?
               AND (? IS NULL OR id <> ?)
             `,
             ...rowParams, partitionKey,

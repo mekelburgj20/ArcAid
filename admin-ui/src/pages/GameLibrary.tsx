@@ -12,6 +12,7 @@ import CardStyleEditorSheet from '../components/scoreboard/CardStyleEditorSheet'
 import GameInfoModal from '../components/GameInfoModal';
 import AddGamePanel, { type ReadyGame } from '../components/addGame/AddGamePanel';
 import PlatformChips from '../components/PlatformChips';
+import AvailabilityChips from '../components/AvailabilityChips';
 import RoomProposals from '../components/RoomProposals';
 import { getPlatformDisplay, normalizePlatformList } from '../lib/platforms';
 // ADR 0016 catalogue phase §6 — `global_games.platforms` is an ENGINE list, so
@@ -37,6 +38,9 @@ interface GameRow {
   /** The tournament mode it plays in: arcade and video games are both `videogame`. */
   mode: string;
   platforms: string;
+  /** C2.3: availability fact ids the server derived from `features`. */
+  availability?: string[];
+  atgames_variants?: string[];
   /** Per-room custom tags (room_game_tags). Variant-keyed via id. */
   room_tags?: string[];
   /** VPS catalogue metadata — searchable from the search bar. */
@@ -1481,6 +1485,11 @@ export default function GameLibrary() {
                       </td>
                       <td className="px-4 py-3">
                         <PlatformChips platforms={parsePlatforms(g.platforms)} roomTags={g.room_tags} />
+                        {(g.availability?.length ?? 0) > 0 && (
+                          <div className="mt-1">
+                            <AvailabilityChips facts={g.availability} variants={g.atgames_variants} />
+                          </div>
+                        )}
                       </td>
                       {room && (
                         <td className="px-4 py-3">

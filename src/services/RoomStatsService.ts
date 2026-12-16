@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 import { disambiguationsFor } from './CatalogueDisambiguation.js';
 import { GameArtService } from './GameArtService.js';
 import { roundRating } from './GlobalRatingService.js';
@@ -238,7 +239,7 @@ async function topRated(roomId: string, all: TableGroup[], describe: (g: TableGr
         .slice(0, TOP_LIST);
 }
 
-const PLAYER_KEY = `COALESCE(submitted_by_user_id, 'iscored:' || LOWER(iscored_username))`;
+const PLAYER_KEY = playerKeySql('');
 
 async function scoreStats(roomId: string, runs: RunRow[]): Promise<{
     totals: Pick<RoomStats['totals'], 'players' | 'scores'>; tournaments: RoomStatsCore['tournaments'];

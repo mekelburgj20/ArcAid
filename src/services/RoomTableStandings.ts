@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { playerKeySql } from '../utils/playerKeySql.js';
 
 /** One player's best on a room's table. */
 export interface TableStanding {
@@ -24,7 +25,8 @@ export interface TableStanding {
  * hours of games at once.
  *
  * An AtGames score belongs to its account link and never to its name: an
- * AtGames name can equal a stranger's iScored name (A44).
+ * AtGames name can equal a stranger's iScored name (A44). The key is the one
+ * player key every board uses (`playerKeySql`, A52).
  *
  * Reads `score_history` alone, the union of every score source.
  */
@@ -40,9 +42,7 @@ export async function getRoomTableStandings(
                     sh.source = 'atgames' AS fromAtGames,
                     CASE WHEN sh.source = 'atgames' THEN COALESCE(sh.submitted_by_user_id, il.canonical_user_id)
                          ELSE um.discord_user_id END AS mappedUserId,
-                    COALESCE(sh.submitted_by_user_id, il.canonical_user_id, um.discord_user_id,
-                             CASE WHEN sh.source = 'atgames' AND sh.discord_user_id LIKE 'atgames:%' THEN sh.discord_user_id END,
-                             'iscored:' || LOWER(sh.iscored_username)) AS key
+                    ${playerKeySql('sh', 'um')} AS key
                FROM score_history sh
                LEFT JOIN user_mappings um ON um.iscored_username = sh.iscored_username COLLATE NOCASE
                                          AND sh.source <> 'atgames'

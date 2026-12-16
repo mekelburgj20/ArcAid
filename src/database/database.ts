@@ -517,14 +517,27 @@ async function doInitDatabase(): Promise<Database> {
     // --- Versioned Migrations ---
     // Each migration runs at most once, tracked in schema_migrations table.
     //
-    // Two shapes:
+    // Three shapes:
     //   { name, sql }      — schema-only migration. Errors are swallowed (a column
     //                        may already exist from a pre-ledger hand-run).
     //   { name, handler }  — data/procedural migration. Errors HALT startup — there
     //                        is no silently-skipping a failed backfill.
+    //   { name, repair }   — the same, but run after EVERY entry below, on the
+    //                        newest schema. A migration that calls live service
+    //                        code must be one: an old backup has not had the
+    //                        later migrations yet, whose columns that code may
+    //                        name (e.g. `standings_appeals`, made by
+    //                        `installStandingsStamp` after the loop). A column of
+    //                        its own goes in `handler` beside it. The name is
+    //                        recorded only once the repair is done, so a failed
+    //                        start runs both again: each must find nothing to do
+    //                        the second time. A name already recorded is skipped
+    //                        whatever its shape, so turning a shipped `handler`
+    //                        into a `repair` changes nothing where it has run.
     type SchemaMigration = { name: string; sql: string };
-    type HandlerMigration = { name: string; handler: (db: Database) => Promise<void> };
-    const migrations: Array<SchemaMigration | HandlerMigration> = [
+    type HandlerMigration = { name: string; handler: (db: Database) => Promise<void>; repair?: (db: Database) => Promise<void> };
+    type RepairMigration = { name: string; repair: (db: Database) => Promise<void> };
+    const migrations: Array<SchemaMigration | HandlerMigration | RepairMigration> = [
         { name: '001_tournaments_created_at', sql: `ALTER TABLE tournaments ADD COLUMN created_at TEXT DEFAULT (datetime('now'))` },
         { name: '002_games_created_at', sql: `ALTER TABLE games ADD COLUMN created_at TEXT DEFAULT (datetime('now'))` },
         { name: '003_tournaments_mode', sql: `ALTER TABLE tournaments ADD COLUMN mode TEXT DEFAULT 'pinball'` },
@@ -4269,6 +4282,9 @@ async function doInitDatabase(): Promise<Database> {
         } },
         // D30: Witness records of Google logins linked before linking moved them.
         { name: '264_witness_records_follow_link', handler: async (db) => {
+            const { witnessMergedSlots } = await import('./migrations/witnessRecordsFollowLink.js');
+            await witnessMergedSlots(db);
+        }, repair: async (db) => {
             const { witnessRecordsFollowLink } = await import('./migrations/witnessRecordsFollowLink.js');
             await witnessRecordsFollowLink(db);
         } },
@@ -4300,9 +4316,14 @@ async function doInitDatabase(): Promise<Database> {
             await cooldownOverrides(db);
         } },
         // A53: picks left behind under a Google login that was linked to Discord.
-        { name: '269_picks_follow_link', handler: async (db) => {
+        { name: '269_picks_follow_link', repair: async (db) => {
             const { picksFollowLink } = await import('./migrations/picksFollowLink.js');
             await picksFollowLink(db);
+        } },
+        // A54: comments, ratings, My Tables, requests and scores left behind the same way.
+        { name: '270_account_follows_link', repair: async (db) => {
+            const { accountFollowsLink } = await import('./migrations/accountFollowsLink.js');
+            await accountFollowsLink(db);
         } },
         // A21: an event scored by its tables, with the Rankings methods. 269 and 270 are
         // taken on open branches (A53, A54).
@@ -4310,8 +4331,13 @@ async function doInitDatabase(): Promise<Database> {
             const { eventTableScoring } = await import('./migrations/eventTableScoring.js');
             await eventTableScoring(db);
         } },
+        // A52: rankings worked out before an unlinked AtGames player was kept apart from
+        // a room player of the same name. The watermark would not notice; empty it once.
+        { name: '272_ranking_cache_bust_atgames_apart', sql: `DELETE FROM ranking_groups_cache;` },
     ];
 
+    const recordSql = 'INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)';
+    const repairs: Array<{ name: string; repair: (db: Database) => Promise<void> }> = [];
     for (const migration of migrations) {
         const applied = await db.get('SELECT id FROM schema_migrations WHERE name = ?', migration.name);
         if (applied) continue;
@@ -4319,18 +4345,25 @@ async function doInitDatabase(): Promise<Database> {
             // Handler migrations MUST succeed — a failed backfill cannot be
             // silently skipped. Let the error propagate to halt startup.
             await migration.handler(db);
-        } else {
+        } else if ('sql' in migration) {
             try {
                 await db.exec(migration.sql);
             } catch {
                 // Column/table may already exist from before versioned migrations — safe to skip
             }
         }
-        await db.run('INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)', migration.name);
+        // Recorded once its repair is done, so a failed start does it again.
+        if ('repair' in migration && migration.repair) repairs.push({ name: migration.name, repair: migration.repair });
+        else await db.run(recordSql, migration.name);
     }
 
     // B32.2 - after the loop, so a table rebuild above cannot leave the standings without them.
     await installStandingsStamp(db);
+
+    for (const { name, repair } of repairs) {
+        await repair(db);
+        await db.run(recordSql, name);
+    }
 
     // --- Backfill queue_order for existing QUEUED games (idempotent) ---
     // Scoped PER PLAYER to match the queue model (migration 150): each player's

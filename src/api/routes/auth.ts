@@ -1,6 +1,6 @@
 import { Router, Request } from 'express';
 import { hashPassword, verifyPassword, signToken, verifyToken, getAdminPasswordHash, setAdminPasswordHash, generateRefreshToken, createSession, refreshAccessToken } from '../auth.js';
-import { requireAuth, requireDiscordUser } from '../middleware.js';
+import { requireAuth, requireDiscordUser, requireLinkedUser, asLinkedAccount } from '../middleware.js';
 import { logInfo, logError } from '../../utils/logger.js';
 import { GameRoomService } from '../../services/GameRoomService.js';
 import { AdminService } from '../../services/AdminService.js';
@@ -445,7 +445,7 @@ router.post('/link/google/start', requireDiscordUser, async (req, res) => {
 });
 
 // v2.36.0 — list google identities linked to the caller's canonical (self-only).
-router.get('/link/discord', requireDiscordUser, async (req, res) => {
+router.get('/link/discord', requireLinkedUser, async (req, res) => {
     try {
         const userId = req.user!.discordId;
         if (!userId) return res.status(400).json({ error: 'No identity on this token' });
@@ -466,7 +466,7 @@ router.get('/link/discord', requireDiscordUser, async (req, res) => {
 // link ID." This is the player-side twin of the admin "Who is who" panel;
 // both funnel into AtGamesIdentityService.linkAccount, so the conflict guard
 // and the retroactive score claim are the same code either way.
-router.post('/link/atgames', requireDiscordUser, async (req, res) => {
+router.post('/link/atgames', requireLinkedUser, async (req, res) => {
     try {
         const viewerId = req.user!.discordId;
         if (!viewerId) return res.status(400).json({ error: 'No identity on this token' });
@@ -525,7 +525,7 @@ router.post('/link/atgames', requireDiscordUser, async (req, res) => {
 // v2.141.0 — self-unlink. Goes through AtGamesIdentityService.unlinkAccount
 // (NOT the generic link delete below) so the account's synced scores return to
 // anonymous instead of staying attributed to an account that just disowned it.
-router.delete('/link/atgames', requireDiscordUser, async (req, res) => {
+router.delete('/link/atgames', requireLinkedUser, async (req, res) => {
     try {
         const viewerId = req.user!.discordId;
         if (!viewerId) return res.status(400).json({ error: 'No identity on this token' });
@@ -549,7 +549,7 @@ router.delete('/link/atgames', requireDiscordUser, async (req, res) => {
 
 // v2.36.0 — unlink (row delete only, no un-merge; see IdentityLinkService).
 // Self-only: the target link must belong to the caller's own canonical id.
-router.delete('/link/discord/:providerUserId', requireDiscordUser, async (req, res) => {
+router.delete('/link/discord/:providerUserId', requireLinkedUser, async (req, res) => {
     try {
         const userId = req.user!.discordId;
         const providerUserId = req.params.providerUserId as string;
@@ -1126,7 +1126,8 @@ router.post('/change-password', requireAuth, async (req, res) => {
 });
 
 // Current user info
-router.get('/me', requireAuth, (req, res) => {
+// A54: as the account a linked login belongs to (a Google token outlives the link by up to a day).
+router.get('/me', requireAuth, asLinkedAccount, (req, res) => {
     const user = req.user!;
     res.json({
         role: user.role,
