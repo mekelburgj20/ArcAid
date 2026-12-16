@@ -3775,7 +3775,8 @@ router.get('/me/throwdowns', requireLinkedUser, async (req, res) => {
 /**
  * GET /api/global/games — search/browse the global catalogue.
  * Cursor-based pagination, 20 per page.
- * Query params: ?search=&type=&platforms=vpx,vpxs&status=approved&cursor=xxx&limit=20
+ * Query params: ?search=&type=&platforms=vpx&features=vpxs,atgames,vr,bam&status=approved&cursor=xxx&limit=20
+ * `features` (C2.3) is AND-combined; see `utils/availabilityFacts.ts`.
  */
 router.get('/global/games', async (req, res) => {
     try {
@@ -3792,10 +3793,13 @@ router.get('/global/games', async (req, res) => {
         const platforms = platformsRaw
             ? platformsRaw.split(',').map(p => p.trim()).filter(Boolean)
             : undefined;
+        const features = ((req.query.features as string) || '')
+            .split(',').map(f => f.trim()).filter(Boolean).slice(0, 8);
 
         const result = await GlobalGameService.search(search, {
             type,
             platforms,
+            features: features.length > 0 ? features : undefined,
             status,
             limit,
             cursor,

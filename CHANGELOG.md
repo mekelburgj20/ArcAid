@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.330.0] - 2026-12-16 - Availability chips on the library and catalogue
+
+### Added
+- **A table's availability now shows on the Game Library and the Global Catalogue.** Each row carries small chips for what it is available on: VPX Standalone, AtGames (hover for the cabinet models, such as 4K or HD), VR and BAM. Before, the rows showed only the game's engine, so a table that is on VPX Standalone looked untagged. The Global Catalogue's title now wraps instead of being cut off.
+- **Filter the catalogue by availability.** `GET /api/global/games` takes `features=vpxs,atgames,vr,bam` (several at once narrow the list), next to the existing name, type and engine filters.
+
 ## [2.329.7] - 2026-12-16 - Linking a Google login brings everything along
 
 ### Fixed

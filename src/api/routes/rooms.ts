@@ -122,6 +122,7 @@ import { onlyRowOfItsNameSql } from '../../utils/catalogueNameSql.js';
 import { modeForCatalogueType } from '../../utils/catalogueType.js';
 import { ADD_GAME_GROUPS, AddGameError, AddGameService, type AddGameGroup, type AddOutcome } from '../../services/AddGameService.js';
 import { NotAnImageError } from '../../services/CatalogueArtService.js';
+import { atgamesVariantsForFeatures, factsForFeatures } from '../../utils/availabilityFacts.js';
 import { GameProposalService, matchRefusal, resolveProposalPlatforms } from '../../services/GameProposalService.js';
 import {
     isMachineReportedScore, MACHINE_SCORE_NOT_EDITABLE_MESSAGE, SELF_CORRECTION_LOCKED_MESSAGE,
@@ -4424,6 +4425,7 @@ router.get('/:roomId/game_library', async (req, res) => {
                 manufacturer,
                 year,
                 platforms,
+                features,
                 designers,
                 themes,
                 table_authors,
@@ -4457,6 +4459,9 @@ router.get('/:roomId/game_library', async (req, res) => {
             type: r.type,
             mode: modeForCatalogueType(r.type),
             platforms: r.platforms || '[]',
+            // C2.3: the availability facts (`vpxs`, `atgames`, `vr`, `bam`) the row's chips show.
+            availability: factsForFeatures(parseJsonArray(r.features)),
+            atgames_variants: atgamesVariantsForFeatures(parseJsonArray(r.features)),
             image_url: r.image_url || null,
             room_tags: tagMap.get(r.id) ?? [],
             designers: parseJsonArray(r.designers),

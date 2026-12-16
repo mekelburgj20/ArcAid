@@ -9,6 +9,7 @@ import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 import { ARTWORK_NOT_EDITED_SQL, editedFields, releaseFields, type ReleasableField } from '../utils/catalogueEdits.js';
 import { modeForCatalogueType } from '../utils/catalogueType.js';
 import { settleRoomRatings } from '../utils/ratingTarget.js';
+import { featureTokensFor } from '../utils/availabilityFacts.js';
 import { addLinks, labelLinks, parseLinks, replaceLinks, type CatalogueLink } from '../utils/catalogueLinks.js';
 import { CatalogueRecordService, recordKeysOf, type SourceRecordKey } from './CatalogueRecordService.js';
 import { CatalogueReviewService, startsProvisional } from './CatalogueReviewService.js';
@@ -1447,6 +1448,10 @@ export class GlobalGameService {
     static async search(query: string, options?: {
         type?: string;
         platforms?: string[];
+        /** C2.3: availability filters (`vpxs`, `atgames`, `vr`, `bam`, or a raw
+         *  feature token such as `atgames_4k`). AND-combined; the tokens one
+         *  fact stands for are OR-combined (`featureTokensFor`). */
+        features?: string[];
         status?: string;
         /** v2.12.2: align with `getAll` so admin search-with-source-filter
          *  doesn't silently drop the source filter. */
@@ -1470,6 +1475,13 @@ export class GlobalGameService {
         if (options?.status) {
             conditions.push('status = ?');
             params.push(options.status);
+        }
+        for (const requested of options?.features ?? []) {
+            const tokens = featureTokensFor(requested);
+            // A name that stands for nothing must not widen the result.
+            if (tokens.length === 0) { conditions.push('0'); continue; }
+            conditions.push(`(${tokens.map(() => 'features LIKE ?').join(' OR ')})`);
+            for (const t of tokens) params.push(`%"${t}"%`);
         }
         applySourceFilter(options?.source, conditions, params);
         // v2.4.x: the public catalogue browse should only surface rows with
