@@ -4299,6 +4299,12 @@ async function doInitDatabase(): Promise<Database> {
             const { cooldownOverrides } = await import('./migrations/cooldownOverrides.js');
             await cooldownOverrides(db);
         } },
+        // A21: an event scored by its tables, with the Rankings methods. 269 and 270 are
+        // taken on open branches (A53, A54).
+        { name: '271_event_table_scoring', handler: async (db) => {
+            const { eventTableScoring } = await import('./migrations/eventTableScoring.js');
+            await eventTableScoring(db);
+        } },
     ];
 
     for (const migration of migrations) {

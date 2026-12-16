@@ -85,7 +85,8 @@ describe('W30 - event Discord posts name the room', () => {
 
         const final = sent.find(s => s.embed.title?.includes('final standings'))!;
         expect(final.embed.title).toBe('Friday Night Flip — final standings');
-        expect(footer(final.embed)).toMatch(/^Aggregate: .+ · in Arcaid Witness Demo$/);
+        // A21: the footer names the ranking method in words.
+        expect(footer(final.embed)).toMatch(/^Ranked by .+ · in Arcaid Witness Demo$/);
     });
 
     // A42 (v2.239.0, owner 2026-11-10): the "+MM:SS since the round opened"

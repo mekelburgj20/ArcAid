@@ -6,8 +6,7 @@ import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
 import ConfirmModal from '../components/ConfirmModal';
 import LoadingState from '../components/LoadingState';
-
-type RankMethod = 'max_10' | 'average_rank' | 'best_game_papa' | 'best_game_linear';
+import { RANK_METHODS, type RankMethod } from '../lib/rankMethods';
 
 interface RankingGroup {
   id: string;
@@ -46,25 +45,6 @@ interface OverallRanking {
   games_played: number;
   breakdown: Array<{ game_name: string; game_rank: number; points: number }>;
 }
-
-const RANK_METHODS: Record<RankMethod, { label: string; description: string }> = {
-  max_10: {
-    label: 'Max 10',
-    description: 'Awards points to the top 10 players on each game (1st: 100, 2nd: 80, 3rd: 65, 4th: 50, 5th: 40, 6th: 30, 7th: 20, 8th: 15, 9th: 10, 10th: 5). Best N games count toward total.',
-  },
-  average_rank: {
-    label: 'Average Rank',
-    description: 'Ranks players by their average position across all game leaderboards. Lower is better. Players must meet the minimum games threshold to qualify.',
-  },
-  best_game_papa: {
-    label: 'Best Game (PAPA)',
-    description: 'Awards points based on rank (1st: 100, 2nd: 90, 3rd: 85, then each subsequent place is 1 point less). Best N games count toward total. Also called Herb format; the same points as iScored.',
-  },
-  best_game_linear: {
-    label: 'Countdown',
-    description: "1st = the group's top value, 2nd one less, 3rd two less … floored at 0. Tied scores share the place. Best N games count toward total.",
-  },
-};
 
 const inputClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors";
 

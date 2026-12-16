@@ -6,6 +6,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.329.0] - 2026-12-15 - Event rounds with several tables, ranked like Rankings
+
+### Added
+- **Several tables in one event round** (A21; owner 2026-12-15). A round can now hold up to 20 tables, all open for the round's one window, and an event can have several such rounds one after another (60 tables in all). Room Admin → Tournaments → create or edit an event: "+ Add table" under a round. A two-week event with Dune and Avengers both open the whole time is one round with two tables.
+- **Event ranking matches the Rankings page.** Besides Best score / Sum / Average, an event can be ranked by Max 10, Best Game (PAPA), Countdown (with its top value) or Average Rank (with a minimum number of tables). Each table is ranked on its own and places earn points by the same rule ranking groups use (`utils/placementPoints.ts`, now shared by both). "Tables that count" limits a player's total to their best N. A new event starts on Best Game (PAPA); the raw-score methods are offered only when every table is the same game (adding Dune scores to Avengers scores compares nothing), and a saved event keeps the method it has.
+- **Tie-breaker.** Equal totals share the place, as on the Rankings page. The host can choose "Best single finish": a tied total goes to whoever placed higher on any one table, then the next.
+- Event page standings show one column per table, with each player's place (and points) on it.
+
+### Changed
+- Discord: a round posts once when it goes live and once with its results, listing every table, instead of once per table. The final standings post shows points, an average place or a score to suit the method, and names the method in its footer ("Ranked by ...").
+- "Start now" and "End now" on a round move every table in it.
+- A tied event total is no longer broken by player name; tied players share the place.
+
+### Internal
+- Migration 271 (`271_event_table_scoring`): `tournaments.event_best_n`, `event_min_tables`, `event_points_top`, `event_tie_break`. Every existing event reads NULL in each and ranks exactly as before.
+- `EventService.planRoundWrites` / `groupRounds` / `roundCount`; `EventResultService.eventRankingOptions`, `eventMethodLabel`, `formatEventTotal`; standings and the frozen result carry `columns`, `columnPlaces`, `columnPoints`, `counted` and the options. ADR 0017 amended.
+
 ## [2.327.0] - 2026-12-14 - Queue a game that is in cooldown
 
 ### Added

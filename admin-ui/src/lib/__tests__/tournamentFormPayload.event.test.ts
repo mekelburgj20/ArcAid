@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { toPayload, tournamentToFormState, lockedRoundNumbers, type Tournament } from '../tournamentFormPayload';
+import { toPayload, tournamentToFormState, lockedRoundNumbers, roundDraftsFromRows, type Tournament } from '../tournamentFormPayload';
 import { defaultFormState } from '../../components/TournamentForm';
 import { defaultEventState } from '../eventTime';
 
@@ -32,12 +32,23 @@ const eventState = (overrides: Partial<typeof defaultEventState> = {}) => ({
     minElapsedSec: 120,
     endGraceSec: 180,
     rounds: [
-      { roundNo: 1, gameName: 'Medieval Madness', startLocal: '2026-09-01T20:00', endLocal: '2026-09-01T20:25' },
-      { roundNo: 2, gameName: 'Attack from Mars', startLocal: '2026-09-01T20:30', endLocal: '2026-09-01T20:55' },
+      { roundNo: 1, gameNames: ['Medieval Madness'], startLocal: '2026-09-01T20:00', endLocal: '2026-09-01T20:25' },
+      { roundNo: 2, gameNames: ['Attack from Mars'], startLocal: '2026-09-01T20:30', endLocal: '2026-09-01T20:55' },
     ],
     ...overrides,
   },
 });
+
+/** A21 — the event block as the server reads it. */
+interface EventBlock {
+  rounds: Array<{ roundNo: number; gameName: string; scheduledStartAt: string | null; scheduledEndAt: string | null }>;
+  aggregateMethod: string;
+  bestN: number | null;
+  minTables: number | null;
+  pointsTop: number | null;
+  tieBreak: string;
+}
+const eventOf = (state: Parameters<typeof toPayload>[0]) => (toPayload(state, {}) as unknown as { event: EventBlock }).event;
 
 describe('toPayload — event', () => {
   it('emits the event block with UTC round windows and NO cron', () => {
@@ -60,20 +71,54 @@ describe('toPayload — event', () => {
   });
 
   it('sends null rather than 0 when the gear-up badge is off', () => {
-    const payload = toPayload(eventState({ minElapsedSec: 0 }), {}) as any;
+    const payload = { event: eventOf(eventState({ minElapsedSec: 0 })) };
     expect(payload.event.minElapsedSec).toBeNull();
   });
 
   it('sends a null check-in time when the field is blank (opens immediately)', () => {
-    const payload = toPayload(eventState({ checkinOpensLocal: '' }), {}) as any;
+    const payload = { event: eventOf(eventState({ checkinOpensLocal: '' })) };
     expect(payload.event.checkinOpensAt).toBeNull();
   });
 
   it('trims round game names', () => {
     const payload = toPayload(eventState({
-      rounds: [{ roundNo: 1, gameName: '  Medieval Madness  ', startLocal: '2026-09-01T20:00', endLocal: '2026-09-01T20:25' }],
+      rounds: [{ roundNo: 1, gameNames: ['  Medieval Madness  '], startLocal: '2026-09-01T20:00', endLocal: '2026-09-01T20:25' }],
     }), {}) as any;
     expect(payload.event.rounds[0].gameName).toBe('Medieval Madness');
+  });
+
+  // A21 (owner 2026-12-15): one wire entry per TABLE, sharing the round's number and window.
+  it('flattens a round of several tables into one entry per table with the same window', () => {
+    const payload = { event: eventOf(eventState({
+      rounds: [
+        { roundNo: 1, gameNames: ['Dune', 'Avengers, The (Stern 2012)'], startLocal: '2026-12-15T18:00', endLocal: '2026-12-29T18:00' },
+        { roundNo: 2, gameNames: ['Congo'], startLocal: '2026-12-29T18:00', endLocal: '2026-12-30T18:00' },
+      ],
+    })) };
+    expect(payload.event.rounds).toEqual([
+      { roundNo: 1, gameName: 'Dune', scheduledStartAt: '2026-12-16T00:00:00.000Z', scheduledEndAt: '2026-12-30T00:00:00.000Z' },
+      { roundNo: 1, gameName: 'Avengers, The (Stern 2012)', scheduledStartAt: '2026-12-16T00:00:00.000Z', scheduledEndAt: '2026-12-30T00:00:00.000Z' },
+      { roundNo: 2, gameName: 'Congo', scheduledStartAt: '2026-12-30T00:00:00.000Z', scheduledEndAt: '2026-12-31T00:00:00.000Z' },
+    ]);
+  });
+
+  it('sends each scoring setting only for the method that reads it, 0 as null', () => {
+    const papa = { event: eventOf(eventState({ aggregateMethod: 'best_game_papa', bestN: 3, minTables: 2, pointsTop: 50, tieBreak: 'best_finish' })) };
+    expect(papa.event).toMatchObject({ aggregateMethod: 'best_game_papa', bestN: 3, minTables: null, pointsTop: null, tieBreak: 'best_finish' });
+
+    const all = { event: eventOf(eventState({ aggregateMethod: 'max_10', bestN: 0 })) };
+    expect(all.event.bestN).toBeNull();
+
+    const avg = { event: eventOf(eventState({ aggregateMethod: 'average_rank', bestN: 0, minTables: 2 })) };
+    expect(avg.event).toMatchObject({ bestN: null, minTables: 2, pointsTop: null, tieBreak: 'none' });
+
+    const countdown = { event: eventOf(eventState({ aggregateMethod: 'best_game_linear', pointsTop: 50 })) };
+    expect(countdown.event.pointsTop).toBe(50);
+    expect(eventOf(eventState({ aggregateMethod: 'best_game_linear', pointsTop: 0 })).pointsTop).toBeNull();
+
+    // A raw-score method reads none of them.
+    const sum = { event: eventOf(eventState({ aggregateMethod: 'sum', bestN: 3, minTables: 2, pointsTop: 50 })) };
+    expect(sum.event).toMatchObject({ aggregateMethod: 'sum', bestN: null, minTables: null, pointsTop: null });
   });
 });
 
@@ -122,11 +167,12 @@ describe('tournamentToFormState', () => {
     expect(state.event.checkinOpensLocal).toBe('2026-09-01T19:30');
     expect(state.event.checkinRequired).toBe(false);
     expect(state.event.aggregateMethod).toBe('sum');
+    expect(state.event.savedAggregateMethod).toBe('sum');
     expect(state.event.minElapsedSec).toBe(90);
     expect(state.event.endGraceSec).toBe(150);
     expect(state.event.rounds).toEqual([
-      { roundNo: 1, gameName: 'Medieval Madness', startLocal: '2026-09-01T20:00', endLocal: '2026-09-01T20:25' },
-      { roundNo: 2, gameName: 'Attack from Mars', startLocal: '2026-09-01T20:30', endLocal: '2026-09-01T20:55' },
+      { roundNo: 1, gameNames: ['Medieval Madness'], startLocal: '2026-09-01T20:00', endLocal: '2026-09-01T20:25' },
+      { roundNo: 2, gameNames: ['Attack from Mars'], startLocal: '2026-09-01T20:30', endLocal: '2026-09-01T20:55' },
     ]);
   });
 
@@ -138,6 +184,45 @@ describe('tournamentToFormState', () => {
     expect(payload.event.checkinOpensAt).toBe(row.checkin_opens_at);
   });
 
+  it('groups the per-table rows back into rounds and reads the scoring columns (A21)', () => {
+    const state = tournamentToFormState({
+      ...row,
+      aggregate_method: 'best_game_linear',
+      event_best_n: 2,
+      event_min_tables: null,
+      event_points_top: 50,
+      event_tie_break: 'best_finish',
+      rounds: [
+        { id: 'a', name: 'Dune', status: 'ACTIVE', round_no: 1, scheduled_start_at: '2026-09-02T01:00:00.000Z', scheduled_end_at: '2026-09-02T01:25:00.000Z' },
+        { id: 'b', name: 'Congo', status: 'ACTIVE', round_no: 1, scheduled_start_at: '2026-09-02T01:00:00.000Z', scheduled_end_at: '2026-09-02T01:25:00.000Z' },
+        { id: 'c', name: 'Taxi', status: 'SCHEDULED', round_no: 2, scheduled_start_at: '2026-09-02T01:30:00.000Z', scheduled_end_at: '2026-09-02T01:55:00.000Z' },
+      ],
+    });
+    expect(state.event.rounds).toEqual([
+      { roundNo: 1, gameNames: ['Dune', 'Congo'], startLocal: '2026-09-01T20:00', endLocal: '2026-09-01T20:25' },
+      { roundNo: 2, gameNames: ['Taxi'], startLocal: '2026-09-01T20:30', endLocal: '2026-09-01T20:55' },
+    ]);
+    expect(state.event).toMatchObject({
+      aggregateMethod: 'best_game_linear', savedAggregateMethod: 'best_game_linear',
+      bestN: 2, minTables: 0, pointsTop: 50, tieBreak: 'best_finish',
+    });
+    // And back out: one entry per table again.
+    expect(eventOf(state).rounds.map(r => [r.roundNo, r.gameName])).toEqual([[1, 'Dune'], [1, 'Congo'], [2, 'Taxi']]);
+  });
+
+  it('reads an old event with no stored method as best, and unknown columns as the defaults', () => {
+    const state = tournamentToFormState({ ...row, aggregate_method: undefined });
+    expect(state.event).toMatchObject({ aggregateMethod: 'best', savedAggregateMethod: 'best', bestN: 0, minTables: 0, pointsTop: 100, tieBreak: 'none' });
+  });
+
+  it('sorts rounds that arrive out of order', () => {
+    const drafts = roundDraftsFromRows([
+      { id: 'c', name: 'Taxi', status: 'SCHEDULED', round_no: 2, scheduled_start_at: '2026-09-02T01:30:00.000Z', scheduled_end_at: '2026-09-02T01:55:00.000Z' },
+      { id: 'a', name: 'Dune', status: 'SCHEDULED', round_no: 1, scheduled_start_at: '2026-09-02T01:00:00.000Z', scheduled_end_at: '2026-09-02T01:25:00.000Z' },
+    ], 'UTC');
+    expect(drafts.map(d => d.roundNo)).toEqual([1, 2]);
+  });
+
   it('treats a row with no format as rotation', () => {
     const state = tournamentToFormState({ ...row, format: undefined, rounds: undefined });
     expect(state.format).toBe('rotation');
@@ -147,5 +232,7 @@ describe('tournamentToFormState', () => {
   it('reports only non-SCHEDULED rounds as locked', () => {
     expect(lockedRoundNumbers(row)).toEqual([1]);
     expect(lockedRoundNumbers({ ...row, rounds: undefined })).toEqual([]);
+    // A21: a round of several started tables is one locked round, listed once.
+    expect(lockedRoundNumbers({ ...row, rounds: [row.rounds![0]!, { ...row.rounds![0]!, id: 'g1b', name: 'Congo' }, row.rounds![1]!] })).toEqual([1]);
   });
 });

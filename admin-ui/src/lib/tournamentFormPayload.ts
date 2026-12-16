@@ -5,7 +5,8 @@ import {
   type TournamentFormState,
 } from '../components/TournamentForm';
 import { DEFAULT_TIMEZONE } from './timezone';
-import { defaultEventState, utcIsoToWallTime, wallTimeToUtcIso } from './eventTime';
+import { defaultEventState, DEFAULT_POINTS_TOP, utcIsoToWallTime, wallTimeToUtcIso, type RoundDraft } from './eventTime';
+import { isRankMethod, parseEventMethod } from './rankMethods';
 import { seasonPayload, seasonStateFromRow } from './seasonForm';
 import { pollPayload, pollStateFromRow } from './pollForm';
 import { integrityModeFromRow, integrityPayload, sanctionedRulesFromRow } from './integrityForm';
@@ -51,6 +52,14 @@ export interface Tournament {
   checkin_opens_at?: string | null;
   checkin_required?: number;
   aggregate_method?: string;
+  /** A21 — tables that count toward an event's total; null = every table. */
+  event_best_n?: number | null;
+  /** A21 — Average Rank's fewest tables to be ranked; null = every table. */
+  event_min_tables?: number | null;
+  /** A21 — Countdown's points for 1st; null = 100. */
+  event_points_top?: number | null;
+  /** A21 — what breaks a tied event total; null = 'none'. */
+  event_tie_break?: 'none' | 'best_finish' | null;
   min_elapsed_sec?: number | null;
   end_grace_sec?: number | null;
   event_finished_at?: string | null;
@@ -115,7 +124,11 @@ export function isPollTournament(t: Pick<Tournament, 'format' | 'poll_picks'>): 
   return t.format !== 'event' && !!t.poll_picks;
 }
 
-/** A round as `GET /:roomId/tournaments` and `EventService.getRounds` ship it. */
+/**
+ * A round's TABLE as `GET /:roomId/tournaments` and `EventService.getRounds`
+ * ship it: one row per table (A21), ordered by `round_no` then table order.
+ * The tables of one round share `round_no` and the window.
+ */
 export interface EventRoundRow {
   id: string;
   name: string;
@@ -127,7 +140,32 @@ export interface EventRoundRow {
 
 /** Rounds the server will refuse to change (`ROUND_LOCKED`), so the form greys them out. */
 export function lockedRoundNumbers(t: Tournament): number[] {
-  return (t.rounds ?? []).filter(r => r.status !== 'SCHEDULED').map(r => r.round_no);
+  return [...new Set((t.rounds ?? []).filter(r => r.status !== 'SCHEDULED').map(r => r.round_no))];
+}
+
+/**
+ * The per-table rows grouped back into the form's rounds (A21): one draft per
+ * `round_no`, its tables in the order the server listed them, its window from
+ * the round's first table (every table of a round shares it).
+ */
+export function roundDraftsFromRows(rows: EventRoundRow[], timeZone: string): RoundDraft[] {
+  const byRound = new Map<number, RoundDraft>();
+  for (const r of rows) {
+    const draft = byRound.get(r.round_no);
+    if (draft) { draft.gameNames.push(r.name); continue; }
+    byRound.set(r.round_no, {
+      roundNo: r.round_no,
+      gameNames: [r.name],
+      startLocal: utcIsoToWallTime(r.scheduled_start_at, timeZone),
+      endLocal: utcIsoToWallTime(r.scheduled_end_at, timeZone),
+    });
+  }
+  return [...byRound.values()].sort((a, b) => a.roundNo - b.roundNo);
+}
+
+/** A positive whole number, else null (the form's 0 / blank = "every table"). */
+function positiveOrNull(n: number): number | null {
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : null;
 }
 
 /**
@@ -161,17 +199,28 @@ export function toPayload(state: TournamentFormState, extra: Record<string, any>
       : { cron: state.schedule.cron, autoRotate: true, autoLock: true, timezone: state.schedule.timezone },
     ...(isEvent ? {
       event: {
-        rounds: state.event.rounds.map(r => ({
-          roundNo: r.roundNo,
-          gameName: r.gameName.trim(),
-          scheduledStartAt: wallTimeToUtcIso(r.startLocal, tz),
-          scheduledEndAt: wallTimeToUtcIso(r.endLocal, tz),
-        })),
+        // A21: ONE entry per table; a round's tables share its roundNo and window.
+        rounds: state.event.rounds.flatMap(r => {
+          const scheduledStartAt = wallTimeToUtcIso(r.startLocal, tz);
+          const scheduledEndAt = wallTimeToUtcIso(r.endLocal, tz);
+          return r.gameNames.map(gameName => ({
+            roundNo: r.roundNo,
+            gameName: gameName.trim(),
+            scheduledStartAt,
+            scheduledEndAt,
+          }));
+        }),
         checkinOpensAt: state.event.checkinOpensLocal
           ? wallTimeToUtcIso(state.event.checkinOpensLocal, tz)
           : null,
         checkinRequired: state.event.checkinRequired,
         aggregateMethod: state.event.aggregateMethod,
+        // A21: each setting is sent only for the methods that read it; 0 /
+        // blank in the form is null ("every table", "100").
+        bestN: isRankMethod(state.event.aggregateMethod) ? positiveOrNull(state.event.bestN) : null,
+        minTables: state.event.aggregateMethod === 'average_rank' ? positiveOrNull(state.event.minTables) : null,
+        pointsTop: state.event.aggregateMethod === 'best_game_linear' ? positiveOrNull(state.event.pointsTop) : null,
+        tieBreak: state.event.tieBreak,
         // 0 means "no badge" in the form; the API wants null for that.
         minElapsedSec: state.event.minElapsedSec > 0 ? state.event.minElapsedSec : null,
         endGraceSec: state.event.endGraceSec,
@@ -246,6 +295,9 @@ export function tournamentToFormState(t: Tournament, roomTimezone: string = DEFA
   // An event's timezone lives in its cadence — the ONE thing an event cadence
   // still carries.
   const tz = parseCadence(t.cadence, roomTimezone).timezone;
+  // A saved event keeps its method (an old row with none was 'best', the
+  // column's default); a rotation's hidden event half keeps the new-event default.
+  const savedMethod = format === 'event' ? (parseEventMethod(t.aggregate_method) ?? 'best') : null;
   return {
     name: t.name,
     tag: t.type,
@@ -256,17 +308,17 @@ export function tournamentToFormState(t: Tournament, roomTimezone: string = DEFA
       timezone: tz,
       checkinOpensLocal: utcIsoToWallTime(t.checkin_opens_at, tz),
       checkinRequired: t.checkin_required !== 0,
-      aggregateMethod: (t.aggregate_method as 'best' | 'average' | 'sum') || 'best',
+      aggregateMethod: savedMethod ?? defaultEventState.aggregateMethod,
+      savedAggregateMethod: savedMethod,
+      bestN: t.event_best_n ?? 0,
+      minTables: t.event_min_tables ?? 0,
+      pointsTop: t.event_points_top ?? DEFAULT_POINTS_TOP,
+      tieBreak: t.event_tie_break === 'best_finish' ? 'best_finish' : 'none',
       minElapsedSec: t.min_elapsed_sec ?? 0,
       endGraceSec: t.end_grace_sec ?? 60,
       rounds: (t.rounds ?? []).length > 0
-        ? t.rounds!.map(r => ({
-          roundNo: r.round_no,
-          gameName: r.name,
-          startLocal: utcIsoToWallTime(r.scheduled_start_at, tz),
-          endLocal: utcIsoToWallTime(r.scheduled_end_at, tz),
-        }))
-        : [...defaultEventState.rounds],
+        ? roundDraftsFromRows(t.rounds!, tz)
+        : defaultEventState.rounds.map(r => ({ ...r, gameNames: [...r.gameNames] })),
     },
     channel: t.discord_channel_id || '',
     announceRoutes: parseTournamentAnnounceRoutes(t.discord_announce_routes),

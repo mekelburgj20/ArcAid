@@ -18,7 +18,7 @@ import { useRoomTimezone } from '../hooks/useRoomTimezone';
 import { toPayload, tournamentToFormState, lockedRoundNumbers, isSeasonTournament, isPollTournament, type Tournament } from '../lib/tournamentFormPayload';
 import { getSeasonErrors } from '../lib/seasonForm';
 import { getPollErrors } from '../lib/pollForm';
-import { deriveEventState, eventStateLabel, currentOrNextRound, formatRelative } from '../lib/eventDisplay';
+import { deriveEventState, eventStateLabel, eventShapeLabel, currentOrNextRound, formatRelative, roundTableNames } from '../lib/eventDisplay';
 import { hasRoundErrors } from '../lib/eventTime';
 import EventRoundsPanel from '../components/EventRoundsPanel';
 import SeasonPanel from '../components/SeasonPanel';
@@ -548,7 +548,7 @@ export default function Tournaments() {
             )},
             { key: 'max_active_games', header: 'Slots', render: t => (
               <span className="text-sm text-muted font-mono">
-                {t.format === 'event' ? `${t.rounds?.length ?? 0}R` : (t.max_active_games ?? 1)}
+                {t.format === 'event' ? eventShapeLabel(t) : (t.max_active_games ?? 1)}
               </span>
             )},
             { key: 'cadence', header: 'Schedule', render: t => {
@@ -562,7 +562,7 @@ export default function Tournaments() {
               if (!round) return <span className="text-xs text-muted">All rounds done</span>;
               const live = Date.now() >= Date.parse(round.scheduled_start_at);
               return (
-                <span className="text-sm text-neon-amber" title={round.name}>
+                <span className="text-sm text-neon-amber" title={roundTableNames(t, round.round_no)}>
                   R{round.round_no} {live ? 'ends' : 'starts'}{' '}
                   {formatRelative(live ? round.scheduled_end_at : round.scheduled_start_at)}
                 </span>
@@ -642,7 +642,7 @@ export default function Tournaments() {
               { key: 'name', header: 'Name', render: t => <span className="font-medium text-muted">{t.name}</span> },
               { key: 'type', header: 'Tag', render: t => <TournamentBadge type={t.type} /> },
               { key: 'rounds', header: 'Rounds', render: t => (
-                <span className="text-sm text-muted font-mono">{t.rounds?.length ?? 0}R</span>
+                <span className="text-sm text-muted font-mono">{eventShapeLabel(t)}</span>
               )},
               { key: 'ended', header: 'Status', render: t => {
                 let tz = roomTz;

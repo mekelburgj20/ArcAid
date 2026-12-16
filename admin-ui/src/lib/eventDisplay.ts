@@ -10,6 +10,55 @@ import type { EventRoundRow, Tournament } from './tournamentFormPayload';
  * later when the row finally flips.
  */
 
+/**
+ * A21 — `t.rounds` is one row per TABLE; the tables of a round share its
+ * number and window. These read it as rounds.
+ */
+export interface EventRoundGroup {
+  roundNo: number;
+  /** The round's tables, in the server's order. */
+  tables: EventRoundRow[];
+  /** ACTIVE when any table is live, SCHEDULED when none has started, else the first table's state. */
+  status: string;
+  scheduled_start_at: string;
+  scheduled_end_at: string;
+}
+
+export function groupEventRounds(rows: EventRoundRow[] | undefined): EventRoundGroup[] {
+  const byRound = new Map<number, EventRoundRow[]>();
+  for (const r of rows ?? []) {
+    const list = byRound.get(r.round_no);
+    if (list) list.push(r);
+    else byRound.set(r.round_no, [r]);
+  }
+  return [...byRound.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([roundNo, tables]) => {
+      const first = tables[0]!;
+      const status = tables.some(t => t.status === 'ACTIVE') ? 'ACTIVE'
+        : tables.every(t => t.status === 'SCHEDULED') ? 'SCHEDULED'
+          : (tables.find(t => t.status !== 'SCHEDULED') ?? first).status;
+      return { roundNo, tables, status, scheduled_start_at: first.scheduled_start_at, scheduled_end_at: first.scheduled_end_at };
+    });
+}
+
+/** How many ROUNDS an event has (not tables). */
+export function eventRoundCount(t: Pick<Tournament, 'rounds'>): number {
+  return new Set((t.rounds ?? []).map(r => r.round_no)).size;
+}
+
+/** "3R", or "1R · 2T" when a round holds more than one table. */
+export function eventShapeLabel(t: Pick<Tournament, 'rounds'>): string {
+  const rounds = eventRoundCount(t);
+  const tables = t.rounds?.length ?? 0;
+  return tables > rounds ? `${rounds}R · ${tables}T` : `${rounds}R`;
+}
+
+/** The names of one round's tables, joined for a line of text. */
+export function roundTableNames(t: Pick<Tournament, 'rounds'>, roundNo: number): string {
+  return (t.rounds ?? []).filter(r => r.round_no === roundNo).map(r => r.name).join(', ');
+}
+
 export type EventState = 'upcoming' | 'checkin' | 'live' | 'between_rounds' | 'finished' | 'cancelled';
 
 export function deriveEventState(t: Tournament, now: number = Date.now()): EventState | null {
@@ -43,7 +92,7 @@ export function eventStateLabel(state: EventState, t?: Tournament, now: number =
   switch (state) {
     case 'live': {
       const round = t ? currentOrNextRound(t, now) : null;
-      const total = t?.rounds?.length ?? 0;
+      const total = t ? eventRoundCount(t) : 0;
       return {
         text: round && total > 1 ? `Live · R${round.round_no}/${total}` : 'Live',
         tone: 'live',

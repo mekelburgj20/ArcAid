@@ -221,3 +221,121 @@ describe('event standings names (D29)', () => {
     expect(screen.getByText('A player (1/2)')).toBeInTheDocument();
   });
 });
+
+describe('several tables in one round (A21)', () => {
+  const standingRow = (id: string, who: string, over: Record<string, unknown>) => ({
+    identity_key: id, discord_user_id: id, iscored_username: who, display_name: who, flagged: false, ...over,
+  });
+
+  it('counts ROUNDS in the header line and names every live table; each table is its own card with the clock', async () => {
+    answer = payload({
+      rounds: [
+        round({ gameName: 'Dune' }),
+        round({ gameId: 'g1b', gameName: 'Avengers, The (Stern 2012)', scores: [] }),
+        round({ roundNo: 2, gameId: 'g2', gameName: 'Taxi', status: 'SCHEDULED', scores: [], art: null }),
+      ],
+    });
+    renderAt('/wizard/events/last_call');
+    const cards = await screen.findAllByTestId('event-round-card');
+    expect(cards).toHaveLength(3);
+    expect(screen.getByTestId('event-round-line')).toHaveTextContent('Round 1 of 2: Dune, Avengers, The (Stern 2012) are live');
+    expect(within(cards[0]!).getByText('Round 1')).toBeInTheDocument();
+    expect(within(cards[1]!).getByText('Round 1')).toBeInTheDocument();
+    expect(screen.getAllByText(/\d+:\d\d:\d\d left$/)).toHaveLength(2);
+  });
+
+  it('a one-round event of two tables shows no round numbers, and the standings head each column with the table', async () => {
+    answer = {
+      ...payload({
+        event: { aggregateMethod: 'best_game_papa' },
+        rounds: [round({ gameName: 'Dune' }), round({ gameId: 'g1b', gameName: 'Avengers, The (Stern 2012)' })],
+      }),
+      standings: {
+        aggregateMethod: 'best_game_papa', checkinRequired: false, roundNumbers: [1, 1],
+        columns: [{ roundNo: 1, gameId: 'g1', gameName: 'Dune' }, { roundNo: 1, gameId: 'g1b', gameName: 'Avengers, The (Stern 2012)' }],
+        bestN: null, tieBreak: 'none',
+        standings: [
+          standingRow('p-a', 'Ace', { rank: 1, roundScores: [900, 500], columnPlaces: [1, 2], columnPoints: [100, 90], counted: [true, true], total: 190, roundsPlayed: 2 }),
+          standingRow('p-b', 'Bee', { rank: 2, roundScores: [800, 600], columnPlaces: [2, 1], columnPoints: [90, 100], counted: [true, true], total: 190, roundsPlayed: 2 }),
+        ],
+        incomplete: [],
+      },
+    } as unknown as typeof answer;
+    renderAt('/wizard/events/last_call');
+    const table = await screen.findByTestId('event-standings');
+    expect(screen.queryByText('Round 1')).toBeNull();
+    expect(within(table).getByRole('columnheader', { name: 'Dune' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Avengers, The (Stern 2012)' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Points' })).toBeInTheDocument();
+    const cells = within(table).getAllByTestId('standings-cell');
+    expect(cells[0]).toHaveTextContent('1st · 100');
+    expect(cells[0]).toHaveTextContent('900');
+    expect(cells[0]).toHaveAttribute('title', 'Score: 900');
+  });
+
+  it('heads columns "R1 · Dune" with several rounds, mutes a table left out of the best N, and names the method when finished', async () => {
+    answer = {
+      ...payload({ event: { state: 'finished', aggregateMethod: 'max_10' }, rounds: [round({ status: 'COMPLETED' })] }),
+      standings: {
+        aggregateMethod: 'max_10', checkinRequired: false, roundNumbers: [1, 2, 2],
+        columns: [
+          { roundNo: 1, gameId: 'g1', gameName: 'Dune' },
+          { roundNo: 2, gameId: 'g2', gameName: 'Taxi' },
+          { roundNo: 2, gameId: 'g3', gameName: 'Jaws' },
+        ],
+        bestN: 2, tieBreak: 'best_finish',
+        standings: [
+          standingRow('p-a', 'Ace', { rank: 1, roundScores: [900, 10, 70], columnPlaces: [1, 3, 2], columnPoints: [100, 65, 80], counted: [true, false, true], total: 180, roundsPlayed: 3 }),
+        ],
+        incomplete: [],
+      },
+    } as unknown as typeof answer;
+    renderAt('/wizard/events/last_call');
+    const table = await screen.findByTestId('event-standings');
+    expect(within(table).getByRole('columnheader', { name: 'R2 · Taxi' })).toBeInTheDocument();
+    const cells = within(table).getAllByTestId('standings-cell');
+    expect(cells[1]).toHaveAttribute('data-counted', 'false');
+    expect(cells[1]).toHaveTextContent('(not counted)');
+    expect(cells[2]).toHaveAttribute('data-counted', 'true');
+    expect(screen.getByText(/Final standings — ranked by Max 10 points .*best 2 tables count/)).toBeInTheDocument();
+  });
+
+  it('falls back to "R{n}" headers on a result frozen before tables were named', async () => {
+    answer = {
+      ...payload(),
+      standings: {
+        aggregateMethod: 'sum', checkinRequired: false, roundNumbers: [1, 2],
+        standings: [standingRow('p-a', 'Ace', { rank: 1, roundScores: [5, 6], total: 11, roundsPlayed: 2 })],
+        incomplete: [],
+      },
+    } as unknown as typeof answer;
+    renderAt('/wizard/events/last_call');
+    const table = await screen.findByTestId('event-standings');
+    expect(within(table).getByRole('columnheader', { name: 'R1' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Total' })).toBeInTheDocument();
+  });
+
+  it('Average Rank shows the place as a fraction and explains who is not ranked', async () => {
+    answer = {
+      ...payload({ event: { aggregateMethod: 'average_rank' } }),
+      standings: {
+        aggregateMethod: 'average_rank', checkinRequired: false, roundNumbers: [1, 1, 1],
+        columns: [
+          { roundNo: 1, gameId: 'g1', gameName: 'Dune' },
+          { roundNo: 1, gameId: 'g2', gameName: 'Taxi' },
+          { roundNo: 1, gameId: 'g3', gameName: 'Jaws' },
+        ],
+        minTables: 2,
+        standings: [standingRow('p-a', 'Ace', { rank: 1, roundScores: [9, 8, null], columnPlaces: [1, 2, null], columnPoints: [1, 2, null], counted: [true, true, false], total: 1.5, roundsPlayed: 2 })],
+        incomplete: [standingRow('p-b', 'Bee', { rank: 0, roundScores: [1, null, null], total: 3, roundsPlayed: 1 })],
+      },
+    } as unknown as typeof answer;
+    renderAt('/wizard/events/last_call');
+    const table = await screen.findByTestId('event-standings');
+    expect(within(table).getByRole('columnheader', { name: 'Avg place' })).toBeInTheDocument();
+    expect(within(table).getByText('1.5')).toBeInTheDocument();
+    expect(within(table).getAllByTestId('standings-cell')[1]).toHaveTextContent('2nd');
+    expect(screen.getByText(/Not ranked — Average Rank needs at least 2 tables/)).toBeInTheDocument();
+    expect(screen.getByText('Bee (1/3)')).toBeInTheDocument();
+  });
+});

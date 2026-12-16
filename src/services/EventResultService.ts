@@ -5,7 +5,11 @@ import { EventService, type EventRoundRow, type EventTournamentRow } from './Eve
 import { eventEndGraceSec } from './EventSubmissionGate.js';
 import { WitnessVerifyService, type WitnessVerdict } from './WitnessVerifyService.js';
 import { normalizeWitnessFlagMode } from '../utils/witnessFlagMode.js';
-import type { EventAggregateMethod } from '../types/index.js';
+import type { EventAggregateMethod, EventTieBreak } from '../types/index.js';
+import {
+    competitionPlaces, placementPoints, countedGames, placementTotal, compareTotals, isRankMethod,
+    DEFAULT_POINTS_TOP,
+} from '../utils/placementPoints.js';
 
 /**
  * Live Event boards + standings (v2.135.0, ADR 0017) — read side.
@@ -123,9 +127,22 @@ export interface EventStandingRow {
     display_name: string | null;
     avatar_hash: string | null;
     avatar_url: string | null;
-    /** Per-round best, indexed by round number; null = did not score that round. */
+    /**
+     * Best score per COLUMN, one column per table in board order (A21: a
+     * round may hold several tables); null = did not score that table.
+     */
     roundScores: Array<number | null>;
-    /** The aggregate under the event's `aggregate_method`. */
+    /** A21: the player's place on each table (competition rank among those who count); null = not played. */
+    columnPlaces?: Array<number | null>;
+    /** A21, Rankings methods only: the points each place earned (for `average_rank`, the place). */
+    columnPoints?: Array<number | null>;
+    /** A21, Rankings methods only: which tables count toward the total (the best N). */
+    counted?: boolean[];
+    /**
+     * The aggregate under the event's `aggregate_method`: a score for the raw
+     * methods, points for the Rankings methods, the average place (lower is
+     * better) for `average_rank`.
+     */
     total: number;
     roundsPlayed: number;
     /** Any round score flagged as implausibly fast. */
@@ -139,15 +156,30 @@ export interface EventStandingRow {
     witnessFlagged: boolean;
 }
 
+export interface EventStandingColumn {
+    roundNo: number;
+    gameId: string;
+    gameName: string;
+}
+
 export interface EventStandings {
     aggregateMethod: EventAggregateMethod;
     checkinRequired: boolean;
+    /** One entry per COLUMN (table), board order; a round with several tables repeats. */
     roundNumbers: number[];
+    /** A21: the table behind each column. */
+    columns: EventStandingColumn[];
+    /** A21: the event's ranking options as they were applied. */
+    bestN: number | null;
+    minTables: number | null;
+    pointsTop: number | null;
+    tieBreak: EventTieBreak;
     standings: EventStandingRow[];
     /**
-     * Only populated for `average`: players who missed at least one round.
-     * Averaging over a partial set would rank a one-round sniper above someone
-     * who played every round, so they are listed separately instead.
+     * Players left out of the ranking: for `average`, who missed a table
+     * (averaging a partial set would rank a one-table sniper above someone who
+     * played every table); for `average_rank`, who played fewer than the
+     * minimum tables.
      */
     incomplete: EventStandingRow[];
 }
@@ -165,6 +197,12 @@ export interface FrozenEventResult {
     aggregateMethod: EventAggregateMethod;
     checkinRequired: boolean;
     roundNumbers: number[];
+    /** A21: absent on results frozen before v2.329.0 (one table per round then). */
+    columns?: EventStandingColumn[];
+    bestN?: number | null;
+    minTables?: number | null;
+    pointsTop?: number | null;
+    tieBreak?: EventTieBreak;
     standings: Array<Omit<EventStandingRow, 'display_name' | 'avatar_hash' | 'avatar_url'>>;
     incomplete: Array<Omit<EventStandingRow, 'display_name' | 'avatar_hash' | 'avatar_url'>>;
 }
@@ -231,6 +269,50 @@ export function roundRowsWhere(
             eventEndGraceSec(event),
         ],
     };
+}
+
+/**
+ * An event's ranking options, read off its row (A21). Every event saved before
+ * migration 271 reads NULL in each, which ranks exactly as it did.
+ */
+export function eventRankingOptions(event: Pick<EventTournamentRow,
+    'aggregate_method' | 'event_best_n' | 'event_min_tables' | 'event_points_top' | 'event_tie_break'>): {
+    method: EventAggregateMethod;
+    bestN: number | null;
+    minTables: number | null;
+    pointsTop: number | null;
+    tieBreak: EventTieBreak;
+} {
+    const raw = event.aggregate_method;
+    const method: EventAggregateMethod = raw === 'sum' || raw === 'average' || isRankMethod(raw) ? raw : 'best';
+    const positive = (n: number | null | undefined) => (n != null && n >= 1 ? n : null);
+    return {
+        method,
+        bestN: positive(event.event_best_n),
+        minTables: positive(event.event_min_tables),
+        pointsTop: positive(event.event_points_top),
+        tieBreak: event.event_tie_break === 'best_finish' ? 'best_finish' : 'none',
+    };
+}
+
+/** How an event's method reads in a post or a caption (A21). */
+export function eventMethodLabel(method: EventAggregateMethod): string {
+    switch (method) {
+        case 'sum': return 'Sum of table scores';
+        case 'average': return 'Average of table scores';
+        case 'max_10': return 'Max 10';
+        case 'best_game_papa': return 'Best Game (PAPA)';
+        case 'best_game_linear': return 'Countdown';
+        case 'average_rank': return 'Average Rank';
+        default: return 'Best single table score';
+    }
+}
+
+/** A standings total as text: points, an average place, or a score (A21). */
+export function formatEventTotal(method: EventAggregateMethod, total: number): string {
+    if (method === 'average_rank') return `average place ${total.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+    if (isRankMethod(method)) return `${Math.round(total).toLocaleString('en-US')} pts`;
+    return Math.round(total).toLocaleString('en-US');
 }
 
 export class EventResultService {
@@ -500,17 +582,30 @@ export class EventResultService {
     }
 
     /**
-     * Aggregate the round boards into standings.
+     * Aggregate the table boards into standings.
      *
-     * - `best`    — the player's single best round score.
-     * - `sum`     — Σ of their round bests; a missed round contributes 0.
-     * - `average` — mean over rounds, but ONLY for players who scored in EVERY
-     *   round. Everyone else is moved to `incomplete`, because averaging a
-     *   partial set would put a one-round sniper above a player who competed
-     *   all night.
+     * Every board is one TABLE (A21: a round may hold several), and each is a
+     * column of the standings. Raw-score methods:
      *
-     * Tie-break: higher single-round best, then the earlier timestamp (whoever
-     * got there first keeps the higher place).
+     * - `best`    — the player's single best table score.
+     * - `sum`     — Σ of their table bests; a missed table contributes 0.
+     * - `average` — mean over tables, but ONLY for players who scored on EVERY
+     *   table. Everyone else is moved to `incomplete`, because averaging a
+     *   partial set would put a one-table sniper above a player who played all.
+     *
+     * The Rankings methods (`max_10`, `best_game_papa`, `best_game_linear`,
+     * `average_rank`; owner 2026-12-15) rank each table on its own (equal scores
+     * share the place) and add the places' points over the player's best N
+     * tables, through `utils/placementPoints.ts`, the rule ranking groups use.
+     * `average_rank` averages places instead (lower is better) and lists a player
+     * below the minimum tables in `incomplete`. With check-in required, a
+     * non-participant is placed nowhere: places are among those who count.
+     *
+     * Ties share the place (competition ranks, as Rankings), after the raw
+     * methods' best-single-score comparison. The host's `best_finish`
+     * tie-breaker then separates a tie by the better single-table place, then
+     * the next-best place. Tied players are listed by who got there first; that
+     * order never changes a place.
      */
     static async computeStandings(tournamentId: string): Promise<EventStandings | null> {
         const event = await EventService.getEvent(tournamentId);
@@ -519,12 +614,16 @@ export class EventResultService {
         if (!boards) return null;
 
         const checkinRequired = event.checkin_required === 1;
+        const options = eventRankingOptions(event);
+        const method = options.method;
+        const rankMethod = isRankMethod(method) ? method : null;
+        const columns = boards.map(b => ({ roundNo: b.roundNo, gameId: b.gameId, gameName: b.gameName }));
         const roundNumbers = boards.map(b => b.roundNo);
-        const indexOfRound = new Map(roundNumbers.map((n, i) => [n, i]));
 
         interface Acc {
             row: EventScoreRow;
             roundScores: Array<number | null>;
+            places: Array<number | null>;
             bestSingle: number;
             earliest: string;
             flagged: boolean;
@@ -532,18 +631,19 @@ export class EventResultService {
         }
         const byPlayer = new Map<string, Acc>();
 
-        for (const board of boards) {
-            const idx = indexOfRound.get(board.roundNo)!;
-            for (const score of board.scores) {
-                // A non-participant's score stays visible on the ROUND board
-                // (greyed out on the FE) but never enters the standings — that
-                // is the whole point of requiring check-in.
-                if (checkinRequired && !score.participant) continue;
+        boards.forEach((board, idx) => {
+            // A non-participant's score stays visible on the TABLE board
+            // (greyed out on the FE) but never enters the standings — that is
+            // the whole point of requiring check-in. It takes no place either.
+            const counted = board.scores.filter(score => !checkinRequired || score.participant);
+            const places = competitionPlaces(counted.map(score => score.score));
+            counted.forEach((score, k) => {
                 let acc = byPlayer.get(score.identity_key);
                 if (!acc) {
                     acc = {
                         row: score,
-                        roundScores: roundNumbers.map(() => null),
+                        roundScores: columns.map(() => null),
+                        places: columns.map(() => null),
                         bestSingle: score.score,
                         earliest: score.created_at ?? '',
                         flagged: false,
@@ -552,6 +652,7 @@ export class EventResultService {
                     byPlayer.set(score.identity_key, acc);
                 }
                 acc.roundScores[idx] = score.score;
+                acc.places[idx] = places[k]!;
                 if (score.score > acc.bestSingle) acc.bestSingle = score.score;
                 if (score.created_at && (!acc.earliest || score.created_at < acc.earliest)) {
                     acc.earliest = score.created_at;
@@ -561,21 +662,44 @@ export class EventResultService {
                 // default and must never accumulate into a mark against a
                 // player who simply has no paired cabinet.
                 if (score.witness?.status === 'flagged') acc.witnessFlagged = true;
-            }
-        }
+            });
+        });
 
-        const method = (event.aggregate_method ?? 'best') as EventAggregateMethod;
-        const complete: EventStandingRow[] = [];
-        const incomplete: EventStandingRow[] = [];
+        interface Ranked { entry: EventStandingRow; bestSingle: number; finishes: number[]; earliest: string }
+        const complete: Ranked[] = [];
+        const incomplete: Ranked[] = [];
 
         for (const acc of byPlayer.values()) {
-            const played = acc.roundScores.filter((s): s is number => s != null);
-            const isComplete = played.length === roundNumbers.length;
-            const total = method === 'sum'
-                ? played.reduce((a, b) => a + b, 0)
-                : method === 'average'
-                    ? (played.length ? played.reduce((a, b) => a + b, 0) / played.length : 0)
-                    : acc.bestSingle;
+            const playedIdx = acc.roundScores.flatMap((s, i) => (s == null ? [] : [i]));
+            let total: number;
+            let columnPoints: Array<number | null> | undefined;
+            let counted: boolean[] | undefined;
+            let isIncomplete: boolean;
+            if (rankMethod) {
+                const games = playedIdx.map(i => ({
+                    idx: i,
+                    place: acc.places[i]!,
+                    points: placementPoints(rankMethod, acc.places[i]!, options.pointsTop ?? DEFAULT_POINTS_TOP),
+                }));
+                const kept = countedGames(rankMethod, games, options.bestN);
+                const keptIdx = new Set(kept.map(g => g.idx));
+                total = placementTotal(rankMethod, kept);
+                columnPoints = acc.places.map((place, i) => (place == null
+                    ? null : placementPoints(rankMethod, place, options.pointsTop ?? DEFAULT_POINTS_TOP)));
+                counted = columns.map((_, i) => keptIdx.has(i));
+                isIncomplete = rankMethod === 'average_rank'
+                    && playedIdx.length < Math.min(options.minTables ?? columns.length, columns.length);
+            } else {
+                const played = playedIdx.map(i => acc.roundScores[i]!);
+                total = method === 'sum'
+                    ? played.reduce((a, b) => a + b, 0)
+                    : method === 'average'
+                        ? (played.length ? played.reduce((a, b) => a + b, 0) / played.length : 0)
+                        : acc.bestSingle;
+                // Only `average` is distorted by a partial set — `best` and
+                // `sum` rank partial players perfectly sensibly against full ones.
+                isIncomplete = method === 'average' && played.length !== columns.length;
+            }
 
             const entry: EventStandingRow = {
                 rank: 0,
@@ -586,33 +710,50 @@ export class EventResultService {
                 avatar_hash: acc.row.avatar_hash,
                 avatar_url: acc.row.avatar_url,
                 roundScores: acc.roundScores,
+                columnPlaces: acc.places,
+                ...(columnPoints ? { columnPoints } : {}),
+                ...(counted ? { counted } : {}),
                 total,
-                roundsPlayed: played.length,
+                roundsPlayed: playedIdx.length,
                 flagged: acc.flagged,
                 witnessFlagged: acc.witnessFlagged,
             };
-            // Only `average` is distorted by a partial set — `best` and `sum`
-            // rank partial players perfectly sensibly against full ones.
-            if (method === 'average' && !isComplete) incomplete.push(entry);
-            else complete.push(entry);
+            const finishes = playedIdx.map(i => acc.places[i]!).sort((a, b) => a - b);
+            (isIncomplete ? incomplete : complete).push({ entry, bestSingle: acc.bestSingle, finishes, earliest: acc.earliest });
         }
 
-        const rank = (list: EventStandingRow[]) => {
-            list.sort((a, b) => {
-                if (b.total !== a.total) return b.total - a.total;
-                const aBest = Math.max(0, ...a.roundScores.filter((s): s is number => s != null));
-                const bBest = Math.max(0, ...b.roundScores.filter((s): s is number => s != null));
-                if (bBest !== aBest) return bBest - aBest;
-                return a.iscored_username.localeCompare(b.iscored_username);
+        /** < 0: `a` ranks above `b`; 0: they share a place. */
+        const compare = (a: Ranked, b: Ranked): number => {
+            const byTotal = rankMethod
+                ? compareTotals(rankMethod, a.entry.total, b.entry.total)
+                : b.entry.total - a.entry.total;
+            if (byTotal !== 0) return byTotal;
+            if (!rankMethod && b.bestSingle !== a.bestSingle) return b.bestSingle - a.bestSingle;
+            if (options.tieBreak === 'best_finish') {
+                for (let i = 0; i < Math.min(a.finishes.length, b.finishes.length); i++) {
+                    if (a.finishes[i] !== b.finishes[i]) return a.finishes[i]! - b.finishes[i]!;
+                }
+            }
+            return 0;
+        };
+        const rank = (list: Ranked[]): EventStandingRow[] => {
+            list.sort((a, b) => compare(a, b) || a.earliest.localeCompare(b.earliest));
+            list.forEach((r, i) => {
+                const prev = list[i - 1];
+                r.entry.rank = prev && compare(prev, r) === 0 ? prev.entry.rank : i + 1;
             });
-            list.forEach((entry, i) => { entry.rank = i + 1; });
-            return list;
+            return list.map(r => r.entry);
         };
 
         return {
             aggregateMethod: method,
             checkinRequired,
             roundNumbers,
+            columns,
+            bestN: options.bestN,
+            minTables: options.minTables,
+            pointsTop: options.pointsTop,
+            tieBreak: options.tieBreak,
             standings: rank(complete),
             incomplete: rank(incomplete),
         };
@@ -699,6 +840,11 @@ export class EventResultService {
             aggregateMethod: standings.aggregateMethod,
             checkinRequired: standings.checkinRequired,
             roundNumbers: standings.roundNumbers,
+            columns: standings.columns,
+            bestN: standings.bestN,
+            minTables: standings.minTables,
+            pointsTop: standings.pointsTop,
+            tieBreak: standings.tieBreak,
             standings: strip(standings.standings),
             incomplete: strip(standings.incomplete),
         };
