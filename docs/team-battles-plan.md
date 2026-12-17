@@ -19,7 +19,10 @@ known or secret checkpoints, Fashionably Late, LeonSpeegle's player trades with 
 - **Mockup canvas (private to the owner):** https://claude.ai/artifact/57D47Ba4AhaijDSMwHtehD. Boards:
   `#artboard-Main` (Teams page, desktop), `#artboard-Badges` (badge catalogue), `#artboard-PhoneTeams`,
   `#artboard-PhoneSheet` (a bonus opened in the phone sheet), `#artboard-Setup` (Room Admin: roster and bonuses),
-  `#artboard-Badge` (the insert component). All data in it is sample data.
+  `#artboard-Badge` (the insert component), `#artboard-Rounds` (an Event team battle: team score by round, and
+  round boards with team-coloured names and scores; added 2026-12-16). All data in it is sample data.
+- The canvas is the source of truth. The local copy below predates `Rounds.dc.html` and the 2026-12-16 Teams page
+  tint: pull the files again with the artifact tools before editing locally.
 - **Local copy of the sources** (main checkout, git-ignored): `tmp/team-battles-mockup/`
   - `project/`: the canvas files. `Badge.dc.html` holds the finished insert drawing and the glyph library.
   - `badge-work/`: the badge designer's generator (`glyphs.js`, `insert.js`, `geom.js`), the contact sheet and
@@ -89,6 +92,30 @@ A checkpoint at a secret time, provably not chosen afterwards:
 - Ledger opens with a pinball-style bonus count ("NEON NUDGERS · BONUS 3 × 2 = +6").
 - "Bonus banked" toast bottom-right on desktop, in the approved toast look.
 
+### Team colours on every board (owner ask 2026-12-16)
+- The host names each team and picks its colour (Setup board, step 2, already has the swatches).
+- A team player's **name and score wear the team colour on every board** that shows them in that tournament: the
+  event's round boards, the room scoreboard card, the game page, the kiosk, and the Teams page (breakdown table
+  and member lists).
+- Never colour alone: each row also carries the team's lamp (dot) and a short tag (`NEON`, `ICE`, `VOLT`), so
+  pink and violet never have to be told apart by hue. Each team colour must pass 4.5:1 on the board ground.
+- First place keeps its gold place number; the score itself takes the team colour (decision 11).
+- Which team a score belongs to is resolved at read from `tournament_team_members` by the score's time (a traded
+  player's old scores keep the old team's colour), never stored on the score row or in a cache.
+- Discord cannot colour text: an embed names the team in words; the embed's side colour may be the team's.
+
+### Team score by round (owner ask 2026-12-16)
+- On an Event team battle, a **Team score by round** table on the event page: one row per team, one column per
+  round, then Bonus and Total. A round's number is the sum of that team's members' placement points on the
+  round's tables (A21: a round is a time window holding any number of tables; the team rule, sum / best K /
+  average, applies per table as before).
+- The round's winner is gold ("won"); the live round shows "so far" (or "leading") and settles when its window
+  closes. A thin bar under each number shows the team's share of that round's points.
+- Bonuses stay in their own column, so a round total is play alone (decision 12).
+- Each round board ends with a **This table** line (each team's points on that table) and the round with a
+  **Round so far** line (the teams' totals for the live round).
+- Frozen with the rest at the finish (`event_result` stores ids and points, never labels or colours).
+
 ## 4. Open decisions for the owner
 
 1. Teams on any format, or only on Event (A19's text)? The Wizard Room tournament is Limited Attempts.
@@ -104,6 +131,11 @@ A checkpoint at a secret time, provably not chosen afterwards:
 8. Can the host see sealed times? (Proposed: no.)
 9. Player trades with golf-style handicaps: in the first version or later?
 10. Points per bonus: everything is +2 / −1 in the mockup.
+11. A first-place score: team colour (mockup) or gold, which elsewhere means first place and scores?
+12. Round totals: bonuses in their own column (mockup), or each bonus counted in the round it was banked?
+13. On a Limited Attempts tournament with no rounds (the Main board), is a "by week" strip wanted, or are rounds
+    an Event-only view? Decision 1 is easier since A21 (v2.329.0): an Event round can hold several tables, so the
+    Wizard Room's format can run as an Event with Limited attempts.
 
 ## 5. Bonus catalogue (mockup)
 
@@ -144,7 +176,8 @@ unverified**), plus `quit` / `quit_ball`, restart reason, `midnight`, `utc_offse
 
 0. **ADR**: team storage, format scope (decision 1), the derive-don't-award engine, the seal.
 1. Teams storage + roster paste/match on Room Admin (Setup board, steps 1–2). Teams page with placement-only
-   standings (backglass, rail, breakdown).
+   standings (backglass, rail, breakdown). Team colours on every board (names, scores, lamp + tag) and the
+   Team score by round table on the event page (Rounds board).
 2. Bonus engine for the score-only bonuses (Race, Checkpoint known times, Time held, Penalty) + ledger + host
    adjustments. Freeze at the finish.
 3. The insert badge as an Arcaid part in `admin-ui` (SVG component, glyph library from `Badge.dc.html`), insert
@@ -161,4 +194,6 @@ unverified**), plus `quit` / `quit_ball`, restart reason, `midnight`, `utc_offse
 - Uneven team sizes: sum favours the big team, so offer best-K or average.
 - Check each bonus for what it pays: longest game pays trapping the ball, points per minute pays quitting,
   lowest score pays throwing an attempt.
-- Names resolve at read (never store labels in the frozen result).
+- Names resolve at read (never store labels in the frozen result). Team colour too: resolve it at read from the
+  team row, so a host who recolours a team mid-event recolours every board.
+- Colour alone fails for colour-blind players: keep the lamp and tag on every tinted row.
