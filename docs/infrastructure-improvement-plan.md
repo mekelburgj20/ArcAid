@@ -397,7 +397,7 @@ CI suite that already exists.
 - [ ] **T1.4** `uat` branch trigger in `deploy.yml` + `/api/version` verification against UAT
 - [ ] **T2.1** Local Docker with a dedicated Discord Application (do first — unblocks scheduler testing)
 - [x] **T3.1** `ARCAID_ENV` outbound guards + environment banner (X4)
-- [ ] **T4.1** Reconcile `docker-compose.prod.yml` with the server's copy
+- [x] **T4.1** Reconcile `docker-compose.prod.yml` with the server's copy (done 2026-12-19, X5: the repo file is now the server file)
 
 ## 11. Cross-references
 

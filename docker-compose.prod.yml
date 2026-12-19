@@ -1,6 +1,17 @@
+# The production compose file. /opt/arcaid/docker-compose.yml on the server is this file (scripts/provision-server.sh
+# copies it there as docker-compose.yml); keep the two the same when either changes (X5, 2026-12-19).
+# ARCAID_TAG is unset on a normal deploy (latest); a rollback sets it to an older sha- tag (docs/runbooks/rollback.md).
+# init: true reaps Playwright's child processes; the healthcheck is what docker ps shows as healthy.
 services:
   arcaid:
-    image: ghcr.io/mekelburgj20/arcaid:latest  # must be lowercase for ghcr.io
+    init: true
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3001/api/status', r => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    image: ghcr.io/mekelburgj20/arcaid:${ARCAID_TAG:-latest}  # must be lowercase for ghcr.io
     container_name: arcaid
     restart: unless-stopped
     volumes:
