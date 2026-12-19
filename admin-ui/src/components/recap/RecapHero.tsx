@@ -1,5 +1,6 @@
 import GameArt from '../GameArt';
-import { PlayerAvatar, playerName } from '../ScoreboardComponents';
+import { PlayerAvatar } from '../ScoreboardComponents';
+import { playerName } from '../../lib/playerName';
 import { formatScore } from '../../lib/format';
 import { formatDuration } from '../../lib/recapFormat';
 import type { RunRecap } from '../../lib/runRecapTypes';

@@ -9,7 +9,7 @@ import StyleThemePicker from './StyleThemePicker';
 import { parseOpacity, normalizeQrPosition, deriveQrOffsetPx, DEFAULT_QR_OFFSET_PX } from '../../lib/scoreboardConfig';
 import { SCOREBOARD_TOGGLES, TITLE_STYLE_OPTIONS, TITLE_SIZE_OPTIONS } from '../../lib/displaySettings';
 import { resizeImageToMaxBox } from '../../lib/imageResize';
-import { getTitleStyleClass, getTitleSizeClass } from '../ScoreboardComponents';
+import { getTitleStyleClass, getTitleSizeClass } from '../../lib/scoreboardHelpers';
 
 /**
  * v2.116.0 (C1) — the room's scoreboard appearance controls, lifted verbatim
@@ -105,8 +105,8 @@ export default function DisplaySettingsPanel({
       const result = await api.upload<{ success: boolean; url: string }>(`/rooms/${roomId}/admin/upload/${endpoint}`, formData);
       onServerChange(target === 'bg' ? 'SCOREBOARD_BG_URL' : 'LOGO_URL', result.url);
       toast(`${target === 'bg' ? 'Background' : 'Logo'} uploaded`, 'success');
-    } catch (err: any) {
-      toast(err.message || 'Upload failed', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Upload failed', 'error');
     } finally {
       setUploading(false);
     }
@@ -341,8 +341,8 @@ export default function DisplaySettingsPanel({
                   try {
                     const blob = await resizeImageToMaxBox(file, 1920, 1920);
                     await uploadBrandingImage('bg', blob);
-                  } catch (err: any) {
-                    toast(err?.message || 'Image processing failed', 'error');
+                  } catch (err) {
+                    toast((err as Error | undefined)?.message || 'Image processing failed', 'error');
                   }
                 }}
                 className="hidden"

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import StatTiles from '../parts/StatTiles';
-import { playerName } from '../ScoreboardComponents';
+import { playerName } from '../../lib/playerName';
 import { roomFetch } from '../../lib/roomFetch';
 import { useRetryingLoad } from '../../hooks/useRetryingLoad';
 import { formatRecapScore } from '../../lib/recapFormat';

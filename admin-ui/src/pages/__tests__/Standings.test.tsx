@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vite
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import Standings from '../Standings';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
-import { ToastProvider } from '../../components/Toast';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
+import { ToastProvider } from '../../components/ToastProvider';
 import { resetFollowingForTests } from '../../lib/followingStore';
 import { loadRealDialog } from '../../test/dialogTestUtils';
 import { pointsArithmetic, tablesCounted } from '../../lib/standings';

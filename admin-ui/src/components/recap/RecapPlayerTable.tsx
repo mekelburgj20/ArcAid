@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { formatScore } from '../../lib/format';
 import { formatRecapScore } from '../../lib/recapFormat';
 import type { RecapPlayerRow } from '../../lib/runRecapTypes';
-import { PlayerAvatar, playerName } from '../ScoreboardComponents';
+import { PlayerAvatar } from '../ScoreboardComponents';
+import { playerName } from '../../lib/playerName';
 
 type Col = 'rank' | 'games' | 'average' | 'median' | 'best';
 /** `wide` columns drop below 640 px so Games and Best stay on a phone (the detail sheet has the rest). */

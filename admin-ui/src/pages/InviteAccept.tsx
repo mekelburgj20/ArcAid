@@ -55,8 +55,8 @@ export default function InviteAccept() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to create account');
       setSuccess(data.room_slug);
-    } catch (err: any) {
-      setError(err.message || 'Failed to create account');
+    } catch (err) {
+      setError((err as Error).message || 'Failed to create account');
     } finally {
       setSubmitting(false);
     }

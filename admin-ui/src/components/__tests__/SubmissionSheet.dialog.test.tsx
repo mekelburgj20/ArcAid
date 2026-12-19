@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import SubmissionSheet, { type SubmissionTarget } from '../SubmissionSheet';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { setPartImporterForTests } from '../../lib/lazyPart';
 import { waitForRealDialog } from '../../test/dialogTestUtils';
 

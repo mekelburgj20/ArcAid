@@ -98,8 +98,8 @@ export default function GameRoomManager() {
       toast('Room created', 'success');
       resetForm();
       loadRooms();
-    } catch (err: any) {
-      toast(err.message || 'Failed to create room', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to create room', 'error');
     } finally {
       setSaving(false);
     }
@@ -119,8 +119,8 @@ export default function GameRoomManager() {
       toast('Room updated', 'success');
       resetForm();
       loadRooms();
-    } catch (err: any) {
-      toast(err.message || 'Failed to update room', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to update room', 'error');
     } finally {
       setSaving(false);
     }
@@ -133,8 +133,8 @@ export default function GameRoomManager() {
       toast('Room deleted', 'success');
       setDeleteTarget(null);
       loadRooms();
-    } catch (err: any) {
-      toast(err.message || 'Failed to delete room', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to delete room', 'error');
     }
   };
 
@@ -217,8 +217,8 @@ export default function GameRoomManager() {
       setSuspendTarget(null);
       setSuspendReason('');
       loadRooms();
-    } catch (err: any) {
-      toast(err.message || 'Failed to suspend room', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to suspend room', 'error');
     } finally {
       setSuspending(false);
     }
@@ -231,8 +231,8 @@ export default function GameRoomManager() {
       toast(`${unsuspendTarget.name} unsuspended`, 'success');
       setUnsuspendTarget(null);
       loadRooms();
-    } catch (err: any) {
-      toast(err.message || 'Failed to unsuspend room', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to unsuspend room', 'error');
     }
   };
 

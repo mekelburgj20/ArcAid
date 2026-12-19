@@ -1,9 +1,9 @@
 import { lazy, Suspense, useState } from 'react';
 import { Routes, Route, Navigate, useParams } from 'react-router-dom';
-import { ToastProvider } from './components/Toast';
+import { ToastProvider } from './components/ToastProvider';
 import { ThemeProvider } from './components/ThemeProvider';
 import DisplaySettingsHost from './components/DisplaySettingsHost';
-import { ViewerAuthProvider } from './contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from './contexts/ViewerAuthProvider';
 import LoadingState from './components/LoadingState';
 import ChunkErrorBoundary from './components/ChunkErrorBoundary';
 import EnvironmentBanner from './components/EnvironmentBanner';

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, Circle } from 'lucide-react';
-import { playerName } from '../components/ScoreboardComponents';
+import { playerName } from '../lib/playerName';
 import { TournamentTypeBadge } from '../components/TournamentTypeBadge';
 import GameArt from '../components/GameArt';
 import RankLine from '../components/results/RankLine';

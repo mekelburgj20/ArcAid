@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import TitleStyleSelect from '../TitleStyleSelect';
-import { getTitleStyleClass } from '../ScoreboardComponents';
+import { getTitleStyleClass } from '../../lib/scoreboardHelpers';
 
 /**
  * Style-system revamp P1 (owner ask): the game-title-style options must render

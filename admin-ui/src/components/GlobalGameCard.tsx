@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Medal, Pin, Upload } from 'lucide-react';
-import { PlayerAvatar, playerName } from './ScoreboardComponents';
+import { PlayerAvatar } from './ScoreboardComponents';
+import { playerName } from '../lib/playerName';
 import RoomTag from './RoomTag';
 import RatingBadge from './RatingBadge';
 import { formatScore } from '../lib/format';
@@ -11,7 +12,7 @@ import { catalogueImageFor } from '../lib/catalogueImage';
 // to the other so `vpxs` reads "VPX" here exactly as it does on a score row.
 import { getCardCategoryLabel, getLegacyPlatformLabel, UNSPECIFIED_CATEGORY } from '../lib/scoreProvenance';
 import { planRows, type Density } from '../lib/scoreboardDensity';
-import { DEFAULT_VIEW, withBoardView, type BoardView } from '../lib/boardView';
+import { DEFAULT_VIEW, cardDetailHref, withBoardView, type BoardView } from '../lib/boardView';
 import { glitchVars } from '../lib/cardGlitch';
 
 /**
@@ -202,26 +203,6 @@ export function CategoryChip({ category, prospective = false }: {
       {label}
     </span>
   );
-}
-
-/**
- * The detail-page link for one card — v2.63.0.
- *
- * `?category=` is what makes a card and the board it opens the same thing: two
- * cards of a game share a page, and without the param the page would have to
- * guess which of them was clicked (it defaults to the biggest board, which is
- * wrong for every other card).
- *
- * A zero-score card links BARE, even when it carries a prospective band. That
- * band names a board that does not exist yet, so deep-linking it would ask the
- * page to preselect a tab it cannot render.
- *
- * B32.1: the who / when the card was shown under goes along, so the page opens
- * on the same board.
- */
-export function cardDetailHref(globalGameId: string, category?: string | null, view: BoardView = DEFAULT_VIEW): string {
-  const query = withBoardView(category ? `category=${encodeURIComponent(category)}` : '', view).toString();
-  return `/games/${globalGameId}${query ? `?${query}` : ''}`;
 }
 
 /** Dashed rule with a centred ellipsis — the "…and then, you" separator. */

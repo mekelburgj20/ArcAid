@@ -1,7 +1,8 @@
 import { Plus, Minus, ChevronRight } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { RankedEntry } from '../ScoreboardComponents';
-import { PlayerAvatar, playerName } from '../ScoreboardComponents';
+import { PlayerAvatar } from '../ScoreboardComponents';
+import { playerName } from '../../lib/playerName';
 import FitRowName from './FitRowName';
 import PlayerNameLink from '../PlayerNameLink';
 import type { ScoreHistoryEntry } from './useScoreExpand';

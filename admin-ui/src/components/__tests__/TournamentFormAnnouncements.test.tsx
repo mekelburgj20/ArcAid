@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { useState } from 'react';
-import TournamentFormFields, { defaultFormState, type TournamentFormState } from '../TournamentForm';
+import TournamentFormFields from '../TournamentForm';
+import { defaultFormState, type TournamentFormState } from '../tournamentFormState';
 import { toPayload, tournamentToFormState, type Tournament } from '../../lib/tournamentFormPayload';
 
 /**

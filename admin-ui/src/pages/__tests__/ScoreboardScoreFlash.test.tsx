@@ -3,7 +3,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { RoomContext } from '../../contexts/RoomContext';
 import { ViewerAuthContext } from '../../contexts/ViewerAuthContext';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 import Scoreboard from '../Scoreboard';
 import { stubResizeObserver } from '../../test/stubResizeObserver';
 import { dispatchDisplaySettingsLive } from '../../lib/displaySettingsLive';
@@ -30,8 +30,8 @@ vi.mock('../../lib/websocket', () => ({
   }),
 }));
 
-vi.mock('../../components/ThemeProvider', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../components/ThemeProvider')>();
+vi.mock('../../components/themeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../components/themeContext')>();
   return { ...actual, useTheme: () => ({ setPublicTheme: vi.fn() }) };
 });
 

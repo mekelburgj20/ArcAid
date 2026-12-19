@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import CardStyleEditorSheet from '../CardStyleEditorSheet';
-import type { SyntheticCardSource } from '../SyntheticCardPreview';
+import type { SyntheticCardSource } from '../syntheticLeaderboard';
 import { stubResizeObserver } from '../../../test/stubResizeObserver';
 import { waitForRealDialog } from '../../../test/dialogTestUtils';
 

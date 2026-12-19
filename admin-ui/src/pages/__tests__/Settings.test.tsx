@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import Settings from '../Settings';
 import { RoomContext } from '../../contexts/RoomContext';
 import { ThemeProvider } from '../../components/ThemeProvider';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 import { setToken } from '../../lib/api';
 import { stubResizeObserver } from '../../test/stubResizeObserver';
 

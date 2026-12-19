@@ -3,7 +3,7 @@ import { render, screen, within, fireEvent, waitFor } from '@testing-library/rea
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import StyleGuide from '../StyleGuide';
 import { THEME_IDS } from '../../lib/themeIds';
-import { THEMES } from '../../components/ThemeProvider';
+import { THEMES } from '../../components/themeContext';
 // The switcher's menu is a lazy chunk, and a press waits for it 5 seconds at
 // most (RoomSwitcher.lazy.test.tsx has that). Loaded here, with the file and so
 // outside any test's clock, the chunk is already in when the switcher asks.

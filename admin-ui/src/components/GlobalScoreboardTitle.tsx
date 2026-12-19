@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { useTheme } from './ThemeProvider';
+import { useTheme } from './themeContext';
 
 /**
  * GlobalScoreboardTitle — the "neon trophy + House Chrome wordmark" lockup

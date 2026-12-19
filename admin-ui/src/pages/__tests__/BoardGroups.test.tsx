@@ -3,7 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ViewerAuthContext } from '../../contexts/ViewerAuthContext';
 import { ThemeProvider } from '../../components/ThemeProvider';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 import { resetFollowingForTests } from '../../lib/followingStore';
 import { loadRealDialog } from '../../test/dialogTestUtils';
 import GlobalScoreboard from '../GlobalScoreboard';

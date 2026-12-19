@@ -105,8 +105,8 @@ export default function GamePickerModal({ styleName, styleId, onClose, onApplied
       }
       onApplied();
       onClose();
-    } catch (err: any) {
-      setError(err.message || 'Failed to apply style');
+    } catch (err) {
+      setError((err as Error).message || 'Failed to apply style');
     } finally {
       setApplying(false);
     }

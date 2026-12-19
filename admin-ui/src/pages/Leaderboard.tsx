@@ -28,14 +28,15 @@ import { tournamentChipLink } from '../components/scoreboard/tournamentChip';
 import { eventPageLink } from '../components/scoreboard/eventLink';
 import { ADMIN_CARD_CHROME_Z_INDEX, CARD_EDIT_OVERLAY_Z_INDEX } from '../components/scoreboard/cardStacking';
 import { fitWholeImageZoom } from '../lib/bgFraming';
-import CardFramingDragOverlay, { useFramingGeometry } from '../components/scoreboard/CardFramingDragOverlay';
+import CardFramingDragOverlay from '../components/scoreboard/CardFramingDragOverlay';
+import { useFramingGeometry } from '../components/scoreboard/useFramingGeometry';
 import {
   buildGameCardOverlay, isCardEditDirty, isFramingOnlyEdit, newGameCardSession, newRankingCardSession,
   type CardEditSession, type CardStyleDraft,
 } from '../components/scoreboard/cardEditSession';
 import { applyCardEdits } from '../components/scoreboard/cardEditApply';
 import useIsWideViewport from '../lib/useIsWideViewport';
-import { getTournamentBorderColor } from '../components/ScoreboardComponents';
+import { getTournamentBorderColor } from '../lib/scoreboardHelpers';
 import type { GameLeaderboard, RankingGroupData } from '../components/ScoreboardComponents';
 import { parseServerDate } from '../lib/format';
 
@@ -571,8 +572,8 @@ export default function Leaderboard() {
         setDraftConfig({ ...fresh });
       }
       toast('Display settings saved', 'success');
-    } catch (err: any) {
-      toast(err?.message || 'Failed to save display settings', 'error');
+    } catch (err) {
+      toast((err as Error | undefined)?.message || 'Failed to save display settings', 'error');
     } finally {
       if (!unmountedRef.current) setSavingDisplay(false);
     }
@@ -896,8 +897,8 @@ export default function Leaderboard() {
                   toast(displayNameInput.trim() ? 'Display name updated' : 'Display name cleared', 'success');
                   loadData();
                   setDisplayNameTarget(null);
-                } catch (err: any) {
-                  toast(err.message, 'error');
+                } catch (err) {
+                  toast((err as Error).message, 'error');
                 } finally {
                   setDisplayNameSaving(false);
                 }
@@ -952,8 +953,8 @@ export default function Leaderboard() {
                   toast(notesInput.trim() ? 'Notes updated' : 'Notes cleared', 'success');
                   loadData();
                   setNotesTarget(null);
-                } catch (err: any) {
-                  toast(err.message, 'error');
+                } catch (err) {
+                  toast((err as Error).message, 'error');
                 } finally {
                   setNotesSaving(false);
                 }
@@ -1297,8 +1298,8 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
       toast(`Deleted: ${sub.iscored_username} (${sub.score.toLocaleString()})`, 'success');
       setSubmissions(prev => prev ? prev.filter(s => s.id !== sub.id) : prev);
       onDeleted();
-    } catch (err: any) {
-      toast(err.message || 'Failed to delete score', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to delete score', 'error');
     } finally {
       setDeletingId(null);
     }
@@ -1341,8 +1342,8 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
       await api.delete(`/rooms/${roomId}/admin/games/${lb.gameId}/suppressions/${encodeURIComponent(s.username)}`);
       toast(`Suppression removed: ${s.username} (${s.suppressedScore.toLocaleString()})`, 'success');
       load();
-    } catch (err: any) {
-      toast(err.message || 'Failed to remove suppression', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to remove suppression', 'error');
     } finally {
       setRemovingSuppression(null);
     }

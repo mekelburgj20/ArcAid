@@ -170,6 +170,7 @@ function useCountdown(target: string | null): string {
         return () => clearInterval(id);
     }, [target]);
     if (!target) return '';
+    // eslint-disable-next-line react-hooks/purity -- deliberate: the 1 s tick above re-renders this hook to read the clock afresh
     const diff = Date.parse(target) - Date.now();
     if (Number.isNaN(diff) || diff <= 0) return '';
     const total = Math.floor(diff / 1000);

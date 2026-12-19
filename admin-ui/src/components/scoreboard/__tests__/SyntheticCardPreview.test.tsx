@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import SyntheticCardPreview, { PLACEHOLDER_ROWS, type SyntheticCardSource } from '../SyntheticCardPreview';
+import SyntheticCardPreview from '../SyntheticCardPreview';
+import { PLACEHOLDER_ROWS, type SyntheticCardSource } from '../syntheticLeaderboard';
 import { stubResizeObserver } from '../../../test/stubResizeObserver';
 
 stubResizeObserver();

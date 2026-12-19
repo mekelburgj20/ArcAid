@@ -2,7 +2,7 @@ import { useContext, useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, Moon, Sun, SunMoon } from 'lucide-react';
 import Button, { ButtonLink } from '../parts/Button';
 import { useToast } from '../Toast';
-import { THEMES, type Appearance } from '../ThemeProvider';
+import { THEMES, type Appearance } from '../themeContext';
 import { THEME_IDS, type ThemeId } from '../../lib/themeIds';
 import { SettingRow, Segmented, Switch, Stepper, Slider, SelectWell, Section } from './controls';
 import {

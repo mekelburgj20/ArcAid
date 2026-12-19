@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { createPortal } from 'react-dom';
 import { RoomNoticeSlotContext, type RoomNoticeSlotApi } from './roomNoticeSlotContext';
 import { Link, Outlet, useParams, useLocation } from 'react-router-dom';
@@ -26,7 +27,7 @@ import PendingSubmissionWatcher from './PendingSubmissionWatcher';
 import ScoreboardTicker from './ScoreboardTicker';
 import LoadingState from './LoadingState';
 import RoomJoinGate from './RoomJoinGate';
-import { PlayerQuickViewProvider } from '../contexts/PlayerQuickViewContext';
+import { PlayerQuickViewProvider } from '../contexts/PlayerQuickViewProvider';
 import ReportContentModal from './ReportContentModal';
 import ConfirmModal from './ConfirmModal';
 import TourController from './TourController';
@@ -206,11 +207,13 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
   // Also re-runs on `arcaid_pick_alerts_changed`, which the Picks page fires
   // after a pick/queue write — without it the badge would sit stale until the
   // next navigation, which is precisely when the player is watching it.
+  // No room or signed out: no badge, cleared in the render that loses either.
+  const resetKeyChanged = useDepsChanged([resolvedRoomId, playerToken, location.pathname]);
+  if (resetKeyChanged && (!resolvedRoomId || !playerToken)) {
+    setPickAlerts(null);
+  }
   useEffect(() => {
-    if (!resolvedRoomId || !playerToken) {
-      setPickAlerts(null);
-      return;
-    }
+    if (!resolvedRoomId || !playerToken) return;
     let cancelled = false;
     const load = () => {
       fetch(`/api/rooms/${resolvedRoomId}/pick-alerts`, {

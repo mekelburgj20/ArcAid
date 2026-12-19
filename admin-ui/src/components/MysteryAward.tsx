@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import NeonButton from './NeonButton';
-import { drawCanvasStar } from '../assets/icons/ThemedIcons';
+import { drawCanvasStar } from '../assets/icons/drawCanvasStar';
 
 // --- Props ---
 interface MysteryAwardProps {
@@ -483,11 +483,12 @@ export default function MysteryAward({
   }, [backglassUrl, displayName]);
 
   // --- Main animation loop ---
-  const draw = useCallback(() => {
+  // One frame; false when there is nothing to draw on, which ends the loop.
+  const draw = useCallback((): boolean => {
     const cvs = dmdRef.current;
-    if (!cvs) return;
+    if (!cvs) return false;
     const ctx = cvs.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return false;
     const buf = bufRef.current;
     const s = stateRef.current;
     const now = performance.now();
@@ -523,13 +524,14 @@ export default function MysteryAward({
     }
 
     renderDots(ctx, buf);
-    rafRef.current = requestAnimationFrame(draw);
+    return true;
   }, [drawTranslite]);
 
   // --- Start/stop animation loop ---
   useEffect(() => {
     t0Ref.current = performance.now();
-    const t = setTimeout(() => { rafRef.current = requestAnimationFrame(draw); }, 80);
+    const frame = () => { if (draw()) rafRef.current = requestAnimationFrame(frame); };
+    const t = setTimeout(() => { rafRef.current = requestAnimationFrame(frame); }, 80);
     return () => { clearTimeout(t); if (rafRef.current) cancelAnimationFrame(rafRef.current); };
   }, [draw]);
 

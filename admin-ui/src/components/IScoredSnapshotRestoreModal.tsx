@@ -106,8 +106,8 @@ export default function IScoredSnapshotRestoreModal({
         `Restored ${created} of ${res.results.length} game(s)${failed > 0 ? ` — ${failed} failed` : ''}`,
         failed > 0 ? 'error' : 'success',
       );
-    } catch (err: any) {
-      onFinished(err.message || 'Restore failed', 'error');
+    } catch (err) {
+      onFinished((err as Error).message || 'Restore failed', 'error');
       setRunning(false);
     }
   };

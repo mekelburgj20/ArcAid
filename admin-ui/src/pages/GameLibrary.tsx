@@ -1,4 +1,5 @@
 import { useEffect, useState, useMemo } from 'react';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import Papa from 'papaparse';
 import { api } from '../lib/api';
 import { useOptionalRoom } from '../contexts/RoomContext';
@@ -64,7 +65,7 @@ function parsePlatforms(raw: string): string[] {
   try {
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) return parsed;
-  } catch {}
+  } catch { /* not JSON: fall back to the comma list below */ }
   return raw.split(',').map(t => t.trim()).filter(Boolean);
 }
 
@@ -518,7 +519,7 @@ export default function GameLibrary() {
       const data = await api.get<{ games: Record<string, { avg_rating: number; rating_count: number }>; userGames: Record<string, number> }>(`${prefix}/ratings`);
       setCommunityRatings(data.games ?? {});
       setUserRatings(data.userGames ?? {});
-    } catch {}
+    } catch { /* ratings are optional: the library shows without them */ }
   };
 
   // The room's page of a name two games share is one of them, so either badge goes to its own game's page.
@@ -548,9 +549,9 @@ export default function GameLibrary() {
 
   const fetchTournaments = async () => {
     try {
-      const rows = await api.get<TournamentOption[]>(`${prefix}/tournaments`);
-      setTournaments(rows.filter((t: any) => t.is_active));
-    } catch {}
+      const rows = await api.get<Array<TournamentOption & { is_active?: boolean | number }>>(`${prefix}/tournaments`);
+      setTournaments(rows.filter(t => t.is_active));
+    } catch { /* tournament list is optional: the picker stays empty */ }
   };
 
   useEffect(() => { fetchGames(); fetchTournaments(); fetchRatings(); }, []);
@@ -571,8 +572,8 @@ export default function GameLibrary() {
         'success',
       );
       setActivateTarget(null);
-    } catch (err: any) {
-      toast(err.message || 'Failed to activate game', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to activate game', 'error');
     } finally {
       setActivatingFor(null);
     }
@@ -595,8 +596,8 @@ export default function GameLibrary() {
       }
       setPinTarget(null);
       setPinOnIScored(true);
-    } catch (err: any) {
-      toast(err.message || 'Failed to pin game', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to pin game', 'error');
     } finally {
       setPinSubmitting(false);
     }
@@ -616,7 +617,7 @@ export default function GameLibrary() {
           // `tournament_types` column where modern ones use `platforms`.
           const unknownTypes = new Set<string>();
           const games = (results.data as Record<string, string>[]).map(row => {
-            const platformsRaw = row.platforms || (row as any).tournament_types || '';
+            const platformsRaw = row.platforms || row.tournament_types || '';
             const platforms = platformsRaw ? parsePlatforms(platformsRaw) : [];
             const yearStr = row.year || '';
             const yearNum = yearStr.trim() ? parseInt(yearStr, 10) : undefined;
@@ -657,8 +658,8 @@ export default function GameLibrary() {
           setCsvPreview(preview);
           setCsvDecisions(seeded);
           toast(`Preview ready: ${preview.summary.total} rows`, 'success');
-        } catch (err: any) {
-          toast(err.message || 'Preview failed', 'error');
+        } catch (err) {
+          toast((err as Error).message || 'Preview failed', 'error');
         } finally {
           setImporting(false);
           e.target.value = '';
@@ -694,8 +695,8 @@ export default function GameLibrary() {
       setCsvPreview(null);
       setCsvDecisions({});
       setProposalsVersion(v => v + 1);
-    } catch (err: any) {
-      toast(err.message || 'Commit failed', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Commit failed', 'error');
     } finally {
       setCsvCommitting(false);
     }
@@ -749,8 +750,8 @@ export default function GameLibrary() {
           );
           setScorePreview(preview);
           toast(`Preview ready: ${preview.summary.total} rows`, 'success');
-        } catch (err: any) {
-          toast(err.message || 'Preview failed', 'error');
+        } catch (err) {
+          toast((err as Error).message || 'Preview failed', 'error');
         } finally {
           setScoreImporting(false);
           e.target.value = '';
@@ -782,8 +783,8 @@ export default function GameLibrary() {
       if (counts.errors) parts.push(`${counts.errors} failed`);
       toast(parts.join(' · '), counts.errors ? 'error' : 'success');
       setScorePreview(null);
-    } catch (err: any) {
-      toast(err.message || 'Commit failed', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Commit failed', 'error');
     } finally {
       setScoreCommitting(false);
     }
@@ -953,9 +954,8 @@ export default function GameLibrary() {
   }, [filteredGames, sortKey, sortDir, communityRatings, parsedSearch.text]);
 
   // Reset to page 1 whenever the filtered/sorted set changes shape.
-  useEffect(() => {
-    setPage(1);
-  }, [search, showPinball, showVideoGame, platformFilter, sortKey, sortDir]);
+  const listShapeChanged = useDepsChanged([search, showPinball, showVideoGame, platformFilter, sortKey, sortDir]);
+  if (listShapeChanged) setPage(1);
 
   const toggleSelected = (id: string) => {
     setSelectedIds(prev => {
@@ -1005,8 +1005,8 @@ export default function GameLibrary() {
       setBulkTagOpen(false);
       clearSelection();
       fetchGames();
-    } catch (err: any) {
-      toast(err.message || 'Failed to apply tag', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to apply tag', 'error');
     }
   };
 
@@ -1022,8 +1022,8 @@ export default function GameLibrary() {
       setBulkUntagOpen(false);
       clearSelection();
       fetchGames();
-    } catch (err: any) {
-      toast(err.message || 'Failed to remove tag', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to remove tag', 'error');
     }
   };
 
@@ -1035,8 +1035,8 @@ export default function GameLibrary() {
       const res = await api.post<{ tags: string[] }>(`${prefix}/games/${g.id}/tags`, { tag: tag.trim() });
       setGames(prev => prev.map(x => x.id === g.id ? { ...x, room_tags: res.tags } : x));
       setTagTarget(prev => prev && prev.id === g.id ? { ...prev, room_tags: res.tags } : prev);
-    } catch (err: any) {
-      toast(err.message || 'Failed to add tag', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to add tag', 'error');
     }
   };
 
@@ -1046,8 +1046,8 @@ export default function GameLibrary() {
       const res = await api.delete<{ tags: string[] }>(`${prefix}/games/${g.id}/tags/${encodeURIComponent(tag)}`);
       setGames(prev => prev.map(x => x.id === g.id ? { ...x, room_tags: res.tags } : x));
       setTagTarget(prev => prev && prev.id === g.id ? { ...prev, room_tags: res.tags } : prev);
-    } catch (err: any) {
-      toast(err.message || 'Failed to remove tag', 'error');
+    } catch (err) {
+      toast((err as Error).message || 'Failed to remove tag', 'error');
     }
   };
 

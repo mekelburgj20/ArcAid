@@ -24,7 +24,7 @@
  * and that theme never draws the carpet.
  */
 import { useEffect, useState, type ComponentType } from 'react';
-import { useTheme } from './ThemeProvider';
+import { useTheme } from './themeContext';
 import { TIGER_WIDE_COLUMN, type TigerColumn } from '../lib/tigerColumn';
 
 /** The loaded markup, kept so a remount (moving between layouts) paints at once. */

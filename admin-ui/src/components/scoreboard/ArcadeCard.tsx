@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, Plus, Minus, ChevronRight } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { GameLeaderboard, RankedEntry } from '../ScoreboardComponents';
-import { PlayerAvatar, formatCountdown, GameQRCode, getTitleStyleClass, playerName } from '../ScoreboardComponents';
+import { PlayerAvatar, GameQRCode } from '../ScoreboardComponents';
+import { getTitleStyleClass } from '../../lib/scoreboardHelpers';
+import { useMaintenanceCountdown } from '../../hooks/useMaintenanceCountdown';
+import { playerName } from '../../lib/playerName';
 import PlayerNameLink from '../PlayerNameLink';
 import FitRowName from './FitRowName';
 import GameInfoPopup from './GameInfoPopup';
@@ -223,23 +225,12 @@ export default function ArcadeCard({
 }: ArcadeCardProps) {
   const { bgImage, styleHeaderUrl } = resolveImages(lb);
   // v2.122.1 — the fill layer's framing (see useCoverFraming).
-  const bgLayer = useCoverFraming(cardBgFill ? bgImage : null, lb);
+  const { ref: bgLayerRef, data: bgLayerData, style: bgLayerStyle } = useCoverFraming(cardBgFill ? bgImage : null, lb);
   const displayName = lb.displayName || lb.gameName;
   const { expandedPlayer, playerHistory, historyLoading, togglePlayer, hasMultiple } =
     useScoreExpand(roomId, lb.gameId, lb.gameName, lb.rankings.length);
 
-  const [countdown, setCountdown] = useState<string | null>(
-    lb.nextMaintenanceAt ? formatCountdown(lb.nextMaintenanceAt) : null
-  );
-
-  useEffect(() => {
-    if (!lb.nextMaintenanceAt) { setCountdown(null); return; }
-    setCountdown(formatCountdown(lb.nextMaintenanceAt));
-    const interval = setInterval(() => {
-      setCountdown(formatCountdown(lb.nextMaintenanceAt!));
-    }, 60000);
-    return () => clearInterval(interval);
-  }, [lb.nextMaintenanceAt]);
+  const countdown = useMaintenanceCountdown(lb.nextMaintenanceAt);
   // v2.238.0 (B24): a finished card shows when it ended in the timer slot.
   const timerText = cardTimerText(lb, countdown);
 
@@ -334,9 +325,9 @@ export default function ArcadeCard({
             <div className="absolute inset-px z-0 overflow-hidden rounded-[8px]" aria-hidden="true">
               <div
                 className="absolute inset-0"
-                ref={bgLayer.ref}
-                {...bgLayer.data}
-                style={{ backgroundImage: `url(${bgImage})`, ...bgLayer.style }}
+                ref={bgLayerRef}
+                {...bgLayerData}
+                style={{ backgroundImage: `url(${bgImage})`, ...bgLayerStyle }}
               />
             </div>
             <div className="absolute inset-px z-0 rounded-[8px] bg-black/60" aria-hidden="true" />

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import IfIWinPanel from '../IfIWinPanel';
-import { ToastProvider } from '../../Toast';
+import { ToastProvider } from '../../ToastProvider';
 
 /**
  * A51.3 review: a player-token refresh must not blank "If I win here". The

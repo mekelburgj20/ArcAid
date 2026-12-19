@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { useState } from 'react';
-import TournamentFormFields, { defaultFormState, parseCleanupRule, type TournamentFormState } from '../TournamentForm';
+import TournamentFormFields from '../TournamentForm';
+import { defaultFormState, parseCleanupRule, type TournamentFormState } from '../tournamentFormState';
 import { toPayload } from '../../lib/tournamentFormPayload';
 
 vi.mock('../../lib/api', () => ({ api: { get: vi.fn(() => Promise.resolve([])) } }));

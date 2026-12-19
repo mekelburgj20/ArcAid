@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import RemoveTableDialog from '../RemoveTableDialog';
 import RoomScoresView from '../RoomScoresView';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { waitForRealDialog } from '../../test/dialogTestUtils';
 
 /** B22 - Remove game with its scores, and "Remove this table" on a name-only Room Scores card. */

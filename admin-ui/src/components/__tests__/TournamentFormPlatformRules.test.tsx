@@ -1,17 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { useState } from 'react';
-import TournamentFormFields, {
-  defaultFormState,
-  defaultPlatformRules,
-  deviceOptionsFor,
-  engineOptionsFor,
-  getPlatformRuleConflicts,
-  liftLegacyPlatformIds,
-  parsePlatformRules,
-  type PlatformRules,
-  type TournamentFormState,
-} from '../TournamentForm';
+import TournamentFormFields from '../TournamentForm';
+import { defaultFormState, defaultPlatformRules, deviceOptionsFor, engineOptionsFor, getPlatformRuleConflicts, liftLegacyPlatformIds, parsePlatformRules, type PlatformRules, type TournamentFormState } from '../tournamentFormState';
 
 /**
  * ADR 0016 P2 §2 — the tournament form's platform section is two controls now,

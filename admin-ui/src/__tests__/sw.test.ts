@@ -96,7 +96,7 @@ function loadServiceWorker(opts: {
   noStorage?: boolean;
   fetchImpl?: (request: { url: string; method: string }) => Promise<FakeResponse>;
 }) {
-  const listeners: Record<string, Array<(event: any) => void>> = {};
+  const listeners: Record<string, Array<(event: unknown) => void>> = {};
   const { caches, store } = createCacheStorage(opts.seedCaches);
   if (opts.noStorage) {
     const open = caches.open;
@@ -112,8 +112,8 @@ function loadServiceWorker(opts: {
     openWindow: vi.fn(),
   };
 
-  const self: any = {
-    addEventListener(type: string, handler: (event: any) => void) {
+  const self = {
+    addEventListener(type: string, handler: (event: unknown) => void) {
       (listeners[type] ||= []).push(handler);
     },
     skipWaiting: vi.fn(),

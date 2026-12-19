@@ -51,8 +51,8 @@ export default function StyleUploadForm({ uploadPath, gameName, onUploaded, onCa
         const blob = await resizeImageToMaxBox(file, 1920, 1920);
         setBgFile(new File([blob], 'background.png', { type: 'image/png' }));
         setBgPreview(URL.createObjectURL(blob));
-      } catch (err: any) {
-        setError(err?.message || 'Image processing failed');
+      } catch (err) {
+        setError((err as Error | undefined)?.message || 'Image processing failed');
       }
       return;
     }
@@ -96,8 +96,8 @@ export default function StyleUploadForm({ uploadPath, gameName, onUploaded, onCa
 
       const result = await api.upload<{ style: { id: string } }>(uploadPath, formData);
       onUploaded(result.style.id);
-    } catch (err: any) {
-      setError(err.message || 'Upload failed');
+    } catch (err) {
+      setError((err as Error).message || 'Upload failed');
     } finally {
       setUploading(false);
     }

@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { THEME_IDS } from '../lib/themeIds';
 import { PICTURE_CEILING } from '../lib/pictureTone';
 import { getTournamentColorHex, getTournamentInk } from '../lib/tournamentColors';
-import { TOURNAMENT_BADGE_COLORS } from '../components/ScoreboardComponents';
+import { TOURNAMENT_BADGE_COLORS } from '../lib/scoreboardHelpers';
 
 /**
  * G29 (v2.263.0): the contrast bar, as a test. It runs the same `auditCss`

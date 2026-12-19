@@ -46,8 +46,8 @@ export default function StyleCatalogue() {
       );
       setStyles(data.styles);
       setTotal(data.total);
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast((err as Error).message, 'error');
     } finally {
       setLoading(false);
     }
@@ -72,8 +72,8 @@ export default function StyleCatalogue() {
       const result = await api.post<{ imported: number; total: number }>('/admin/styles/import', {});
       toast(`Imported ${result.imported} styles (${result.total} total in source)`, 'success');
       fetchStyles(query, 0);
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast((err as Error).message, 'error');
     } finally {
       setImporting(false);
     }
@@ -86,8 +86,8 @@ export default function StyleCatalogue() {
       toast('Style deleted', 'success');
       fetchStyles(query, offset);
       if (previewStyle?.id === style.id) setPreviewStyle(null);
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast((err as Error).message, 'error');
     }
   };
 
@@ -382,8 +382,8 @@ function UploadModal({ uploadPath, onClose, onUploaded }: { uploadPath: string; 
       const blob = await resizeImageToMaxBox(file, 1920, 1920);
       setBgFile(new File([blob], 'background.png', { type: 'image/png' }));
       setBgPreview(URL.createObjectURL(blob));
-    } catch (err: any) {
-      toast(err?.message || 'Image processing failed', 'error');
+    } catch (err) {
+      toast((err as Error | undefined)?.message || 'Image processing failed', 'error');
     }
   };
 
@@ -437,8 +437,8 @@ function UploadModal({ uploadPath, onClose, onUploaded }: { uploadPath: string; 
       await api.upload(uploadPath, formData);
       toast('Style uploaded successfully', 'success');
       onUploaded();
-    } catch (err: any) {
-      toast(err.message, 'error');
+    } catch (err) {
+      toast((err as Error).message, 'error');
     } finally {
       setUploading(false);
     }

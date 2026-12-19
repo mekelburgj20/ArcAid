@@ -1,5 +1,5 @@
 import { Moon, Sun } from 'lucide-react';
-import { useTheme, THEME_POLARITY } from './ThemeProvider';
+import { useTheme, THEME_POLARITY } from './themeContext';
 
 /**
  * The compact light/dark switch, in every page header (v2.130.0).

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { DEFAULT_TIMEZONE, zoneLabel } from '../lib/timezone';
+import { DEFAULT_TIMEZONE, TIMEZONES, zoneLabel } from '../lib/timezone';
 
 type Frequency = 'daily' | 'weekly' | 'monthly';
 
@@ -11,23 +11,6 @@ const DAYS_OF_WEEK = [
   { label: 'Thu', value: 4 },
   { label: 'Fri', value: 5 },
   { label: 'Sat', value: 6 },
-];
-
-/** Shared with the Live Event round editor so both surfaces offer one list. */
-export const TIMEZONES = [
-  'America/New_York',
-  'America/Chicago',
-  'America/Denver',
-  'America/Los_Angeles',
-  'America/Phoenix',
-  'America/Anchorage',
-  'Pacific/Honolulu',
-  'UTC',
-  'Europe/London',
-  'Europe/Paris',
-  'Europe/Berlin',
-  'Asia/Tokyo',
-  'Australia/Sydney',
 ];
 
 interface ScheduleBuilderProps {

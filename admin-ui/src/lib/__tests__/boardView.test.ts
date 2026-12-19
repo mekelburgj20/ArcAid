@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { isNarrowed, readBoardView, withBoardView } from '../boardView';
 import { isFollowable } from '../followable';
-import { cardDetailHref } from '../../components/GlobalGameCard';
+import { cardDetailHref } from '../boardView';
 import { planRows } from '../scoreboardDensity';
 import type { GlobalGameCardGame, TopScoreEntry } from '../../components/GlobalGameCard';
 

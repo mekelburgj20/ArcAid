@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { useRoom } from '../contexts/RoomContext';
-import { PlayerAvatar, playerName, METHOD_LABELS } from '../components/ScoreboardComponents';
+import { PlayerAvatar } from '../components/ScoreboardComponents';
+import { METHOD_LABELS } from '../lib/scoreboardHelpers';
+import { playerName } from '../lib/playerName';
 import { roomFetch } from '../lib/roomFetch';
 import RoomNoticeSlot from '../components/RoomNoticeSlot';
 

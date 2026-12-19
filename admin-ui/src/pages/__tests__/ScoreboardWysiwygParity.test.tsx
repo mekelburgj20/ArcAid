@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { RoomContext } from '../../contexts/RoomContext';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 import Scoreboard from '../Scoreboard';
 import Leaderboard from '../Leaderboard';
 import { stubResizeObserver } from '../../test/stubResizeObserver';
@@ -90,8 +90,8 @@ vi.mock('../../lib/websocket', () => ({
   getSocket: () => ({ emit: vi.fn(), on: vi.fn(), off: vi.fn() }),
 }));
 
-vi.mock('../../components/ThemeProvider', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../components/ThemeProvider')>();
+vi.mock('../../components/themeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../components/themeContext')>();
   return { ...actual, useTheme: () => ({ setPublicTheme: vi.fn() }) };
 });
 

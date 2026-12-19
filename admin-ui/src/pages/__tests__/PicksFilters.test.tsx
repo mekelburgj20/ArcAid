@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Picks from '../Picks';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
-import { ToastProvider } from '../../components/Toast';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
+import { ToastProvider } from '../../components/ToastProvider';
 import { waitForRealDialog } from '../../test/dialogTestUtils';
 
 /**

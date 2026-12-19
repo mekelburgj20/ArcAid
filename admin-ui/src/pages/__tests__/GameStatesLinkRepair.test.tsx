@@ -3,7 +3,7 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import GameStates from '../GameStates';
 import { RoomContext } from '../../contexts/RoomContext';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 
 /**
  * Game States — iScored link check + re-create repair (v2.123.2).

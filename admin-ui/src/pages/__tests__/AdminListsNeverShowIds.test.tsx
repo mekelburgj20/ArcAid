@@ -5,7 +5,7 @@ import JoinRequests from '../JoinRequests';
 import RoomAdminMembers from '../RoomAdminMembers';
 import Stats from '../Stats';
 import IfIWinPanel from '../../components/picks/IfIWinPanel';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 
 /** D27 - a person with no name is neutral words in every list, never their id. */
 

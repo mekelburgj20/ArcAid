@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Trophy, Upload, Download, BookOpen, Play, ExternalLink, Flag, MessageSquare, Lightbulb, Trash2, Plus, Minus } from 'lucide-react';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
@@ -267,8 +268,13 @@ export default function GlobalGameDetail() {
 
   // v2.0.1 — when opened with ?from=<slug>, fetch the room so Submit can
   // resolve to a freeplay target scoped to that room.
+  // No ?from= room: cleared in the same render.
+  const resetKeyChanged = useDepsChanged([fromSlug]);
+  if (resetKeyChanged && !fromSlug) {
+    setFromRoom(null);
+  }
   useEffect(() => {
-    if (!fromSlug) { setFromRoom(null); return; }
+    if (!fromSlug) return;
     let cancelled = false;
     (async () => {
       try {
@@ -336,9 +342,10 @@ export default function GlobalGameDetail() {
    */
   const categoryParam = searchParams.get('category');
 
-  // Reset to page 0 whenever scope, category, view or game changes; the page-aware
-  // fetch effect below will re-run because `page` flips back to 0.
-  useEffect(() => { setPage(0); }, [globalGameId, scope, categoryParam, view]);
+  // Reset to page 0 whenever scope, category, view or game changes, in the same
+  // render, so the page-aware fetch below asks for page 0 straight away.
+  const boardChanged = useDepsChanged([globalGameId, scope, categoryParam, view]);
+  if (boardChanged) setPage(0);
 
   // v2.157.0 — a different board means a different set of rows, so an open
   // drill-in only counts while the board it was opened on is still the one on

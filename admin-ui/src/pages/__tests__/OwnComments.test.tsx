@@ -5,10 +5,10 @@ import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import GameDetail from '../GameDetail';
 import GlobalGameDetail from '../GlobalGameDetail';
 import Reports from '../Reports';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { RoomContext } from '../../contexts/RoomContext';
 import { ThemeProvider } from '../../components/ThemeProvider';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 
 /** D6 - editing and deleting your own comment or tip, on both game pages. */
 

@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { type ReactNode } from 'react';
 import { usePlayerQuickView, type PlayerEntryLike } from '../contexts/PlayerQuickViewContext';
-import { playerName } from './ScoreboardComponents';
+import { playerName } from '../lib/playerName';
 
 interface Props {
   /** Room slug for navigation / context. */

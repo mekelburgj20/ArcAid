@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import RoomScoresView from '../RoomScoresView';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import type { GameLeaderboard } from '../ScoreboardComponents';
 import { waitForRealDialog } from '../../test/dialogTestUtils';
 

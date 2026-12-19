@@ -50,8 +50,8 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
       setToken(data.token);
       onLogin();
       navigate('/admin/dashboard', { replace: true });
-    } catch (err: any) {
-      setError(err.message || 'Login failed');
+    } catch (err) {
+      setError((err as Error).message || 'Login failed');
     } finally {
       setLoading(false);
     }
@@ -74,8 +74,8 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
         prompt: 'none',
       });
       window.location.href = `https://discord.com/api/oauth2/authorize?${params}`;
-    } catch (err: any) {
-      setError(err.message || 'Discord login not available');
+    } catch (err) {
+      setError((err as Error).message || 'Discord login not available');
       setDiscordLoading(false);
     }
   };
@@ -96,8 +96,8 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
         state: '__super__',
       });
       window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
-    } catch (err: any) {
-      setError(err.message || 'Google login not available');
+    } catch (err) {
+      setError((err as Error).message || 'Google login not available');
       setGoogleLoading(false);
     }
   };

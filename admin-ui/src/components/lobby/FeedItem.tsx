@@ -13,7 +13,15 @@ interface FeedEvent {
   game_name: string | null;
   tournament_id?: string | null;
   created_at: string;
-  metadata?: Record<string, any> | null;
+  metadata?: FeedMetadata | null;
+}
+
+/** What the feed renders from a row's metadata (`pick_prompt`: TournamentEngine; `tournament_results`: B24). */
+export interface FeedMetadata {
+  gameId?: unknown;
+  deadline?: string;
+  fallback?: string;
+  [key: string]: unknown;
 }
 
 const TYPE_ICONS: Record<string, { icon: typeof Flame; color: string }> = {

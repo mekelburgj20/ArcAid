@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
-import { ThemeProvider, useTheme, STORAGE_APPEARANCE_KEY } from '../ThemeProvider';
+import { ThemeProvider, STORAGE_APPEARANCE_KEY } from '../ThemeProvider';
+import { useTheme } from '../themeContext';
 
 // s20 — regression coverage for the ThemeProvider re-theme bug: `globalTheme`
 // used to read `window.location.pathname` directly, so navigating between

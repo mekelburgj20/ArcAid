@@ -235,6 +235,7 @@ export default function RoomAdminMembers() {
     }
   };
 
+  // eslint-disable-next-line react-hooks/purity -- a ban's expiry is checked against the clock at each render; no tick is wanted for a list that refetches on every change
   const activeBans = bans.filter(b => !b.lifted_at && (!b.expires_at || (parseServerDate(b.expires_at)?.getTime() ?? Infinity) > Date.now()));
   const activeBanUserIds = new Set(activeBans.map(b => b.discord_user_id));
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import StarRating from '../components/StarRating';
 import RatedByList, { type RatingInfo } from '../components/RatedByList';
@@ -538,6 +539,60 @@ export default function GameDetail() {
    */
   const [photoModal, setPhotoModal] = useState<{ playerName: string; score: number; photoUrl: string | null; sharePath: string } | null>(null);
 
+  /**
+   * The tournament-board + all-time-rankings load, shared by the initial
+   * page load and the live websocket refresh (v2.144.2). Active boards come
+   * from the bulk leaderboard list (then the per-game endpoint for distinct
+   * engines + fresher rankings); non-active games fall back to the Room
+   * Scores card — whose gameId is a catalogue id or `room_<name>` pseudo-id,
+   * NOT a games-table id, so the id-keyed /leaderboard/:gameId and
+   * /score-counts/:gameId endpoints must never be called against it.
+   */
+  const loadScores = (rid: string, gameName: string) => {
+    loadBoardList();
+
+    // Load all-time player rankings for this game
+    roomFetch(`/api/rooms/${rid}/stats/game/${encodeURIComponent(gameName)}/players`)
+      .then(r => r.ok ? r.json() : [])
+      .then(rows => { if (Array.isArray(rows)) setGamePlayerRankings(rows); })
+      .catch(() => {});
+
+    // B40.1 — the Stats tab's ladder, and the viewer's own row. Both move with
+    // the scores, so they ride every score refresh (live, poll, after a submit).
+    roomFetch(`/api/rooms/${rid}/stats/game/${encodeURIComponent(gameName)}/ladder`)
+      .then(r => r.ok ? r.json() : null)
+      .then(rows => { if (Array.isArray(rows)) setLadder(rows); })
+      .catch(() => {});
+    loadMyStats(rid, gameName);
+  };
+
+  /** B40.1 — the signed-in viewer's own numbers here; nothing to ask signed out. */
+  const loadMyStats = (rid: string, gameName: string) => {
+    const viewerId = viewerClaims?.discordId;
+    if (!viewerId) return;
+    const key = `${rid}|${gameName}|${viewerId}`;
+    roomFetch(`/api/rooms/${rid}/stats/game/${encodeURIComponent(gameName)}/me`)
+      .then(r => r.ok ? r.json() : null)
+      .then((data: { stats?: ViewerGameStats | null } | null) => {
+        if (data && 'stats' in data) setMyStats({ key, stats: data.stats ?? null });
+      })
+      .catch(() => {});
+  };
+
+  const loadComments = (rid: string, gameName: string) => {
+    // The player token tells the server whose comments are the viewer's own:
+    // those keep `user_id`, everyone else's come back null.
+    const authHeaders: Record<string, string> = playerToken ? { Authorization: `Bearer ${playerToken}` } : {};
+    fetch(`/api/rooms/${rid}/games/${encodeURIComponent(gameName)}/comments?type=tip`, { headers: authHeaders })
+      .then(r => r.ok ? r.json() : [])
+      .then(setTips)
+      .catch(() => {});
+    fetch(`/api/rooms/${rid}/games/${encodeURIComponent(gameName)}/comments?type=comment`, { headers: authHeaders })
+      .then(r => r.ok ? r.json() : [])
+      .then(setComments)
+      .catch(() => {});
+  };
+
   // Load game data once room is resolved
   useEffect(() => {
     if (!name || !roomId) return;
@@ -604,11 +659,13 @@ export default function GameDetail() {
 
   // v2.58.0: fetch engine-filtered rankings whenever the user picks a
   // non-"All" tab. "All" uses the unfiltered rankings already in `leaderboard`.
+  // "All" (or no board yet): no filtered list, cleared in the same render.
+  const resetKeyChanged = useDepsChanged([roomId, leaderboard?.gameId, selectedEngine]);
+  if (resetKeyChanged && (!roomId || !leaderboard?.gameId || !selectedEngine)) {
+    setFilteredRankings(null);
+  }
   useEffect(() => {
-    if (!roomId || !leaderboard?.gameId || !selectedEngine) {
-      setFilteredRankings(null);
-      return;
-    }
+    if (!roomId || !leaderboard?.gameId || !selectedEngine) return;
     let cancelled = false;
     roomFetch(`/api/rooms/${roomId}/leaderboard/${leaderboard.gameId}?engine=${encodeURIComponent(selectedEngine)}`)
       .then(r => r.ok ? r.json() : null)
@@ -637,23 +694,26 @@ export default function GameDetail() {
   // (roomId, name) while the refresh always sees current state
   // (selectedEngine, the Stats tab's reads).
   const refreshScoresRef = useRef<() => void>(() => {});
-  refreshScoresRef.current = () => {
-    if (!roomId || !name) return;
-    loadScores(roomId, name);
-    // B35: attempts used move with the scores (and on the 60 s poll).
-    setIntegrityRefresh(n => n + 1);
-    // The engine-filtered view is fetched by its own effect keyed on
-    // (roomId, gameId, selectedEngine) — none of which change on a new
-    // score — so nudge it directly, same as the delete paths do.
-    if (leaderboard?.gameId && selectedEngine) {
-      roomFetch(`/api/rooms/${roomId}/leaderboard/${leaderboard.gameId}?engine=${encodeURIComponent(selectedEngine)}`)
-        .then(r => r.ok ? r.json() : null)
-        .then((data: { rankings?: RankedEntry[] } | null) => {
-          setFilteredRankings(Array.isArray(data?.rankings) ? data!.rankings! : []);
-        })
-        .catch(() => {});
-    }
-  };
+  // Kept current after every render (in an effect: a ref is not written during render).
+  useEffect(() => {
+    refreshScoresRef.current = () => {
+      if (!roomId || !name) return;
+      loadScores(roomId, name);
+      // B35: attempts used move with the scores (and on the 60 s poll).
+      setIntegrityRefresh(n => n + 1);
+      // The engine-filtered view is fetched by its own effect keyed on
+      // (roomId, gameId, selectedEngine) — none of which change on a new
+      // score — so nudge it directly, same as the delete paths do.
+      if (leaderboard?.gameId && selectedEngine) {
+        roomFetch(`/api/rooms/${roomId}/leaderboard/${leaderboard.gameId}?engine=${encodeURIComponent(selectedEngine)}`)
+          .then(r => r.ok ? r.json() : null)
+          .then((data: { rankings?: RankedEntry[] } | null) => {
+            setFilteredRankings(Array.isArray(data?.rankings) ? data!.rankings! : []);
+          })
+          .catch(() => {});
+      }
+    };
+  });
 
   useEffect(() => {
     if (!roomId || !name) return;
@@ -697,8 +757,13 @@ export default function GameDetail() {
   // "About this game" — pull the full catalogue entity once the game's
   // globalGameId resolves. Public endpoint; failures are silent (section
   // just doesn't render).
+  // No catalogue game: cleared in the same render.
+  const resetKeyChanged2 = useDepsChanged([globalGameId]);
+  if (resetKeyChanged2 && !globalGameId) {
+    setCatalogueGame(null);
+  }
   useEffect(() => {
-    if (!globalGameId) { setCatalogueGame(null); return; }
+    if (!globalGameId) return;
     let cancelled = false;
     fetch(`/api/global/games/${globalGameId}`)
       .then(r => r.ok ? r.json() : null)
@@ -836,60 +901,6 @@ export default function GameDetail() {
     }
   };
 
-  /**
-   * The tournament-board + all-time-rankings load, shared by the initial
-   * page load and the live websocket refresh (v2.144.2). Active boards come
-   * from the bulk leaderboard list (then the per-game endpoint for distinct
-   * engines + fresher rankings); non-active games fall back to the Room
-   * Scores card — whose gameId is a catalogue id or `room_<name>` pseudo-id,
-   * NOT a games-table id, so the id-keyed /leaderboard/:gameId and
-   * /score-counts/:gameId endpoints must never be called against it.
-   */
-  const loadScores = (rid: string, gameName: string) => {
-    loadBoardList();
-
-    // Load all-time player rankings for this game
-    roomFetch(`/api/rooms/${rid}/stats/game/${encodeURIComponent(gameName)}/players`)
-      .then(r => r.ok ? r.json() : [])
-      .then(rows => { if (Array.isArray(rows)) setGamePlayerRankings(rows); })
-      .catch(() => {});
-
-    // B40.1 — the Stats tab's ladder, and the viewer's own row. Both move with
-    // the scores, so they ride every score refresh (live, poll, after a submit).
-    roomFetch(`/api/rooms/${rid}/stats/game/${encodeURIComponent(gameName)}/ladder`)
-      .then(r => r.ok ? r.json() : null)
-      .then(rows => { if (Array.isArray(rows)) setLadder(rows); })
-      .catch(() => {});
-    loadMyStats(rid, gameName);
-  };
-
-  /** B40.1 — the signed-in viewer's own numbers here; nothing to ask signed out. */
-  const loadMyStats = (rid: string, gameName: string) => {
-    const viewerId = viewerClaims?.discordId;
-    if (!viewerId) return;
-    const key = `${rid}|${gameName}|${viewerId}`;
-    roomFetch(`/api/rooms/${rid}/stats/game/${encodeURIComponent(gameName)}/me`)
-      .then(r => r.ok ? r.json() : null)
-      .then((data: { stats?: ViewerGameStats | null } | null) => {
-        if (data && 'stats' in data) setMyStats({ key, stats: data.stats ?? null });
-      })
-      .catch(() => {});
-  };
-
-  const loadComments = (rid: string, gameName: string) => {
-    // The player token tells the server whose comments are the viewer's own:
-    // those keep `user_id`, everyone else's come back null.
-    const authHeaders: Record<string, string> = playerToken ? { Authorization: `Bearer ${playerToken}` } : {};
-    fetch(`/api/rooms/${rid}/games/${encodeURIComponent(gameName)}/comments?type=tip`, { headers: authHeaders })
-      .then(r => r.ok ? r.json() : [])
-      .then(setTips)
-      .catch(() => {});
-    fetch(`/api/rooms/${rid}/games/${encodeURIComponent(gameName)}/comments?type=comment`, { headers: authHeaders })
-      .then(r => r.ok ? r.json() : [])
-      .then(setComments)
-      .catch(() => {});
-  };
-
   const handleSubmitComment = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = commentDisplayName.trim();
@@ -909,7 +920,7 @@ export default function GameDetail() {
         localStorage.setItem('arcaid-player-name', trimmedName);
         loadComments(roomId, name);
       }
-    } catch {}
+    } catch { /* best effort: the form stays open to try again */ }
     setCommentSubmitting(false);
   };
 

@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Scoreboard from '../Scoreboard';
 import KioskScoreboard from '../KioskScoreboard';
 import { RoomContext } from '../../contexts/RoomContext';
-import { ToastProvider } from '../../components/Toast';
+import { ToastProvider } from '../../components/ToastProvider';
 import { stubResizeObserver } from '../../test/stubResizeObserver';
 
 stubResizeObserver();
@@ -49,8 +49,8 @@ vi.mock('../../lib/portal', () => {
   };
 });
 
-vi.mock('../../components/ThemeProvider', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../components/ThemeProvider')>();
+vi.mock('../../components/themeContext', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../components/themeContext')>();
   return { ...actual, useTheme: () => ({ setPublicTheme: vi.fn() }) };
 });
 

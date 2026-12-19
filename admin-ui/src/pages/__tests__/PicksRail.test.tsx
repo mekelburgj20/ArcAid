@@ -3,8 +3,8 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { vi } from 'vitest';
 import Picks from '../Picks';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
-import { ToastProvider } from '../../components/Toast';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
+import { ToastProvider } from '../../components/ToastProvider';
 import { waitForRealDialog } from '../../test/dialogTestUtils';
 
 /**

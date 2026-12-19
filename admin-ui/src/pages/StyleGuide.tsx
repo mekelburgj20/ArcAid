@@ -15,7 +15,7 @@ import { ListRows, ListRow } from '../components/parts/ListRow';
 import { ConfirmDialog, Dialog } from '../components/parts/Dialog';
 import type { PartTone } from '../components/parts/skin';
 import RoomSwitcher, { type SwitcherCurrentRoom } from '../components/RoomSwitcher';
-import { THEMES } from '../components/ThemeProvider';
+import { THEMES } from '../components/themeContext';
 import { THEME_IDS, type ThemeId } from '../lib/themeIds';
 import type { MemberRoom } from '../lib/landingRooms';
 

@@ -2,7 +2,8 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { toast as sonner } from 'sonner';
-import { ToastProvider, useToast } from '../Toast';
+import { useToast } from '../Toast';
+import { ToastProvider } from '../ToastProvider';
 
 /**
  * v2.233.0 — an error toast stays until tapped (a long refusal vanished on a

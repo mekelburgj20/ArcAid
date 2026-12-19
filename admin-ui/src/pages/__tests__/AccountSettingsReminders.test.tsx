@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import AccountSettings from '../AccountSettings';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { ThemeProvider } from '../../components/ThemeProvider';
 
 /** The five reminder opt-ins and the "Remind me after" delay on Account Settings. */

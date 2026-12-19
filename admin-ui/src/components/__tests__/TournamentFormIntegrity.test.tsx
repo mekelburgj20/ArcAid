@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { useState } from 'react';
-import TournamentFormFields, { defaultFormState, type TournamentFormState } from '../TournamentForm';
+import TournamentFormFields from '../TournamentForm';
+import { defaultFormState, type TournamentFormState } from '../tournamentFormState';
 import { toPayload } from '../../lib/tournamentFormPayload';
 import { defaultSanctionedRules, getIntegrityErrors } from '../../lib/integrityForm';
 

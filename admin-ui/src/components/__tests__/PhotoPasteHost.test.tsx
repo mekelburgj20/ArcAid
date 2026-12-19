@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { useEffect } from 'react';
 import { act, render } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import PhotoPasteHost from '../PhotoPasteHost';
@@ -9,7 +10,7 @@ import { dropAnyPhoto } from '../../lib/sharePhoto';
 
 const image = new File(['x'], 'shot.png', { type: 'image/png' });
 let path = '';
-function Where() { path = useLocation().pathname; return null; }
+function Where() { const at = useLocation().pathname; useEffect(() => { path = at; }); return null; }
 
 function paste(at: string) {
   const view = render(<MemoryRouter initialEntries={[at]}><PhotoPasteHost /><Where /></MemoryRouter>);

@@ -1,3 +1,5 @@
+import { TOURNAMENT_TYPE_COLORS } from '../lib/tournamentTypeColors';
+
 /**
  * The tournament-type chip shared by the public History list and the
  * per-tournament board page. Colors mirror `TournamentBadge` (admin History) —
@@ -8,13 +10,6 @@
  * so at 390px the name beside it must yield rather than the badge wrapping onto
  * its own line (the reported "type tags wrap" symptom).
  */
-export const TOURNAMENT_TYPE_COLORS: Record<string, string> = {
-  DG: 'bg-neon-magenta/15 text-neon-magenta border-neon-magenta/30',
-  'WG-VPXS': 'bg-neon-blue/15 text-neon-blue border-neon-blue/30',
-  'WG-VR': 'bg-neon-purple/15 text-neon-purple border-neon-purple/30',
-  MG: 'bg-neon-coral/15 text-neon-coral border-neon-coral/30',
-};
-
 export function TournamentTypeBadge({ type }: { type: string }) {
   const colors = TOURNAMENT_TYPE_COLORS[type.toUpperCase()] || 'bg-border/30 text-muted border-border';
   return (

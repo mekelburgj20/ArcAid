@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Emblem } from './Toast';
+import { Emblem } from './ToastProvider';
 import { ROOM_MESSAGE_LABEL, ROOM_MESSAGE_MS, useRoomMessage } from '../hooks/useRoomMessage';
 
 /**

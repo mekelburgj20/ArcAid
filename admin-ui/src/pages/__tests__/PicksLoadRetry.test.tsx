@@ -2,8 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import Picks from '../Picks';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
-import { ToastProvider } from '../../components/Toast';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
+import { ToastProvider } from '../../components/ToastProvider';
 
 /**
  * G32 — the Picks page when its loads fail for now. A refused game-library

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import PendingSubmissionWatcher from '../PendingSubmissionWatcher';
-import { ViewerAuthProvider } from '../../contexts/ViewerAuthContext';
+import { ViewerAuthProvider } from '../../contexts/ViewerAuthProvider';
 import { PENDING_SUBMISSION_STORAGE_KEY } from '../SubmissionSheet';
 import { waitForRealDialog } from '../../test/dialogTestUtils';
 

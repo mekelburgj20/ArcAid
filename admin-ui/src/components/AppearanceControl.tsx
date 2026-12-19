@@ -1,5 +1,5 @@
 import { Moon, Sun, SunMoon } from 'lucide-react';
-import { useTheme, type Appearance } from './ThemeProvider';
+import { useTheme, type Appearance } from './themeContext';
 
 /**
  * The Dark / Light / Auto segmented control (v2.130.0).

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { Download, FileText, Send, Trash2 } from 'lucide-react';
 
 /**
@@ -72,8 +73,11 @@ export default function WitnessDeviceSupport({ device, playerToken, onChanged }:
     const [error, setError] = useState<string | null>(null);
     const [autoUpdate, setAutoUpdate] = useState(device.autoUpdate !== false);
     const [testBuilds, setTestBuilds] = useState(device.testBuilds === true);
-    useEffect(() => { setAutoUpdate(device.autoUpdate !== false); }, [device.autoUpdate]);
-    useEffect(() => { setTestBuilds(device.testBuilds === true); }, [device.testBuilds]);
+    // The server's value wins whenever it changes (e.g. after a save).
+    const autoUpdateChanged = useDepsChanged([device.autoUpdate]);
+    if (autoUpdateChanged) setAutoUpdate(device.autoUpdate !== false);
+    const testBuildsChanged = useDepsChanged([device.testBuilds]);
+    if (testBuildsChanged) setTestBuilds(device.testBuilds === true);
 
     const load = useCallback(async () => {
         try {

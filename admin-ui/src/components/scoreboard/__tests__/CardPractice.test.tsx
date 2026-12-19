@@ -12,7 +12,7 @@ import {
 import { practiceNoticeKey } from '../../../lib/roomNotices';
 import type { ScoreboardStyle } from '../../../lib/scoreboardThemes';
 import type { GameLeaderboard } from '../../ScoreboardComponents';
-import { ToastProvider } from '../../Toast';
+import { ToastProvider } from '../../ToastProvider';
 import { stubResizeObserver } from '../../../test/stubResizeObserver';
 
 stubResizeObserver();

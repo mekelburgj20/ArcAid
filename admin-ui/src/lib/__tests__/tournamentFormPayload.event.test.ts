@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { toPayload, tournamentToFormState, lockedRoundNumbers, roundDraftsFromRows, type Tournament } from '../tournamentFormPayload';
-import { defaultFormState } from '../../components/TournamentForm';
+import { defaultFormState } from '../../components/tournamentFormState';
 import { defaultEventState } from '../eventTime';
 
 /**
@@ -47,12 +47,23 @@ interface EventBlock {
   minTables: number | null;
   pointsTop: number | null;
   tieBreak: string;
+  checkinOpensAt?: string | null;
+  checkinRequired?: boolean;
+  minElapsedSec?: number | null;
+  endGraceSec?: number;
+}
+
+/** The parts of the request body these tests read. */
+interface WirePayload {
+  format: string;
+  cadence: { cron?: string; timezone?: string };
+  event: EventBlock;
 }
 const eventOf = (state: Parameters<typeof toPayload>[0]) => (toPayload(state, {}) as unknown as { event: EventBlock }).event;
 
 describe('toPayload — event', () => {
   it('emits the event block with UTC round windows and NO cron', () => {
-    const payload = toPayload(eventState(), { id: 'x', is_active: true }) as any;
+    const payload = toPayload(eventState(), { id: 'x', is_active: true }) as unknown as WirePayload;
 
     expect(payload.format).toBe('event');
     expect(payload.cadence.cron).toBeUndefined();
@@ -83,7 +94,7 @@ describe('toPayload — event', () => {
   it('trims round game names', () => {
     const payload = toPayload(eventState({
       rounds: [{ roundNo: 1, gameNames: ['  Medieval Madness  '], startLocal: '2026-09-01T20:00', endLocal: '2026-09-01T20:25' }],
-    }), {}) as any;
+    }), {}) as unknown as WirePayload;
     expect(payload.event.rounds[0].gameName).toBe('Medieval Madness');
   });
 
@@ -124,7 +135,7 @@ describe('toPayload — event', () => {
 
 describe('toPayload — rotation is unchanged', () => {
   it('still emits its cron and no event block', () => {
-    const payload = toPayload({ ...defaultFormState, name: 'Daily Grind', tag: 'DG' }, { id: 'x' }) as any;
+    const payload = toPayload({ ...defaultFormState, name: 'Daily Grind', tag: 'DG' }, { id: 'x' }) as unknown as WirePayload;
     expect(payload.format).toBe('rotation');
     expect(payload.cadence.cron).toBe(defaultFormState.schedule.cron);
     expect(payload.event).toBeUndefined();
@@ -177,7 +188,7 @@ describe('tournamentToFormState', () => {
   });
 
   it('survives a full round-trip without drifting the schedule', () => {
-    const payload = toPayload(tournamentToFormState(row), {}) as any;
+    const payload = toPayload(tournamentToFormState(row), {}) as unknown as WirePayload;
     expect(payload.event.rounds[0].scheduledStartAt).toBe(row.rounds![0]!.scheduled_start_at);
     expect(payload.event.rounds[0].scheduledEndAt).toBe(row.rounds![0]!.scheduled_end_at);
     expect(payload.event.rounds[1].scheduledStartAt).toBe(row.rounds![1]!.scheduled_start_at);

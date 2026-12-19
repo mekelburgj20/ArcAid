@@ -109,8 +109,8 @@ export default function KioskScoreboard() {
     try {
       const res = await roomFetch(`/api/rooms/${roomId}/lobby/feed?limit=15`);
       if (res.ok) {
-        const events = await res.json();
-        setFeedEvents(events.filter((e: any) => !e.target_user_id));
+        const events = (await res.json()) as Array<{ id: number; type: string; title: string; created_at: string; target_user_id?: string | null }>;
+        setFeedEvents(events.filter(e => !e.target_user_id));
       }
     } catch { /* ignore */ }
   }, [roomId, loadBoard]);
