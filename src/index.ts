@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { logInfo, logError, logWarn } from './utils/logger.js';
 import { initDatabase, getDatabase } from './database/database.js';
 import { DiscordClient } from './discord/DiscordClient.js';
+import { isOutboundAllowed, arcaidEnv } from './utils/outboundGuard.js';
 import { startApiServer } from './api/server.js';
 import { serverEvents } from './api/server.js';
 import { validateEnvironment } from './utils/startup.js';
@@ -124,6 +125,11 @@ async function bootstrap() {
         if (canStartBot) {
             try {
                 const discord = new DiscordClient();
+                // X37: only a copy that may reach Discord logs the bot in.
+                const gatewayOn = isOutboundAllowed('discord-gateway');
+                if (!gatewayOn) {
+                    logWarn(`[outbound] Discord bot is OFF on this copy (ARCAID_ENV=${arcaidEnv()}): no gateway login, no slash-command registration. Set ARCAID_OUTBOUND_ALLOW=discord-gateway to turn it on.`);
+                }
 
                 // 4. Deploy slash commands globally so they work in every guild
                 //    the bot joins — no per-room redeploys when a room swaps
@@ -131,10 +137,10 @@ async function bootstrap() {
                 //    propagate; fine for real-world config changes, which are
                 //    rare. Old per-guild registrations remain until Discord
                 //    garbage-collects them.
-                await discord.deployCommands();
+                if (gatewayOn) await discord.deployCommands();
 
                 // 5. Connect to Discord
-                await discord.connect();
+                if (gatewayOn) await discord.connect();
 
                 // 6. Start Scheduler (cron maintenance + timeout checker)
                 await Scheduler.getInstance().start();

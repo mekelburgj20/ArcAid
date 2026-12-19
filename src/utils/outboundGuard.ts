@@ -18,6 +18,7 @@ import { logWarn } from './logger.js';
  * | `iscored-submit`  | `syncScoreToIScored`, `IScoredApiClient` writes              |
  * | `iscored-session` | `IScoredSessionRegistry.withSession` (every Playwright login) |
  * | `atgames`         | `AtGamesPrivateClient.ensureSession` (every AtGames sign-in) |
+ * | `discord-gateway` | `DiscordClient.connect` (the bot's gateway login) and `DiscordClient.deployCommands` (global slash-command registration); `index.ts` skips both and logs one boot line (X37) |
  *
  * **Which copy is production.** Only `ARCAID_ENV=production` is. The image
  * deploy.yml builds bakes it in (Dockerfile `ARG ARCAID_ENV`, passed as a
@@ -51,6 +52,7 @@ export const OUTBOUND_EDGES = [
     'iscored-submit',
     'iscored-session',
     'atgames',
+    'discord-gateway',
 ] as const;
 
 export type OutboundEdge = typeof OUTBOUND_EDGES[number];
@@ -135,6 +137,7 @@ const EDGE_LABELS: Record<OutboundEdge, string> = {
     'iscored-submit': 'iScored score writes',
     'iscored-session': 'iScored',
     'atgames': 'AtGames',
+    'discord-gateway': 'The Discord bot (gateway login and slash-command registration)',
 };
 
 export function outboundBlockedMessage(edge: OutboundEdge): string {

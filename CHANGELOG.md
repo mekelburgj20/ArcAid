@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.333.2] - 2026-12-19 - No Discord bot on a test copy
+
+### Fixed
+
+- A copy of Arcaid that is not production no longer starts the Discord bot. Until now a laptop or staging copy holding the repo `.env` logged the bot in with the production token, so it raced production answering slash commands and buttons, and re-registered the global command set at boot. The bot's login and the command registration are now a seventh outbound edge, `discord-gateway`, switched off outside production; the boot log says so in one line and names `ARCAID_OUTBOUND_ALLOW=discord-gateway` as the way to turn it on. Production is unchanged. Anyone running a copy on their own machine (a local `docker compose up`) now gets no bot unless they set that switch (X37).
+
 ## [2.333.1] - 2026-12-16 - Admin UI lint clean-up, part one
 
 ### Internal
