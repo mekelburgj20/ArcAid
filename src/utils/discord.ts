@@ -1,10 +1,11 @@
 import { REST, Routes, EmbedBuilder } from 'discord.js';
-import { logError, logWarn } from './logger.js';
+import { logError, logInfo, logWarn } from './logger.js';
 import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { isDeletedUserId, isDiscordUserId, isGoogleUserId } from './identityProvider.js';
 import { DELETED_PLAYER_LABEL, presentableName } from '../services/PlayerProfileResolver.js';
 import { trackBackground } from './backgroundTasks.js';
 import { outboundAllowed } from './outboundGuard.js';
+import { BoundedCache, DM_PACING, SerialQueue, createPacer, dmRetryDelayMs, dmSleep } from './dmPacing.js';
 import { escapeMd } from './runRecapText.js';
 import { DISCORD_ANNOUNCE_ROUTES_KEY, parseAnnounceRoutes, parseTournamentAnnounceRoutes, type AnnounceKind } from './discordAnnounceRoutes.js';
 
@@ -221,22 +222,48 @@ export function logAutocompleteError(commandName: string, err: unknown): void {
 }
 
 /**
+ * E26: every DM in the process goes through one queue, one message at a time,
+ * paced (see `dmPacing.ts` for the numbers), and each player's DM channel id
+ * is remembered so a second message does not open the channel again.
+ */
+const dmQueue = new SerialQueue(DM_PACING.queueMax);
+const dmOpenPacer = createPacer(DM_PACING.openIntervalMs, DM_PACING.openBurst);
+const dmSendPacer = createPacer(DM_PACING.sendIntervalMs, DM_PACING.sendBurst);
+const dmChannels = new BoundedCache<string, string>(DM_PACING.channelCacheMax);
+
+/** Tests only: forget remembered channels and pacing, drop anything queued. */
+export function _resetDmStateForTests(): void {
+    dmChannels.clear();
+    dmOpenPacer.reset();
+    dmSendPacer.reset();
+    dmQueue.clear();
+}
+
+/**
  * Sends a direct message to a Discord user via the REST API.
- * Creates a DM channel first, then sends the message.
+ * Opens (or reuses) the user's DM channel, then sends the message.
  * Returns true if sent, false on failure (silent — does not throw).
  *
  * THE SWALLOW IS LOAD-BEARING and must stay: callers are score submissions,
  * tournament rotations and cron maintenance, none of which may fail because a
  * player closed their DMs. (Note for future readers: `NotificationService` is
  * often described as the place that swallows DM failures — it isn't. The
- * try/catch that actually eats them is right here, and `notify()` only ever
- * sees the boolean.)
+ * try/catch that actually eats them is in `deliverDirectMessage` below, and
+ * `notify()` only ever sees the boolean.)
  *
  * v2.72.0 adds the nudge side-effects around that swallow — an un-DM-able
  * rejection raises a flag the web app surfaces once (`DmNudgeService`), and a
  * success clears any flag already standing. Both are fire-and-forget and
- * tracked via `trackBackground`, so the return value and timing are unchanged
- * and a nudge-write failure can't break the caller either.
+ * tracked via `trackBackground`, so a nudge-write failure can't break the
+ * caller either.
+ *
+ * E26 (pacing): the send waits its turn in the DM queue. Discord's "opening
+ * direct messages too fast" (40003) and rate limits are retried with backoff
+ * (`DM_PACING.retryBackoffMs`); 50007 and every other refusal are not. `true`
+ * still means the message really went. A caller waits at most
+ * `DM_PACING.callerWaitMs` for that answer: past it the call returns false
+ * (not known to be sent) and the DM carries on in the background, where its
+ * own outcome is logged.
  *
  * `context.type` lets `NotificationService` name the notification that failed;
  * every other caller may omit it.
@@ -253,30 +280,85 @@ export async function sendDirectMessage(
         logError('Cannot send Discord DM: DISCORD_BOT_TOKEN is not set.');
         return false;
     }
-    try {
-        const rest = new REST({ version: '10' }).setToken(token);
-        const channel = await rest.post(Routes.userChannels(), {
-            body: { recipient_id: userId },
-        }) as { id: string };
-        await rest.post(Routes.channelMessages(channel.id), {
-            body: { content, ...(context?.components ? { components: context.components } : {}) },
-        });
-        trackBackground(
-            import('../services/DmNudgeService.js')
-                .then(m => m.DmNudgeService.clear(userId))
-                .catch(() => {}),
-        );
-        return true;
-    } catch (err) {
-        logError(`Failed to send DM to user ${userId}:`, err);
-        if (isCannotDmError(err)) {
+    const label = `DM to user ${userId}${context?.type ? ` (${context.type})` : ''}`;
+    const outcome = dmQueue.push(() => deliverDirectMessage(token, userId, content, context));
+    if (!outcome) {
+        logError(`Failed to send ${label}: ${DM_PACING.queueMax} DMs are already waiting.`);
+        return false;
+    }
+    trackBackground(outcome);
+
+    const TIMED_OUT = Symbol('timed out');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<typeof TIMED_OUT>(resolve => {
+        timer = setTimeout(() => resolve(TIMED_OUT), DM_PACING.callerWaitMs);
+        (timer as { unref?: () => void }).unref?.();
+    });
+    const result = await Promise.race([outcome, timeout]);
+    clearTimeout(timer);
+    if (result !== TIMED_OUT) return result;
+
+    logWarn(`${label} still waiting after ${DM_PACING.callerWaitMs / 1000}s (DM queue busy); it carries on in the background.`);
+    trackBackground(outcome.then(sent => {
+        if (sent) logInfo(`Sent ${label} after its caller stopped waiting.`);
+    }));
+    return false;
+}
+
+/**
+ * One DM, run by the DM queue: open (or reuse) the channel, send, retry a
+ * "slow down" refusal. Never throws; resolves true only once the message went.
+ */
+async function deliverDirectMessage(
+    token: string,
+    userId: string,
+    content: string,
+    context?: { type?: string; components?: MessageButtons },
+): Promise<boolean> {
+    const rest = new REST({ version: '10' }).setToken(token);
+    for (let retries = 0; ; retries++) {
+        try {
+            let channelId = dmChannels.get(userId);
+            if (!channelId) {
+                await dmOpenPacer.take();
+                const channel = await rest.post(Routes.userChannels(), {
+                    body: { recipient_id: userId },
+                }) as { id: string };
+                channelId = channel.id;
+                dmChannels.set(userId, channelId);
+            }
+            await dmSendPacer.take();
+            await rest.post(Routes.channelMessages(channelId), {
+                body: { content, ...(context?.components ? { components: context.components } : {}) },
+            });
             trackBackground(
                 import('../services/DmNudgeService.js')
-                    .then(m => m.DmNudgeService.record(userId, 'send_failed', context?.type))
+                    .then(m => m.DmNudgeService.clear(userId))
                     .catch(() => {}),
             );
+            return true;
+        } catch (err) {
+            const wait = dmRetryDelayMs(err, retries);
+            if (wait !== null) {
+                logWarn(`Discord said slow down sending a DM to user ${userId} (${discordErrorCode(err) ?? 'rate limit'}); retry ${retries + 1} of ${DM_PACING.retryBackoffMs.length} in ${Math.round(wait / 1000)}s.`);
+                // The whole queue waits: "too fast" is about the bot, not this player.
+                await dmSleep(wait);
+                dmOpenPacer.drain();
+                dmSendPacer.drain();
+                continue;
+            }
+            // A remembered channel may be the problem (unknown channel); open afresh next time.
+            dmChannels.delete(userId);
+            logError(`Failed to send DM to user ${userId}:`, err);
+            if (isCannotDmError(err)) {
+                trackBackground(
+                    import('../services/DmNudgeService.js')
+                        .then(m => m.DmNudgeService.record(userId, 'send_failed', context?.type))
+                        .catch(() => {}),
+                );
+            }
+            return false;
         }
-        return false;
     }
 }
 
