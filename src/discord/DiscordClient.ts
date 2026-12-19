@@ -1,5 +1,6 @@
 import { Client, GatewayIntentBits, Collection, Events, REST, Routes, Message, ChannelType } from 'discord.js';
 import { logInfo, logError, logWarn } from '../utils/logger.js';
+import { outboundAllowed } from '../utils/outboundGuard.js';
 import { emitBotStatus } from '../api/websocket.js';
 import { Command } from './commands/index.js';
 import { ping } from './commands/ping.js';
@@ -279,6 +280,8 @@ export class DiscordClient {
      * Deploys the slash commands to Discord.
      */
     public async deployCommands(guildId?: string): Promise<void> {
+        // X37: a non-production copy must not re-register the global command set.
+        if (!outboundAllowed('discord-gateway', 'slash-command registration')) return;
         const rest = new REST({ version: '10' }).setToken(this.token);
         const body = this.commands.map(command => command.data.toJSON());
 
@@ -309,6 +312,10 @@ export class DiscordClient {
      * Connects to Discord and starts listening for events.
      */
     public async connect(): Promise<void> {
+        // X37: a non-production copy holding the production token must not log
+        // in and race production. Callers already treat a never-ready client as
+        // "not ready" (isReady() is false).
+        if (!outboundAllowed('discord-gateway', 'gateway login')) return;
         this.client.once(Events.ClientReady, (readyClient) => {
             logInfo(`Discord bot ready! Logged in as ${readyClient.user.tag}`);
             emitBotStatus({ online: true });

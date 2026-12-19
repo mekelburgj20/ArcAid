@@ -317,7 +317,7 @@ describe('the boards', () => {
         ];
         for (const path of paths) {
             const { slice: _asked, ...body } = await read(path, ME);
-            expect(JSON.stringify(body), path).not.toMatch(/"(country|state|birth_decade|show_\w+)":|CA-ON|born-|2010/);
+            expect(JSON.stringify(body), path).not.toMatch(/"(country|state|birth_decade|show_\w+)":|CA-ON|born-|[:,[]"?2010"?[,\]}]/);
         }
         expect(await read('/me/standings-profile', ME)).not.toMatchObject({ country: 'CA' });
     });

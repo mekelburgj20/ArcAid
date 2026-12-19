@@ -35,11 +35,15 @@ beforeEach(async () => {
     app.use('/api', globalRouter);
 });
 
+// A different year for every catalogue game: two games of one name and one year are the same game to the
+// catalogue's identity index, so a random year failed now and then (X38).
+let nextYear = 1900;
+
 async function catalogueGame(name = GAME): Promise<string> {
     const id = crypto.randomUUID();
     await (await getDatabase()).run(
         `INSERT INTO global_games (id, name, type, platforms, status, year) VALUES (?, ?, 'pinball', '["vpx"]', 'approved', ?)`,
-        id, name, 1900 + Math.floor(Math.random() * 120),
+        id, name, nextYear++,
     );
     return id;
 }
