@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.333.3] - 2026-12-19 - Two steady tests
+
+### Internal
+
+- Two backend tests that failed now and then are steady (X36, X38). One gave two catalogue games of the same name a random year, so about one run in 120 they matched and the catalogue refused the second; each game now gets its own year. The other refused any `2010` in a reply, which a random id or time can contain; it now refuses 2010 only as a value.
+
 ## [2.333.2] - 2026-12-19 - No Discord bot on a test copy
 
 ### Fixed
