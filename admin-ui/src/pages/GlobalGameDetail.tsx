@@ -18,6 +18,7 @@ import ReportProblemModal from '../components/ReportProblemModal';
 import ReportContentModal from '../components/ReportContentModal';
 import ConfirmModal from '../components/ConfirmModal';
 import CommentCard from '../components/CommentCard';
+import CommentOriginTag from '../components/CommentOriginTag';
 import { deleteConfirmText } from '../lib/scoreDelete';
 import RoomTag from '../components/RoomTag';
 import UserMenu from '../components/UserMenu';
@@ -144,6 +145,8 @@ interface GlobalComment {
   created_at: string;
   edited_at?: string | null;
   avatar_hash?: string | null;
+  /** C3 - shared from a room: its name, or `room` null when it may not be named (a private room). */
+  origin?: { room: { name: string; slug: string } | null } | null;
 }
 
 /** The drill-in's heading: from a year's or month's board it lists that window only (B32.1). */
@@ -1329,6 +1332,11 @@ export default function GlobalGameDetail() {
                   onChanged={() => { if (globalGameId) loadComments(globalGameId); }}
                   postedOn={formatDate(c.created_at)}
                   avatar={<PlayerAvatar username={c.display_name} discordUserId={c.discord_user_id} avatarHash={c.avatar_hash} size={20} />}
+                  tag={c.origin ? (
+                    c.origin.room
+                      ? <CommentOriginTag text={`From ${c.origin.room.name}`} to={`/${c.origin.room.slug}`} title="Shared from this room's game page" />
+                      : <CommentOriginTag text="From a room" title="Shared from a room's game page" />
+                  ) : undefined}
                   className="border-border"
                 />
               ))}

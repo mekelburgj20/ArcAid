@@ -19,6 +19,7 @@ Guidance for Claude Code working in this Arcaid repository. This file is the alw
 |---|---|
 | `scores-identity.md` | score submission, `score_history`/`submissions`, leaderboards, score correction/moderation, tombstones, identity tables, name/avatar resolution, platform rules |
 | `witness.md` | Arcaid Witness devices, `GET /witness/*`, VPX/cabinet score ingest, routing, integrity mode, invite-only rosters, witness flag mode |
+| `comments.md` | comments and tips on both game pages: who edits and deletes, names at read, shared tips between a room and the Global page (C3), never naming a private room |
 | `nowhere.md` | "Send scores to: Nowhere" (W136) and private plays: what is kept, who can see it, posting one later (W140) |
 | `shared-devices.md` | several players on one Witness device (W131): players and co-owners, invites, Playing as, whose a play is, moving a play between players |
 | `attempts.md` | limited attempts (`AttemptService`, counting, void/reinstate, Start attempts) and Practice mode (pause/resume, `practice_games`) |

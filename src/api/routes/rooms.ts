@@ -4237,14 +4237,19 @@ router.put('/:roomId/lobby/config', requireAuth, requireRoomAccess('roomId'), re
     }
 });
 
-// Game comments & tips
+// Game comments & tips. C3: `?scope=room|global|both` (default room) adds the
+// Global page's tips for the catalogue game this one is linked to, each tip
+// once and tagged by `origin` (CommentService.getRoomView). Behind the room's
+// view gate like every room read: an approval room's tips never reach a non-member.
 router.get('/:roomId/games/:gameName/comments', optionalDiscordUser, async (req, res) => {
     try {
-        const { CommentService } = await import('../../services/CommentService.js');
+        const { CommentService, normalizeCommentScope } = await import('../../services/CommentService.js');
         const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
-        const type = req.query.type as 'comment' | 'tip' | undefined;
-        const comments = await CommentService.getComments(roomId, gameName, type);
+        const rawType = req.query.type;
+        const type = rawType === 'comment' || rawType === 'tip' ? rawType : undefined;
+        const scope = normalizeCommentScope(req.query.scope);
+        const comments = await CommentService.getRoomView(roomId, gameName, { type, scope });
         // S11: never disclose other users' author ids. The caller's own rows come
         // back under the id they are signed in with, whichever of their linked
         // logins wrote them (the FE shows Edit and Delete on those); everyone
@@ -4252,7 +4257,7 @@ router.get('/:roomId/games/:gameName/comments', optionalDiscordUser, async (req,
         // account behind it, so it is nobody's own (D6).
         const callerId = req.user?.discordId;
         const mine = callerId ? await IdentityLinkService.expandCandidates(callerId) : new Set<string>();
-        const masked = (comments as any[]).map(c => ({
+        const masked = comments.map(c => ({
             ...c,
             user_id: mine.has(c.user_id) ? callerId : null,
         }));
@@ -4277,9 +4282,12 @@ router.post('/:roomId/games/:gameName/comments', guestContentLimiter, requireLin
         const gameName = req.params.gameName as string;
         const roomId = req.params.roomId as string;
         const userId = req.user!.discordId!;
-        const { display_name, type, body } = validationResult.data;
-        const comment = await CommentService.addComment(roomId, gameName, userId, display_name, type, body);
-        res.status(201).json(comment);
+        const { display_name, type, body, share_globally } = validationResult.data;
+        // C3: shared only when asked, by a signed-in player, on a game linked to the catalogue.
+        const comment = await CommentService.addComment(
+            roomId, gameName, userId, display_name, type, body, { shareGlobally: share_globally === true },
+        );
+        res.status(201).json({ ...comment, shared: comment.global_comment_id !== null });
     } catch (error) {
         logError('API Error (POST rooms/:roomId/games/:gameName/comments):', error);
         res.status(500).json({ error: 'Internal Server Error' });

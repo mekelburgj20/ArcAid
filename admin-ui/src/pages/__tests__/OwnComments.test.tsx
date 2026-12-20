@@ -41,7 +41,11 @@ function stubServer(viewer: string | null) {
   vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => {
     const json = (body: unknown, status = 200) =>
       Promise.resolve({ ok: status < 400, status, headers: new Headers(), json: () => Promise.resolve(body) });
-    const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+    // roomFetch sends a Headers object; CommentCard a plain one.
+    const headers = init?.headers;
+    const auth = headers instanceof Headers
+      ? headers.get('Authorization') ?? undefined
+      : (headers as Record<string, string> | undefined)?.Authorization;
     if (init?.method === 'PATCH' || init?.method === 'DELETE') {
       const body = init.body ? JSON.parse(init.body as string) as { body: string } : undefined;
       sent.push({ method: init.method, url, body, auth });
@@ -51,7 +55,7 @@ function stubServer(viewer: string | null) {
       else rows = rows.map(r => r.id === id ? { ...r, body: body!.body, edited_at: '2026-12-10 18:30:00' } : r);
       return json({ success: true });
     }
-    const list = /\/comments\?type=(tip|comment)$/.exec(url);
+    const list = /\/comments\?(?:scope=both&)?type=(tip|comment)$/.exec(url);
     if (list) {
       const key = url.startsWith('/api/global') ? 'discord_user_id' : 'user_id';
       return json(rows.filter(r => r.type === list[1]).map(({ owner, ...r }) => ({ ...r, [key]: auth && owner === viewer ? owner : null })));

@@ -43,6 +43,8 @@ interface CommentCardProps {
   icon?: ReactNode;
   /** The name and date under the words instead of over them. */
   metaBelow?: boolean;
+  /** After the name: where the comment came from (C3, `CommentOriginTag`). */
+  tag?: ReactNode;
   className?: string;
 }
 
@@ -76,7 +78,7 @@ async function send(url: string, token: string | null, method: 'PATCH' | 'DELETE
 
 export default function CommentCard({
   comment, url, token, own, canModerate = false, onFlag, onChanged,
-  postedOn, avatar, icon, metaBelow = false, className = '',
+  postedOn, avatar, icon, metaBelow = false, tag, className = '',
 }: CommentCardProps) {
   const { toast } = useToast();
   const noun = comment.type === 'tip' ? 'tip' : 'comment';
@@ -128,7 +130,8 @@ export default function CommentCard({
   const meta = (
     <div className={`flex items-center gap-x-2 gap-y-0.5 flex-wrap text-xs text-faint ${metaBelow ? 'mt-1' : 'mb-1'}`}>
       {avatar}
-      <span className={metaBelow ? '' : 'text-sm font-medium text-primary'}>{comment.display_name}</span>
+      <span className={`break-words ${metaBelow ? '' : 'text-sm font-medium text-primary'}`}>{comment.display_name}</span>
+      {tag}
       <span>{postedOn}</span>
       {edited && <span>{edited}</span>}
     </div>

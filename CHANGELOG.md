@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.334.0] - 2026-12-19 - Tips shared between a room and the Global page
+
+### Added
+
+- **Tips and comments now travel between a room and the Global page (C3).** When you post a tip or comment on a room's game page while signed in, a "Share globally" box (ticked by default) also puts it on that game's Global page. Untick it to keep it in the room. Games the room hasn't linked to the catalogue have no box, and their tips stay in the room. The room's game page now lists the room's tips and the Global page's together. Each tip shows once: a shared one is tagged "Shared" and one written on the Global page is tagged "From the Global page". A This room / Global / Both switch (Both by default) filters the list. On the Global page, a tip shared from a room names that room as a link. A private (approval) room is never named: its tips say "From a room". If you edit or delete your own tip on either page, both copies change. A room admin who removes a tip in their room removes its Global copy too. A super admin removing the Global copy leaves the room's own. Existing tips that signed-in players wrote on linked room games were copied to the Global page once. Tips from private rooms were not copied, though players there can share new ones themselves. Names on both pages now come from each player's profile.
+
 ## [2.333.5] - 2026-12-19 - Admin UI lint clean-up, part two: lint joins CI
 
 ### Internal
