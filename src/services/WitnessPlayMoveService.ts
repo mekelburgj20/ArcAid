@@ -512,6 +512,18 @@ export class WitnessPlayMoveService {
 
         const { ScoreHistoryService } = await import('./ScoreHistoryService.js');
         const { GlobalScoreService } = await import('./GlobalScoreService.js');
+        // B1 (ADR 0054): rows of the same play the evidence does not list (an
+        // "Also count" copy has no trail row of its own) leave with the play.
+        // They go like the listed rows, through `deleteEvent`, whose
+        // tombstone is the GIVER's (owner-keyed), so it never blocks the play
+        // landing for the receiver, who can count it elsewhere again.
+        const listed = new Set(play.rows.map(r => r.score_history_id).filter((id): id is number => id != null));
+        const copies = new Set<number>();
+        for (const id of listed) {
+            for (const member of await ScoreHistoryService.familyOf(id)) {
+                if (!listed.has(member.id) && member.submitted_by_user_id !== move.to_user_id) copies.add(member.id);
+            }
+        }
         for (const r of play.rows) {
             if (r.outcome === 'ingested' && r.score_history_id != null) {
                 const row = await ScoreHistoryService.getDeletableRow(r.score_history_id);
@@ -519,6 +531,10 @@ export class WitnessPlayMoveService {
             }
             // A repeat names the row an earlier play wrote (W107): not this play's to remove.
             if (r.global_score_id && r.outcome !== 'global_duplicate') await GlobalScoreService.softDelete(r.global_score_id, actorId);
+        }
+        for (const id of copies) {
+            const row = await ScoreHistoryService.getDeletableRow(id);
+            if (row) await ScoreHistoryService.deleteEvent(row, actorId);
         }
         await db.run(
             `UPDATE witness_evidence SET moved_to_move_id = ? WHERE id IN (${play.rows.map(() => '?').join(',')})`,

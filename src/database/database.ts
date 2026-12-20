@@ -4334,11 +4334,18 @@ async function doInitDatabase(): Promise<Database> {
         // A52: rankings worked out before an unlinked AtGames player was kept apart from
         // a room player of the same name. The watermark would not notice; empty it once.
         { name: '272_ranking_cache_bust_atgames_apart', sql: `DELETE FROM ranking_groups_cache;` },
+        // B1 (ADR 0054): one play that counts in several tournaments is one row per
+        // tournament, linked by `same_play_of` (the family's first row id; NULL on
+        // the first row). Also links the rows migration 176 cloned.
+        { name: '273_score_history_same_play_of', handler: async (db) => {
+            const { samePlayOf } = await import('./migrations/samePlayOf.js');
+            await samePlayOf(db);
+        } },
         // C3: a room tip shared to the Global page. `global_game_comments.origin_comment_id`
         // = the room tip a Global row is the copy of (NULL = written on the Global page;
         // a deleted room's copies keep standing, unlinked). The repair copies, once, the
         // room tips signed-in players wrote on room games linked to a catalogue game,
-        // never an approval room's. 273 is taken on an open branch (B1).
+        // never an approval room's.
         { name: '274_shared_tips', handler: async (db) => {
             const { sharedTipsColumns } = await import('./migrations/sharedTips.js');
             await sharedTipsColumns(db);

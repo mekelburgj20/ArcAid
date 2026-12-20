@@ -36,6 +36,7 @@ Guidance for Claude Code working in this Arcaid repository. This file is the alw
 | `tiger-floor.md` | the Speegle theme's tiger stripes (G38): the art, and the backing that keeps its text readable |
 | `cabinet-frames.md` | cabinet frames (W132): the `/cabinet-frame` page, the frame contract, the renderer, the player's Cabinet screens panel |
 | `recaps.md` | run recaps (B31): `RunRecapService`, recap routes, the Discord recap text, recap prefs, recap UI |
+| `same-play.md` | one play counting in several tournaments (B1): `same_play_of`, "Also count this score in", counting a play once, delete scope, family correct, reports and moves |
 
 ## Stack
 
@@ -68,7 +69,7 @@ Two sub-applications in one process, served by Express on port 3001.
 
 Each line is the rule; the named rule file has the detail and the why.
 
-**Adding a manual score write path** (web route, Discord command, OAuth draft commit) — call, in order: `EventSubmissionGate.checkEventSubmission` (or `checkThrowdownSubmission`), `checkAttemptLimitSubmission`, `checkSanctionedTypedSubmission` (W146), `checkRosterSubmission`, `RoomAccessService.checkMayWrite`, `SubmissionGameResolver.resolveSubmissionGame` **once** (thread its result everywhere downstream — a second name lookup is the ambiguous-active-games bug), `ensurePlatformAllowed`, then `ScoreHistoryService.log` with `tournamentId` + `gameId`, `IScoredSubmitSync.syncScoreToIScored`, `GlobalScoreService.fanOutFromRoomSubmission`, `LobbyFeedGenerator.onScoreSubmitted` (with the id `log` returned as `historyId`, E25). The three existing web routes and Discord `/submit-score` are the reference. → `scores-identity.md`, `witness.md`, `events.md`.
+**Adding a manual score write path** (web route, Discord command, OAuth draft commit) — call, in order: `EventSubmissionGate.checkEventSubmission` (or `checkThrowdownSubmission`), `checkAttemptLimitSubmission`, `checkSanctionedTypedSubmission` (W146), `checkRosterSubmission`, `RoomAccessService.checkMayWrite`, `SubmissionGameResolver.resolveSubmissionGame` **once** (thread its result everywhere downstream — a second name lookup is the ambiguous-active-games bug), `ensurePlatformAllowed`, then `ScoreHistoryService.log` with `tournamentId` + `gameId`, `IScoredSubmitSync.syncScoreToIScored`, `GlobalScoreService.fanOutFromRoomSubmission`, `LobbyFeedGenerator.onScoreSubmitted` (with the id `log` returned as `historyId`, E25), the Lobby post skipped when `ScoreHistoryService.isLinkedCopy(historyId)` and the fan-out when `playHasGlobalCopy(historyId)` (B1: one play, one Global copy). The three existing web routes and Discord `/submit-score` are the reference. → `scores-identity.md`, `witness.md`, `events.md`.
 
 - **Every score reaches the Global Scoreboard unless the PLAYER opted out** (`user_preferences.share_to_global`; ADR 0023). Formless paths (event rounds, Throwdowns, cabinets) go through `GlobalScoreService.fanOutAutomatedScore`; `'sync'` is the ONE refusal (unknown provenance), enforced inside the fan-out; guest submissions never fan out. → `scores-identity.md`
 - **Score correction sits wherever a score delete sits**, through `components/CorrectScoreModal.tsx`; a machine-reported (`vpx`/`atgames`) row is never edited by anyone. Deletes write a tombstone (`deleted_score_suppressions` for synced, `auto_score_suppressions` for auto-posted) or the poller/cabinet resurrects the score. → `scores-identity.md`
@@ -124,6 +125,7 @@ Each line is the rule; the named rule file has the detail and the why.
 | 2026-12-13 | A score with no game start on record uses no attempt on a limited table; it still never counts there and goes to Global | ADR 0029 (amended), `attempts.md` |
 | 2026-12-13 | A Witness play that falls through to Global from a player who turned sharing off is saved privately, theirs to post later | `scores-identity.md`, W107 |
 | 2026-12-14 | A Sanctioned tournament refuses typed scores: only Witness / Castcade or an AtGames pull lands there; a player without either cannot post to it | ADR 0027 (amended), `witness.md`, W146 |
+| 2026-12-19 | One play may count in several tournaments as ONE linked play, Open play only (never Limited attempts or Sanctioned); a cabinet play on two or more Open-play boards is linked; with a Limited or Sanctioned one among them nothing changes | ADR 0054, `same-play.md` (B1) |
 | ADR 0018 | Personal rooms were REJECTED; Throwdowns are room-less | `events.md` |
 | ADR 0034 | The room owner decides whether a room is listed | `rooms-tournaments.md` |
 

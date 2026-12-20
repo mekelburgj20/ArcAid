@@ -50,6 +50,7 @@ import {
     SyncIScoredActionSchema,
     RoomScoresQuerySchema,
     CorrectScoreSchema,
+    AlsoCountSchema,
     CreateBanSchema,
     SetPickDispositionSchema,
     AdminSetPickDispositionSchema,
@@ -2758,7 +2759,7 @@ router.get('/:roomId/score-counts', async (req, res) => {
                 `WITH requested(req_game_id, req_game_name) AS (
                     VALUES ${gameIds.map(() => '(?, ?)').join(', ')}
                  )
-                 SELECT r.req_game_id as req_game_id, LOWER(sh.iscored_username) as player_key, COUNT(*) as cnt
+                 SELECT r.req_game_id as req_game_id, LOWER(sh.iscored_username) as player_key, COUNT(DISTINCT COALESCE(sh.same_play_of, sh.id)) as cnt
                  FROM requested r
                  JOIN score_history sh
                    ON sh.game_room_id = ?
@@ -2785,7 +2786,7 @@ router.get('/:roomId/score-counts', async (req, res) => {
                 `WITH requested(req_game_name) AS (
                     VALUES ${gameNames.map(() => '(?)').join(', ')}
                  )
-                 SELECT r.req_game_name as req_game_name, LOWER(sh.iscored_username) as player_key, COUNT(*) as cnt
+                 SELECT r.req_game_name as req_game_name, LOWER(sh.iscored_username) as player_key, COUNT(DISTINCT COALESCE(sh.same_play_of, sh.id)) as cnt
                  FROM requested r
                  JOIN score_history sh
                    ON sh.game_room_id = ?
@@ -2966,12 +2967,29 @@ router.delete('/:roomId/score-history/:historyId', requireLinkedUser, async (req
             return res.status(403).json({ error: 'You can only delete your own scores' });
         }
 
-        // S23.6 — the delete/photo-cleanup/tombstone/recompute/broadcast
-        // sequence now lives in ScoreHistoryService.deleteEvent so the
-        // score-report resolution path shares it verbatim.
-        await ScoreHistoryService.deleteEvent(
-            row, req.user!.discordId || req.user!.username || 'self',
-        );
+        // B1 (ADR 0054): a score that counts in several tournaments is one
+        // play. `?scope=play` deletes every row of it, each with its own
+        // tombstone; anything else (the default) deletes ONLY this row, so a
+        // delete that did not choose never takes more than the row clicked.
+        // The rest of the play stays linked; its Global copy goes only with
+        // the last row (`deleteEvent` keeps it while another row needs it).
+        const scope = req.query.scope === 'play' ? 'play' : 'row';
+        const actorId = req.user!.discordId || req.user!.username || 'self';
+        let deletedIds: number[];
+        if (scope === 'play') {
+            const family = await ScoreHistoryService.familyOf(row.id);
+            if (family.some(r => r.game_room_id !== roomId)
+                || (!isSuper && !isRoomAdmin && family.some(r => r.submitted_by_user_id !== req.user!.discordId))) {
+                return res.status(403).json({ error: 'You can only delete your own scores' });
+            }
+            deletedIds = await ScoreHistoryService.deleteFamily(row, actorId);
+        } else {
+            // S23.6 — the delete/photo-cleanup/tombstone/recompute/broadcast
+            // sequence lives in ScoreHistoryService.deleteEvent so the
+            // score-report resolution path shares it verbatim.
+            await ScoreHistoryService.deleteEvent(row, actorId);
+            deletedIds = [row.id];
+        }
 
         // Activity log: only when an admin used this. Self-delete is mundane
         // and would noise up the room timeline.
@@ -2997,15 +3015,36 @@ router.delete('/:roomId/score-history/:historyId', requireLinkedUser, async (req
                 target_id: String(historyId),
                 details: JSON.stringify({
                     roomId, gameName: row.game_name, player: row.iscored_username, score: row.score,
+                    ...(deletedIds.length > 1 ? { samePlay: deletedIds } : {}),
                 }),
                 ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
                 correlation_id: req.correlationId || '',
             });
         }
 
-        res.json({ success: true });
+        res.json({ success: true, scope, deletedIds });
     } catch (error) {
         logError('API Error (DELETE rooms/:roomId/score-history/:historyId):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/**
+ * B1 (ADR 0054) - the other tournaments this score's play also counts in, for
+ * the delete confirm ("Delete from this tournament only" / "from every
+ * tournament"). Names only; the row ids let the page drop what it deleted.
+ */
+router.get('/:roomId/score-history/:historyId/same-play', requireLinkedUser, async (req, res) => {
+    try {
+        const roomId = req.params.roomId as string;
+        const historyId = parseInt(req.params.historyId as string, 10);
+        if (!Number.isFinite(historyId)) return res.status(400).json({ error: 'Invalid history id' });
+        const { ScoreHistoryService } = await import('../../services/ScoreHistoryService.js');
+        const play = await ScoreHistoryService.samePlay(historyId);
+        if (!play || play.gameRoomId !== roomId) return res.status(404).json({ error: 'Score not found in this room' });
+        res.json(play);
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/score-history/:historyId/same-play):', error);
         res.status(500).json({ error: 'Internal Server Error' });
     }
 });
@@ -3074,22 +3113,51 @@ router.patch('/:roomId/score-history/:historyId/score', requireLinkedUser, async
         // The submitter's window closes when the card locks; an admin's never
         // does. Checked server-side because the FE gate is a rendering hint,
         // not a boundary.
+        // B1 (ADR 0054): a correction edits the whole family (one play counting
+        // in several tournaments), so the submitter's window must be open on
+        // every row of it; a row on a closed card needs an admin.
+        const family = await ScoreHistoryService.familyOf(row.id);
+        if (family.some(r => isMachineReportedScore(r.source))) {
+            return res.status(403).json({ error: MACHINE_SCORE_NOT_EDITABLE_MESSAGE, reason: 'machine_reported' });
+        }
         if (!isSuper && !isRoomAdmin) {
-            const window = await ScoreHistoryService.ownerCorrectionWindow(row);
+            let window = await ScoreHistoryService.ownerCorrectionWindow(row);
+            let blocking: typeof row | null = null;
+            for (const member of family) {
+                if (!window.open) break;
+                if (member.id !== row.id) {
+                    window = await ScoreHistoryService.ownerCorrectionWindow(member);
+                    if (!window.open) blocking = member;
+                }
+            }
             if (!window.open) {
+                // A row of the same play in ANOTHER tournament blocked it: say which.
+                let elsewhere = '';
+                if (blocking?.submitted_during_tournament_id) {
+                    const t = await (await getDatabase()).get<{ name: string }>(
+                        'SELECT name FROM tournaments WHERE id = ?', blocking.submitted_during_tournament_id,
+                    );
+                    elsewhere = t?.name ?? 'another tournament';
+                }
                 return res.status(403).json({
-                    error: window.reason === 'verified'
-                        ? 'An admin has verified this score — ask them to change it.'
-                        : window.reason === 'integrity'
-                            ? SELF_CORRECTION_LOCKED_MESSAGE
-                            : 'This game is closed — ask an admin to correct the score.',
+                    error: blocking
+                        ? `This score also counts in "${elsewhere}", ${
+                            window.reason === 'verified' ? 'where an admin has verified it'
+                                : window.reason === 'integrity' ? 'which keeps its own rules'
+                                    : 'where that game is closed'}. A correction changes it everywhere, so ask an admin.`
+                        : window.reason === 'verified'
+                            ? 'An admin has verified this score — ask them to change it.'
+                            : window.reason === 'integrity'
+                                ? SELF_CORRECTION_LOCKED_MESSAGE
+                                : 'This game is closed — ask an admin to correct the score.',
                     reason: window.reason,
+                    ...(blocking ? { blockedBy: 'same_play' } : {}),
                 });
             }
         }
 
         const actor = req.user!.discordId || req.user!.username || 'admin';
-        const { suppressedAt } = await ScoreHistoryService.correctScore(row, newScore, actor);
+        const { suppressedAt, ids: correctedIds } = await ScoreHistoryService.correctFamily(row, newScore, actor);
 
         const { RoomEventService } = await import('../../services/RoomEventService.js');
         RoomEventService.log(roomId, 'score_corrected', {
@@ -3115,14 +3183,94 @@ router.patch('/:roomId/score-history/:historyId/score', requireLinkedUser, async
                 roomId, gameName: row.game_name, player: row.iscored_username,
                 from: row.score, to: newScore, suppressedAt,
                 actor: isSuper ? 'super_admin' : isRoomAdmin ? 'room_admin' : 'self',
+                ...(correctedIds.length > 1 ? { samePlay: correctedIds } : {}),
             }),
             ip_address: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
             correlation_id: req.correlationId || '',
         });
 
-        res.json({ success: true, score: newScore, previousScore: row.score, suppressedAt });
+        res.json({ success: true, score: newScore, previousScore: row.score, suppressedAt, correctedIds });
     } catch (error) {
         logError('API Error (PATCH rooms/:roomId/score-history/:historyId/score):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/**
+ * B1 (ADR 0054) - "Also count this score in...". Who may: the score's own
+ * submitter, on the same terms as their own-correction tier (the score's card
+ * still open, not admin-verified, not in a Sanctioned or Limited-attempts
+ * tournament), and room admins. Answers the refusal, or null when allowed.
+ */
+async function alsoCountRefusal(
+    req: { user?: TokenPayload }, roomId: string, historyId: number,
+): Promise<{ status: number; body: Record<string, unknown> } | null> {
+    const { ScoreHistoryService } = await import('../../services/ScoreHistoryService.js');
+    const row = await ScoreHistoryService.getDeletableRow(historyId);
+    if (!row || row.game_room_id !== roomId) return { status: 404, body: { error: 'Score not found in this room' } };
+    const isSuper = req.user!.role === 'super_admin';
+    const isRoomAdmin = req.user!.role === 'room_admin' && req.user!.gameRoomIds.includes(roomId);
+    if (isSuper || isRoomAdmin) return null;
+    const isOwner = !!row.submitted_by_user_id && row.submitted_by_user_id === req.user!.discordId;
+    if (!isOwner) return { status: 403, body: { error: 'You can only count your own scores in another tournament' } };
+    const window = await ScoreHistoryService.ownerCorrectionWindow(row);
+    if (!window.open) {
+        return {
+            status: 403,
+            body: {
+                error: window.reason === 'verified'
+                    ? 'An admin has verified this score — ask them to count it elsewhere.'
+                    : window.reason === 'integrity'
+                        ? 'This score is in a Sanctioned or Limited attempts tournament, which keeps its own rules.'
+                        : 'This game is closed — ask an admin.',
+                reason: window.reason,
+            },
+        };
+    }
+    return null;
+}
+
+/** B1 - the other tournaments this score could also count in now, and those it cannot (with why). */
+router.get('/:roomId/score-history/:historyId/also-count', requireLinkedUser, async (req, res) => {
+    try {
+        const roomId = req.params.roomId as string;
+        const historyId = parseInt(req.params.historyId as string, 10);
+        if (!Number.isFinite(historyId)) return res.status(400).json({ error: 'Invalid history id' });
+        const refusal = await alsoCountRefusal(req, roomId, historyId);
+        if (refusal) return res.status(refusal.status).json(refusal.body);
+        const { AlsoCountService } = await import('../../services/AlsoCountService.js');
+        const answer = await AlsoCountService.eligible(historyId, req.user ?? null);
+        if (!answer.ok) return res.status(answer.status).json({ error: answer.error, ...('code' in answer ? { code: answer.code } : {}) });
+        res.json(answer);
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/score-history/:historyId/also-count):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+/**
+ * B1 (ADR 0054) - count this score in other Open-play tournaments of the room
+ * too, as ONE play linked across them. Body `{ tournamentIds }`; each is gated
+ * again and answered on its own (`results[]`: counted or refused + reason).
+ */
+router.post('/:roomId/score-history/:historyId/also-count', writeLimiter, requireLinkedUser, requireNotBanned, async (req, res) => {
+    try {
+        const roomId = req.params.roomId as string;
+        const historyId = parseInt(req.params.historyId as string, 10);
+        if (!Number.isFinite(historyId)) return res.status(400).json({ error: 'Invalid history id' });
+        const parsed = AlsoCountSchema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid request' });
+        const refusal = await alsoCountRefusal(req, roomId, historyId);
+        if (refusal) return res.status(refusal.status).json(refusal.body);
+        const { AlsoCountService } = await import('../../services/AlsoCountService.js');
+        const answer = await AlsoCountService.alsoCount(historyId, parsed.data.tournamentIds, {
+            userId: req.user!.discordId || req.user!.username || 'admin',
+            token: req.user ?? null,
+        });
+        if (!answer.ok) return res.status(answer.status).json({ error: answer.error, ...('code' in answer ? { code: answer.code } : {}) });
+        res.json(answer);
+    } catch (error) {
+        logError('API Error (POST rooms/:roomId/score-history/:historyId/also-count):', error);
         res.status(500).json({ error: 'Internal Server Error' });
     }
 });
@@ -3691,7 +3839,21 @@ router.post('/:roomId/submit-score/:gameName', writeLimiter, requireLinkedUser, 
             req.user!.discordId!, roomId, effectiveUsername,
         );
 
-        res.status(201).json({ ...result, claimOffer });
+        // B1 (ADR 0054) - the other Open-play tournaments this score may also
+        // count in, so the sheet can offer them at once (the same answer as
+        // `GET .../score-history/:historyId/also-count`). Never costs the score.
+        let alsoCount: { historyId: number; eligible: unknown[] } | null = null;
+        if (result.historyId != null) {
+            try {
+                const { AlsoCountService } = await import('../../services/AlsoCountService.js');
+                const answer = await AlsoCountService.eligible(result.historyId, req.user ?? null);
+                if (answer.ok) alsoCount = { historyId: answer.historyId, eligible: answer.eligible };
+            } catch (err) {
+                logError('Also count: eligible tournaments not worked out (non-fatal):', err);
+            }
+        }
+
+        res.status(201).json({ ...result, claimOffer, alsoCount });
     } catch (error) {
         if ((error as Error & { code?: string })?.code === 'NAME_NOT_ALLOWED') {
             return res.status(400).json({ error: (error as Error).message, code: 'NAME_NOT_ALLOWED' });

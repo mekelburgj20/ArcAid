@@ -293,3 +293,48 @@ describe('W131.4 moving plays between players on a shared device', () => {
         expect(stranger.status).toBe(404);
     });
 });
+
+/**
+ * B1 (ADR 0054) - a play that also counts in another tournament ("Also count",
+ * a row with no trail row of its own) moves as one play: its copy leaves the
+ * giver too, and the giver's tombstone never stops the play landing for the
+ * receiver.
+ */
+describe('B1: moving a play that counts in two tournaments', () => {
+    it('removes the giver\'s copy in the other tournament as well', async () => {
+        const db = await getDatabase();
+        const id = await play(WIFE, 8_000_000);
+        const first = (await db.get<{ id: number; created_at: string }>(
+            `SELECT id, created_at FROM score_history WHERE game_id = ? AND source = 'vpx'`, gameId))!;
+        // A second tournament running the table, and an "Also count" copy there.
+        const monthly = crypto.randomUUID();
+        await db.run(
+            `INSERT INTO tournaments (id, name, type, mode, cadence, is_active, game_room_id, format)
+             VALUES (?, 'Monthly', 'WG', 'pinball', '{}', 1, ?, 'rotation')`, monthly, roomId);
+        const monthlyGame = crypto.randomUUID();
+        await db.run(
+            `INSERT INTO games (id, tournament_id, name, status, game_room_id, start_date) VALUES (?, ?, 'Bad Cats', 'ACTIVE', ?, ?)`,
+            monthlyGame, monthly, roomId, new Date(Date.now() - 60 * MINUTE).toISOString(),
+        );
+        const { V } = await svc();
+        const copy = await V.writeBoardRow({
+            canonicalUserId: WIFE,
+            target: { id: monthlyGame, name: 'Bad Cats', game_room_id: roomId, tournament_id: monthly },
+            score: 8_000_000, playedAt: first.created_at, samePlayOf: first.id,
+            provenance: { platform: 'vpx', engine: 'vpx', device: 'atgames' },
+        });
+        expect(copy.id).not.toBeNull();
+
+        const asked = await request(app).post(`/api/me/witness/devices/${CAB}/moves`)
+            .set('Authorization', bearer(HUSBAND)).send({ plays: [id] });
+        const ok = await request(app).post(`/api/me/witness/moves/${asked.body.move.id}/accept`).set('Authorization', bearer(WIFE));
+        expect(ok.status).toBe(200);
+
+        const hers = await db.all(`SELECT id FROM score_history WHERE submitted_by_user_id = ? AND score = 8000000`, WIFE);
+        expect(hers).toHaveLength(0);
+        // It landed for him (the giver's tombstones are hers, not his).
+        const his = await db.all<Array<{ game_id: string }>>(
+            `SELECT game_id FROM score_history WHERE submitted_by_user_id = ? AND score = 8000000`, HUSBAND);
+        expect(his.map(r => r.game_id)).toContain(gameId);
+    });
+});

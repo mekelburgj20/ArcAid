@@ -79,6 +79,8 @@ interface RenderOpts {
     onScorePosted?: () => void;
     /** Body + status for the identity-claim POST (`/identity/claims`). */
     claimResponse?: { ok?: boolean; body?: object };
+    /** B1 - body for `POST .../score-history/:id/also-count`. */
+    alsoCountResponse?: object;
 }
 
 async function renderSheet(opts: RenderOpts = {}) {
@@ -104,6 +106,13 @@ async function renderSheet(opts: RenderOpts = {}) {
                 ok: claim.ok ?? true,
                 status: claim.ok === false ? 409 : 200,
                 json: () => Promise.resolve(claim.body ?? {}),
+            });
+        }
+        if (url.includes('/also-count')) {
+            return Promise.resolve({
+                ok: true,
+                status: 200,
+                json: () => Promise.resolve(opts.alsoCountResponse ?? { ok: true, results: [] }),
             });
         }
         if (url.includes('/submit-score/')) {
@@ -673,5 +682,86 @@ describe('SubmissionSheet — a card that takes no typed score (W146)', () => {
         await screen.findByText('Visual Pinball X');
         expect(screen.queryByTestId('typed-refusal')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Submit Score' })).toBeInTheDocument();
+    });
+});
+
+/**
+ * B1 (ADR 0054) - "Also count this score in:". The submit response lists the
+ * other Open-play tournaments this score may also count in; the success card
+ * offers each with its box ticked, and Confirm posts the ticked ones and shows
+ * each tournament's answer.
+ */
+describe('SubmissionSheet — also count this score in (B1)', () => {
+    beforeEach(() => {
+        vi.restoreAllMocks();
+        localStorage.clear();
+    });
+
+    const ELIGIBLE = [
+        { tournamentId: 't-b', tournamentName: 'Weekly B', gameId: 'g-b', gameName: 'Attack from Mars', roundNo: null },
+        { tournamentId: 't-c', tournamentName: 'Monthly Marathon of Very Long Tournament Names', gameId: 'g-c', gameName: 'Attack from Mars', roundNo: null },
+    ];
+
+    async function submitScore() {
+        await screen.findByText('Real Cabinet');
+        fireEvent.change(screen.getByPlaceholderText('0'), { target: { value: '4200' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Submit Score' }));
+    }
+
+    it('offers every eligible tournament ticked, posts the ticked ones, and shows each answer', async () => {
+        signIn();
+        const { fetchMock } = await renderSheet({
+            platformsResponse: platformsPayload({ submittable: ['real'] }),
+            submitResponse: { displayName: 'Tester', claimOffer: null, alsoCount: { historyId: 42, eligible: ELIGIBLE } },
+            alsoCountResponse: {
+                ok: true,
+                results: [
+                    { tournamentId: 't-b', tournamentName: 'Weekly B', status: 'counted', historyId: 43 },
+                ],
+            },
+        });
+        await submitScore();
+
+        expect(await screen.findByText('Also count this score in:')).toBeInTheDocument();
+        const boxes = screen.getAllByRole('checkbox', { name: /Weekly B|Monthly Marathon/ }) as HTMLInputElement[];
+        expect(boxes).toHaveLength(2);
+        expect(boxes.every(b => b.checked)).toBe(true);
+        // The long name is shown whole.
+        expect(screen.getByText('Monthly Marathon of Very Long Tournament Names')).toBeInTheDocument();
+
+        // Untick the second; the button follows the count.
+        fireEvent.click(screen.getByRole('checkbox', { name: /Monthly Marathon/ }));
+        fireEvent.click(screen.getByRole('button', { name: 'Count it there too' }));
+
+        expect(await screen.findByText(': counted')).toBeInTheDocument();
+        const call = fetchMock.mock.calls.find(([url]) => String(url).includes('/also-count'));
+        expect(String(call![0])).toBe('/api/rooms/room-1/score-history/42/also-count');
+        expect(JSON.parse(String(call![1]!.body))).toEqual({ tournamentIds: ['t-b'] });
+    });
+
+    it('shows a refusal with its reason', async () => {
+        signIn();
+        await renderSheet({
+            platformsResponse: platformsPayload({ submittable: ['real'] }),
+            submitResponse: { displayName: 'Tester', alsoCount: { historyId: 42, eligible: ELIGIBLE.slice(0, 1) } },
+            alsoCountResponse: {
+                ok: true,
+                results: [{ tournamentId: 't-b', tournamentName: 'Weekly B', status: 'refused', reason: 'That table is not open there any more.' }],
+            },
+        });
+        await submitScore();
+        fireEvent.click(await screen.findByRole('button', { name: 'Count it there too' }));
+        expect(await screen.findByText(/not counted\. That table is not open there any more\./)).toBeInTheDocument();
+    });
+
+    it('no offer when nothing else is eligible', async () => {
+        signIn();
+        await renderSheet({
+            platformsResponse: platformsPayload({ submittable: ['real'] }),
+            submitResponse: { displayName: 'Tester', alsoCount: { historyId: 42, eligible: [] } },
+        });
+        await submitScore();
+        expect(await screen.findByText('Score submitted!')).toBeInTheDocument();
+        expect(screen.queryByText('Also count this score in:')).not.toBeInTheDocument();
     });
 });

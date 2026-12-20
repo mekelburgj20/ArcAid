@@ -10,13 +10,14 @@ import { playerName } from '../lib/playerName';
 import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import { decodeViewerClaims } from '../lib/viewerClaims';
-import { canDeleteRow, deleteConfirmText, deleteScoreHistory, rowHistoryId } from '../lib/scoreDelete';
+import { canDeleteRow, deleteScoreHistory, rowHistoryId, type DeleteScope } from '../lib/scoreDelete';
+import DeleteScoreModal from './DeleteScoreModal';
 import { canCorrectRow, correctScoreHistory } from '../lib/scoreCorrect';
 import CorrectScoreModal from './CorrectScoreModal';
 import { useScoreExpand } from './scoreboard/useScoreExpand';
 import { parseServerDate } from '../lib/format';
-import ConfirmModal from './ConfirmModal';
 import ScorePhotoModal from './ScorePhotoModal';
+import AlsoInNote from './AlsoInNote';
 
 /**
  * v2.13.12 — lightweight popup preview of a game's top scores + metadata,
@@ -173,16 +174,21 @@ export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId
     onClose();
   };
 
-  const runDelete = async (historyId: number) => {
+  const runDelete = async (historyId: number, scope: DeleteScope = 'row') => {
     if (!roomId) return;
     setDeleteError(null);
-    const result = await deleteScoreHistory(roomId, historyId, playerToken);
+    const result = await deleteScoreHistory(roomId, historyId, playerToken, scope);
     if (!result.ok) {
       setDeleteError(result.error);
       return;
     }
-    setDeletedIds(prev => new Set(prev).add(historyId));
-    removeHistoryEntry(historyId);
+    // B1: every row the server removed (a whole play may be several).
+    setDeletedIds(prev => {
+      const next = new Set(prev);
+      for (const id of result.deletedIds) next.add(id);
+      return next;
+    });
+    removeHistoryEntry(result.deletedIds);
     onScoreDeleted?.();
   };
 
@@ -444,7 +450,10 @@ export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId
                               {hPhotoUrl && (
                                 <Camera size={11} className="text-faint flex-shrink-0" aria-hidden />
                               )}
-                              <span className="text-faint flex-1">{parseServerDate(h.created_at)?.toLocaleDateString() ?? ''}</span>
+                              <span className="text-faint flex-1 min-w-0">
+                                {parseServerDate(h.created_at)?.toLocaleDateString() ?? ''}
+                                <AlsoInNote names={h.also_in} className="block" />
+                              </span>
                               {canCorrectNested && (
                                 <button
                                   type="button"
@@ -506,15 +515,17 @@ export default function GameQuickView({ lb, slug, fromTab, highlightStat, roomId
       )}
 
       {/* v2.108.0 (F4) — same confirm component the GameDetail delete uses. */}
-      {pendingDelete && (
-        <ConfirmModal
-          title="Delete score"
-          message={deleteConfirmText(`Delete this score (${pendingDelete.score.toLocaleString()})?`, pendingDelete)}
-          confirmLabel="Delete"
-          onConfirm={() => {
+      {pendingDelete && roomId && (
+        <DeleteScoreModal
+          roomId={roomId}
+          historyId={pendingDelete.historyId}
+          score={pendingDelete.score}
+          source={pendingDelete.source}
+          token={playerToken}
+          onDelete={scope => {
             const target = pendingDelete;
             setPendingDelete(null);
-            runDelete(target.historyId);
+            runDelete(target.historyId, scope);
           }}
           onCancel={() => setPendingDelete(null)}
         />

@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { countPlaysSql } from '../utils/samePlay.js';
 import { RoomAccessService } from './RoomAccessService.js';
 
 /**
@@ -140,7 +141,7 @@ export class RoomRosterService {
                 sh.submitted_by_user_id AS userId,
                 MIN(sh.created_at)      AS firstSeenAt,
                 MAX(sh.created_at)      AS lastSeenAt,
-                COUNT(*)                AS scoreCount,
+                ${countPlaysSql('sh')} AS scoreCount,
                 (SELECT sh2.iscored_username FROM score_history sh2
                   WHERE sh2.submitted_by_user_id = sh.submitted_by_user_id
                     AND sh2.game_room_id = sh.game_room_id

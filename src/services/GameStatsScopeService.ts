@@ -5,6 +5,7 @@ import { GlobalLeaderboardService, biggestBoardFirst } from './GlobalLeaderboard
 import { resolveProfiles } from './PlayerProfileResolver.js';
 import { RoomMembershipService } from './RoomMembershipService.js';
 import { VIEWER_TREND_LIMIT, scoreLadder, type ScoreLadderRung, type ViewerGameStats } from './StatsService.js';
+import { firstOfPlaySql } from '../utils/samePlay.js';
 
 /**
  * The room game page's Stats tab beyond the room itself (B40.2 Global, B40.3 My
@@ -134,7 +135,9 @@ export class GameStatsScopeService {
         const counted = `global_game_id = ?
                   AND game_room_id IN (SELECT value FROM json_each(?))
                   AND orphaned_at IS NULL
-                  AND id NOT IN (SELECT value FROM json_each(?))`;
+                  AND id NOT IN (SELECT value FROM json_each(?))
+                  AND ${firstOfPlaySql('score_history')}`;
+        // B1 (ADR 0054): one play in several tournaments is one play here.
         const countedParams = [globalGameId, JSON.stringify(roomIds), JSON.stringify(notCounted)];
         const engine = `LOWER(COALESCE(NULLIF(TRIM(engine), ''), '${UNKNOWN}'))`;
 

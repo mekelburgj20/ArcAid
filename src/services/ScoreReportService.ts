@@ -193,24 +193,31 @@ export class ScoreReportService {
      * tombstone so the sync poller can't re-import it → `submissions`
      * recompute → invalidate + broadcast). Deliberately reused rather than
      * forked — the recompute is the subtle part.
+     *
+     * B1 (ADR 0054): a reported score that counts in several tournaments is
+     * ONE play, and moderation removes the play: every row of it, each with its
+     * own tombstone, and its one Global copy with the last row
+     * (`deleteFamily`). Returns the score ids removed (the other rows' open
+     * reports are resolved with it).
      */
     private static async removeReportedScore(
         report: ScoreReport, adminDiscordId: string, hard: boolean,
-    ): Promise<boolean> {
+    ): Promise<string[]> {
         if (report.score_source === 'room_history') {
             const { ScoreHistoryService } = await import('./ScoreHistoryService.js');
             const row = await ScoreHistoryService.getDeletableRow(Number(report.score_id));
             // Already gone (e.g. the player self-deleted, or a sibling report
             // removed it first) — still a successful resolution.
-            if (row) await ScoreHistoryService.deleteEvent(row, adminDiscordId);
-            return true;
+            if (!row) return [report.score_id];
+            const ids = await ScoreHistoryService.deleteFamily(row, adminDiscordId);
+            return [...new Set([report.score_id, ...ids.map(String)])];
         }
         if (hard) {
             await GlobalScoreService.hardDelete(report.score_id, adminDiscordId);
         } else {
             await GlobalScoreService.softDelete(report.score_id, adminDiscordId);
         }
-        return true;
+        return [report.score_id];
     }
 
     /**
@@ -220,8 +227,8 @@ export class ScoreReportService {
     static async softDeleteScore(reportId: string, adminDiscordId: string): Promise<boolean> {
         const report = await this.getById(reportId);
         if (!report) return false;
-        await this.removeReportedScore(report, adminDiscordId, false);
-        await this.resolveAllForScore(report.score_id, report.score_source, adminDiscordId, 'deleted');
+        const removed = await this.removeReportedScore(report, adminDiscordId, false);
+        for (const id of removed) await this.resolveAllForScore(id, report.score_source, adminDiscordId, 'deleted');
         logInfo(`Score ${report.score_id} (${report.score_source}) soft-deleted via report ${reportId} by ${adminDiscordId}`);
         return true;
     }
@@ -232,8 +239,8 @@ export class ScoreReportService {
     static async hardDeleteScore(reportId: string, adminDiscordId: string): Promise<boolean> {
         const report = await this.getById(reportId);
         if (!report) return false;
-        await this.removeReportedScore(report, adminDiscordId, true);
-        await this.resolveAllForScore(report.score_id, report.score_source, adminDiscordId, 'deleted');
+        const removed = await this.removeReportedScore(report, adminDiscordId, true);
+        for (const id of removed) await this.resolveAllForScore(id, report.score_source, adminDiscordId, 'deleted');
         logInfo(`Score ${report.score_id} (${report.score_source}) hard-deleted via report ${reportId} by ${adminDiscordId}`);
         return true;
     }
