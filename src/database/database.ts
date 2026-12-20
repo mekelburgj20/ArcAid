@@ -4334,6 +4334,18 @@ async function doInitDatabase(): Promise<Database> {
         // A52: rankings worked out before an unlinked AtGames player was kept apart from
         // a room player of the same name. The watermark would not notice; empty it once.
         { name: '272_ranking_cache_bust_atgames_apart', sql: `DELETE FROM ranking_groups_cache;` },
+        // C3: a room tip shared to the Global page. `global_game_comments.origin_comment_id`
+        // = the room tip a Global row is the copy of (NULL = written on the Global page;
+        // a deleted room's copies keep standing, unlinked). The repair copies, once, the
+        // room tips signed-in players wrote on room games linked to a catalogue game,
+        // never an approval room's. 273 is taken on an open branch (B1).
+        { name: '274_shared_tips', handler: async (db) => {
+            const { sharedTipsColumns } = await import('./migrations/sharedTips.js');
+            await sharedTipsColumns(db);
+        }, repair: async (db) => {
+            const { copySharedTips } = await import('./migrations/sharedTips.js');
+            await copySharedTips(db);
+        } },
     ];
 
     const recordSql = 'INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)';

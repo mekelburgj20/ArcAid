@@ -42,6 +42,8 @@ import ReportProblemModal from '../components/ReportProblemModal';
 import ReportContentModal from '../components/ReportContentModal';
 import ConfirmModal from '../components/ConfirmModal';
 import CommentCard from '../components/CommentCard';
+import CommentOriginTag from '../components/CommentOriginTag';
+import { COMMENT_SCOPES, commentKey, inCommentScope, roomOriginText, type CommentOrigin, type CommentScope } from '../lib/commentScope';
 import ScorePhotoModal from '../components/ScorePhotoModal';
 import { useToast } from '../components/Toast';
 import { attemptsLeft, offBoardAttempts as offBoardAttemptsFor } from '../lib/attemptsLeft';
@@ -158,6 +160,10 @@ interface GameComment {
   body: string;
   created_at: string;
   edited_at?: string | null;
+  /** C3 - room (plain), shared (also on the Global page) or global (the Global page's). */
+  origin?: CommentOrigin;
+  /** On a `global` row: the catalogue game, whose route edits or deletes it. */
+  global_game_id?: string;
 }
 
 interface ScoreHistoryEntry {
@@ -525,6 +531,10 @@ export default function GameDetail() {
   const [commentBody, setCommentBody] = useState('');
   const [commentType, setCommentType] = useState<'comment' | 'tip'>('comment');
   const [commentSubmitting, setCommentSubmitting] = useState(false);
+  /** C3 - also put a new one on the Global page (owner 2026-12-19: on by default). */
+  const [shareGlobally, setShareGlobally] = useState(true);
+  /** C3 - which tips to list: the room's, the Global page's, or both (the default). */
+  const [commentScope, setCommentScope] = useState<CommentScope>('both');
 
   // v2.47.0 (S22 follow-ups Workstream 2) — Flag-a-comment modal target.
   const [flagTarget, setFlagTarget] = useState<GameComment | null>(null);
@@ -580,14 +590,15 @@ export default function GameDetail() {
   };
 
   const loadComments = (rid: string, gameName: string) => {
-    // The player token tells the server whose comments are the viewer's own:
-    // those keep `user_id`, everyone else's come back null.
-    const authHeaders: Record<string, string> = playerToken ? { Authorization: `Bearer ${playerToken}` } : {};
-    fetch(`/api/rooms/${rid}/games/${encodeURIComponent(gameName)}/comments?type=tip`, { headers: authHeaders })
+    // The player token (roomFetch) tells the server whose comments are the
+    // viewer's own: those keep `user_id`, everyone else's come back null. C3:
+    // the room's and the Global page's together, each tip once.
+    const base = `/api/rooms/${rid}/games/${encodeURIComponent(gameName)}/comments?scope=both`;
+    roomFetch(`${base}&type=tip`)
       .then(r => r.ok ? r.json() : [])
       .then(setTips)
       .catch(() => {});
-    fetch(`/api/rooms/${rid}/games/${encodeURIComponent(gameName)}/comments?type=comment`, { headers: authHeaders })
+    roomFetch(`${base}&type=comment`)
       .then(r => r.ok ? r.json() : [])
       .then(setComments)
       .catch(() => {});
@@ -913,7 +924,10 @@ export default function GameDetail() {
       const res = await fetch(`/api/rooms/${roomId}/games/${encodeURIComponent(name)}/comments`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ display_name: trimmedName, type: commentType, body: trimmedBody }),
+        body: JSON.stringify({
+          display_name: trimmedName, type: commentType, body: trimmedBody,
+          share_globally: !!globalGameId && shareGlobally,
+        }),
       });
       if (res.ok) {
         setCommentBody('');
@@ -924,18 +938,35 @@ export default function GameDetail() {
     setCommentSubmitting(false);
   };
 
+  // C3: with no catalogue link there is nothing Global, so the room's list is the list.
+  const scopeOfList: CommentScope = globalGameId ? commentScope : 'room';
+  const shownTips = tips.filter(c => inCommentScope(c.origin, scopeOfList));
+  const shownComments = comments.filter(c => inCommentScope(c.origin, scopeOfList));
+
   const commentCard = (c: GameComment) => {
     const own = !!viewerClaims?.discordId && c.user_id === viewerClaims.discordId;
     const tip = c.type === 'tip';
+    // C3: a Global page tip is the Global page's to moderate (a super admin), and its
+    // reports are not the room's; a room tip, shared or not, is this room's.
+    const fromGlobal = c.origin === 'global' && !!c.global_game_id;
+    const tagText = roomOriginText(c.origin);
     return (
       <CommentCard
-        key={c.id}
+        key={commentKey(c)}
         comment={c}
-        url={`/api/rooms/${roomId}/games/${encodeURIComponent(name!)}/comments/${c.id}`}
+        url={fromGlobal
+          ? `/api/global/games/${encodeURIComponent(c.global_game_id!)}/comments/${c.id}`
+          : `/api/rooms/${roomId}/games/${encodeURIComponent(name!)}/comments/${c.id}`}
         token={playerToken}
         own={own}
-        canModerate={canModerateComments}
-        onFlag={viewerClaims?.discordId ? () => setFlagTarget(c) : undefined}
+        canModerate={fromGlobal ? viewerClaims?.role === 'super_admin' : canModerateComments}
+        onFlag={viewerClaims?.discordId && !fromGlobal ? () => setFlagTarget(c) : undefined}
+        tag={tagText ? (
+          <CommentOriginTag
+            text={tagText}
+            title={c.origin === 'shared' ? 'Also on the Global page for this game' : 'Written on the Global page for this game'}
+          />
+        ) : undefined}
         onChanged={() => { if (roomId && name) loadComments(roomId, name); }}
         postedOn={parseServerDate(c.created_at)?.toLocaleDateString() ?? ''}
         icon={tip ? <Lightbulb size={16} className="text-neon-amber flex-shrink-0 mt-0.5" /> : undefined}
@@ -1947,6 +1978,18 @@ export default function GameDetail() {
                       Post
                     </button>
                   </div>
+                  {/* C3: only a game linked to the catalogue has a Global page to share to. */}
+                  {globalGameId && (
+                    <label className="mt-3 flex items-center gap-2 cursor-pointer text-sm text-muted">
+                      <input
+                        type="checkbox"
+                        checked={shareGlobally}
+                        onChange={e => setShareGlobally(e.target.checked)}
+                        className="accent-neon-cyan w-4 h-4"
+                      />
+                      Share globally (also show it on this game's Global page)
+                    </label>
+                  )}
                 </form>
               </div>
             ) : (
@@ -1955,30 +1998,50 @@ export default function GameDetail() {
               </div>
             )}
 
-            {/* Pro Tips */}
-            {tips.length > 0 && (
-              <div className="mb-6">
-                <h2 className="font-display text-sm text-muted uppercase tracking-wider mb-3 flex items-center gap-2">
-                  <Lightbulb size={14} className="text-neon-amber" /> Pro Tips
-                </h2>
-                <div className="space-y-2">
-                  {tips.map(tip => commentCard(tip))}
-                </div>
+            {/* C3: the room's and the Global page's together; a game with no
+                catalogue link has only the room's, so nothing to choose. */}
+            {globalGameId && (
+              <div className="mb-4">
+                <RailTabs
+                  label="Whose tips and comments to show"
+                  idPrefix="comment-scope"
+                  tabs={COMMENT_SCOPES}
+                  value={commentScope}
+                  onChange={id => setCommentScope(id as CommentScope)}
+                />
               </div>
             )}
 
-            {/* Comments */}
-            <div>
-              <h2 className="font-display text-sm text-muted uppercase tracking-wider mb-3 flex items-center gap-2">
-                <MessageCircle size={14} className="text-neon-cyan" /> Comments
-              </h2>
-              {comments.length > 0 ? (
-                <div className="space-y-2">
-                  {comments.map(comment => commentCard(comment))}
+            <div {...(globalGameId ? tabPanelProps('comment-scope', commentScope) : {})}>
+              {/* Pro Tips */}
+              {shownTips.length > 0 && (
+                <div className="mb-6">
+                  <h2 className="font-display text-sm text-muted uppercase tracking-wider mb-3 flex items-center gap-2">
+                    <Lightbulb size={14} className="text-neon-amber" /> Pro Tips
+                  </h2>
+                  <div className="space-y-2">
+                    {shownTips.map(tip => commentCard(tip))}
+                  </div>
                 </div>
-              ) : (
-                <p className="text-muted text-sm text-center py-8">No comments yet. Be the first!</p>
               )}
+
+              {/* Comments */}
+              <div>
+                <h2 className="font-display text-sm text-muted uppercase tracking-wider mb-3 flex items-center gap-2">
+                  <MessageCircle size={14} className="text-neon-cyan" /> Comments
+                </h2>
+                {shownComments.length > 0 ? (
+                  <div className="space-y-2">
+                    {shownComments.map(comment => commentCard(comment))}
+                  </div>
+                ) : (
+                  <p className="text-muted text-sm text-center py-8">
+                    {scopeOfList === 'global'
+                      ? 'No comments on the Global page for this game yet.'
+                      : 'No comments yet. Be the first!'}
+                  </p>
+                )}
+              </div>
             </div>
           </>
         )}

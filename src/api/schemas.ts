@@ -915,6 +915,8 @@ export const GameCommentSchema = z.object({
     display_name: z.string().min(1).max(50),
     type: z.enum(['comment', 'tip']),
     body: z.string().min(1).max(500).refine(b => b.trim() !== '', { message: 'must not be blank' }),
+    /** C3 - also on the Global page of the linked catalogue game (the room form's box, on by default). */
+    share_globally: z.boolean().optional(),
 });
 
 /** D6 - editing your own comment or tip, room or Global: the text only, never its kind. */
