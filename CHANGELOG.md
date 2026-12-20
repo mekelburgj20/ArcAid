@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.334.1] - 2026-12-20 - A steady Global Scoreboard test
+
+### Internal
+
+- A Global Scoreboard test looked for the RetroAchievements "Add to Arcaid" button the moment its search panel appeared, before the panel's results arrived, and failed on a busy CI runner (it held up the 2.334.0 deploy). It now waits for the button.
+
 ## [2.334.0] - 2026-12-19 - Tips shared between a room and the Global page
 
 ### Added
