@@ -5,6 +5,7 @@ import { catalogueImageFor } from '../lib/catalogueImage';
 import { playerName } from '../lib/playerName';
 import { formatScore } from '../lib/format';
 import { roomFetch } from '../lib/roomFetch';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 
 /**
  * v2.51.0 (A3) — the ⌘K / Ctrl+K command palette on /scoreboard.
@@ -105,7 +106,8 @@ export default function GlobalSearchPalette({
 
     const [results, setResults] = useState<PaletteGame[]>([]);
     const [total, setTotal] = useState(0);
-    const [loading, setLoading] = useState(false);
+    // Loading from the first render when the palette opens on a query (X8.2).
+    const [loading, setLoading] = useState(() => open && debouncedQuery.trim().length > 0);
     const [selected, setSelected] = useState(0);
     const [caretPos, setCaretPos] = useState(0);
 
@@ -164,10 +166,13 @@ export default function GlobalSearchPalette({
     // of the previous query's results when the field is cleared.
     const active = open && query.length > 0;
 
+    // A new search is loading from the render that asks for it, not an effect later.
+    const searchChanged = useDepsChanged([active, query, requestUrl, scope]);
+    if (searchChanged && active) setLoading(true);
+
     useEffect(() => {
         if (!active) return;
         const controller = new AbortController();
-        setLoading(true);
         // One room's games may be for its members only, so that read says who asks.
         (scope === 'global' ? fetch : roomFetch)(requestUrl(query), { signal: controller.signal })
             .then(r => (r.ok ? r.json() : { data: [], total: 0 }))

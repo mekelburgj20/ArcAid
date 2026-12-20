@@ -9,6 +9,7 @@ import RunFeed from '../components/results/RunFeed';
 import { RESULTS_PAGE } from '../lib/pageLayout';
 import { useRoom } from '../contexts/RoomContext';
 import { roomFetch } from '../lib/roomFetch';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import RoomNoticeSlot from '../components/RoomNoticeSlot';
 import SeasonRecapView from '../components/recap/SeasonRecapView';
 import RunRecapView from '../components/recap/RunRecapView';
@@ -163,10 +164,14 @@ export default function TournamentDetail() {
   const [notFound, setNotFound] = useState(false);
   const [tournaments, setTournaments] = useState<TournamentOption[]>([]);
 
-  useEffect(() => {
-    if (!roomId || !tournamentId) return;
+  // Another tournament is loading from the render that names it (X8.2).
+  const tournamentChanged = useDepsChanged([roomId, tournamentId]);
+  if (tournamentChanged && roomId && tournamentId) {
     setLoading(true);
     setNotFound(false);
+  }
+  useEffect(() => {
+    if (!roomId || !tournamentId) return;
     roomFetch(`/api/rooms/${roomId}/tournaments/${tournamentId}/scores`)
       .then(r => {
         if (r.status === 404) { setNotFound(true); return null; }

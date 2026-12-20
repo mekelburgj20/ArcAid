@@ -81,25 +81,21 @@ export default function SuperAdminWitnessReleases() {
   const [musicBusy, setMusicBusy] = useState(false);
   const [musicInputKey, setMusicInputKey] = useState(0);
 
-  const load = useCallback(async () => {
-    try {
-      setData(await api.get<ReleasesResponse>('/admin/witness/releases'));
+  // These reads set state in their promise callbacks, after they answer (X8.2).
+  const load = useCallback(() => api.get<ReleasesResponse>('/admin/witness/releases')
+    .then(body => {
+      setData(body);
       setError(null);
-    } catch (err) {
-      setError((err as Error).message);
-    }
-  }, []);
+    })
+    .catch((err: unknown) => setError((err as Error).message)), []);
   useEffect(() => { void load(); }, [load]);
 
-  const loadLogs = useCallback(async () => {
-    try {
-      const body = await api.get<{ logs: SharedLog[] }>('/admin/witness/shared-logs');
+  const loadLogs = useCallback(() => api.get<{ logs: SharedLog[] }>('/admin/witness/shared-logs')
+    .then(body => {
       setLogs(Array.isArray(body?.logs) ? body.logs : []);
       setLogError(null);
-    } catch (err) {
-      setLogError((err as Error).message);
-    }
-  }, []);
+    })
+    .catch((err: unknown) => setLogError((err as Error).message)), []);
   useEffect(() => { void loadLogs(); }, [loadLogs]);
 
   const applyMusic = (body: MusicResponse | undefined) => setMusic({

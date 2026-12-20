@@ -79,17 +79,17 @@ export default function WitnessDeviceSupport({ device, playerToken, onChanged }:
     const testBuildsChanged = useDepsChanged([device.testBuilds]);
     if (testBuildsChanged) setTestBuilds(device.testBuilds === true);
 
-    const load = useCallback(async () => {
-        try {
-            const res = await fetch('/api/me/witness/log-requests', {
-                headers: { Authorization: `Bearer ${playerToken}` },
-            });
+    // State is set in the response callback, after the read answers (X8.2).
+    const load = useCallback(() => fetch('/api/me/witness/log-requests', {
+        headers: { Authorization: `Bearer ${playerToken}` },
+    })
+        .then(async res => {
             if (!res.ok) return;
             const body = await res.json();
             const list: LogRequest[] = Array.isArray(body?.requests) ? body.requests : [];
             setMine(list.filter(r => r.deviceId === id));
-        } catch { /* the controls simply show no request */ }
-    }, [id, playerToken]);
+        })
+        .catch(() => { /* the controls simply show no request */ }), [id, playerToken]);
 
     const active = logsSupported;
     useEffect(() => { if (active && playerToken) void load(); }, [active, playerToken, load]);

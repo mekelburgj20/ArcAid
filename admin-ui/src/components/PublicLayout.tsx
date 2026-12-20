@@ -107,14 +107,19 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
   // concurrent resolvers of the same slug, so this is the only network call
   // no matter how many other consumers (nav's usePickAwardEnabled, child
   // pages) resolve the same slug on the same mount.
-  useEffect(() => {
-    if (!slug) return;
-    let cancelled = false;
-    // Reset so the loading gate re-engages on cross-room slug changes — children
-    // must never render under a stale room's context with the new slug's URL.
+  // Reset so the loading gate re-engages on cross-room slug changes — children
+  // must never render under a stale room's context with the new slug's URL.
+  // Done in the render that brings the new slug, so not even one commit shows
+  // the old room under it (X8.2).
+  const slugChanged = useDepsChanged([slug]);
+  if (slugChanged && slug) {
     setPortal(null);
     setPortalError(false);
     setPortalWaiting(false);
+  }
+  useEffect(() => {
+    if (!slug) return;
+    let cancelled = false;
     // G31 — a lookup that fails FOR NOW (no connection, a refused request, a
     // restart) is asked again until the room answers; only a definite "no
     // such room" is "Room not found".
@@ -175,12 +180,14 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
 
   // Lobby activity indicator — depends on resolvedRoomId rather than fetching
   // its own portal; guard until it's set.
+  // On the lobby page the dot clears in the render that arrives there (X8.2).
+  const lobbyVisitChanged = useDepsChanged([resolvedRoomId, location.pathname]);
+  if (lobbyVisitChanged && slug && isLobbyPage) setLobbyHasNew(false);
   useEffect(() => {
     if (!slug) return;
     // When on lobby page, mark as seen
     if (isLobbyPage) {
       localStorage.setItem(`lobby_last_seen_${slug}`, new Date().toISOString());
-      setLobbyHasNew(false);
       return;
     }
     // Otherwise, check if there are newer events

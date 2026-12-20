@@ -6,6 +6,7 @@ import { getPortal } from '../lib/portal';
 import { roomFetch } from '../lib/roomFetch';
 import { useSubmissionResume } from '../hooks/useSubmissionResume';
 import { scorePagePath } from '../lib/submissionResume';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 
 /**
  * Standalone score-submit page (e.g. the QR code target from scoreboard cards).
@@ -26,9 +27,12 @@ export default function ScoreSubmit() {
     // B52: this page is its form, so a login simply fills it in again.
     const { resume } = useSubmissionResume();
 
+    // Another game clears the last one's error in the render that names it (X8.2).
+    const gameChanged = useDepsChanged([slug, gameId]);
+    if (gameChanged && slug && gameId) setError(null);
+
     useEffect(() => {
         if (!slug || !gameId) return;
-        setError(null);
         let cancelled = false;
         (async () => {
             try {

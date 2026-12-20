@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Loader2, Check, Plus } from 'lucide-react';
 import { getToken, getAnonUserId } from '../lib/api';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 
 /**
  * RetroAchievements on-demand catalogue search (contract §4).
@@ -172,13 +173,16 @@ export default function RAGameSearch({
         : `rounded-lg border border-border bg-surface p-4 ${className}`;
     const [debounced, setDebounced] = useState(query);
     const [data, setData] = useState<RASearchResponse | null>(null);
-    const [loading, setLoading] = useState(false);
+    // Loading from the first render when it opens on a searchable query (X8.2).
+    const [loading, setLoading] = useState(() => query.trim().length >= minChars);
     const [importingId, setImportingId] = useState<number | null>(null);
     const [rowError, setRowError] = useState<{ raGameId: number; message: string } | null>(null);
     const abortRef = useRef<AbortController | null>(null);
 
+    // No debounce: the query is searched as typed, kept in step during render (X8.2).
+    if (debounceMs <= 0 && debounced !== query) setDebounced(query);
     useEffect(() => {
-        if (debounceMs <= 0) { setDebounced(query); return; }
+        if (debounceMs <= 0) return;
         const t = window.setTimeout(() => setDebounced(query), debounceMs);
         return () => window.clearTimeout(t);
     }, [query, debounceMs]);
@@ -195,17 +199,24 @@ export default function RAGameSearch({
         return headers;
     }, [authMode, playerToken]);
 
-    useEffect(() => {
-        const trimmed = debounced.trim();
-        if (trimmed.length < minChars) {
+    // A new search is loading (or, too short to search, cleared) from the
+    // render that asks for it, not an effect later (X8.2).
+    const searchChanged = useDepsChanged([debounced, basePath, minChars, buildHeaders]);
+    if (searchChanged) {
+        if (debounced.trim().length < minChars) {
             setData(null);
             setLoading(false);
-            return;
+        } else {
+            setLoading(true);
         }
+    }
+
+    useEffect(() => {
+        const trimmed = debounced.trim();
+        if (trimmed.length < minChars) return;
         abortRef.current?.abort();
         const controller = new AbortController();
         abortRef.current = controller;
-        setLoading(true);
         fetch(`/api${basePath}/search?q=${encodeURIComponent(trimmed)}&limit=8`, {
             headers: buildHeaders(),
             signal: controller.signal,

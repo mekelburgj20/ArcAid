@@ -12,6 +12,7 @@ import { getPortal } from '../lib/portal';
 import { api } from '../lib/api';
 import { parseServerDate, relativeTimeFrom } from '../lib/format';
 import { nameOrPlayer } from '../lib/nameOrId';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { BAN_DELETE_TEXT, BAN_HIDE_TEXT, banLiftedText, type LiftResult } from '../lib/banText';
 
 /**
@@ -168,9 +169,11 @@ export default function RoomAdminMembers() {
       .catch(() => setCurrentDiscordId(null));
   }, []);
 
-  const refresh = useCallback(() => {
+  // The read sets state in its promise callbacks (X8.2). Another room is
+  // loading from the render that names it; a reload after an action shows
+  // the loading state again.
+  const readMembers = useCallback(() => {
     if (!roomId) return;
-    setLoading(true);
     Promise.all([
       api.get<MemberEntry[]>(`/rooms/${roomId}/members`).catch(() => []),
       roomSlug
@@ -187,8 +190,15 @@ export default function RoomAdminMembers() {
       })
       .finally(() => setLoading(false));
   }, [roomId, roomSlug]);
+  const refresh = () => {
+    if (!roomId) return;
+    setLoading(true);
+    readMembers();
+  };
+  const roomChanged = useDepsChanged([roomId, roomSlug]);
+  if (roomChanged && roomId) setLoading(true);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { readMembers(); }, [readMembers]);
 
   const openBanModal = (entry: MemberEntry) => {
     setBanTarget(entry);

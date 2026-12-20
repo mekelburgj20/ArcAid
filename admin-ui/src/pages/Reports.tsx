@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ExternalLink, Ban, Trash2, ShieldAlert, ShieldCheck, UserX } from 'lucide-react';
 import { api } from '../lib/api';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
 import ConfirmModal from '../components/ConfirmModal';
@@ -246,42 +247,50 @@ export default function Reports() {
 
   const contentType = tab === 'rooms' ? 'room' : tab === 'names' ? 'player_name' : null;
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      if (tab === 'bans') {
-        const list = await api.get<BanRow[]>('/admin/bans');
-        setBans(list || []);
-      } else if (tab === 'comments') {
-        const [pending, resolved] = await Promise.all([
-          api.get<CommentReportRow[]>('/admin/comment-reports?status=pending'),
-          api.get<CommentReportRow[]>('/admin/comment-reports?status=resolved'),
-        ]);
+  // The tab's read sets state in its promise callbacks (X8.2). Another tab
+  // is loading from the render that switches to it; a reload after an
+  // action shows the loading state again.
+  const readReports = useCallback(() => {
+    let read: Promise<void>;
+    if (tab === 'bans') {
+      read = api.get<BanRow[]>('/admin/bans').then(list => setBans(list || []));
+    } else if (tab === 'comments') {
+      read = Promise.all([
+        api.get<CommentReportRow[]>('/admin/comment-reports?status=pending'),
+        api.get<CommentReportRow[]>('/admin/comment-reports?status=resolved'),
+      ]).then(([pending, resolved]) => {
         setCommentPending(pending || []);
         setCommentResolved(resolved || []);
-      } else if (contentType) {
-        const [pending, resolved] = await Promise.all([
-          api.get<ContentReportRow[]>(`/admin/reports?type=${contentType}&status=pending`),
-          api.get<ContentReportRow[]>(`/admin/reports?type=${contentType}&status=resolved`),
-        ]);
+      });
+    } else if (contentType) {
+      read = Promise.all([
+        api.get<ContentReportRow[]>(`/admin/reports?type=${contentType}&status=pending`),
+        api.get<ContentReportRow[]>(`/admin/reports?type=${contentType}&status=resolved`),
+      ]).then(([pending, resolved]) => {
         setContentPending(pending || []);
         setContentResolved(resolved || []);
-      } else {
-        const [pending, resolved] = await Promise.all([
-          api.get<ScoreReportRow[]>('/admin/score-reports?status=pending'),
-          api.get<ScoreReportRow[]>('/admin/score-reports?status=resolved'),
-        ]);
+      });
+    } else {
+      read = Promise.all([
+        api.get<ScoreReportRow[]>('/admin/score-reports?status=pending'),
+        api.get<ScoreReportRow[]>('/admin/score-reports?status=resolved'),
+      ]).then(([pending, resolved]) => {
         setScorePending(pending || []);
         setScoreResolved(resolved || []);
-      }
-    } catch {
-      toast('Could not load reports', 'error');
-    } finally {
-      setLoading(false);
+      });
     }
+    return read
+      .catch(() => { toast('Could not load reports', 'error'); })
+      .finally(() => setLoading(false));
   }, [tab, contentType, toast]);
+  const refresh = () => {
+    setLoading(true);
+    return readReports();
+  };
+  const tabChanged = useDepsChanged([tab, contentType, toast]);
+  if (tabChanged) setLoading(true);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { readReports(); }, [readReports]);
 
   const handleDismissContent = async (id: number) => {
     setActingOn(id);

@@ -7,6 +7,7 @@ import LoadingState from '../components/LoadingState';
 import { useRoom } from '../contexts/RoomContext';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import { getPortal } from '../lib/portal';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { parseServerDate, relativeTimeFrom } from '../lib/format';
 import RoomNoticeSlot from '../components/RoomNoticeSlot';
 
@@ -115,10 +116,12 @@ export default function RoomMembers() {
   const [mode, setMode] = useState<'approval' | 'open'>('open');
   const [loading, setLoading] = useState(true);
 
+  // A new list is loading from the render that asks for it (X8.2).
+  const listChanged = useDepsChanged([roomId, slug, playerToken]);
+  if (listChanged && roomId && slug) setLoading(true);
   useEffect(() => {
     if (!roomId || !slug) return;
     let cancelled = false;
-    setLoading(true);
     Promise.all([
       fetch(`/api/rooms/${roomId}/members`, playerToken ? { headers: { Authorization: `Bearer ${playerToken}` } } : undefined).then(r => r.ok ? r.json() : []),
       getPortal(slug).then(p => p.join_policy ?? 'open').catch(() => 'open' as const),

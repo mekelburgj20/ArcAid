@@ -72,8 +72,10 @@ export function useCoverFraming(
   );
 
   // -- the layer's own box ------------------------------------------------
+  // No layer, no box: cleared in the render that loses it (X8.2).
+  if (!node && box !== null) setBox(null);
   useEffect(() => {
-    if (!node) { setBox(null); return; }
+    if (!node) return;
     const read = () => {
       const w = node.offsetWidth;
       const h = node.offsetHeight;
@@ -87,10 +89,14 @@ export function useCoverFraming(
   }, [node]);
 
   // -- the image's intrinsic size ----------------------------------------
+  // No image, no size; a size already in the cache is taken in the render
+  // that asks for it. An uncached URL keeps the last size until it loads, as
+  // before (X8.2). The cache holds one object per URL, so this settles.
+  const cachedNatural = imageUrl ? naturalCache.get(imageUrl) : undefined;
+  if (!imageUrl && natural !== null) setNatural(null);
+  if (cachedNatural && natural !== cachedNatural) setNatural(cachedNatural);
   useEffect(() => {
-    if (!imageUrl) { setNatural(null); return; }
-    const cached = naturalCache.get(imageUrl);
-    if (cached) { setNatural(cached); return; }
+    if (!imageUrl || cachedNatural) return;
     if (typeof Image === 'undefined') return;
     let cancelled = false;
     const img = new Image();
@@ -103,7 +109,7 @@ export function useCoverFraming(
     // A broken URL simply never measures -> the legacy fallback keeps drawing.
     img.src = imageUrl;
     return () => { cancelled = true; };
-  }, [imageUrl]);
+  }, [imageUrl, cachedNatural]);
 
   const measurable = !!(box && natural && box.w > 0 && box.h > 0);
   const resolved = measurable ? coverFramingStyle(box!.w, box!.h, natural!.w, natural!.h, framing) : null;

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { InfoTip } from './Tooltip';
 import {
   CALLOUT_ACTION_LABELS,
@@ -154,7 +155,7 @@ export default function ChatResponsesSettings({ roomId, settings, onSaveNow, has
 
   const [channels, setChannels] = useState<GuildChannel[]>([]);
   const [channelError, setChannelError] = useState<string | null>(null);
-  const [channelsLoading, setChannelsLoading] = useState(false);
+  const [channelsLoading, setChannelsLoading] = useState(() => enabled && hasGuild);
   const [manualId, setManualId] = useState('');
 
   const selection = parseSelection(settings[CHAT_RESPONSES_SELECTION_KEY]);
@@ -182,11 +183,15 @@ export default function ChatResponsesSettings({ roomId, settings, onSaveNow, has
 
   // Fetched only once the room is actually using the feature — an admin who
   // never turns it on should not pay for a gateway lookup on every page view.
+  // A new lookup starts from the render that asks for it, not an effect later (X8.2).
+  const channelsChanged = useDepsChanged([roomId, enabled, hasGuild]);
+  if (channelsChanged && enabled && hasGuild) {
+    setChannelsLoading(true);
+    setChannelError(null);
+  }
   useEffect(() => {
     if (!enabled || !hasGuild) return;
     let cancelled = false;
-    setChannelsLoading(true);
-    setChannelError(null);
     api.get<{ channels: GuildChannel[] }>(`/rooms/${roomId}/admin/discord/channels`)
       .then(data => { if (!cancelled) setChannels(data.channels ?? []); })
       .catch(err => {

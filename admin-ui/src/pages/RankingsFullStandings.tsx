@@ -6,6 +6,7 @@ import { PlayerAvatar } from '../components/ScoreboardComponents';
 import { METHOD_LABELS } from '../lib/scoreboardHelpers';
 import { playerName } from '../lib/playerName';
 import { roomFetch } from '../lib/roomFetch';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import RoomNoticeSlot from '../components/RoomNoticeSlot';
 
 /**
@@ -56,10 +57,14 @@ export default function RankingsFullStandings() {
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
 
-  useEffect(() => {
-    if (!roomId || !groupId) return;
+  // Another group is loading from the render that names it (X8.2).
+  const groupChanged = useDepsChanged([roomId, groupId]);
+  if (groupChanged && roomId && groupId) {
     setLoading(true);
     setNotFound(false);
+  }
+  useEffect(() => {
+    if (!roomId || !groupId) return;
     roomFetch(`/api/rooms/${roomId}/ranking-groups/${groupId}/rankings`)
       .then(r => {
         if (r.status === 404) { setNotFound(true); return null; }

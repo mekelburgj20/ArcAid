@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import NeonCard from './NeonCard';
 import { CheckCircle2, Circle, ChevronRight, X } from 'lucide-react';
 
@@ -27,15 +28,19 @@ const isFlagOn = (settings: Record<string, string>, key: string): boolean => {
 
 export default function SetupChecklist({ roomId, roomSlug }: SetupChecklistProps) {
   const [items, setItems] = useState<ChecklistItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [dismissed, setDismissed] = useState(false);
+  // A room hidden on this device is known from the first render: read at
+  // mount, and again in the render that changes room (X8.2).
+  const isStoredDismissed = () => localStorage.getItem(DISMISSED_KEY(roomId)) === 'true';
+  const [loading, setLoading] = useState(() => !isStoredDismissed());
+  const [dismissed, setDismissed] = useState(isStoredDismissed);
+  const roomChanged = useDepsChanged([roomId, roomSlug]);
+  if (roomChanged && isStoredDismissed()) {
+    setDismissed(true);
+    setLoading(false);
+  }
 
   useEffect(() => {
-    if (localStorage.getItem(DISMISSED_KEY(roomId)) === 'true') {
-      setDismissed(true);
-      setLoading(false);
-      return;
-    }
+    if (localStorage.getItem(DISMISSED_KEY(roomId)) === 'true') return;
 
     const fetchData = async () => {
       try {

@@ -502,25 +502,20 @@ export default function GameLibrary() {
     }
   };
 
-  const fetchGames = async () => {
-    try {
-      setGames(await api.get<GameRow[]>(`${prefix}/game_library`));
-    } catch {
-      toast('Failed to load game library', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
+  // The reads set state in their promise callbacks, after they answer (X8.2).
+  const fetchGames = () => api.get<GameRow[]>(`${prefix}/game_library`)
+    .then(rows => setGames(rows))
+    .catch(() => { toast('Failed to load game library', 'error'); })
+    .finally(() => setLoading(false));
 
   // C23.4.2 - by catalogue id: two games of one name are two rows here, each
   // with its own rating, and rating one never rates the other.
-  const fetchRatings = async () => {
-    try {
-      const data = await api.get<{ games: Record<string, { avg_rating: number; rating_count: number }>; userGames: Record<string, number> }>(`${prefix}/ratings`);
+  const fetchRatings = () => api.get<{ games: Record<string, { avg_rating: number; rating_count: number }>; userGames: Record<string, number> }>(`${prefix}/ratings`)
+    .then(data => {
       setCommunityRatings(data.games ?? {});
       setUserRatings(data.userGames ?? {});
-    } catch { /* ratings are optional: the library shows without them */ }
-  };
+    })
+    .catch(() => { /* ratings are optional: the library shows without them */ });
 
   // The room's page of a name two games share is one of them, so either badge goes to its own game's page.
   const sharedNames = useMemo(() => {
@@ -547,12 +542,9 @@ export default function GameLibrary() {
     }
   };
 
-  const fetchTournaments = async () => {
-    try {
-      const rows = await api.get<Array<TournamentOption & { is_active?: boolean | number }>>(`${prefix}/tournaments`);
-      setTournaments(rows.filter(t => t.is_active));
-    } catch { /* tournament list is optional: the picker stays empty */ }
-  };
+  const fetchTournaments = () => api.get<Array<TournamentOption & { is_active?: boolean | number }>>(`${prefix}/tournaments`)
+    .then(rows => setTournaments(rows.filter(t => t.is_active)))
+    .catch(() => { /* tournament list is optional: the picker stays empty */ });
 
   useEffect(() => { fetchGames(); fetchTournaments(); fetchRatings(); }, []);
 

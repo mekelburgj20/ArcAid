@@ -45,7 +45,8 @@ jobs:
   # PRs and deploys). Compiles + tests BOTH halves so dependency bumps
   # (Dependabot) are validated end-to-end before merge:
   #   backend  — tsc build + vitest
-  #   admin-ui — tsc -b + vite build + vitest
+  #   admin-ui — tsc -b + vite build + eslint (errors fail it, warnings do
+  #              not; X8.2) + vitest
   #
   # SKIPPING THE GATE (owner ask, 2026-11-01): a push to main whose head commit
   # message contains `[skip tests]`, or a manual dispatch with skip_tests on,
@@ -94,6 +95,10 @@ jobs:
       - name: Build admin-ui (tsc + vite)
         working-directory: admin-ui
         run: npm run build
+
+      - name: Lint admin-ui (eslint; warnings do not fail it)
+        working-directory: admin-ui
+        run: npm run lint
 
       - name: Run admin-ui tests
         working-directory: admin-ui

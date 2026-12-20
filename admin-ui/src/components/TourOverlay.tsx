@@ -70,6 +70,7 @@ export default function TourOverlay({ steps, playerToken, onClose }: TourOverlay
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the committed DOM: an anchor mounted in this same commit exists only now (see above)
     setVisibleSteps(steps.filter(s => typeof document !== 'undefined' && !!document.querySelector(s.selector)));
   }, [steps]);
 

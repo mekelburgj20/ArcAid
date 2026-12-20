@@ -43,15 +43,13 @@ export default function IdentityClaims() {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
 
+  // State is set in the promise callbacks, after the read answers (X8.2).
   const load = useCallback(async () => {
     if (!roomId) return;
-    try {
-      const res = await api.get<{ requests: ClaimEntry[] }>(`/rooms/${roomId}/admin/identity-claims`);
-      setClaims(res.requests ?? []);
-    } catch {
-      toast('Could not load identity claims', 'error');
-    }
-    setLoading(false);
+    await api.get<{ requests: ClaimEntry[] }>(`/rooms/${roomId}/admin/identity-claims`)
+      .then(res => setClaims(res.requests ?? []))
+      .catch(() => { toast('Could not load identity claims', 'error'); })
+      .finally(() => setLoading(false));
   }, [roomId, toast]);
 
   useEffect(() => { load(); }, [load]);

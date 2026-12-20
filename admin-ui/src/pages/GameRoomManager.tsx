@@ -49,15 +49,21 @@ export default function GameRoomManager() {
   // can branch even though GET /admin/rooms doesn't return game_room_settings.
   const [standaloneRoomIds, setStandaloneRoomIds] = useState<Set<string>>(new Set());
 
-  const loadRooms = () => {
-    setLoading(true);
+  // The read sets state in its promise callbacks, so the mount effect (the
+  // list is already loading) starts it directly; a reload after an action
+  // shows the loading state again (X8.2).
+  const readRooms = () => {
     api.get<Room[]>('/admin/rooms')
       .then(setRooms)
       .catch(() => toast('Failed to load rooms', 'error'))
       .finally(() => setLoading(false));
   };
+  const loadRooms = () => {
+    setLoading(true);
+    readRooms();
+  };
 
-  useEffect(() => { loadRooms(); }, []);
+  useEffect(() => { readRooms(); }, []);
 
   // G6 — the "add the bot to your server" link for the onboarding message.
   // Null when the Discord application isn't configured; the step then points

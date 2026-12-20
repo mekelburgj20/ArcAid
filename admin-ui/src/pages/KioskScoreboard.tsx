@@ -102,17 +102,18 @@ export default function KioskScoreboard() {
   const loadData = useCallback(async () => {
     if (!roomId) return;
     loadBoard();
-    try {
-      const res = await roomFetch(`/api/rooms/${roomId}/rankings`);
-      if (res.ok) setRankingGroups(await res.json());
-    } catch { /* ignore */ }
-    try {
-      const res = await roomFetch(`/api/rooms/${roomId}/lobby/feed?limit=15`);
-      if (res.ok) {
-        const events = (await res.json()) as Array<{ id: number; type: string; title: string; created_at: string; target_user_id?: string | null }>;
-        setFeedEvents(events.filter(e => !e.target_user_id));
-      }
-    } catch { /* ignore */ }
+    // State is set in the response callbacks, after each read answers (X8.2).
+    await roomFetch(`/api/rooms/${roomId}/rankings`)
+      .then(async res => { if (res.ok) setRankingGroups(await res.json()); })
+      .catch(() => { /* ignore */ });
+    await roomFetch(`/api/rooms/${roomId}/lobby/feed?limit=15`)
+      .then(async res => {
+        if (res.ok) {
+          const events = (await res.json()) as Array<{ id: number; type: string; title: string; created_at: string; target_user_id?: string | null }>;
+          setFeedEvents(events.filter(e => !e.target_user_id));
+        }
+      })
+      .catch(() => { /* ignore */ });
   }, [roomId, loadBoard]);
 
   // Initial load + auto-refresh

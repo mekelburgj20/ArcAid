@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useRoom } from '../contexts/RoomContext';
 import { useRoomTimezone } from '../hooks/useRoomTimezone';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { formatInZone } from '../lib/timezone';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
@@ -117,21 +118,19 @@ export default function GameStates() {
   const [linkCheck, setLinkCheck] = useState<Record<string, boolean> | null>(null);
   const [linkChecking, setLinkChecking] = useState(false);
 
-  const fetchGames = async () => {
-    try {
-      // Always pull every status; filter chips operate client-side so the
-      // count next to each chip is accurate regardless of the active filter.
-      const data = await api.get<GameState[]>(`/rooms/${room.roomId}/admin/game-states`);
-      setGames(data);
-    } catch {
-      setMessage({ text: 'Failed to load games', type: 'error' });
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Always pull every status; filter chips operate client-side so the
+  // count next to each chip is accurate regardless of the active filter.
+  // State is set in the promise callbacks, after the read answers (X8.2).
+  const fetchGames = () => api.get<GameState[]>(`/rooms/${room.roomId}/admin/game-states`)
+    .then(data => setGames(data))
+    .catch(() => setMessage({ text: 'Failed to load games', type: 'error' }))
+    .finally(() => setLoading(false));
+
+  // Another room's games are loading from the render that names the room.
+  const roomChanged = useDepsChanged([room.roomId]);
+  if (roomChanged) setLoading(true);
 
   useEffect(() => {
-    setLoading(true);
     fetchGames();
   }, [room.roomId]);
 

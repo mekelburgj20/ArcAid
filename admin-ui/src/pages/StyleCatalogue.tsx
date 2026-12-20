@@ -6,6 +6,7 @@ import GamePickerModal from '../components/GamePickerModal';
 import ImageCropper from '../components/ImageCropper';
 import { useToast } from '../components/Toast';
 import { api } from '../lib/api';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { resizeImageToMaxBox } from '../lib/imageResize';
 import { RoomContext } from '../contexts/RoomContext';
 
@@ -38,24 +39,30 @@ export default function StyleCatalogue() {
   const [importing, setImporting] = useState(false);
   const [applyTarget, setApplyTarget] = useState<Style | null>(null);
 
-  const fetchStyles = useCallback(async (q: string, off: number) => {
-    setLoading(true);
-    try {
-      const data = await api.get<{ styles: Style[]; total: number }>(
-        `/styles?q=${encodeURIComponent(q)}&limit=${PAGE_SIZE}&offset=${off}`
-      );
+  // The read sets state only in its promise callbacks (X8.2).
+  const readStyles = useCallback((q: string, off: number) => api.get<{ styles: Style[]; total: number }>(
+    `/styles?q=${encodeURIComponent(q)}&limit=${PAGE_SIZE}&offset=${off}`
+  )
+    .then(data => {
       setStyles(data.styles);
       setTotal(data.total);
-    } catch (err) {
-      toast((err as Error).message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [toast]);
+    })
+    .catch((err: unknown) => { toast((err as Error).message, 'error'); })
+    .finally(() => setLoading(false)), [toast]);
+
+  /** A reload after a change: loading while it reads. */
+  const fetchStyles = (q: string, off: number) => {
+    setLoading(true);
+    return readStyles(q, off);
+  };
+
+  // A new search or page is loading from the render that asks for it.
+  const pageChanged = useDepsChanged([query, offset]);
+  if (pageChanged) setLoading(true);
 
   useEffect(() => {
-    fetchStyles(query, offset);
-  }, [query, offset, fetchStyles]);
+    readStyles(query, offset);
+  }, [query, offset, readStyles]);
 
   // Debounced search
   useEffect(() => {

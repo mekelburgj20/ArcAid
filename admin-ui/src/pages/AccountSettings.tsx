@@ -33,6 +33,7 @@ import { TextInput } from '../components/parts/Field';
 import type { PartTone } from '../components/parts/skin';
 import { AW_BADGE_SRC, AW_BADGE_SRCSET } from '../lib/awTheme';
 import { roomFetch } from '../lib/roomFetch';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 
 type AvatarProvider = 'discord' | 'google';
 
@@ -147,6 +148,23 @@ function urlBase64ToUint8Array(base64String: string) {
   const output = new Uint8Array(rawData.length);
   for (let i = 0; i < rawData.length; i++) output[i] = rawData.charCodeAt(i);
   return output;
+}
+
+/** The `?connect=` outcome DiscordCallback bounced back with, as the notice to show (v2.72.0). */
+function readConnectOutcome(): { kind: 'success' | 'error'; text: string } | null {
+  const params = new URLSearchParams(window.location.search);
+  const outcome = params.get('connect');
+  if (!outcome) return null;
+  if (outcome === 'success') {
+    return { kind: 'success', text: "You're connected — Arcaid can send you Discord DMs now." };
+  }
+  if (outcome === 'declined') {
+    return {
+      kind: 'error',
+      text: 'Connection cancelled. You can try again, join manually, or use browser notifications instead.',
+    };
+  }
+  return { kind: 'error', text: params.get('reason') || 'Something went wrong connecting to Discord.' };
 }
 
 export default function AccountSettings() {
@@ -273,10 +291,10 @@ export default function AccountSettings() {
       }));
     } catch { /* the picker degrades to "any tournament in this room" */ }
   }, []);
+  // State is set in the response callback, after the read answers (X8.2).
   const loadWitnessDevices = useCallback(async () => {
     if (!playerToken) return;
-    try {
-      const res = await fetch('/api/me/witness/devices', { headers: { Authorization: `Bearer ${playerToken}` } });
+    await fetch('/api/me/witness/devices', { headers: { Authorization: `Bearer ${playerToken}` } }).then(async res => {
       // Coerced, not trusted: this state is now ITERATED (not just measured for
       // length), so a non-array body would take the whole page down rather than
       // render an empty list.
@@ -312,9 +330,9 @@ export default function AccountSettings() {
         .map((d: { targetRoomId: string | null }) => d.targetRoomId)
         .filter((id: string | null): id is string => !!id));
       await Promise.all([...designated].map(roomId => loadWitnessTournaments(roomId)));
-    } catch {
+    }).catch(() => {
       setWitnessDevices([]);
-    }
+    });
   }, [playerToken, loadWitnessTournaments]);
   const setWitnessTarget = useCallback(async (
     deviceId: string, patch: { roomId?: string | null; tournamentId?: string | null; globalOnly?: boolean; nowhere?: boolean },
@@ -341,7 +359,7 @@ export default function AccountSettings() {
   const [atgamesBusy, setAtgamesBusy] = useState(false);
   const [atgamesError, setAtgamesError] = useState<string | null>(null);
   const [atgamesNotice, setAtgamesNotice] = useState<string | null>(null);
-  const [linksLoading, setLinksLoading] = useState(true);
+  const [linksLoading, setLinksLoading] = useState(() => Boolean(playerToken) && !isGoogleIdentity);
   const [linkStarting, setLinkStarting] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [unlinkTarget, setUnlinkTarget] = useState<string | null>(null);
@@ -354,7 +372,9 @@ export default function AccountSettings() {
   // config that rides along with the prefs.
   const [notifSettings, setNotifSettings] = useState<NotificationSettings | null>(null);
   const [connectBusy, setConnectBusy] = useState(false);
-  const [connectNotice, setConnectNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
+  // v2.72.0 — the connect-flow outcome DiscordCallback bounced back with, read
+  // from the URL as the page opens (X8.2; the effect below strips it).
+  const [connectNotice, setConnectNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(readConnectOutcome);
   const [notifLoading, setNotifLoading] = useState(true);
   const [notifSaving, setNotifSaving] = useState(false);
   const [notifSaveError, setNotifSaveError] = useState<string | null>(null);
@@ -368,21 +388,21 @@ export default function AccountSettings() {
   const [pushError, setPushError] = useState<string | null>(null);
   const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
+  // State is set in the promise callbacks, after the read answers (X8.2).
   const loadProfile = useCallback(async () => {
     if (!playerToken) return;
-    try {
-      const res = await fetch('/api/users/me/profile', {
-        headers: { Authorization: `Bearer ${playerToken}` },
-      });
-      if (res.ok) {
-        const data = (await res.json()) as Profile;
-        setProfile(data);
-        setDraft(data.display_name ?? '');
-      }
-    } catch {
-      // network error — surface via empty state
-    }
-    setLoading(false);
+    await fetch('/api/users/me/profile', {
+      headers: { Authorization: `Bearer ${playerToken}` },
+    })
+      .then(async res => {
+        if (res.ok) {
+          const data = (await res.json()) as Profile;
+          setProfile(data);
+          setDraft(data.display_name ?? '');
+        }
+      })
+      .catch(() => { /* network error — surface via empty state */ })
+      .finally(() => setLoading(false));
   }, [playerToken]);
 
   useEffect(() => { loadProfile(); }, [loadProfile]);
@@ -401,12 +421,11 @@ export default function AccountSettings() {
 
   const loadClaims = useCallback(async () => {
     if (!playerToken) return;
-    try {
-      const res = await fetch('/api/users/me/identity/claims', {
-        headers: { Authorization: `Bearer ${playerToken}` },
-      });
-      if (res.ok) setClaims(await res.json());
-    } catch { /* the card simply stays hidden */ }
+    await fetch('/api/users/me/identity/claims', {
+      headers: { Authorization: `Bearer ${playerToken}` },
+    })
+      .then(async res => { if (res.ok) setClaims(await res.json()); })
+      .catch(() => { /* the card simply stays hidden */ });
   }, [playerToken]);
 
   useEffect(() => { loadClaims(); }, [loadClaims]);
@@ -463,20 +482,25 @@ export default function AccountSettings() {
   // Only a Discord-identity (canonical) viewer can HAVE links pointing at
   // them in v1 — a google identity is always the link's provider side, never
   // its canonical side, so skip the fetch entirely for that case.
+  // With nothing to fetch the section is not loading, from the render that
+  // knows it (initial state above, and below on a change); the read sets
+  // state in its promise callbacks (X8.2).
+  const linksSkipped = !playerToken || isGoogleIdentity;
+  const linksSkipChanged = useDepsChanged([playerToken, isGoogleIdentity]);
+  if (linksSkipChanged && linksSkipped) setLinksLoading(false);
   const loadLinks = useCallback(async () => {
-    if (!playerToken || isGoogleIdentity) { setLinksLoading(false); return; }
-    try {
-      const res = await fetch('/api/auth/link/discord', {
-        headers: { Authorization: `Bearer ${playerToken}` },
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setLinks(data.links ?? []);
-      }
-    } catch {
-      // network error — section stays empty
-    }
-    setLinksLoading(false);
+    if (!playerToken || isGoogleIdentity) return;
+    await fetch('/api/auth/link/discord', {
+      headers: { Authorization: `Bearer ${playerToken}` },
+    })
+      .then(async res => {
+        if (res.ok) {
+          const data = await res.json();
+          setLinks(data.links ?? []);
+        }
+      })
+      .catch(() => { /* network error — section stays empty */ })
+      .finally(() => setLinksLoading(false));
   }, [playerToken, isGoogleIdentity]);
 
   useEffect(() => { loadLinks(); void loadWitnessDevices(); }, [loadLinks, loadWitnessDevices]);
@@ -593,46 +617,34 @@ export default function AccountSettings() {
     setUnlinkTarget(null);
   };
 
+  // State is set in the promise callbacks, after the read answers (X8.2).
   const loadPrefs = useCallback(async () => {
     if (!playerToken) return;
-    try {
-      // v2.72.0 — /notification-settings supersedes /notification-preferences:
-      // same prefs blob, plus the Discord DM deliverability verdict the status
-      // line below needs. The old endpoint still exists for anything else
-      // reading it; both write through the same server-side merge.
-      const res = await fetch('/api/me/notification-settings', {
-        headers: { Authorization: `Bearer ${playerToken}` },
-      });
-      if (res.ok) {
-        const data = (await res.json()) as NotificationSettings;
-        setPrefs(data.prefs ?? {});
-        setDraftPrefs(data.prefs ?? {});
-        setNotifSettings(data);
-      }
-    } catch {
-      // network error — section stays empty
-    }
-    setNotifLoading(false);
+    // v2.72.0 — /notification-settings supersedes /notification-preferences:
+    // same prefs blob, plus the Discord DM deliverability verdict the status
+    // line below needs. The old endpoint still exists for anything else
+    // reading it; both write through the same server-side merge.
+    await fetch('/api/me/notification-settings', {
+      headers: { Authorization: `Bearer ${playerToken}` },
+    })
+      .then(async res => {
+        if (res.ok) {
+          const data = (await res.json()) as NotificationSettings;
+          setPrefs(data.prefs ?? {});
+          setDraftPrefs(data.prefs ?? {});
+          setNotifSettings(data);
+        }
+      })
+      .catch(() => { /* network error — section stays empty */ })
+      .finally(() => setNotifLoading(false));
   }, [playerToken]);
 
   useEffect(() => { loadPrefs(); }, [loadPrefs]);
 
-  // v2.72.0 — read the connect-flow outcome DiscordCallback bounced back with,
-  // then strip it from the URL so a refresh doesn't re-announce it.
+  // v2.72.0 — the connect-flow outcome (shown by the initial state above) is
+  // stripped from the URL so a refresh doesn't re-announce it.
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const outcome = params.get('connect');
-    if (!outcome) return;
-    if (outcome === 'success') {
-      setConnectNotice({ kind: 'success', text: "You're connected — Arcaid can send you Discord DMs now." });
-    } else if (outcome === 'declined') {
-      setConnectNotice({
-        kind: 'error',
-        text: 'Connection cancelled. You can try again, join manually, or use browser notifications instead.',
-      });
-    } else {
-      setConnectNotice({ kind: 'error', text: params.get('reason') || 'Something went wrong connecting to Discord.' });
-    }
+    if (!new URLSearchParams(window.location.search).get('connect')) return;
     window.history.replaceState({}, '', window.location.pathname);
     // Reload so the deliverability line reflects the new membership.
     loadPrefs();
@@ -689,16 +701,18 @@ export default function AccountSettings() {
       .catch(() => {});
   }, [pushSupported, playerToken]);
 
-  // Debounced availability check
+  // Debounced availability check. Idle (nothing new to check) or checking is
+  // set in the render that changes the name, the answer when it lands (X8.2).
+  const nameChanged = useDepsChanged([draft, playerToken, profile?.display_name]);
+  if (nameChanged && playerToken) {
+    const trimmed = draft.trim();
+    setAvailability(trimmed === '' || trimmed === (profile?.display_name ?? '') ? { status: 'idle' } : { status: 'checking' });
+  }
   useEffect(() => {
     if (debounceRef.current) window.clearTimeout(debounceRef.current);
     if (!playerToken) return;
     const trimmed = draft.trim();
-    if (trimmed === '' || trimmed === (profile?.display_name ?? '')) {
-      setAvailability({ status: 'idle' });
-      return;
-    }
-    setAvailability({ status: 'checking' });
+    if (trimmed === '' || trimmed === (profile?.display_name ?? '')) return;
     debounceRef.current = window.setTimeout(async () => {
       try {
         const res = await fetch(

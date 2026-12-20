@@ -184,7 +184,8 @@ export default function GlobalGameDetail() {
   const [rooms, setRooms] = useState<Room[]>([]);
   const [scope, setScope] = useState<string>('global');
   const [rankings, setRankings] = useState<RankingEntry[]>([]);
-  const [rankingsLoading, setRankingsLoading] = useState(false);
+  // The board's first read starts with the page (see loadBoard below, X8.2).
+  const [rankingsLoading, setRankingsLoading] = useState(() => Boolean(globalGameId));
   /**
    * v2.63.0 (ADR 0016) — every board this game has, biggest first, and the one
    * currently shown. Both come STRAIGHT from the server response rather than
@@ -241,11 +242,14 @@ export default function GlobalGameDetail() {
   const [commentDisplayName, setCommentDisplayName] = useState(() => localStorage.getItem('arcaid-player-name') || '');
   const [commentSubmitting, setCommentSubmitting] = useState(false);
 
-  // Fetch game detail
-  useEffect(() => {
-    if (!globalGameId) return;
+  // Fetch game detail. Another game is loading from the render that names it (X8.2).
+  const gameChanged = useDepsChanged([globalGameId]);
+  if (gameChanged && globalGameId) {
     setLoading(true);
     setNotFound(false);
+  }
+  useEffect(() => {
+    if (!globalGameId) return;
     fetch(`/api/global/games/${globalGameId}`)
       .then(r => {
         if (r.status === 404) { setNotFound(true); return null; }
@@ -309,15 +313,17 @@ export default function GlobalGameDetail() {
   // the old from-room default showed one room's scores under the label "All
   // rooms (global)" whenever the room was unlisted. `?room=global` (written
   // by older versions of this page) still means All rooms.
-  useEffect(() => {
+  // Done in the render that brings a new URL or room list (X8.2).
+  const scopeSourceChanged = useDepsChanged([searchParams, scopeRooms]);
+  if (scopeSourceChanged) {
     const slug = searchParams.get('room');
     if (!slug || slug.toLowerCase() === 'global') {
       if (scope !== 'global') setScope('global');
-      return;
+    } else {
+      const match = findScopeRoom(scopeRooms, slug);
+      if (match && scope !== match.id) setScope(match.id);
     }
-    const match = findScopeRoom(scopeRooms, slug);
-    if (match && scope !== match.id) setScope(match.id);
-  }, [searchParams, scopeRooms]);
+  }
 
   const setScopeFromSlug = (slug: string | null) => {
     const next = new URLSearchParams(searchParams);
@@ -370,10 +376,14 @@ export default function GlobalGameDetail() {
   // answer lands; a slow answer to an older choice is dropped.
   const boardToken = view.slice === 'friends' || scope !== 'global' ? playerToken : null;
   const readRef = useRef(0);
+  // A board read that is not `quiet` shows the loading state: set in the
+  // render that asks for a new board or page, or by the caller of a reload;
+  // the read itself sets state only in its promise callbacks (X8.2).
+  const boardReadChanged = useDepsChanged([globalGameId, scope, categoryParam, view, boardToken, page]);
+  if (boardReadChanged && globalGameId) setRankingsLoading(true);
   const loadBoard = useCallback((atPage: number, quiet = false) => {
     if (!globalGameId) return;
     const read = ++readRef.current;
-    if (!quiet) setRankingsLoading(true);
     const params = withBoardView(
       `scope=${encodeURIComponent(scope)}&limit=${PAGE_SIZE}&offset=${atPage * PAGE_SIZE}${
         categoryParam ? `&category=${encodeURIComponent(categoryParam)}` : ''}`,
@@ -574,6 +584,7 @@ export default function GlobalGameDetail() {
     // After a delete or submit, jump back to page 0 so the user lands on the
     // freshest top-of-leaderboard view; the page-driven effect will refetch.
     if (page !== 0) { setPage(0); return; }
+    setRankingsLoading(true);
     loadBoard(0);
   };
   useReloadOnResumedScore(refreshRankings);
