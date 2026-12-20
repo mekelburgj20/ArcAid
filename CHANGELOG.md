@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.333.4] - 2026-12-19 - Discord messages wait their turn instead of being lost
+
+### Fixed
+
+- Discord direct messages no longer get lost when many go out at once (E26). Every few nights the 03:00 UTC "tournament starting" run sent about twenty DMs in the same instant, and Discord turned some away as "opening direct messages too fast"; those players never got their message. Arcaid now sends DMs one at a time in the order they were asked for, opens no more than about one new conversation a second once a short burst is used, and remembers each player's DM conversation so a second message (a player in two tournaments) does not open it again. When Discord still says "too fast" (or rate-limits), Arcaid waits and tries again up to three times (5, 10, then 20 seconds) instead of dropping the message; a player who has closed their DMs is still never retried.
+
 ## [2.333.3] - 2026-12-19 - Two steady tests
 
 ### Internal
