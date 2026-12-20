@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Image, Search, Upload } from 'lucide-react';
 import NeonButton from '../NeonButton';
 import StyleUploadForm from '../StyleUploadForm';
 import { api } from '../../lib/api';
+import { useDepsChanged } from '../../hooks/useDepsChanged';
 import { BG_ZOOM_MAX, BG_ZOOM_MIN, DEFAULT_BG_POS, DEFAULT_BG_ZOOM } from '../../lib/bgFraming';
 
 /**
@@ -128,20 +129,20 @@ export default function CardStyleEditor({
   const [loading, setLoading] = useState(true);
   const [showUpload, setShowUpload] = useState(false);
 
-  const fetchStyles = useCallback(async (q: string, off: number) => {
-    setLoading(true);
-    try {
-      const data = await api.get<{ styles: ArtPackStyle[]; total: number }>(
-        `/styles?q=${encodeURIComponent(q)}&limit=${PAGE_SIZE}&offset=${off}`,
-      );
+  // A new search or page is loading from the render that asks for it; the
+  // read sets state only in its promise callbacks (X8.2).
+  const pageChanged = useDepsChanged([query, offset]);
+  if (pageChanged) setLoading(true);
+
+  const fetchStyles = useCallback((q: string, off: number) => api.get<{ styles: ArtPackStyle[]; total: number }>(
+    `/styles?q=${encodeURIComponent(q)}&limit=${PAGE_SIZE}&offset=${off}`,
+  )
+    .then(data => {
       setStyles(data.styles);
       setTotal(data.total);
-    } catch {
-      // Silent — the host owns toasts.
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    })
+    .catch(() => { /* Silent — the host owns toasts. */ })
+    .finally(() => setLoading(false)), []);
 
   useEffect(() => { fetchStyles(query, offset); }, [query, offset, fetchStyles]);
 
@@ -169,6 +170,7 @@ export default function CardStyleEditor({
           gameName={gameName}
           onUploaded={(newStyleId) => {
             setShowUpload(false);
+            setLoading(true);
             fetchStyles(query, offset);
             // Select it straight away: the reason to upload art here is to put
             // it on THIS card, and the card previews it immediately.

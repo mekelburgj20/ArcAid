@@ -9,6 +9,7 @@ import { useToast } from '../components/Toast';
 import { resolveAvatarUrl } from '../lib/avatar';
 import { relativeTimeFrom } from '../lib/format';
 import { nameOrPlayer } from '../lib/nameOrId';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 
 /**
  * Approval-rooms (v2.39.0) — room-admin join-request queue. Mirrors
@@ -67,24 +68,31 @@ export default function JoinRequests() {
   const [loading, setLoading] = useState(true);
   const [actingOn, setActingOn] = useState<number | null>(null);
 
-  const refresh = useCallback(async () => {
+  // The read sets state in its promise callbacks (X8.2). A new room is
+  // loading from the render that names it; a reload after an action shows
+  // the loading state again.
+  const readRequests = useCallback(async () => {
+    if (!roomId) return;
+    await Promise.all([
+      api.get<JoinRequestEntry[]>(`/rooms/${roomId}/admin/join-requests?status=pending`),
+      api.get<JoinRequestEntry[]>(`/rooms/${roomId}/admin/join-requests?status=resolved`),
+    ])
+      .then(([p, r]) => {
+        setPending(p);
+        setResolved(r);
+      })
+      .catch(() => { toast('Could not load join requests', 'error'); })
+      .finally(() => setLoading(false));
+  }, [roomId, toast]);
+  const refresh = async () => {
     if (!roomId) return;
     setLoading(true);
-    try {
-      const [p, r] = await Promise.all([
-        api.get<JoinRequestEntry[]>(`/rooms/${roomId}/admin/join-requests?status=pending`),
-        api.get<JoinRequestEntry[]>(`/rooms/${roomId}/admin/join-requests?status=resolved`),
-      ]);
-      setPending(p);
-      setResolved(r);
-    } catch {
-      toast('Could not load join requests', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [roomId, toast]);
+    await readRequests();
+  };
+  const roomChanged = useDepsChanged([roomId, toast]);
+  if (roomChanged && roomId) setLoading(true);
 
-  useEffect(() => { refresh(); }, [refresh]);
+  useEffect(() => { readRequests(); }, [readRequests]);
 
   const handleApprove = async (entry: JoinRequestEntry) => {
     setActingOn(entry.id);

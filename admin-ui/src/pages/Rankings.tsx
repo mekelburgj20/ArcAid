@@ -87,25 +87,22 @@ export default function Rankings() {
   const [formManagedBy, setFormManagedBy] = useState<{ id: string; name: string } | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const loadData = async () => {
-    try {
-      const [groupsData, tournamentsData, settingsData] = await Promise.all([
-        api.get<RankingGroup[]>(`/rooms/${room.roomId}/ranking-groups`),
-        api.get<Tournament[]>(`/rooms/${room.roomId}/tournaments`),
-        api.get<Record<string, string>>(`/rooms/${room.roomId}/settings`).catch(() => ({} as Record<string, string>)),
-      ]);
+  // State is set in the promise callbacks, after the reads answer (X8.2).
+  const loadData = () => Promise.all([
+    api.get<RankingGroup[]>(`/rooms/${room.roomId}/ranking-groups`),
+    api.get<Tournament[]>(`/rooms/${room.roomId}/tournaments`),
+    api.get<Record<string, string>>(`/rooms/${room.roomId}/settings`).catch(() => ({} as Record<string, string>)),
+  ])
+    .then(([groupsData, tournamentsData, settingsData]) => {
       setGroups(groupsData);
       setTournaments(tournamentsData);
       const persistedStyle = settingsData.SCOREBOARD_RANKINGS_STYLE;
       if (persistedStyle && RANKINGS_STYLE_OPTIONS.some(o => o.value === persistedStyle)) {
         setRankingsStyle(persistedStyle);
       }
-    } catch {
-      toast('Failed to load ranking groups', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
+    })
+    .catch(() => { toast('Failed to load ranking groups', 'error'); })
+    .finally(() => setLoading(false));
 
   useEffect(() => {
     loadData();

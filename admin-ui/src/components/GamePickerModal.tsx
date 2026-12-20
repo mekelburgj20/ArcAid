@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { RoomContext } from '../contexts/RoomContext';
 import type { ImageApplyType } from './scoreboard/CardStyleEditor';
 import { compareByRank } from '../lib/searchRank';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 
 interface LeaderboardGame {
   gameId: string;
@@ -41,9 +42,12 @@ export default function GamePickerModal({ styleName, styleId, onClose, onApplied
   const isLeaderboardGame = (g: LeaderboardGame | LibraryGame): g is LeaderboardGame => 'gameId' in g;
   const getGameName = (g: LeaderboardGame | LibraryGame) => isLeaderboardGame(g) ? g.gameName : g.gameName;
 
+  // Another room's games are loading from the render that names the room (X8.2).
+  const roomChanged = useDepsChanged([roomId]);
+  if (roomChanged && roomId) setLoading(true);
+
   useEffect(() => {
     if (!roomId) return;
-    setLoading(true);
     api.get<{ leaderboardGames: LeaderboardGame[]; libraryGames: LibraryGame[] }>(
       `/rooms/${roomId}/admin/games-for-picker`
     ).then(data => {

@@ -27,17 +27,17 @@ export function useUpdateNudge() {
     }
   });
 
-  const checkVersion = useCallback(async () => {
-    try {
-      const res = await fetch('/api/version');
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data && typeof data.version === 'string' && data.version) {
-        setState(prev => applyFetchedVersion(prev, data.version));
-      }
-    } catch {
-      // Offline / network failure — silent, try again on the next trigger.
-    }
+  // State is set in the response callback, after the read answers (X8.2).
+  const checkVersion = useCallback(() => {
+    fetch('/api/version')
+      .then(async res => {
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data && typeof data.version === 'string' && data.version) {
+          setState(prev => applyFetchedVersion(prev, data.version));
+        }
+      })
+      .catch(() => { /* Offline / network failure — silent, try again on the next trigger. */ });
   }, []);
 
   useEffect(() => {

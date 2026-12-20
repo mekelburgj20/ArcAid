@@ -223,16 +223,16 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
             ? `/throwdowns/${encodeURIComponent(throwdownCode)}`
             : (roomId && id ? `/rooms/${roomId}/events/${id}` : null);
         if (!path) return;
-        try {
-            // Readable signed-out — the token is passed when present so the
-            // viewer's own check-in state comes back.
-            setData(await playerApi.get<EventPayload>(path, { token: playerToken }));
-            setLoadedFor(id);
-        } catch {
-            setNotFound(true);
-        } finally {
-            setLoading(false);
-        }
+        // Readable signed-out — the token is passed when present so the
+        // viewer's own check-in state comes back. State is set in the
+        // promise callbacks, after the read answers (X8.2).
+        await playerApi.get<EventPayload>(path, { token: playerToken })
+            .then(payload => {
+                setData(payload);
+                setLoadedFor(id);
+            })
+            .catch(() => setNotFound(true))
+            .finally(() => setLoading(false));
     }, [roomId, id, throwdownCode, playerToken]);
 
     // B35 — every player's attempts, for anyone watching. Read beside the
@@ -241,18 +241,15 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
     const eventId = data?.event.id;
     const loadAttempts = useCallback(async () => {
         if (throwdownCode || !roomId || !eventId) return;
-        try {
-            const read = await playerApi.get<{
-                maxAttempts?: number | null;
-                attempts?: EventAttempts['used'];
-                attemptPlayers?: EventAttempts['labels'];
-            }>(`/rooms/${roomId}/tournaments/${eventId}/integrity`, { token: playerToken });
-            setAttemptsLoaded(typeof read.maxAttempts === 'number' && read.maxAttempts >= 1
+        await playerApi.get<{
+            maxAttempts?: number | null;
+            attempts?: EventAttempts['used'];
+            attemptPlayers?: EventAttempts['labels'];
+        }>(`/rooms/${roomId}/tournaments/${eventId}/integrity`, { token: playerToken })
+            .then(read => setAttemptsLoaded(typeof read.maxAttempts === 'number' && read.maxAttempts >= 1
                 ? { eventId, limit: read.maxAttempts, used: read.attempts ?? {}, labels: read.attemptPlayers ?? {} }
-                : null);
-        } catch {
-            // Keep what is on screen.
-        }
+                : null))
+            .catch(() => { /* Keep what is on screen. */ });
     }, [roomId, eventId, throwdownCode, playerToken]);
     const attempts = attemptsLoaded?.eventId === eventId ? attemptsLoaded : null;
 

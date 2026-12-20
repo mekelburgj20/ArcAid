@@ -5,6 +5,7 @@ import { formatScore } from '../lib/format';
 import { useRoom } from '../contexts/RoomContext';
 import { compareByRank } from '../lib/searchRank';
 import { roomFetch } from '../lib/roomFetch';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { nameOrPlayer } from '../lib/nameOrId';
 import RoomNoticeSlot from '../components/RoomNoticeSlot';
 
@@ -64,7 +65,8 @@ export default function ComparePlayers() {
   const { roomId } = useRoom();
   const [players, setPlayers] = useState<PlayerOption[]>([]);
   const [result, setResult] = useState<CompareResult | null>(null);
-  const [loading, setLoading] = useState(false);
+  // Loading from the first render when the page opens on two players (X8.2).
+  const [loading, setLoading] = useState(() => Boolean(roomId && aParam && bParam));
   const [error, setError] = useState('');
   const [searchA, setSearchA] = useState('');
   const [searchB, setSearchB] = useState('');
@@ -78,12 +80,21 @@ export default function ComparePlayers() {
       .catch(() => {});
   }, [roomId]);
 
-  // Fetch the comparison once both identifiers are set.
+  // Fetch the comparison once both identifiers are set. The render that
+  // changes them starts the loading state, or clears the result when a side
+  // is missing (X8.2).
+  const pairChanged = useDepsChanged([roomId, aParam, bParam]);
+  if (pairChanged) {
+    if (!roomId || !aParam || !bParam) {
+      setResult(null);
+    } else {
+      setLoading(true);
+      setError('');
+    }
+  }
   useEffect(() => {
-    if (!roomId || !aParam || !bParam) { setResult(null); return; }
+    if (!roomId || !aParam || !bParam) return;
     let cancelled = false;
-    setLoading(true);
-    setError('');
     roomFetch(`/api/rooms/${roomId}/stats/compare?a=${encodeURIComponent(aParam)}&b=${encodeURIComponent(bParam)}`)
       .then(r => {
         if (!r.ok) throw new Error('compare-failed');

@@ -71,7 +71,7 @@
  * default" into "that admin now has a personal override in that room" — which
  * would silently outrank their own personal theme there.
  */
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { api, isAuthenticated } from '../lib/api';
 import { getPortalPatiently } from '../lib/portal';
@@ -220,6 +220,22 @@ const persistUserAppearance = (appearance: Appearance) => persistUserPreference(
 
 const PREFERS_LIGHT = '(prefers-color-scheme: light)';
 
+/**
+ * Follows the OS preference: `useSyncExternalStore` reads it on every render
+ * and re-renders when it flips (X8.2; it was a listener plus a re-sync
+ * `setState` in an effect).
+ */
+function subscribeOsPolarity(onChange: () => void): () => void {
+  try {
+    if (typeof window.matchMedia !== 'function') return () => {};
+    const mq = window.matchMedia(PREFERS_LIGHT);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  } catch {
+    return () => {};
+  }
+}
+
 /** OS preference, defaulting to dark when matchMedia is unavailable (jsdom). */
 function readOsPolarity(): GlobalPagePolarity {
   try {
@@ -273,7 +289,15 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // the VISITOR, not the admin-set GLOBAL_PAGE_THEME (that setting is now
   // deprecated; the server field still exists but nothing reads it here).
   // Precedence as of v2.130.0: appearance -> prefers-color-scheme -> dark.
-  const [osPolarity, setOsPolarity] = useState<GlobalPagePolarity>(readOsPolarity);
+  // The OS value counts only on Auto; once the visitor has chosen, their
+  // choice is sticky and an OS flip does not override it. The listener is
+  // attached only on Auto (choosing detaches it, returning to Auto
+  // re-attaches it and re-reads the preference).
+  const subscribeWhileAuto = useCallback(
+    (onChange: () => void) => (appearance === 'auto' ? subscribeOsPolarity(onChange) : () => {}),
+    [appearance],
+  );
+  const osPolarity = useSyncExternalStore(subscribeWhileAuto, readOsPolarity);
   const globalPageTheme: GlobalPagePolarity = appearance === 'auto' ? osPolarity : appearance;
 
   // Initialize from localStorage for instant rendering (no flash). Per-slug
@@ -367,21 +391,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     applyThemeClass(theme);
   }, [theme]);
 
-  // v2.50.0 (A1) — track the OS preference while mounted, but ONLY while the
-  // visitor has made no explicit choice. Once they've chosen, their choice is
-  // sticky and an OS flip must not override it. Deps on `appearance` so
-  // choosing detaches (and returning to Auto re-attaches) the listener.
-  useEffect(() => {
-    if (appearance !== 'auto') return;
-    if (typeof window.matchMedia !== 'function') return;
-    const mq = window.matchMedia(PREFERS_LIGHT);
-    const onChange = (e: MediaQueryListEvent) => setOsPolarity(e.matches ? 'light' : 'dark');
-    mq.addEventListener('change', onChange);
-    // Re-sync on (re)attach in case the preference moved while detached.
-    setOsPolarity(mq.matches ? 'light' : 'dark');
-    return () => mq.removeEventListener('change', onChange);
-  }, [appearance]);
-
   // v2.132.0 — global pages no longer FOLD their polarity into
   // `publicThemeState`; `baseTheme` branches on `globalPage` directly. The
   // old fold overwrote the room-theme slot on every global-page visit, which
@@ -391,31 +400,36 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // personal-theme fallback chain.
 
   // Re-resolve the per-slug local theme immediately on entering a different
-  // room's public route (room A -> room B must not keep A's theme). Runs
-  // before the async hydrate effect below, so this is the instant/no-flash
+  // room's public route (room A -> room B must not keep A's theme), and on the
+  // first render (the router's path, which `MemoryRouter` keeps apart from
+  // `window.location`). Done in the render that brings the route (X8.2), so
+  // it is ahead of the async hydrate effect below: the instant/no-flash
   // value; the network hydrate may still overwrite it with the room's
   // configured theme once that resolves.
-  useEffect(() => {
+  const routeKey = `${adminRoute ? 'admin' : 'public'}:${roomSlug ?? ''}`;
+  const [resolvedRouteKey, setResolvedRouteKey] = useState<string | null>(null);
+  if (resolvedRouteKey !== routeKey) {
+    setResolvedRouteKey(routeKey);
     if (adminRoute || !roomSlug) {
       // v2.132.0 — off-room the per-room override must go, even though the
       // room DEFAULT deliberately lingers (it is the fallback for
       // /account/settings & friends). Leaving it set would let room A's
       // override paint over room B's theme for a frame on the way in.
       setRoomThemeOverrideState(null);
-      return;
+    } else {
+      // Resolution order: per-slug key -> legacy un-suffixed key -> default.
+      // Always set (rather than only when something is found) so navigating
+      // from a room WITH a saved theme to one WITHOUT doesn't keep showing the
+      // previous room's theme.
+      const stored = localStorage.getItem(publicSlugKey(roomSlug))
+        || localStorage.getItem(STORAGE_PUBLIC_KEY)
+        || localStorage.getItem(STORAGE_GLOBAL_KEY);
+      setPublicThemeState(normalizeThemeId(stored) || 'dark');
+      setRoomThemeOverrideState(normalizeThemeId(localStorage.getItem(roomOverrideSlugKey(roomSlug))));
+      // G29: this room's floor mirror, on when it has none.
+      setPublicFloorState(readStoredRoomFloor(roomSlug));
     }
-    // Resolution order: per-slug key -> legacy un-suffixed key -> default.
-    // Always set (rather than only when something is found) so navigating
-    // from a room WITH a saved theme to one WITHOUT doesn't keep showing the
-    // previous room's theme.
-    const stored = localStorage.getItem(publicSlugKey(roomSlug))
-      || localStorage.getItem(STORAGE_PUBLIC_KEY)
-      || localStorage.getItem(STORAGE_GLOBAL_KEY);
-    setPublicThemeState(normalizeThemeId(stored) || 'dark');
-    setRoomThemeOverrideState(normalizeThemeId(localStorage.getItem(roomOverrideSlugKey(roomSlug))));
-    // G29: this room's floor mirror, on when it has none.
-    setPublicFloorState(readStoredRoomFloor(roomSlug));
-  }, [adminRoute, roomSlug]);
+  }
 
   // Hydrate from API on mount and whenever the route's admin/public-slug
   // classification changes (was `[]` — only ran once, so navigating between

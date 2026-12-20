@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import NeonButton from './NeonButton';
 
 /**
@@ -66,9 +67,12 @@ export default function IScoredSnapshotRestoreModal({
 
   const base = `/admin/iscored-snapshots/${encodeURIComponent(snapshot.gameroom)}/${encodeURIComponent(snapshot.name)}/restore`;
 
+  // Another snapshot's plan is loading from the render that names it (X8.2).
+  const snapshotChanged = useDepsChanged([snapshot.gameroom, snapshot.name]);
+  if (snapshotChanged) setLoading(true);
+
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     api.post<{ plan: RestorePlan }>(base, { dryRun: true })
       .then(res => {
         if (cancelled) return;

@@ -4,6 +4,7 @@ import type { MemberRoom } from '../lib/landingRooms';
 import { joinErrorMessage } from '../lib/joinErrors';
 import { noteRefusal } from '../lib/playerRefused';
 import { useRetryingLoad } from './useRetryingLoad';
+import { useDepsChanged } from './useDepsChanged';
 import type { LoadPhase } from '../lib/loadRetry';
 
 /** v2.213.0 - the full answer of a self-join: joined, queued for an admin
@@ -66,7 +67,22 @@ export function useMyRooms(options?: { retry?: boolean }): UseMyRoomsResult {
   const retry = options?.retry === true;
   const { playerToken } = useViewerAuth();
   const [rooms, setRooms] = useState<MemberRoom[]>([]);
-  const [loading, setLoading] = useState(true);
+  // A guest has no rooms to wait for: settled from the first render, and in
+  // the render that signs out (X8.2).
+  const [loading, setLoading] = useState(() => Boolean(playerToken));
+  const tokenChanged = useDepsChanged([playerToken]);
+  if (tokenChanged && !playerToken) {
+    setRooms([]);
+    setLoading(false);
+  }
+
+  // The signed-in read; state is set in its promise callbacks (X8.2).
+  const readRooms = useCallback(() => fetch('/api/me/rooms', { headers: { Authorization: `Bearer ${playerToken}` } })
+    .then(async res => {
+      if (noteRefusal(res, playerToken).ok) setRooms(await res.json());
+    })
+    .catch(() => { /* best-effort — leave existing state on transient failure */ })
+    .finally(() => setLoading(false)), [playerToken]);
 
   const load = useCallback(async () => {
     if (!playerToken) {
@@ -74,15 +90,8 @@ export function useMyRooms(options?: { retry?: boolean }): UseMyRoomsResult {
       setLoading(false);
       return;
     }
-    try {
-      const res = noteRefusal(await fetch('/api/me/rooms', { headers: { Authorization: `Bearer ${playerToken}` } }), playerToken);
-      if (res.ok) setRooms(await res.json());
-    } catch {
-      // best-effort — leave existing state on transient failure
-    } finally {
-      setLoading(false);
-    }
-  }, [playerToken]);
+    await readRooms();
+  }, [playerToken, readRooms]);
 
   const patient = useRetryingLoad(
     () => fetch('/api/me/rooms', { headers: { Authorization: `Bearer ${playerToken}` } }).then(res => noteRefusal(res, playerToken)),
@@ -96,9 +105,10 @@ export function useMyRooms(options?: { retry?: boolean }): UseMyRoomsResult {
   const patientLoad = patient.load;
 
   useEffect(() => {
-    if (retry && playerToken) patientLoad();
-    else void load();
-  }, [retry, playerToken, load, patientLoad]);
+    if (!playerToken) return;
+    if (retry) patientLoad();
+    else void readRooms();
+  }, [retry, playerToken, readRooms, patientLoad]);
 
   // A definite refusal (401) answers with no rooms; the list stays as it was.
   const phase: LoadPhase = !playerToken ? 'ready' : retry ? patient.phase : loading ? 'loading' : 'ready';

@@ -103,21 +103,21 @@ export default function LobbyAdmin() {
   const [saving, setSaving] = useState(false);
 
   // ── Load all data ──
-  const loadData = useCallback(async () => {
-    try {
-      const [configRes, annRes, shelfRes] = await Promise.all([
-        api.get<{ socialLinks?: SocialLink[]; pinnedMessage?: PinnedMessage; feedSettings?: Partial<FeedSettings> }>(`/rooms/${roomId}/lobby/config`),
-        api.get<Announcement[]>(`/rooms/${roomId}/lobby/announcements/all`),
-        api.get<ShelfItem[]>(`/rooms/${roomId}/lobby/shelf`),
-      ]);
+  // State is set in the promise callbacks, after the reads answer (X8.2).
+  const loadData = useCallback(() => Promise.all([
+    api.get<{ socialLinks?: SocialLink[]; pinnedMessage?: PinnedMessage; feedSettings?: Partial<FeedSettings> }>(`/rooms/${roomId}/lobby/config`),
+    api.get<Announcement[]>(`/rooms/${roomId}/lobby/announcements/all`),
+    api.get<ShelfItem[]>(`/rooms/${roomId}/lobby/shelf`),
+  ])
+    .then(([configRes, annRes, shelfRes]) => {
       setSocialLinks(configRes.socialLinks || []);
       if (configRes.pinnedMessage) setPinned(configRes.pinnedMessage);
       if (configRes.feedSettings) setFeedSettings({ ...feedSettings, ...configRes.feedSettings });
       setAnnouncements(annRes);
       setShelf(shelfRes);
-    } catch { /* best effort: the page shows what it has */ }
-    setLoading(false);
-  }, [roomId]);
+    })
+    .catch(() => { /* best effort: the page shows what it has */ })
+    .finally(() => setLoading(false)), [roomId]);
 
   useEffect(() => { loadData(); }, [loadData]);
 

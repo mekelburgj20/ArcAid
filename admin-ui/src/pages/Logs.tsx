@@ -18,14 +18,10 @@ export default function Logs() {
   const [search, setSearch] = useState('');
   const logsEndRef = useRef<HTMLDivElement>(null);
 
-  const fetchLogs = async () => {
-    try {
-      const data = await api.get<{ logs: string }>('/logs');
-      setLogs(data.logs);
-    } catch {
-      setLogs('Failed to fetch logs. Is the backend running?');
-    }
-  };
+  // State is set in the promise callbacks, after the read answers (X8.2).
+  const fetchLogs = () => api.get<{ logs: string }>('/logs')
+    .then(data => setLogs(data.logs))
+    .catch(() => setLogs('Failed to fetch logs. Is the backend running?'));
 
   useEffect(() => {
     fetchLogs();

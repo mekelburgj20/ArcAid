@@ -36,6 +36,7 @@ import {
     skipSeparatorBack,
 } from '../lib/scoreInput';
 import { preparePhoto } from '../lib/preparePhoto';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { canPasteWithButton, onPhotoPaste, readPhotoFromClipboard } from '../lib/pastePhoto';
 import { joinErrorMessage } from '../lib/joinErrors';
 import { noteRefusal } from '../lib/playerRefused';
@@ -149,6 +150,8 @@ export interface SubmissionSheetProps {
 const PHOTO_WONT_KEEP = "This browser can't keep the photo while you log in. Log in anyway, then add the photo again.";
 const PHOTO_NOT_KEPT = "Your photo wasn't kept through the login. Please add it again.";
 const OTHER_PLAYER = 'You logged in as a different player, so what the other player entered has been cleared.';
+/** The OAuth return found no login, so the stored draft could not be committed. */
+const DRAFT_LOGIN_FAILED = 'Log in did not complete. The pending score was discarded.';
 const LOGIN_RENEWED = 'Your login was renewed. Press Submit Score again.';
 
 type Phase =
@@ -473,6 +476,8 @@ export default function SubmissionSheet({
     const [engine, setEngine] = useState<string>('');
     const [device, setDevice] = useState<string>('');
     const [phase, setPhase] = useState<Phase>(() => {
+        // Returned from log in without one: the draft cannot be committed (below).
+        if (commitDraftState && !playerToken) return 'error';
         if (commitDraftState) return 'committingDraft';
         // v2.79.0 (login mandate) — every target requires login now; gate
         // upfront on mount, same treatment `global` targets already got (see
@@ -505,9 +510,10 @@ export default function SubmissionSheet({
      * the score read as the same person on the game page.
      */
     const [submittedAs, setSubmittedAs] = useState<string | null>(null);
-    const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(
-        () => (otherPlayer && (resume?.typed.score || resume?.photoId) ? { text: OTHER_PLAYER, type: 'info' } : null),
-    );
+    const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' | 'info' } | null>(() => {
+        if (commitDraftState && !playerToken) return { text: DRAFT_LOGIN_FAILED, type: 'error' };
+        return otherPlayer && (resume?.typed.score || resume?.photoId) ? { text: OTHER_PLAYER, type: 'info' } : null;
+    });
     /** The login ran out with the form open: the token the server refused, or '' when it was already gone. */
     const [expiredToken, setExpiredToken] = useState<string | null>(null);
     const [loginProblem, setLoginProblem] = useState<string | null>(null);
@@ -646,14 +652,22 @@ export default function SubmissionSheet({
     }, [engine, submittablePlatforms, gameFeatures, excludedProvenance, target]);
 
     // Sprint 10 OAuth-return flow: commit a server-stored draft and close.
+    // Can't commit without auth — likely OAuth failed or cancelled. Surfaced to
+    // the user in the render that finds no login (at mount, by the initial
+    // state above), never once the commit has started (X8.2).
+    const [draftCommitStarted, setDraftCommitStarted] = useState(() => Boolean(commitDraftState && playerToken));
+    const draftAuthChanged = useDepsChanged([commitDraftState, playerToken]);
+    if (draftAuthChanged && commitDraftState && !draftCommitStarted) {
+        if (playerToken) {
+            setDraftCommitStarted(true);
+        } else {
+            setPhase('error');
+            setMessage({ text: DRAFT_LOGIN_FAILED, type: 'error' });
+        }
+    }
     useEffect(() => {
         if (!commitDraftState || draftCommittedRef.current) return;
-        if (!playerToken) {
-            // Can't commit without auth — likely OAuth failed or cancelled. Surface to user.
-            setPhase('error');
-            setMessage({ text: 'Log in did not complete. The pending score was discarded.', type: 'error' });
-            return;
-        }
+        if (!playerToken) return;
         draftCommittedRef.current = true;
         (async () => {
             try {

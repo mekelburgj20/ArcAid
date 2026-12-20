@@ -9,6 +9,7 @@ import { usePickAwardEnabled } from '../hooks/usePickAwardEnabled';
 import { useToast } from '../components/Toast';
 import { getPortal } from '../lib/portal';
 import { roomFetch } from '../lib/roomFetch';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import RoomNoticeSlot from '../components/RoomNoticeSlot';
 
 /**
@@ -85,10 +86,14 @@ export default function MysteryAwardPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [roomId]);
 
-    useEffect(() => {
-        if (!roomId || !selectedTournamentId) return;
+    // Another pool is loading from the render that names it (X8.2).
+    const poolChanged = useDepsChanged([roomId, selectedTournamentId]);
+    if (poolChanged && roomId && selectedTournamentId) {
         setReady(false);
         setAvailableGames([]);
+    }
+    useEffect(() => {
+        if (!roomId || !selectedTournamentId) return;
         roomFetch(`/api/rooms/${roomId}/game-availability/${selectedTournamentId}`)
             .then(r => r.ok ? r.json() : null)
             .then((data: AvailabilityData | null) => {

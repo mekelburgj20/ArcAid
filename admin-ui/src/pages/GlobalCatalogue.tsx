@@ -273,7 +273,8 @@ export default function GlobalCatalogue() {
   // v2.25.0 report-a-problem review queue
   const [feedbackItems, setFeedbackItems] = useState<GameFeedbackItem[] | null>(null);
   const [feedbackView, setFeedbackView] = useState<'open' | 'resolved'>('open');
-  const [feedbackLoading, setFeedbackLoading] = useState(false);
+  // The open list is read as the page opens (X8.2: was set by the effect).
+  const [feedbackLoading, setFeedbackLoading] = useState(true);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [feedbackNotes, setFeedbackNotes] = useState<Record<string, string>>({});
   /** §5 — narrow the queue to the "not score-eligible" flags. */
@@ -290,22 +291,26 @@ export default function GlobalCatalogue() {
   const [bulkMerging, setBulkMerging] = useState(false);
   const [bulkMergeResult, setBulkMergeResult] = useState<BulkMergeResult | null>(null);
 
-  const loadFeedback = useCallback(async (view: 'open' | 'resolved') => {
-    setFeedbackLoading(true);
-    try {
-      const rows = await api.get<GameFeedbackItem[]>(
-        `/admin/catalogue/feedback${view === 'resolved' ? '?status=resolved' : ''}`,
-      );
-      setFeedbackItems(rows || []);
-    } catch (err) {
+  // The read sets state in its promise callbacks (X8.2). Switching list is
+  // loading from the render that switches; a reload after an action shows
+  // the loading state again.
+  const readFeedback = useCallback((view: 'open' | 'resolved') => api.get<GameFeedbackItem[]>(
+    `/admin/catalogue/feedback${view === 'resolved' ? '?status=resolved' : ''}`,
+  )
+    .then(rows => setFeedbackItems(rows || []))
+    .catch((err: unknown) => {
       console.error('Failed to load game feedback:', err);
       setFeedbackItems([]);
-    } finally {
-      setFeedbackLoading(false);
-    }
-  }, []);
+    })
+    .finally(() => setFeedbackLoading(false)), []);
+  const loadFeedback = (view: 'open' | 'resolved') => {
+    setFeedbackLoading(true);
+    return readFeedback(view);
+  };
+  const feedbackViewChanged = useDepsChanged([feedbackView]);
+  if (feedbackViewChanged) setFeedbackLoading(true);
 
-  useEffect(() => { loadFeedback(feedbackView); }, [feedbackView, loadFeedback]);
+  useEffect(() => { readFeedback(feedbackView); }, [feedbackView, readFeedback]);
 
   const handleResolveFeedback = async (id: string, resolution: 'fixed' | 'upstream' | 'dismissed') => {
     setResolvingId(id);
@@ -333,28 +338,34 @@ export default function GlobalCatalogue() {
     setExpandedGame(result.game?.id ?? null);
   }, []);
 
-  const loadData = useCallback(async () => {
-    setLoadError(null);
-    try {
-      const [gamesRes, countsRes, syncRes] = await Promise.all([
-        api.get<{ data: GlobalGame[]; total?: number; hasMore: boolean }>('/admin/catalogue/games' +
-          buildQuery({ search, type: filterType, status: filterStatus, source: filterSource, limit: String(PAGE_SIZE) })),
-        api.get<CatalogueCounts>('/admin/catalogue/counts'),
-        api.get<SyncLog[]>('/admin/catalogue/sync-status'),
-      ]);
+  // The read sets state in its promise callbacks (X8.2). A new search or
+  // filter clears the last error in the render that changes it; a reload
+  // after an action clears it too.
+  const readData = useCallback(() => Promise.all([
+    api.get<{ data: GlobalGame[]; total?: number; hasMore: boolean }>('/admin/catalogue/games' +
+      buildQuery({ search, type: filterType, status: filterStatus, source: filterSource, limit: String(PAGE_SIZE) })),
+    api.get<CatalogueCounts>('/admin/catalogue/counts'),
+    api.get<SyncLog[]>('/admin/catalogue/sync-status'),
+  ])
+    .then(([gamesRes, countsRes, syncRes]) => {
       setGames(gamesRes.data || []);
       setTotalMatching(gamesRes.total ?? gamesRes.data?.length ?? 0);
       setHasMore(Boolean(gamesRes.hasMore));
       setCounts(countsRes);
       setSyncStatus(syncRes || []);
-    } catch (err) {
+    })
+    .catch((err: unknown) => {
       console.error('Failed to load global catalogue:', err);
       setLoadError(err instanceof Error ? err.message : 'Failed to load catalogue data');
       setGames([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [search, filterType, filterStatus, filterSource]);
+    })
+    .finally(() => setLoading(false)), [search, filterType, filterStatus, filterSource]);
+  const loadData = () => {
+    setLoadError(null);
+    return readData();
+  };
+  const filtersChangedForLoad = useDepsChanged([search, filterType, filterStatus, filterSource]);
+  if (filtersChangedForLoad) setLoadError(null);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
@@ -375,7 +386,7 @@ export default function GlobalCatalogue() {
     }
   }, [games.length, hasMore, loadingMore, search, filterType, filterStatus, filterSource]);
 
-  useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => { readData(); }, [readData]);
 
   const handleSync = async (source: string) => {
     setSyncing(source);
@@ -1507,7 +1518,8 @@ function MergeModal({
 }) {
   const [search, setSearch] = useState(source.name);
   const [candidates, setCandidates] = useState<GlobalGame[]>([]);
-  const [searching, setSearching] = useState(false);
+  // Pre-scoped mode reads the group's other rows from the first render (X8.2).
+  const [searching, setSearching] = useState(() => !!restrictToIds && restrictToIds.some(id => id !== source.id));
   const [merging, setMerging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<GlobalGame | null>(null);
@@ -1521,12 +1533,18 @@ function MergeModal({
 
   // Pre-scoped mode: fetch the group's other rows by id — skips free-text search
   // entirely since rows in a shared-IPDB group may not share a name.
+  // An empty group lists nothing, and a new group is loading, from the render
+  // that brings it (X8.2).
+  const groupChanged = useDepsChanged([restrictToIds, source.id]);
+  if (groupChanged && restrictToIds) {
+    if (restrictToIds.some(id => id !== source.id)) setSearching(true);
+    else setCandidates([]);
+  }
   useEffect(() => {
     if (!restrictToIds) return;
     const ids = restrictToIds.filter(id => id !== source.id);
-    if (ids.length === 0) { setCandidates([]); return; }
+    if (ids.length === 0) return;
     let cancelled = false;
-    setSearching(true);
     (async () => {
       try {
         const results = await Promise.all(ids.map(id => api.get<GlobalGame>(`/admin/catalogue/games/${id}`)));

@@ -8,6 +8,7 @@ import Button, { ButtonLink } from '../components/parts/Button';
 import { SkeletonTiles } from '../components/parts/Skeleton';
 import { useViewerAuth } from './ViewerAuthContext';
 import { roomFetch } from '../lib/roomFetch';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { PlayerQuickViewCtx as Ctx, type OpenArgs } from './PlayerQuickViewContext';
 
 // The player quick-view modal and its provider (v2.13.16); the context and
@@ -68,11 +69,15 @@ function PlayerQuickViewModal({ slug, entry, fromTab, onClose }: OpenArgs & { on
 
   // Fetch player stats. Same pattern as PlayerDetail.tsx — find the room by
   // slug first, then hit the enhanced player-stats endpoint.
-  useEffect(() => {
-    let cancelled = false;
+  // Another player is loading from the render that names them (X8.2).
+  const playerChanged = useDepsChanged([slug, entry.iscored_username]);
+  if (playerChanged) {
     setStats(null);
     setLoading(true);
     setNotFound(false);
+  }
+  useEffect(() => {
+    let cancelled = false;
     (async () => {
       try {
         const roomsRes = await fetch('/api/rooms');

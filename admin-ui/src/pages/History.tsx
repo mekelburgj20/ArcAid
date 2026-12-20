@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useRoom } from '../contexts/RoomContext';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
 import DataTable from '../components/DataTable';
@@ -45,8 +46,11 @@ export default function History() {
     api.get<Tournament[]>(`/rooms/${room.roomId}/tournaments`).then(setTournaments).catch(() => {});
   }, []);
 
+  // A new page or filter is loading from the render that asks for it (X8.2).
+  const queryChanged = useDepsChanged([page, tournamentFilter, typeFilter]);
+  if (queryChanged) setLoading(true);
+
   useEffect(() => {
-    setLoading(true);
     const params = new URLSearchParams({ page: String(page), limit: String(limit) });
     if (tournamentFilter) params.set('tournament_id', tournamentFilter);
     if (typeFilter) params.set('type', typeFilter);

@@ -35,15 +35,15 @@ export default function PickExceptions() {
   const [failed, setFailed] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  // State is set in the promise callbacks, after the read answers (X8.2).
   const load = useCallback(async () => {
     if (!roomId) return;
-    try {
-      const res = await api.get<{ requests: ExceptionRequest[] }>(`/rooms/${roomId}/admin/pick-exceptions`);
-      setRequests(res.requests ?? []);
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
+    await api.get<{ requests: ExceptionRequest[] }>(`/rooms/${roomId}/admin/pick-exceptions`)
+      .then(res => {
+        setRequests(res.requests ?? []);
+        setFailed(false);
+      })
+      .catch(() => setFailed(true));
   }, [roomId]);
   useEffect(() => { void load(); }, [load]);
 

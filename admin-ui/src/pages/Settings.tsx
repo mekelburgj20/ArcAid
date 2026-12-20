@@ -673,27 +673,21 @@ export default function Settings() {
   // identity on that token).
   const viewerDiscordId = useMemo(() => getTokenDiscordId(), []);
 
-  const fetchAdmins = async () => {
-    try {
-      const data = await api.get<{ localAdmins: LocalAdmin[]; discordAdmins: DiscordAdmin[] }>(`/rooms/${room.roomId}/admins`);
+  // These reads set state in their promise callbacks, after they answer (X8.2).
+  const fetchAdmins = () => api.get<{ localAdmins: LocalAdmin[]; discordAdmins: DiscordAdmin[] }>(`/rooms/${room.roomId}/admins`)
+    .then(data => {
       setLocalAdmins(data.localAdmins);
       setDiscordAdmins(data.discordAdmins);
-    } catch { /* best effort: the list stays as it was */ }
-  };
+    })
+    .catch(() => { /* best effort: the list stays as it was */ });
 
-  const fetchInvites = async () => {
-    try {
-      const data = await api.get<PendingInvite[]>(`/rooms/${room.roomId}/admins/invites`);
-      setPendingInvites(data);
-    } catch { /* best effort: the list stays as it was */ }
-  };
+  const fetchInvites = () => api.get<PendingInvite[]>(`/rooms/${room.roomId}/admins/invites`)
+    .then(data => setPendingInvites(data))
+    .catch(() => { /* best effort: the list stays as it was */ });
 
-  const fetchRoomMembers = async () => {
-    try {
-      const data = await api.get<RoomMember[]>(`/rooms/${room.roomId}/admin/members`);
-      setRoomMembers(data);
-    } catch { /* best effort: the list stays as it was */ }
-  };
+  const fetchRoomMembers = () => api.get<RoomMember[]>(`/rooms/${room.roomId}/admin/members`)
+    .then(data => setRoomMembers(data))
+    .catch(() => { /* best effort: the list stays as it was */ });
 
   const handleDeleteAdmin = async () => {
     if (!deleteAdminTarget) return;

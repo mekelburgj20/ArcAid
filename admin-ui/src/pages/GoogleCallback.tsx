@@ -70,6 +70,7 @@ export default function GoogleCallback({ onLogin }: { onLogin: () => void }) {
       const storedNonce = sessionStorage.getItem('arcaid_link_nonce');
       sessionStorage.removeItem('arcaid_link_nonce');
       if (!storedNonce || storedNonce !== linkNonce) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-shot OAuth exchange: the nonce check consumes sessionStorage, so it cannot run in render
         setError("This link request didn't start in this browser — please retry from Account Settings.");
         return;
       }

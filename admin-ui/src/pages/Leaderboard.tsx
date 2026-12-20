@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Lock, Trash2, Pencil, StickyNote, ExternalLink, SlidersHorizontal, X, GripHorizontal, ListOrdered } from 'lucide-react';
 import { api } from '../lib/api';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { getPortal } from '../lib/portal';
 import { normalizeThemeId } from '../lib/themeIds';
 import { useRoom } from '../contexts/RoomContext';
@@ -1275,21 +1276,32 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
   >(null);
   const [pendingCorrect, setPendingCorrect] = useState<Submission | null>(null);
 
-  const load = () => {
-    setSubmissions(null);
+  // The reads set state in their promise callbacks (X8.2). Another game's
+  // lists are loading (null) from the render that names it; a reload after
+  // an action clears them the same way.
+  const readLists = () => {
     api.get<Submission[]>(`/rooms/${roomId}/leaderboard/${lb.gameId}/submissions`)
       .then(rows => {
         rows.sort((a, b) => b.score - a.score);
         setSubmissions(rows);
       })
       .catch(() => setSubmissions([]));
-    setSuppressions(null);
     api.get<{ suppressions: Suppression[] }>(`/rooms/${roomId}/admin/games/${lb.gameId}/suppressions`)
       .then(r => setSuppressions(r.suppressions))
       .catch(() => setSuppressions([]));
   };
+  const load = () => {
+    setSubmissions(null);
+    setSuppressions(null);
+    readLists();
+  };
+  const gameChanged = useDepsChanged([lb.gameId]);
+  if (gameChanged) {
+    setSubmissions(null);
+    setSuppressions(null);
+  }
 
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [lb.gameId]);
+  useEffect(() => { readLists(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [lb.gameId]);
 
   const handleDelete = async (sub: Submission) => {
     setDeletingId(sub.id);

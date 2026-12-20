@@ -62,8 +62,10 @@ export default function Backups() {
   const [configLoading, setConfigLoading] = useState(true);
   const [savingConfig, setSavingConfig] = useState(false);
 
-  const loadBackups = () => {
-    setLoading(true);
+  // Each list has a read (state set in its promise callbacks, safe to start
+  // from the mount effect, where the list is already loading) and a reload
+  // for after an action, which shows the loading state again (X8.2).
+  const readBackups = () => {
     api.get<BackupInfo[]>('/admin/backups')
       .then(setBackups)
       .catch(err => {
@@ -72,9 +74,12 @@ export default function Backups() {
       })
       .finally(() => setLoading(false));
   };
+  const loadBackups = () => {
+    setLoading(true);
+    readBackups();
+  };
 
-  const loadConfig = () => {
-    setConfigLoading(true);
+  const readConfig = () => {
     api.get<BackupConfig>('/admin/backups/config')
       .then(cfg => {
         setConfig({
@@ -90,8 +95,7 @@ export default function Backups() {
       .finally(() => setConfigLoading(false));
   };
 
-  const loadSnapshots = () => {
-    setSnapshotsLoading(true);
+  const readSnapshots = () => {
     api.get<SnapshotInfo[]>('/admin/iscored-snapshots')
       .then(setSnapshots)
       .catch(err => {
@@ -100,11 +104,15 @@ export default function Backups() {
       })
       .finally(() => setSnapshotsLoading(false));
   };
+  const loadSnapshots = () => {
+    setSnapshotsLoading(true);
+    readSnapshots();
+  };
 
   useEffect(() => {
-    loadBackups();
-    loadConfig();
-    loadSnapshots();
+    readBackups();
+    readConfig();
+    readSnapshots();
   }, []);
 
   const handleSnapshotNow = async () => {

@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.333.5] - 2026-12-19 - Admin UI lint clean-up, part two: lint joins CI
+
+### Internal
+
+- The admin UI's lint check now passes with no errors, and CI runs it on every pull request and deploy (warnings are reported but do not fail the build). The last 70 errors were pages that loaded their data or reset their state from inside an effect; those pages now set state when the server answers, or in the same render that changes their inputs. Nothing on screen changes, apart from a few pages that used to show the old data or an empty list for one frame while they were switching to a new room, game, tab or filter (X8.2).
+
 ## [2.333.4] - 2026-12-19 - Discord messages wait their turn instead of being lost
 
 ### Fixed

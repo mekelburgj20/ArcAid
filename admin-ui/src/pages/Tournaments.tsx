@@ -171,25 +171,22 @@ export default function Tournaments() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomTz, roomTzLoaded]);
 
-  const fetchTournaments = async () => {
-    try {
-      setTournaments(await api.get<Tournament[]>(`/rooms/${room.roomId}/tournaments`));
-    } catch {
-      toast('Failed to load tournaments', 'error');
-    } finally {
-      setLoading(false);
-    }
+  // These reads set state in their promise callbacks, after they answer (X8.2).
+  const fetchTournaments = () => api.get<Tournament[]>(`/rooms/${room.roomId}/tournaments`)
+    .then(rows => setTournaments(rows))
+    .catch(() => { toast('Failed to load tournaments', 'error'); })
+    .finally(() => setLoading(false))
     // Last-run outcome + next-fire per tournament (S10) — best-effort; never
     // block the tournaments table on the health endpoint.
-    try {
-      const health = await api.get<{ maintenance: Array<{ tournamentId: string } & RunInfo> }>(
-        `/rooms/${room.roomId}/admin/health`,
-      );
+    .then(() => api.get<{ maintenance: Array<{ tournamentId: string } & RunInfo> }>(
+      `/rooms/${room.roomId}/admin/health`,
+    ))
+    .then(health => {
       const map: Record<string, RunInfo> = {};
       for (const m of health.maintenance) map[m.tournamentId] = { lastRun: m.lastRun, nextFireAt: m.nextFireAt };
       setRunInfo(map);
-    } catch { /* best-effort */ }
-  };
+    })
+    .catch(() => { /* best-effort */ });
 
   // Catalogue-derived list of platforms available in this room. Replaces the
   // legacy `game_room_settings.PLATFORMS` static list (often drifted from the
@@ -197,26 +194,18 @@ export default function Tournaments() {
   // form when the setting was unset). The endpoint returns canonical IDs;
   // TournamentFormFields folds them into engine + device chip lists (ADR 0016
   // P2 §2) — the catalogue is still a legacy-id list, the rules no longer are.
-  const fetchPlatforms = async () => {
-    try {
-      const data = await api.get<{ platforms: string[] }>(`/rooms/${room.roomId}/platforms/available`);
-      setPlatforms(data.platforms || []);
-    } catch {
-      // Silent fail keeps the create form responsive even if the endpoint hiccups.
-    }
-  };
+  const fetchPlatforms = () => api.get<{ platforms: string[] }>(`/rooms/${room.roomId}/platforms/available`)
+    .then(data => setPlatforms(data.platforms || []))
+    // Silent fail keeps the create form responsive even if the endpoint hiccups.
+    .catch(() => {});
 
-  const fetchActiveGames = async () => {
-    try {
-      setActiveGames(await api.get<ActiveGame[]>(`/rooms/${room.roomId}/games/active`));
-    } catch { /* best effort: the list stays as it was */ }
-  };
+  const fetchActiveGames = () => api.get<ActiveGame[]>(`/rooms/${room.roomId}/games/active`)
+    .then(rows => setActiveGames(rows))
+    .catch(() => { /* best effort: the list stays as it was */ });
 
-  const fetchRetainedCompleted = async () => {
-    try {
-      setRetainedCompleted(await api.get<RetainedCompletedGame[]>(`/rooms/${room.roomId}/games/retained-completed`));
-    } catch { /* best effort: the list stays as it was */ }
-  };
+  const fetchRetainedCompleted = () => api.get<RetainedCompletedGame[]>(`/rooms/${room.roomId}/games/retained-completed`)
+    .then(rows => setRetainedCompleted(rows))
+    .catch(() => { /* best effort: the list stays as it was */ });
 
 
   const handleReorderLineup = async () => {

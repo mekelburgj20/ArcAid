@@ -115,26 +115,25 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
     const [members, setMembers] = useState<MemberOption[]>([]);
     const [linkChoice, setLinkChoice] = useState<Record<number, string>>({});
 
-    const refresh = useCallback(async () => {
-        try {
-            const [list, people, atgamesAccounts, roomMembers] = await Promise.all([
-                api.get<Tournament[]>(`/rooms/${roomId}/tournaments`),
-                api.get<ParticipantRow[]>(`/rooms/${roomId}/events/${tournament.id}/participants`),
-                // Both are best-effort: a room with no AtGames scores yet is the
-                // normal case, and neither should be able to break the panel.
-                api.get<AtGamesAccount[]>(`/rooms/${roomId}/admin/tournaments/${tournament.id}/atgames-accounts`).catch(() => []),
-                api.get<MemberOption[]>(`/rooms/${roomId}/members`).catch(() => []),
-            ]);
+    // State is set in the promise callbacks, after the reads answer (X8.2).
+    const refresh = useCallback(() => Promise.all([
+        api.get<Tournament[]>(`/rooms/${roomId}/tournaments`),
+        api.get<ParticipantRow[]>(`/rooms/${roomId}/events/${tournament.id}/participants`),
+        // Both are best-effort: a room with no AtGames scores yet is the
+        // normal case, and neither should be able to break the panel.
+        api.get<AtGamesAccount[]>(`/rooms/${roomId}/admin/tournaments/${tournament.id}/atgames-accounts`).catch(() => []),
+        api.get<MemberOption[]>(`/rooms/${roomId}/members`).catch(() => []),
+    ])
+        .then(([list, people, atgamesAccounts, roomMembers]) => {
             setRounds(list.find(t => t.id === tournament.id)?.rounds ?? []);
             setParticipants(people);
             setAccounts(atgamesAccounts ?? []);
             setMembers(roomMembers ?? []);
-        } catch (err) {
+        })
+        .catch((err: unknown) => {
             toast((err as Error)?.message || 'Could not load event details', 'error');
-        } finally {
-            setLoading(false);
-        }
-    }, [roomId, tournament.id, toast]);
+        })
+        .finally(() => setLoading(false)), [roomId, tournament.id, toast]);
 
     useEffect(() => { void refresh(); }, [refresh]);
 

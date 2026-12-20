@@ -67,17 +67,14 @@ export default function CalloutsCard() {
   const [editCategory, setEditCategory] = useState<CalloutCategory>('callouts');
   const [deletingId, setDeletingId] = useState<number | null>(null);
 
-  const load = async () => {
-    try {
-      const data = await api.get<{ entries: CalloutRow[]; counts: CalloutCounts }>('/admin/callouts');
+  // State is set in the promise callbacks, after the read answers (X8.2).
+  const load = () => api.get<{ entries: CalloutRow[]; counts: CalloutCounts }>('/admin/callouts')
+    .then(data => {
       setRows(data.entries);
       setCounts(data.counts);
-    } catch {
-      toast('Failed to load chat responses', 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
+    })
+    .catch(() => { toast('Failed to load chat responses', 'error'); })
+    .finally(() => setLoading(false));
 
   useEffect(() => { load(); }, []);
 

@@ -36,6 +36,7 @@ import { PickGameCard, PickGameRow } from '../components/picks/PickGameRow';
 import { pickTimeSpan } from '../components/picks/pickTime';
 import TableChooser from '../components/picks/TableChooser';
 import { useHoverPreview } from '../components/picks/useHoverPreview';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import {
   makerLine, ownersLine, ratingLine, statusLine, tableLine, typeLine, useGameInfo, type VpsTable,
 } from '../components/picks/gameInfo';
@@ -390,8 +391,11 @@ export default function Picks() {
   // Same probe the nav badge runs (see PickAlertsData above). Silent on
   // failure — it marks the rail and queue rows, never the page's core data.
   const [pickAlerts, setPickAlerts] = useState<PickAlertsData | null>(null);
+  // No room or signed out: no marks, cleared in the render that loses either (X8.2).
+  const alertsKeyChanged = useDepsChanged([roomId, playerToken]);
+  if (alertsKeyChanged && (!roomId || !playerToken)) setPickAlerts(null);
   const fetchPickAlerts = useCallback(() => {
-    if (!roomId || !playerToken) { setPickAlerts(null); return; }
+    if (!roomId || !playerToken) return;
     fetch(`/api/rooms/${roomId}/pick-alerts`, {
       headers: { Authorization: `Bearer ${playerToken}` },
     })

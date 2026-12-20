@@ -27,6 +27,7 @@ import BoardViewControls from '../components/BoardViewControls';
 import BoardViewEmpty from '../components/BoardViewEmpty';
 import { useBoardView } from '../hooks/useBoardView';
 import { useFollowing } from '../hooks/useFollowing';
+import { useDepsChanged } from '../hooks/useDepsChanged';
 import { isNarrowed, withBoardView } from '../lib/boardView';
 import { GRID_CLASS } from '../lib/globalGrid';
 import { formatScore } from '../lib/format';
@@ -255,16 +256,17 @@ export default function GlobalScoreboard() {
   // Sprint 12 — sync scope with ?room=<slug>. When the URL names a slug that
   // resolves to a known room, scope points at that room's id; otherwise fall
   // back to global. Scope changes push back onto the URL for shareability.
-  useEffect(() => {
+  // Done in the render that brings a new URL or room list (X8.2).
+  const scopeSourceChanged = useDepsChanged([searchParams, rooms]);
+  if (scopeSourceChanged) {
     const slug = searchParams.get('room');
     if (!slug) {
       if (scope !== 'global') setScope('global');
-      return;
+    } else if (rooms.length > 0) { // else wait for rooms to load
+      const match = rooms.find(r => r.slug.toLowerCase() === slug.toLowerCase());
+      if (match && scope !== match.id) setScope(match.id);
     }
-    if (rooms.length === 0) return; // wait for rooms to load
-    const match = rooms.find(r => r.slug.toLowerCase() === slug.toLowerCase());
-    if (match && scope !== match.id) setScope(match.id);
-  }, [searchParams, rooms]);
+  }
 
   const setScopeFromSlug = (slug: string | null) => {
     const next = new URLSearchParams(searchParams);
@@ -366,8 +368,11 @@ export default function GlobalScoreboard() {
 
   // A4 — the rail's data. Only fetched for logged-in viewers; logging out
   // clears it so a stale rail can't outlive the session.
+  // Logging out clears it in the render that signs out (X8.2).
+  const pinsKeyChanged = useDepsChanged([playerToken, authHeaders]);
+  if (pinsKeyChanged && !playerToken) setPins([]);
   const refreshPins = useCallback(() => {
-    if (!playerToken) { setPins([]); return; }
+    if (!playerToken) return;
     fetch('/api/global/pins', { headers: authHeaders })
       .then(r => r.ok ? r.json() : { pins: [] })
       .then(payload => setPins(payload.pins || []))

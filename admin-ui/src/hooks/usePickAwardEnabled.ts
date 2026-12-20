@@ -17,13 +17,20 @@ const cache = new Map<string, boolean>();
  */
 export function usePickAwardEnabled(slug: string | undefined): State {
   const [state, setState] = useState<State>(() => {
-    if (slug && cache.has(slug)) return { loading: false, enabled: cache.get(slug)! };
+    if (!slug) return { loading: false, enabled: false };
+    if (cache.has(slug)) return { loading: false, enabled: cache.get(slug)! };
     return { loading: true, enabled: false };
   });
 
+  // No room: off. A room the cache already knows: its answer. Both are taken
+  // in the render that names the room, not an effect later (X8.2); an
+  // uncached room keeps the last answer until its read lands, as before.
+  const cached = slug ? cache.get(slug) : undefined;
+  if (!slug && (state.loading || state.enabled)) setState({ loading: false, enabled: false });
+  if (cached !== undefined && (state.loading || state.enabled !== cached)) setState({ loading: false, enabled: cached });
+
   useEffect(() => {
-    if (!slug) { setState({ loading: false, enabled: false }); return; }
-    if (cache.has(slug)) { setState({ loading: false, enabled: cache.get(slug)! }); return; }
+    if (!slug || cached !== undefined) return;
 
     let cancelled = false;
     // G31 — waits out a lookup that fails for now, like the layout does. A
@@ -41,7 +48,7 @@ export function usePickAwardEnabled(slug: string | undefined): State {
         if (!cancelled) setState({ loading: false, enabled: false });
       });
     return () => { cancelled = true; leaving.abort(); };
-  }, [slug]);
+  }, [slug, cached]);
 
   return state;
 }

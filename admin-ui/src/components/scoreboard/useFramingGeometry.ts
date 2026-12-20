@@ -18,8 +18,10 @@ export function useFramingGeometry(
   root: RefObject<HTMLElement | null>,
 ): CoverFramingGeometry | null {
   const [geom, setGeom] = useState<CoverFramingGeometry | null>(null);
+  // No session, no geometry: cleared in the render that closes it (X8.2).
+  if (!sessionKey && geom !== null) setGeom(null);
   useEffect(() => {
-    if (!sessionKey) { setGeom(null); return; }
+    if (!sessionKey) return;
     let raf = 0;
     const read = () => {
       const overlay = document.querySelector(`[data-testid="${CARD_EDIT_OVERLAY_TESTID}"]`);
