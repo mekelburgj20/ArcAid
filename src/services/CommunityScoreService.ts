@@ -116,10 +116,17 @@ export class CommunityScoreService {
             tournamentId: options?.tournamentId ?? undefined,
         });
 
+        // B1 (ADR 0054): a hand double-submit into a second tournament joined the
+        // first submit's family (`ScoreHistoryService.log`). It is one play: its
+        // Lobby post and its one Global copy were made with the first row.
+        const linkedCopy = await ScoreHistoryService.isLinkedCopy(historyId);
+        // ...and its Global copy only when the play already has one.
+        const globalAlready = linkedCopy && await ScoreHistoryService.playHasGlobalCopy(historyId);
+
         // Fire-and-forget lobby feed event (tracked so tests can drain it —
         // the inner promise is RETURNED from the .then so the tracked chain
         // settles only when onScoreSubmitted itself settles).
-        trackBackground(
+        if (!linkedCopy) trackBackground(
             import('./LobbyFeedGenerator.js')
                 .then(({ LobbyFeedGenerator }) => LobbyFeedGenerator.onScoreSubmitted({
                     gameRoomId, gameName, username: effectiveUsername, score,
@@ -133,7 +140,7 @@ export class CommunityScoreService {
         // Fan-out to global scoreboard (best-effort, never throws). Will early-
         // return inside fanOutFromRoomSubmission when the playerId is a guest
         // sentinel — guest scores never reach global.
-        const fanOut = await GlobalScoreService.fanOutFromRoomSubmission({
+        const fanOut = globalAlready ? null : await GlobalScoreService.fanOutFromRoomSubmission({
             gameRoomId,
             gameName,
             playerId: discordUserId || 'COMMUNITY',
@@ -194,6 +201,10 @@ export class CommunityScoreService {
 
         return {
             id: result.lastID,
+            /** B1 - the `score_history` row this submit wrote (null when it was a re-send). */
+            historyId,
+            /** B1 - it joined another tournament's row of the same play (a hand double-submit). */
+            linkedCopy,
             anonymousIdentityId,
             displayName: effectiveUsername,
             suffixed: resolved.suffixed,

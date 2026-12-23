@@ -202,7 +202,8 @@ describe('GlobalScoreboard — RetroAchievements import (§4)', () => {
             expect(screen.getByText('No leaderboards found. Try adjusting your filters.')).toBeInTheDocument();
             expect(screen.getByTestId('ra-search')).toBeInTheDocument();
         });
-        expect(within(screen.getByTestId('ra-search')).getByRole('button', { name: /Add to Arcaid/ }))
+        // The panel's search results arrive after the panel itself: wait for the button (it raced on a busy CI runner, 2026-12-20).
+        expect(await within(screen.getByTestId('ra-search')).findByRole('button', { name: /Add to Arcaid/ }, { timeout: 3000 }))
             .toBeInTheDocument();
     });
 

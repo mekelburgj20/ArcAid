@@ -1,5 +1,6 @@
 import { getDatabase } from '../database/database.js';
 import { playerKeySql } from '../utils/playerKeySql.js';
+import { countPlaysSql, firstOfPlaySql } from '../utils/samePlay.js';
 import { AchievementService } from './AchievementService.js';
 import { isProviderUserId } from '../utils/identityProvider.js';
 import { resolveProfiles, presentableName } from './PlayerProfileResolver.js';
@@ -414,7 +415,7 @@ export class StatsService {
             ? `AND id NOT IN (${excludeHistoryIds.map(() => '?').join(',')})`
             : '';
         const stats = await db.get(`
-            SELECT AVG(score) as avg_score,
+            SELECT AVG(CASE WHEN ${firstOfPlaySql('score_history')} THEN score END) as avg_score,
                    COUNT(DISTINCT ${playerKeySql('')}) as unique_players
             FROM score_history
             WHERE LOWER(game_name) = LOWER(?) ${roomFilter}
@@ -538,7 +539,8 @@ export class StatsService {
             JOIN (
                 SELECT
                     ${playerKeySql('')} as player_key,
-                    COUNT(*) as times_played,
+                    -- B1 (ADR 0054): one play in several tournaments is played once.
+                    ${countPlaysSql('score_history')} as times_played,
                     MAX(created_at) as last_played
                 FROM score_history
                 WHERE LOWER(game_name) = LOWER(?) ${roomFilter}
@@ -614,6 +616,7 @@ export class StatsService {
             WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?)
               AND submitted_by_user_id = ?
               AND orphaned_at IS NULL
+              AND ${firstOfPlaySql('score_history')}
               ${excludeClause}
             ORDER BY created_at DESC, id DESC
             LIMIT ${VIEWER_TREND_LIMIT}
@@ -1208,7 +1211,8 @@ export class StatsService {
      * "how many events did any of my aliases produce" is exactly what a bare
      * `player_key IN (playerKeys)` filter computes correctly (the trap in the
      * ranking query is about collapsing MULTIPLE rows into ONE competitor;
-     * a count has no such collapse to get wrong).
+     * a count has no such collapse to get wrong). B1 (ADR 0054): one play that
+     * counts in several tournaments is several rows, counted once.
      */
     static async countScoresForIdentities(playerKeys: string[], gameRoomId?: string): Promise<number> {
         const db = await getDatabase();
@@ -1217,7 +1221,7 @@ export class StatsService {
         const placeholders = playerKeys.map(() => '?').join(', ');
 
         const row = await db.get<{ cnt: number }>(`
-            SELECT COUNT(*) AS cnt
+            SELECT ${countPlaysSql('sh')} AS cnt
             FROM score_history sh
             LEFT JOIN user_mappings um ON um.iscored_username = sh.iscored_username COLLATE NOCASE
             WHERE sh.orphaned_at IS NULL
@@ -1820,7 +1824,7 @@ export class StatsService {
         const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
         const plays = await db.get<{ total: number }>(
-            `SELECT COUNT(*) as total FROM score_history
+            `SELECT ${countPlaysSql('score_history')} as total FROM score_history
              WHERE game_room_id = ? AND created_at >= ? AND orphaned_at IS NULL`,
             gameRoomId, weekAgo,
         );
@@ -1830,7 +1834,7 @@ export class StatsService {
             gameRoomId, weekAgo,
         );
         const hottest = await db.get<{ game_name: string; submissions: number }>(
-            `SELECT game_name, COUNT(*) as submissions FROM score_history
+            `SELECT game_name, ${countPlaysSql('score_history')} as submissions FROM score_history
              WHERE game_room_id = ? AND created_at >= ? AND orphaned_at IS NULL
              GROUP BY LOWER(game_name)
              ORDER BY submissions DESC

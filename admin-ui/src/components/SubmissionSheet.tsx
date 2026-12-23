@@ -42,6 +42,7 @@ import { joinErrorMessage } from '../lib/joinErrors';
 import { noteRefusal } from '../lib/playerRefused';
 import { dropPhoto, takeStashedPhoto } from '../lib/sharePhoto';
 import { forgetResume, keepForLogin, type SubmissionResume } from '../lib/submissionResume';
+import AlsoCountPanel, { type AlsoCountOffer } from './AlsoCountPanel';
 
 /**
  * Unified submission sheet (Sprint 3 + Sprint 10, plan §10 / §13 / §15;
@@ -491,6 +492,8 @@ export default function SubmissionSheet({
     const [claimOffer, setClaimOffer] = useState<ClaimOffer | null>(null);
     const [claimBusy, setClaimBusy] = useState(false);
     const [claimMsg, setClaimMsg] = useState<{ ok: boolean; text: string } | null>(null);
+    // B1 (ADR 0054) - other Open-play tournaments this score may also count in.
+    const [alsoCount, setAlsoCount] = useState<AlsoCountOffer | null>(null);
     /**
      * v2.131.0 — rate + comment on the success card. `ratingInfo` stays null
      * until the GET lands, and the whole block is gated on it: a 401 / network
@@ -888,6 +891,7 @@ export default function SubmissionSheet({
             const responseData = data as {
                 displayName?: string; suffixed?: boolean; requested?: string;
                 rank?: SubmitRank | null; claimOffer?: ClaimOffer | null;
+                alsoCount?: AlsoCountOffer | null;
             };
             const resolvedName = responseData?.displayName || playerName.trim();
             localStorage.setItem('arcaid-player-name', resolvedName);
@@ -915,6 +919,9 @@ export default function SubmissionSheet({
                 && !localStorage.getItem(claimDismissKey(claimRoomId, offer.iscoredUsername))) {
                 setClaimOffer(offer);
             }
+            // B1: only a room tournament score is offered elsewhere.
+            setAlsoCount(target.kind === 'tournament' && responseData?.alsoCount?.eligible?.length
+                ? responseData.alsoCount : null);
             setPhase('success');
             const successText = responseData?.suffixed && responseData.displayName && responseData.requested
                 ? `Submitted as ${responseData.displayName} — "${responseData.requested}" is already in use in this room.`
@@ -1379,6 +1386,10 @@ export default function SubmissionSheet({
                                 Kept off the Global Scoreboard. Changed your mind? Post it from{' '}
                                 <Link to="/account/settings#global-sharing" className="text-neon-cyan underline">Account settings</Link>.
                             </p>
+                        )}
+
+                        {alsoCount && claimRoomId && (
+                            <AlsoCountPanel roomId={claimRoomId} offer={alsoCount} token={playerToken} />
                         )}
 
                         {/* Identity P2 — the name this score landed under already

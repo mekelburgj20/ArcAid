@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchScoreCounts } from './scoreCountsBatcher';
 import { roomFetch } from '../../lib/roomFetch';
+import { playLeftRows } from '../../lib/scoreDelete';
 
 export interface ScoreHistoryEntry {
   id: number;
@@ -22,6 +23,9 @@ export interface ScoreHistoryEntry {
   tournament_active?: number;
   verified_by?: string | null;
   verified_at?: string | null;
+  /** B1 (ADR 0054) - the other tournaments this one play also counts in, and every row id of it. */
+  also_in?: string[];
+  play_ids?: number[];
 }
 
 /**
@@ -74,9 +78,17 @@ export function useScoreExpand(roomId: string | undefined, gameId: string, gameN
    * inside GameQuickView drops the row immediately instead of waiting for a
    * refetch. Purely local; the owning page still refetches authoritatively.
    */
-  const removeHistoryEntry = useCallback((historyId: number) => {
-    setPlayerHistory(prev => prev.filter(h => h.id !== historyId));
-  }, []);
+  const removeHistoryEntry = useCallback((historyId: number | number[]) => {
+    const gone = new Set(Array.isArray(historyId) ? historyId : [historyId]);
+    setPlayerHistory(prev => prev.filter(h => !gone.has(h.id)));
+    // B1 (ADR 0054): an entry is one PLAY, which may keep rows in other
+    // tournaments after a "this tournament only" delete: re-read it then.
+    if (!roomId || !expandedPlayer || !playLeftRows(playerHistory, gone)) return;
+    roomFetch(`/api/rooms/${roomId}/score-history/${encodeURIComponent(gameName)}/player/${encodeURIComponent(expandedPlayer)}`)
+      .then(r => r.ok ? r.json() : null)
+      .then(h => { if (!unmountedRef.current && Array.isArray(h)) setPlayerHistory(h); })
+      .catch(() => {});
+  }, [roomId, gameName, expandedPlayer, playerHistory]);
 
   return { scoreCounts, expandedPlayer, playerHistory, historyLoading, togglePlayer, hasMultiple, removeHistoryEntry };
 }

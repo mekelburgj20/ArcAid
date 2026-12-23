@@ -5,6 +5,7 @@ import { UNKNOWN } from '../utils/scoreProvenance.js';
 import { deleteScorePhotoFiles } from '../utils/scorePhotoCleanup.js';
 import { scoreOfGameSql, scoreOnCardSql } from '../utils/gameRunWindow.js';
 import { openCardSql } from '../utils/openCard.js';
+import { SAME_PLAY_AUTO_LINK_SEC, countPlaysSql, firstOfPlaySql, samePlayKeySql } from '../utils/samePlay.js';
 import { logInfo, logDebug, logWarn } from '../utils/logger.js';
 import { AutoScoreSuppressionService, isAutoScoreSource } from './AutoScoreSuppressionService.js';
 import { isMachineReportedScore, isSelfCorrectionLocked, ScoreNotEditableError } from '../utils/scoreCorrectionPolicy.js';
@@ -45,7 +46,14 @@ export interface DeletableScoreRow {
     discord_user_id?: string | null;
     /** The catalogue game it was played on. Given, it picks which Global copy is this score's. */
     global_game_id?: string | null;
+    /** B1 (ADR 0054) - the first row of this score's family (one play in several tournaments); NULL on the first row. */
+    same_play_of?: number | null;
 }
+
+/** The columns `getDeletableRow` / `familyOf` read. */
+const DELETABLE_COLUMNS = `id, game_room_id, game_id, game_name, iscored_username, score,
+    source, submitted_by_user_id, photo_url, verified_at,
+    submitted_during_tournament_id, created_at, discord_user_id, global_game_id, same_play_of`;
 
 export class ScoreHistoryService {
     /**
@@ -227,6 +235,16 @@ export class ScoreHistoryService {
          * fan-out uses. A tie or an unknown name stores NULL, never a guess.
          */
         globalGameId?: string | null;
+        /**
+         * B1 (ADR 0054): the family this row joins (the family's first row id),
+         * when the caller already knows it ("Also count this score in", a
+         * Witness play landing on several Open-play tournaments). `null` means
+         * "never link". Left undefined, a TYPED score into a tournament joins the
+         * family of the same player's same score on the same table in ANOTHER
+         * tournament of the room logged within ten minutes (a hand double-submit,
+         * `handDoubleSubmitOf`).
+         */
+        samePlayOf?: number | null;
     }): Promise<number | null> {
         const db = await getDatabase();
 
@@ -293,6 +311,17 @@ export class ScoreHistoryService {
             }
         }
 
+        // B1 (ADR 0054): the family this row joins, if any.
+        let samePlayOf = params.samePlayOf ?? null;
+        if (params.samePlayOf === undefined && !params.skipTournamentLink && submittedTournamentId
+            && params.gameRoomId && (params.source === 'tournament' || params.source === 'community')) {
+            samePlayOf = await ScoreHistoryService.handDoubleSubmitOf({
+                gameRoomId: params.gameRoomId, gameName: params.gameName, score: params.score,
+                username: params.username, submittedByUserId, tournamentId: submittedTournamentId,
+                at: params.createdAt ?? null,
+            });
+        }
+
         // `created_at` is named in the column list ONLY when the caller
         // supplied one — otherwise the column is left off entirely so the
         // table's `CURRENT_TIMESTAMP` default applies, exactly as before.
@@ -302,15 +331,15 @@ export class ScoreHistoryService {
                 game_name, game_room_id, game_id, iscored_username, discord_user_id, score, photo_url, source,
                 submitted_from_room_id, submitted_during_tournament_id, submitted_by_user_id,
                 submitted_by_anonymous_name, merged_from_anonymous_identity_id, platform,
-                engine, device, global_game_id${withCreatedAt ? ', created_at' : ''}
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?${withCreatedAt ? ', ?' : ''})`,
+                engine, device, global_game_id, same_play_of${withCreatedAt ? ', created_at' : ''}
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?${withCreatedAt ? ', ?' : ''})`,
             ...[
                 params.gameName, params.gameRoomId, params.gameId || null,
                 params.username, params.discordUserId || 'SYSTEM',
                 params.score, params.photoUrl || null, params.source,
                 params.gameRoomId, submittedTournamentId, submittedByUserId, submittedByAnonymousName,
                 params.platform ?? null,
-                params.engine || UNKNOWN, params.device || UNKNOWN, globalGameId,
+                params.engine || UNKNOWN, params.device || UNKNOWN, globalGameId, samePlayOf,
                 ...(withCreatedAt ? [params.createdAt] : []),
             ],
         );
@@ -339,12 +368,158 @@ export class ScoreHistoryService {
                 source: params.source,
                 score: params.score,
                 summary: `Score ${fmtScore(params.score)} landed on ${params.gameName} (${SCORE_SOURCE_LABEL[params.source] ?? params.source})`,
-                details: { scoreHistoryId: newId, platform: params.platform ?? null },
+                details: { scoreHistoryId: newId, platform: params.platform ?? null, ...(samePlayOf != null ? { samePlayOf } : {}) },
                 dedupeKey: newId != null ? `sh:${newId}` : null,
                 createdAt: params.createdAt ?? null,
             });
         }
         return newId;
+    }
+
+    /**
+     * B1 (ADR 0054) - the hand double-submit: the same player typed the same
+     * score on the same table into ANOTHER tournament of the room within ten
+     * minutes. That is one play counting in two tournaments, so the new row
+     * joins the earlier row's family (still its own board row; the caller sends
+     * no second Global copy and no second Lobby post). Only typed rows link this
+     * way, and never to a family that already has a row in this tournament.
+     * Returns the family's first row id, or null.
+     */
+    static async handDoubleSubmitOf(p: {
+        gameRoomId: string; gameName: string; score: number; username: string;
+        submittedByUserId: string | null; tournamentId: string; at: string | null;
+    }): Promise<number | null> {
+        const db = await getDatabase();
+        const at = p.at ?? new Date().toISOString().slice(0, 19).replace('T', ' ');
+        const row = await db.get<{ root: number }>(
+            `SELECT ${samePlayKeySql('sh')} AS root FROM score_history sh
+             WHERE sh.game_room_id = ? AND LOWER(sh.game_name) = LOWER(?) AND sh.score = ?
+               AND ${p.submittedByUserId ? 'sh.submitted_by_user_id = ?' : '(sh.submitted_by_user_id IS NULL AND LOWER(sh.iscored_username) = LOWER(?))'}
+               AND sh.source IN ('tournament', 'community')
+               AND sh.submitted_during_tournament_id IS NOT NULL AND sh.submitted_during_tournament_id <> ?
+               AND sh.orphaned_at IS NULL
+               AND ABS(julianday(sh.created_at) - julianday(?)) * 86400 <= ?
+               AND NOT EXISTS (
+                   SELECT 1 FROM score_history o
+                   WHERE (o.id = ${samePlayKeySql('sh')} OR o.same_play_of = ${samePlayKeySql('sh')})
+                     AND o.submitted_during_tournament_id = ?)
+             ORDER BY ABS(julianday(sh.created_at) - julianday(?)) ASC, sh.id ASC
+             LIMIT 1`,
+            p.gameRoomId, p.gameName, p.score, p.submittedByUserId ?? p.username,
+            p.tournamentId, at, SAME_PLAY_AUTO_LINK_SEC, p.tournamentId, at,
+        );
+        return row?.root ?? null;
+    }
+
+    /** B1 - is this row a later row of a family (so its play is already announced and on Global)? */
+    static async isLinkedCopy(historyId: number | null | undefined): Promise<boolean> {
+        if (historyId == null) return false;
+        const db = await getDatabase();
+        const row = await db.get<{ same_play_of: number | null }>('SELECT same_play_of FROM score_history WHERE id = ?', historyId);
+        return row?.same_play_of != null;
+    }
+
+    /**
+     * B1 (ADR 0054) - does this play already have its Global copy? True when
+     * any OTHER row of the family has a live `global_scores` copy. A linked
+     * row skips the Global fan-out only then: when the play's first row made
+     * none (its game had no catalogue link yet, B37, or the fan-out was
+     * refused), the linked row is the play's chance and fans out as usual.
+     */
+    static async playHasGlobalCopy(historyId: number | null | undefined): Promise<boolean> {
+        if (historyId == null) return false;
+        for (const member of await this.familyOf(historyId)) {
+            if (member.id === historyId) continue;
+            if ((await this.globalCopies(member)).copies.length > 0) return true;
+        }
+        return false;
+    }
+
+    /**
+     * B1 (ADR 0054) - every row of this score's family (one play counting in
+     * several tournaments), the score itself included, lowest id first. A score
+     * in no family is a family of one.
+     */
+    static async familyOf(historyId: number): Promise<DeletableScoreRow[]> {
+        const db = await getDatabase();
+        const own = await db.get<{ root: number }>(
+            'SELECT COALESCE(same_play_of, id) AS root FROM score_history WHERE id = ?', historyId,
+        );
+        if (!own) return [];
+        return db.all<DeletableScoreRow[]>(
+            `SELECT ${DELETABLE_COLUMNS} FROM score_history
+             WHERE id = ? OR same_play_of = ?
+             ORDER BY id`,
+            own.root, own.root,
+        );
+    }
+
+    /**
+     * B1 (ADR 0054) - this score's tournament and the OTHER rows of its play
+     * (tournament name + row id), for the delete confirm. Null when not found.
+     */
+    static async samePlay(historyId: number): Promise<{
+        historyId: number; gameRoomId: string | null; tournamentName: string | null;
+        others: Array<{ historyId: number; tournamentName: string | null }>;
+    } | null> {
+        const family = await this.familyOf(historyId);
+        const own = family.find(r => r.id === historyId);
+        if (!own) return null;
+        const db = await getDatabase();
+        const name = async (id: string | null | undefined) => id
+            ? (await db.get<{ name: string }>('SELECT name FROM tournaments WHERE id = ?', id))?.name ?? null
+            : null;
+        const others = [];
+        for (const r of family) {
+            if (r.id !== historyId) others.push({ historyId: r.id, tournamentName: await name(r.submitted_during_tournament_id) });
+        }
+        return { historyId, gameRoomId: own.game_room_id, tournamentName: await name(own.submitted_during_tournament_id), others };
+    }
+
+    /**
+     * B1 (ADR 0054) - a delete takes the WHOLE family: every row goes through
+     * `deleteEvent`, each with its own tombstone (the sync suppression on its
+     * card, or the play-scoped one for an auto-posted row), so neither the
+     * poller nor a cabinet replay can bring any of them back. The one Global
+     * copy, the community twin, the photo and the Lobby line go with the last
+     * row (each is kept while another row of the play still needs it).
+     * Returns the ids deleted.
+     */
+    static async deleteFamily(row: DeletableScoreRow, actorId: string): Promise<number[]> {
+        const family = await this.familyOf(row.id);
+        const rows = family.length > 0 ? family : [row];
+        const ids: number[] = [];
+        // Later rows first, so the first row (the one the Global copy and the
+        // Lobby line were made for) is the last to go.
+        for (const member of [...rows].sort((a, b) => b.id - a.id)) {
+            await this.deleteEvent(member, actorId);
+            ids.push(member.id);
+        }
+        return ids;
+    }
+
+    /**
+     * B1 (ADR 0054) - a correction edits the WHOLE family, each row through
+     * `correctScore` (its card's recompute, its downward tombstone). The Global
+     * copy and the community twin move once, with the last row corrected.
+     * Machine-reported rows stay uneditable (`correctScore` throws for them).
+     * Returns the clicked row's result and the ids corrected.
+     */
+    static async correctFamily(
+        row: DeletableScoreRow, newScore: number, actorId: string,
+    ): Promise<{ resolvedGameId: string | null; suppressedAt: number | null; ids: number[] }> {
+        const family = await this.familyOf(row.id);
+        const rows = family.length > 0 ? family : [row];
+        if (rows.some(r => isMachineReportedScore(r.source))) throw new ScoreNotEditableError();
+        let own: { resolvedGameId: string | null; suppressedAt: number | null } = { resolvedGameId: null, suppressedAt: null };
+        const ids: number[] = [];
+        for (const member of rows) {
+            if (member.score === newScore) continue;
+            const result = await this.correctScore(member, newScore, actorId);
+            if (member.id === row.id) own = result;
+            ids.push(member.id);
+        }
+        return { ...own, ids };
     }
 
     /**
@@ -355,10 +530,7 @@ export class ScoreHistoryService {
     static async getDeletableRow(historyId: number): Promise<DeletableScoreRow | undefined> {
         const db = await getDatabase();
         return db.get<DeletableScoreRow>(
-            `SELECT id, game_room_id, game_id, game_name, iscored_username, score,
-                    source, submitted_by_user_id, photo_url, verified_at,
-                    submitted_during_tournament_id, created_at, discord_user_id, global_game_id
-             FROM score_history WHERE id = ?`,
+            `SELECT ${DELETABLE_COLUMNS} FROM score_history WHERE id = ?`,
             historyId,
         );
     }
@@ -1084,6 +1256,11 @@ export class ScoreHistoryService {
      * v2.1.0: joins to tournaments so the inline-expand UI on leaderboards can
      * show which tournament each score counts for. `tournament_active` lets
      * the UI split "This tournament" vs "All time" without a second query.
+     *
+     * B1 (ADR 0054): one play that counts in several tournaments is listed
+     * ONCE, as the row of a live tournament when it has one (so "This
+     * tournament" still shows it), else its first row. `also_in` names the
+     * other tournaments it counts in; `play_ids` are all its rows.
      */
     static async getPlayerGameHistory(
         gameRoomId: string,
@@ -1092,8 +1269,11 @@ export class ScoreHistoryService {
         limit = 50,
     ) {
         const db = await getDatabase();
-        return db.all(`
+        const rows = await db.all<Array<Record<string, any> & {
+            id: number; play_key: number; tournament_name: string | null; tournament_active: number;
+        }>>(`
             SELECT sh.id, sh.score, sh.source, sh.photo_url, sh.created_at, sh.game_id,
+                   ${samePlayKeySql('sh')} AS play_key,
                    sh.iscored_username,
                    -- S23.7: verification state drives the checkmark + the
                    -- admin verify/unverify toggle on the history-expand rows.
@@ -1111,9 +1291,27 @@ export class ScoreHistoryService {
             AND LOWER(sh.game_name) = LOWER(?)
             AND LOWER(sh.iscored_username) = LOWER(?)
             AND sh.orphaned_at IS NULL
-            ORDER BY sh.created_at DESC
+            ORDER BY sh.created_at DESC, sh.id DESC
             LIMIT ?
         `, gameRoomId, gameName, username, limit);
+        const plays = new Map<number, typeof rows>();
+        for (const row of rows) plays.set(row.play_key, [...(plays.get(row.play_key) ?? []), row]);
+        const out: Array<Record<string, any>> = [];
+        const seen = new Set<number>();
+        for (const row of rows) {
+            if (seen.has(row.play_key)) continue;
+            seen.add(row.play_key);
+            const members = plays.get(row.play_key)!;
+            const shown = members.find(m => m.tournament_active === 1) ?? [...members].sort((x, y) => x.id - y.id)[0]!;
+            const { play_key: _key, ...rest } = shown;
+            out.push({
+                ...rest,
+                play_ids: members.map(m => m.id).sort((x, y) => x - y),
+                also_in: members.filter(m => m.id !== shown.id && m.tournament_name)
+                    .map(m => m.tournament_name as string),
+            });
+        }
+        return out;
     }
 
     /**
@@ -1133,6 +1331,8 @@ export class ScoreHistoryService {
             WHERE sh.game_room_id = ?
             AND LOWER(sh.game_name) = LOWER(?)
             AND sh.orphaned_at IS NULL
+            -- B1 (ADR 0054): one play in several tournaments is one entry.
+            AND ${firstOfPlaySql('sh')}
             ORDER BY sh.created_at DESC
             LIMIT ?
         `, gameRoomId, gameName, limit);
@@ -1168,7 +1368,7 @@ export class ScoreHistoryService {
         const gameName = game?.name;
 
         const rows = await db.all(`
-            SELECT LOWER(iscored_username) as player_key, COUNT(*) as cnt
+            SELECT LOWER(iscored_username) as player_key, ${countPlaysSql('score_history')} as cnt
             FROM score_history
             WHERE game_room_id = ? AND (game_id = ? ${gameName ? 'OR (game_id IS NULL AND LOWER(game_name) = LOWER(?))' : ''})
             GROUP BY LOWER(iscored_username)

@@ -84,3 +84,4 @@ You do **not** need an ADR for routine bug fixes, code style preferences, or any
 | 0051 | [Video games compete like pinball: one catalogue row per version of the code, points or time per board, and evidence tiers](0051-video-game-competition.md) | proposed | 2026-12-01 |
 | 0052 | [A game played on Nowhere is kept for its player alone, who can post it later](0052-post-a-nowhere-play-later.md) | accepted (built v2.301.2; amends 0048) | 2026-12-01 |
 | 0053 | [Catalogue identity is anchored on source ids, VPS first for pinball; names are labels](0053-catalogue-identity-anchored-on-vps.md) | accepted (amends 0004; work C23) | 2026-12-02 |
+| 0054 | [One play may count in many tournaments, linked, never duplicated](0054-one-play-many-tournaments-linked.md) | accepted (work B1, migration 273) | 2026-12-19 |

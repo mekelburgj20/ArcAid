@@ -277,10 +277,10 @@ export class CatalogueEditService {
 
         const counted = removed.length > 0
             ? await db.get<{ n: number }>(
-                `SELECT COUNT(*) AS n FROM score_history WHERE global_game_id = ? AND engine IN (${removed.map(() => '?').join(', ')})`,
+                `SELECT COUNT(DISTINCT COALESCE(same_play_of, id)) AS n FROM score_history WHERE global_game_id = ? AND engine IN (${removed.map(() => '?').join(', ')})`,
                 game.id, ...removed)
             : crossed
-                ? await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM score_history WHERE global_game_id = ?`, game.id)
+                ? await db.get<{ n: number }>(`SELECT COUNT(DISTINCT COALESCE(same_play_of, id)) AS n FROM score_history WHERE global_game_id = ?`, game.id)
                 : undefined;
         const scores = counted?.n ?? 0;
         if (scores > 0) {

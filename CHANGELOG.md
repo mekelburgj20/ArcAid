@@ -6,6 +6,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.335.0] - 2026-12-20 - Also count this score in another tournament
+
+### Added
+- **Also count this score in another tournament (B1).** When a room runs the same table in more than one tournament, a score you post can now count in all of them as one play. After you submit, the score sheet lists the room's other Open-play tournaments with that table open, each ticked: press the button and it lands on each board, and the sheet says which took it and why any did not (for example, when you already posted that same score there). On the table's page your score history shows it once, with "Also in:" and the other tournaments. It is still one play everywhere else: one copy on the Global Scoreboard, one Lobby post, one count in your stats. Deleting it asks whether to delete it from this tournament only or from every tournament, and a plain delete only ever removes the one you clicked. A correction changes it in every tournament at once; if one of those tournaments has closed the table, you are told which, and an admin can still correct it. Reporting it and having an admin remove it takes it out of every tournament, and moving a shared-cabinet game to the player who played it moves all of it. Only Open-play tournaments take it, never Limited attempts or Sanctioned ones. Typing the same score into a second tournament within ten minutes links the two by itself, and a cabinet game that lands on two or more Open-play tournaments is now linked as one play too (with a Limited or Sanctioned tournament among them, each board keeps its own rules as before). Scores copied into a second Open-play tournament by an old automatic backfill are linked the same way.
+
+## [2.334.1] - 2026-12-20 - A steady Global Scoreboard test
+
+### Internal
+
+- A Global Scoreboard test looked for the RetroAchievements "Add to Arcaid" button the moment its search panel appeared, before the panel's results arrived, and failed on a busy CI runner (it held up the 2.334.0 deploy). It now waits for the button.
+
 ## [2.334.0] - 2026-12-19 - Tips shared between a room and the Global page
 
 ### Added

@@ -1,5 +1,6 @@
 import { getDatabase } from '../database/database.js';
 import { playerKeySql } from '../utils/playerKeySql.js';
+import { samePlayKeySql } from '../utils/samePlay.js';
 import { LobbyFeedService } from './LobbyFeedService.js';
 import { NotificationService } from './NotificationService.js';
 import { UserProfileService } from './UserProfileService.js';
@@ -314,8 +315,9 @@ export class LobbyFeedGenerator {
                 const playerKey = discordUserId || `iscored:${username.toLowerCase()}`;
                 const weekCounts = await db.get<{ this_week: number; prev_week: number }>(`
                     SELECT
-                        SUM(CASE WHEN strftime('%Y-%W', created_at) = strftime('%Y-%W','now') THEN 1 ELSE 0 END) as this_week,
-                        SUM(CASE WHEN strftime('%Y-%W', created_at) = strftime('%Y-%W','now','-7 days') THEN 1 ELSE 0 END) as prev_week
+                        -- B1 (ADR 0054): one play in several tournaments counts once.
+                        COUNT(DISTINCT CASE WHEN strftime('%Y-%W', created_at) = strftime('%Y-%W','now') THEN ${samePlayKeySql('score_history')} END) as this_week,
+                        COUNT(DISTINCT CASE WHEN strftime('%Y-%W', created_at) = strftime('%Y-%W','now','-7 days') THEN ${samePlayKeySql('score_history')} END) as prev_week
                     FROM score_history
                     WHERE game_room_id = ?
                       AND orphaned_at IS NULL

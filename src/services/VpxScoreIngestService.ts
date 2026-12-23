@@ -417,6 +417,14 @@ type CandidateRow = {
  */
 type HeldRefusal = { finishRefusal: (onABoard: boolean) => Promise<VpxIngestResult> };
 
+/**
+ * B1 (ADR 0054) - how one play's landings are linked. `link`: every board it
+ * matched is Open play (not Sanctioned, no attempt limit) and there are two or
+ * more, so the rows of each room form one family; `roots` holds each room's
+ * first row. `note`: why a play on several boards was NOT linked.
+ */
+type PlayFamily = { link: boolean; note: string | null; roots: Map<string, number> };
+
 /** What `VpxScoreIngestService.match` decided. Shared by the score and the attempt calls. */
 export type VpxMatchResult = {
     needles: Set<string>;
@@ -791,8 +799,12 @@ export class VpxScoreIngestService {
         // W115 — the (room, table) pairs this play has already been announced
         // for, so two tournaments of one room running the table post once.
         const announced = new Set<string>();
+        // B1 (ADR 0054; owner 2026-12-19) - a play that lands on two or more
+        // Open-play tournaments of one room is ONE play: the later rows join the
+        // first's family (`same_play_of`) and send no second Global copy.
+        const family = VpxScoreIngestService.playFamily(matched.targets);
         for (const target of matched.targets) {
-            outcomes.push(await VpxScoreIngestService.landOn(input, score, playedAt, deviceNames, matched, target, announced));
+            outcomes.push(await VpxScoreIngestService.landOn(input, score, playedAt, deviceNames, matched, target, announced, family));
         }
         const onABoard = outcomes.some(o => !('finishRefusal' in o) && (o.status === 'ingested' || o.status === 'duplicate'));
         const results: VpxIngestResult[] = [];
@@ -836,6 +848,28 @@ export class VpxScoreIngestService {
     }
 
     /**
+     * B1 (ADR 0054; owner 2026-12-19) - is this play, landing on `targets`, one
+     * play linked across them? Only when there are two or more and EVERY one is
+     * Open play. When any is Limited attempts or Sanctioned play, each board
+     * keeps landing it under its own rules, unlinked, exactly as before (which
+     * of them "is" the play is never guessed), and the activity row says so.
+     * Families never cross rooms: a room-less board (a Throwdown) is not linked.
+     */
+    private static playFamily(targets: CandidateRow[]): PlayFamily {
+        const roots = new Map<string, number>();
+        if (targets.length < 2) return { link: false, note: null, roots };
+        const kept = targets.filter(t =>
+            normalizeIntegrityMode(t.integrity_mode) !== 'open' || (t.max_attempts != null && t.max_attempts >= 1));
+        if (kept.length === 0) return { link: true, note: null, roots };
+        const names = kept.map(t => `${t.tournament_name ?? 'a tournament'} (${
+            t.max_attempts != null && t.max_attempts >= 1 ? 'Limited attempts' : 'Sanctioned play'})`);
+        return {
+            link: false, roots,
+            note: `not linked as one play: ${names.join(', ')} keep${kept.length === 1 ? 's' : ''} ${kept.length === 1 ? 'its' : 'their'} own rules`,
+        };
+    }
+
+    /**
      * Land one play on ONE matched tournament game (the pre-v2.175.0
      * single-target path). A refusal comes back HELD (W106): `ingestNow`
      * finishes it once it knows whether another board took the play.
@@ -844,6 +878,7 @@ export class VpxScoreIngestService {
         input: VpxScoreInput, score: number, playedAt: string, deviceNames: string[],
         matched: VpxMatchResult & { kind: 'target' }, target: CandidateRow,
         announced: Set<string>,
+        family: PlayFamily = VpxScoreIngestService.playFamily([target]),
     ): Promise<VpxIngestResult | HeldRefusal> {
         const { needles: matchNeedles, routing, provenance } = matched;
         const where = {
@@ -861,6 +896,9 @@ export class VpxScoreIngestService {
         // BEFORE the attempt binding, the suppression check and the gate, so a
         // repeat on a limited tournament is not refused as `reused` either.
         const repeat = await VpxScoreIngestService.landedRepeat(input, target, score, playedAt);
+        if (repeat && family.link && target.game_room_id && !family.roots.has(target.game_room_id)) {
+            family.roots.set(target.game_room_id, repeat.root);
+        }
         if (repeat) {
             await VpxScoreIngestService.trail(input, score, playedAt, {
                 outcome: 'duplicate', ...where,
@@ -1016,9 +1054,13 @@ export class VpxScoreIngestService {
 
         // The board write (name, `score_history` row, cache flush) is shared
         // with a host's reinstate of an over-the-limit play (W68).
+        const samePlayOf = family.link && target.game_room_id ? family.roots.get(target.game_room_id) ?? null : null;
         const { id, username } = await VpxScoreIngestService.writeBoardRow({
-            canonicalUserId: input.canonicalUserId, target, score, playedAt, provenance,
+            canonicalUserId: input.canonicalUserId, target, score, playedAt, provenance, samePlayOf,
         });
+        if (id != null && family.link && target.game_room_id && samePlayOf == null) {
+            family.roots.set(target.game_room_id, id);
+        }
 
         // v2.166.2 — what the trail STORES (and the board shows) for a score
         // that LANDED. The gate above has already acted on the raw verdict.
@@ -1033,8 +1075,11 @@ export class VpxScoreIngestService {
         // the Global Scoreboard. Where you played is not supposed to decide
         // whether the world sees it — the opt-out is the player's, not the
         // format's.
+        // B1 (ADR 0054): a later row of one play skips the fan-out when the
+        // play already has its Global copy (not when the first row made none).
         const { GlobalScoreService } = await import('./GlobalScoreService.js');
-        const fanned = await GlobalScoreService.fanOutAutomatedScore({
+        const globalAlready = samePlayOf != null && await ScoreHistoryService.playHasGlobalCopy(id);
+        const fanned = globalAlready ? null : await GlobalScoreService.fanOutAutomatedScore({
             gameRoomId: target.game_room_id,
             gameName: target.name,
             gameId: target.id,
@@ -1056,6 +1101,7 @@ export class VpxScoreIngestService {
         await VpxScoreIngestService.trail(input, score, playedAt, {
             outcome: 'ingested', ...where, integrityMode: mode, verdict: badge,
             scoreHistoryId: id, globalScoreId: fanned?.globalScoreId ?? null,
+            familyNote: family.note,
         });
 
         // W115 — the ONE score hook every typed path calls: live toast, lobby
@@ -1115,12 +1161,14 @@ export class VpxScoreIngestService {
      * and the cache flush. `id` is null when the `log` dedup swallowed it
      * (nothing written, nothing flushed).
      */
-    private static async writeBoardRow(args: {
+    static async writeBoardRow(args: {
         canonicalUserId: string;
         target: Pick<CandidateRow, 'id' | 'name' | 'game_room_id' | 'tournament_id'>;
         score: number;
         playedAt: string;
         provenance: WitnessProvenance;
+        /** B1 (ADR 0054) - the family this row joins (one play on several Open-play boards); null = none. */
+        samePlayOf?: number | null;
     }): Promise<{ id: number | null; username: string }> {
         const { canonicalUserId, target, score, playedAt, provenance } = args;
         const username = await VpxScoreIngestService.resolvePlayerName(canonicalUserId, target.game_room_id);
@@ -1144,6 +1192,7 @@ export class VpxScoreIngestService {
             // The launcher's timestamp, not ours — the same discipline the
             // AtGames path follows, and what makes the witness join possible.
             createdAt: playedAt,
+            samePlayOf: args.samePlayOf ?? null,
         });
         if (id == null) return { id, username };
 
@@ -1618,11 +1667,11 @@ export class VpxScoreIngestService {
      */
     private static async landedRepeat(
         input: VpxScoreInput, target: CandidateRow, score: number, playedAt: string,
-    ): Promise<{ id: number } | null> {
+    ): Promise<{ id: number; root: number } | null> {
         if (Date.now() / 1000 - input.endedTs > VpxScoreIngestService.REPEAT_WINDOW_SEC) return null;
         const db = await getDatabase();
-        const row = await db.get<{ id: number }>(
-            `SELECT id FROM score_history
+        const row = await db.get<{ id: number; root: number }>(
+            `SELECT id, COALESCE(same_play_of, id) AS root FROM score_history
               WHERE game_id = ? AND game_room_id IS ? AND submitted_during_tournament_id IS ?
                 AND discord_user_id = ? AND score = ? AND source = 'vpx' AND created_at = ?
               LIMIT 1`,
@@ -1696,6 +1745,7 @@ export class VpxScoreIngestService {
         extra: {
             outcome: string; gameId?: string | null; tournamentId?: string | null; gameRoomId?: string | null;
             gameName?: string; verdict?: Verdict | null; reasons?: string[]; midnightOnly?: boolean; globalPrivate?: boolean;
+            familyNote?: string | null;
         },
     ): void {
         // Owner ruling 2026-11-07: a repeat writes no row (its landing row already exists).
@@ -1739,8 +1789,10 @@ export class VpxScoreIngestService {
             tableName: input.tableName,
             source: 'vpx',
             score,
-            summary: SUMMARY[extra.outcome] ?? `Score ${fmt} on ${input.tableName}: ${extra.outcome}${why}`,
+            summary: (SUMMARY[extra.outcome] ?? `Score ${fmt} on ${input.tableName}: ${extra.outcome}${why}`)
+                + (extra.familyNote ? ` (${extra.familyNote})` : ''),
             details: {
+                ...(extra.familyNote ? { familyNote: extra.familyNote } : {}),
                 reasons, playedAt, rom: input.rom ?? null,
                 deviceType: input.deviceType === 'desktop' ? 'desktop' : 'atgames',
                 verdict: extra.verdict?.verdict ?? null,
@@ -1767,6 +1819,8 @@ export class VpxScoreIngestService {
             midnightOnly?: boolean;
             /** W107 — the Global row is private (for the activity row's words). */
             globalPrivate?: boolean;
+            /** B1 - why a play on several boards was not linked as one play (for the activity row). */
+            familyNote?: string | null;
         },
     ): Promise<void> {
         // W140 - the trail is read by others (a shared device's players, a

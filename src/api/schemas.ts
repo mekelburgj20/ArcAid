@@ -1088,6 +1088,10 @@ export const CorrectScoreSchema = z.object({
         message: 'Score must be a whole number of 0 or more',
     }),
 });
+/** B1 (ADR 0054): POST /:roomId/score-history/:historyId/also-count body. */
+export const AlsoCountSchema = z.object({
+    tournamentIds: z.array(z.string().min(1).max(100)).min(1, 'Choose at least one tournament').max(20),
+});
 /**
  * PUT /admin/callouts body (v2.123.0). Deliberately loose here: this schema
  * only asserts the envelope shape, because the per-entry rules live in

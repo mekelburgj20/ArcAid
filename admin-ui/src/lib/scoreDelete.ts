@@ -88,17 +88,27 @@ export function canDeleteRow(
 }
 
 /**
- * DELETE one score_history row. Resolves to `{ ok: true }` or an error message
- * the caller can toast — never throws for an HTTP failure.
+ * B1 (ADR 0054) - what to delete when a score is one play counting in several
+ * tournaments: `row` (this tournament only, the default, so a delete that did
+ * not choose never takes more than the row clicked) or `play` (every row).
+ */
+export type DeleteScope = 'row' | 'play';
+
+/**
+ * DELETE one score_history row (or, with `scope: 'play'`, every row of its
+ * play). Resolves to `{ ok: true, deletedIds }` (every row the server removed;
+ * drop them all from the page) or an error message the caller can toast —
+ * never throws for an HTTP failure.
  */
 export async function deleteScoreHistory(
   roomId: string,
   historyId: number,
   playerToken: string | null,
-): Promise<{ ok: true } | { ok: false; error: string }> {
+  scope: DeleteScope = 'row',
+): Promise<{ ok: true; deletedIds: number[] } | { ok: false; error: string }> {
   if (!playerToken) return { ok: false, error: 'You must be signed in to delete a score' };
   try {
-    const res = await fetch(`/api/rooms/${roomId}/score-history/${historyId}`, {
+    const res = await fetch(`/api/rooms/${roomId}/score-history/${historyId}${scope === 'play' ? '?scope=play' : ''}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${playerToken}` },
     });
@@ -106,8 +116,41 @@ export async function deleteScoreHistory(
       const body = await res.json().catch(() => ({} as { error?: string }));
       return { ok: false, error: body.error || 'Failed to delete score' };
     }
-    return { ok: true };
+    const body = await res.json().catch(() => ({} as { deletedIds?: number[] }));
+    const deletedIds = Array.isArray(body.deletedIds) && body.deletedIds.length > 0 ? body.deletedIds : [historyId];
+    return { ok: true, deletedIds };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Failed to delete score' };
   }
+}
+
+/** B1 - the other tournaments a score's play also counts in (`GET .../same-play`). */
+export interface SamePlay {
+  historyId: number;
+  tournamentName: string | null;
+  others: Array<{ historyId: number; tournamentName: string | null }>;
+}
+
+export async function fetchSamePlay(roomId: string, historyId: number, playerToken: string | null): Promise<SamePlay | null> {
+  if (!playerToken) return null;
+  try {
+    const res = await fetch(`/api/rooms/${roomId}/score-history/${historyId}/same-play`, {
+      headers: { Authorization: `Bearer ${playerToken}` },
+    });
+    if (!res.ok) return null;
+    return await res.json() as SamePlay;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * B1 (ADR 0054) - did a delete of `gone` leave rows of a listed play behind
+ * (a "this tournament only" delete of one play counting in several)?
+ */
+export function playLeftRows(history: Array<{ id: number; play_ids?: number[] }>, gone: Set<number>): boolean {
+  return history.some(h => {
+    const ids = h.play_ids && h.play_ids.length > 0 ? h.play_ids : [h.id];
+    return ids.some(id => gone.has(id)) && ids.some(id => !gone.has(id));
+  });
 }

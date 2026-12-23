@@ -30,7 +30,7 @@ import { getSocket } from '../lib/websocket';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
 import { useScrollToHash } from '../hooks/useScrollToHash';
 import { decodeViewerClaims, isRoomAdminFor } from '../lib/viewerClaims';
-import { canDeleteRow, deleteConfirmText, deleteScoreHistory } from '../lib/scoreDelete';
+import { canDeleteRow, deleteScoreHistory, playLeftRows, type DeleteScope } from '../lib/scoreDelete';
 import { canCorrectRow, correctScoreHistory } from '../lib/scoreCorrect';
 import CorrectScoreModal from '../components/CorrectScoreModal';
 import EntryNotice from '../components/EntryNotice';
@@ -38,9 +38,10 @@ import { WitnessBadge, VerifiedMark, NOT_COUNTED_LABEL, NOT_COUNTED_TITLE, type 
 import { formatScore, scoreTitle, parseServerDate } from '../lib/format';
 import { Search, Trophy, TrendingUp, Target, Medal, Plus, Minus, Lightbulb, MessageCircle, Trash2, ChevronDown, ChevronUp, History, Download, Play, BookOpen, ExternalLink, Flag, BadgeCheck, Share2, Pencil } from 'lucide-react';
 import { SourceChip } from '../components/SourceChip';
+import AlsoInNote from '../components/AlsoInNote';
 import ReportProblemModal from '../components/ReportProblemModal';
 import ReportContentModal from '../components/ReportContentModal';
-import ConfirmModal from '../components/ConfirmModal';
+import DeleteScoreModal from '../components/DeleteScoreModal';
 import CommentCard from '../components/CommentCard';
 import CommentOriginTag from '../components/CommentOriginTag';
 import { COMMENT_SCOPES, commentKey, inCommentScope, roomOriginText, type CommentOrigin, type CommentScope } from '../lib/commentScope';
@@ -185,6 +186,9 @@ interface ScoreHistoryEntry {
   /** S23.7 — admin verification. Both null = unverified (every legacy row). */
   verified_by?: string | null;
   verified_at?: string | null;
+  /** B1 (ADR 0054) - the other tournaments this one play also counts in, and every row id of it. */
+  also_in?: string[];
+  play_ids?: number[];
 }
 
 interface GamePlayerRanking {
@@ -986,15 +990,31 @@ export default function GameDetail() {
   /** Delete one score_history row. Server gates: admin OR row owner. We
    *  optimistically drop the row from the expanded view, then refresh the
    *  leaderboard since the deleted score may have been this player's best. */
-  const performDeleteScoreHistory = async (entry: ScoreHistoryEntry) => {
+  const performDeleteScoreHistory = async (entry: ScoreHistoryEntry, scope: DeleteScope = 'row') => {
     if (!roomId) return;
-    const result = await deleteScoreHistory(roomId, entry.id, playerToken);
+    const result = await deleteScoreHistory(roomId, entry.id, playerToken, scope);
     if (!result.ok) {
       toast(result.error, 'error');
       return;
     }
-    setPlayerHistory(prev => prev.filter(h => h.id !== entry.id));
+    dropDeletedFromHistory(result.deletedIds);
     refreshAfterScoreDelete();
+  };
+
+  /**
+   * B1 (ADR 0054) - drop every row the server deleted from the expanded
+   * history, then re-read it: a history entry is one PLAY, which may still
+   * have rows in other tournaments after a "this tournament only" delete.
+   */
+  const dropDeletedFromHistory = (deletedIds: number[]) => {
+    const gone = new Set(deletedIds);
+    setPlayerHistory(prev => prev.filter(h => !gone.has(h.id)));
+    if (roomId && name && expandedPlayer && playLeftRows(playerHistory, gone)) {
+      roomFetch(`/api/rooms/${roomId}/score-history/${encodeURIComponent(name)}/player/${encodeURIComponent(expandedPlayer)}`)
+        .then(r => r.ok ? r.json() : null)
+        .then(h => { if (Array.isArray(h)) setPlayerHistory(h); })
+        .catch(() => {});
+    }
   };
 
   /**
@@ -1002,9 +1022,9 @@ export default function GameDetail() {
    * expanding the player's history first. Acts on `history_id` (B3), which is
    * the score_history row the collapsed entry was built from.
    */
-  const performDeleteRankedEntry = async (entry: RankedEntry) => {
+  const performDeleteRankedEntry = async (entry: RankedEntry, scope: DeleteScope = 'row') => {
     if (!roomId || entry.history_id == null) return;
-    const result = await deleteScoreHistory(roomId, entry.history_id, playerToken);
+    const result = await deleteScoreHistory(roomId, entry.history_id, playerToken, scope);
     if (!result.ok) {
       toast(result.error, 'error');
       return;
@@ -1016,7 +1036,7 @@ export default function GameDetail() {
       ? { ...prev, rankings: prev.rankings.filter(r => r.history_id !== entry.history_id) }
       : prev);
     setFilteredRankings(prev => prev ? prev.filter(r => r.history_id !== entry.history_id) : prev);
-    setPlayerHistory(prev => prev.filter(h => h.id !== entry.history_id));
+    dropDeletedFromHistory(result.deletedIds);
     refreshAfterScoreDelete();
   };
 
@@ -2386,30 +2406,34 @@ export default function GameDetail() {
         )}
       </main>
 
-      {pendingDeleteEntry && (
-        <ConfirmModal
-          title="Delete score"
-          message={deleteConfirmText(`Delete this score (${pendingDeleteEntry.score.toLocaleString()})?`, pendingDeleteEntry)}
-          confirmLabel="Delete"
-          onConfirm={() => {
+      {pendingDeleteEntry && roomId && (
+        <DeleteScoreModal
+          roomId={roomId}
+          historyId={pendingDeleteEntry.id}
+          score={pendingDeleteEntry.score}
+          source={pendingDeleteEntry.source}
+          token={playerToken}
+          onDelete={scope => {
             const entry = pendingDeleteEntry;
             setPendingDeleteEntry(null);
-            performDeleteScoreHistory(entry);
+            performDeleteScoreHistory(entry, scope);
           }}
           onCancel={() => setPendingDeleteEntry(null)}
         />
       )}
 
       {/* v2.108.0 (F5) — confirm for the CURRENT LEADERBOARD row delete. */}
-      {pendingDeleteRanked && (
-        <ConfirmModal
-          title="Delete score"
-          message={deleteConfirmText(`Delete this score (${pendingDeleteRanked.score.toLocaleString()})?`, pendingDeleteRanked)}
-          confirmLabel="Delete"
-          onConfirm={() => {
+      {pendingDeleteRanked && roomId && pendingDeleteRanked.history_id != null && (
+        <DeleteScoreModal
+          roomId={roomId}
+          historyId={pendingDeleteRanked.history_id}
+          score={pendingDeleteRanked.score}
+          source={pendingDeleteRanked.source}
+          token={playerToken}
+          onDelete={scope => {
             const entry = pendingDeleteRanked;
             setPendingDeleteRanked(null);
-            performDeleteRankedEntry(entry);
+            performDeleteRankedEntry(entry, scope);
           }}
           onCancel={() => setPendingDeleteRanked(null)}
         />
@@ -2521,6 +2545,7 @@ function ScoreHistoryRow({ h, canDelete, onDelete, witness, quit, midnight, sign
             proof
           </a>
         )}
+        <AlsoInNote names={h.also_in} />
       </div>
       <div className="flex items-center gap-2 flex-shrink-0">
         <span className="text-faint text-xs whitespace-nowrap">{parseServerDate(h.created_at)?.toLocaleDateString() ?? ''}</span>

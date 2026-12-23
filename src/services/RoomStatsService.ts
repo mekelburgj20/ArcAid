@@ -1,5 +1,6 @@
 import { getDatabase } from '../database/database.js';
 import { playerKeySql } from '../utils/playerKeySql.js';
+import { countPlaysSql } from '../utils/samePlay.js';
 import { disambiguationsFor } from './CatalogueDisambiguation.js';
 import { GameArtService } from './GameArtService.js';
 import { roundRating } from './GlobalRatingService.js';
@@ -247,7 +248,11 @@ async function scoreStats(roomId: string, runs: RunRow[]): Promise<{
     const db = await getDatabase();
     const counts = `COUNT(*) AS scores, COUNT(DISTINCT ${PLAYER_KEY}) AS players FROM score_history
                      WHERE game_room_id = ? AND orphaned_at IS NULL`;
-    const totals = (await db.get<{ scores: number; players: number }>(`SELECT ${counts}`, roomId))!;
+    // B1 (ADR 0054): room-wide, one play in several tournaments is one score
+    // (each tournament's own count keeps its row).
+    const totals = (await db.get<{ scores: number; players: number }>(
+        `SELECT ${countPlaysSql('score_history')} AS scores, COUNT(DISTINCT ${PLAYER_KEY}) AS players FROM score_history
+         WHERE game_room_id = ? AND orphaned_at IS NULL`, roomId))!;
     const perTournament = new Map((await db.all<Array<{ id: string; scores: number; players: number }>>(
         `SELECT submitted_during_tournament_id AS id, ${counts} GROUP BY submitted_during_tournament_id`, roomId)).map(r => [r.id, r]));
     const rows = await db.all<Array<{

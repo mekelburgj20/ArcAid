@@ -1,5 +1,6 @@
 import { getDatabase } from '../database/database.js';
 import { playerKeySql } from '../utils/playerKeySql.js';
+import { countPlaysSql } from '../utils/samePlay.js';
 import { GameStatsScopeService } from './GameStatsScopeService.js';
 import { normalizeImageUrl, RankedEntry } from './LeaderboardService.js';
 import { UNKNOWN } from '../utils/scoreProvenance.js';
@@ -139,7 +140,8 @@ export class RoomScoresService {
             SELECT
                 MAX(game_name) as game_name,
                 COUNT(DISTINCT ${playerKeySql('')}) as player_count,
-                COUNT(*) as total_scores,
+                -- B1 (ADR 0054): one play in several tournaments is one score.
+                ${countPlaysSql('score_history')} as total_scores,
                 MAX(created_at) as last_played
             FROM score_history
             WHERE game_room_id = ?

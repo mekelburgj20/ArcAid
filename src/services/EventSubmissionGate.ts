@@ -151,6 +151,55 @@ export async function checkEventSubmission(params: {
     const windowDenial = evaluateWindow(round, now);
     if (windowDenial) return windowDenial;
 
+    return (await checkInDenial(round, userId)) ?? accepted(round);
+}
+
+/**
+ * B1 (ADR 0054) - the same gate for ONE known round: "Also count this score in"
+ * names its tournament, so the round is that tournament's open round of the
+ * table, never the room's first by name. The window and check-in rules are the
+ * ones above. A game that is not an event round passes with no `event`.
+ */
+export async function checkEventSubmissionForGame(params: {
+    gameId: string;
+    userId: string;
+    now?: Date;
+}): Promise<EventGateResult> {
+    const db = await getDatabase();
+    const round = await db.get<RoundCandidate>(
+        `SELECT g.id AS game_id, g.name AS game_name, g.status, g.round_no,
+                g.scheduled_start_at, g.scheduled_end_at,
+                t.id AS tournament_id, t.name AS tournament_name,
+                t.checkin_required, t.end_grace_sec
+           FROM games g
+           JOIN tournaments t ON t.id = g.tournament_id
+          WHERE g.id = ? AND t.format = 'event' AND g.round_no IS NOT NULL`,
+        params.gameId,
+    );
+    if (!round) return PASS;
+    const windowDenial = evaluateWindow(round, params.now ?? new Date());
+    if (windowDenial) return windowDenial;
+    return (await checkInDenial(round, params.userId)) ?? accepted(round);
+}
+
+function accepted(round: RoundCandidate): EventGateResult {
+    return {
+        ok: true,
+        event: {
+            tournamentId: round.tournament_id,
+            tournamentName: round.tournament_name,
+            gameId: round.game_id,
+            gameName: round.game_name,
+            roundNo: round.round_no,
+            scheduledStartAt: round.scheduled_start_at,
+            scheduledEndAt: round.scheduled_end_at,
+        },
+    };
+}
+
+/** The check-in half of the event gate, shared by both entry points above. Null = allowed. */
+async function checkInDenial(round: RoundCandidate, userId: string): Promise<EventGateResult | null> {
+    const db = await getDatabase();
     if (round.checkin_required === 1) {
         const participant = await EventService.isParticipant(round.tournament_id, userId);
         // v2.175.0 (W37): the SAME entry rule the Witness device path applies
@@ -186,19 +235,7 @@ export async function checkEventSubmission(params: {
             }
         }
     }
-
-    return {
-        ok: true,
-        event: {
-            tournamentId: round.tournament_id,
-            tournamentName: round.tournament_name,
-            gameId: round.game_id,
-            gameName: round.game_name,
-            roundNo: round.round_no,
-            scheduledStartAt: round.scheduled_start_at,
-            scheduledEndAt: round.scheduled_end_at,
-        },
-    };
+    return null;
 }
 
 /**

@@ -631,8 +631,15 @@ export const submitscore: Command = {
 
                 logInfo(`Score submitted: ${username} scored ${score} on ${gameName}`);
 
+                // B1 (ADR 0054): the same score typed into a second tournament
+                // within ten minutes joined the first row's family in `log`. One
+                // play: no second Lobby post, no second Global copy.
+                const linkedCopy = await ScoreHistoryService.isLinkedCopy(historyId);
+                // ...its Global copy only when the play already has one.
+                const globalAlready = linkedCopy && await ScoreHistoryService.playHasGlobalCopy(historyId);
+
                 // Fire-and-forget lobby feed event (tracked for test drain)
-                trackBackground(
+                if (!linkedCopy) trackBackground(
                     import('../../services/LobbyFeedGenerator.js')
                         .then(({ LobbyFeedGenerator }) => LobbyFeedGenerator.onScoreSubmitted({
                             gameRoomId: roomId, gameName, username: username!,
@@ -645,7 +652,7 @@ export const submitscore: Command = {
                 // Fan-out to global scoreboard (best-effort — never blocks the room submission)
                 try {
                     const { GlobalScoreService } = await import('../../services/GlobalScoreService.js');
-                    const fanOut = await GlobalScoreService.fanOutFromRoomSubmission({
+                    const fanOut = globalAlready ? null : await GlobalScoreService.fanOutFromRoomSubmission({
                         gameRoomId: roomId,
                         gameName,
                         gameId: game.id,

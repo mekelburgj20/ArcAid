@@ -109,11 +109,21 @@ export class RunRollupService {
         const winning: number[] = [];
         const gameScores: number[] = [];
         let most: TableRunsSummary['most_games_in_run'] = null;
+        // B1 (ADR 0054): one Witness play that counted in two tournaments sits in
+        // both runs (same player, day, time and score); its score goes in once.
+        const seenPlays = new Map<string, string>();
         for (const { run, recap } of runs) {
             if (recap.hero.best != null) winning.push(recap.hero.best);
             // `detail` is already empty for a hidden player.
-            for (const d of recap.detail.values()) {
-                for (const g of d.games) if (g.source === 'witness') gameScores.push(g.score);
+            for (const [playerKey, d] of recap.detail) {
+                for (const g of d.games) {
+                    if (g.source !== 'witness') continue;
+                    const play = `${playerKey}|${g.day}|${g.time ?? ''}|${g.score}`;
+                    const inRun = seenPlays.get(play);
+                    if (inRun !== undefined && inRun !== run.game_id) continue;
+                    seenPlays.set(play, run.game_id);
+                    gameScores.push(g.score);
+                }
             }
             const mg = recap.facts.most_games;
             const ref = mg ? refs.get(mg.player_key) : undefined;

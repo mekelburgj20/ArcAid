@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
-  canDeleteRow, isOwnScoreRow, rowHistoryId, deleteScoreHistory,
+  canDeleteRow, isOwnScoreRow, rowHistoryId, deleteScoreHistory, playLeftRows,
   deleteConfirmText, AUTO_POSTED_DELETE_NOTE,
 } from '../scoreDelete';
 import type { ViewerClaims } from '../viewerClaims';
@@ -132,10 +132,30 @@ describe('deleteScoreHistory', () => {
     const fetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }));
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
     const res = await deleteScoreHistory(ROOM, 7, 'tok');
-    expect(res).toEqual({ ok: true });
+    expect(res).toEqual({ ok: true, deletedIds: [7] });
     expect(fetchMock).toHaveBeenCalledWith(
       `/api/rooms/${ROOM}/score-history/7`,
       { method: 'DELETE', headers: { Authorization: 'Bearer tok' } },
     );
+  });
+
+  it('B1: scope "play" asks for the whole play and returns every id the server removed', async () => {
+    const fetchMock = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ scope: 'play', deletedIds: [9, 7] }) }));
+    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
+    const res = await deleteScoreHistory(ROOM, 7, 'tok', 'play');
+    expect(res).toEqual({ ok: true, deletedIds: [9, 7] });
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/api/rooms/${ROOM}/score-history/7?scope=play`,
+      { method: 'DELETE', headers: { Authorization: 'Bearer tok' } },
+    );
+  });
+});
+
+describe('playLeftRows (B1)', () => {
+  it('is true only when a listed play keeps a row after the delete', () => {
+    const history = [{ id: 7, play_ids: [7, 9] }, { id: 3 }];
+    expect(playLeftRows(history, new Set([7]))).toBe(true);
+    expect(playLeftRows(history, new Set([7, 9]))).toBe(false);
+    expect(playLeftRows(history, new Set([3]))).toBe(false);
   });
 });

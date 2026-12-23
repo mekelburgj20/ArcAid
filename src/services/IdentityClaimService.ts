@@ -333,7 +333,7 @@ export class IdentityClaimService {
         return db.all(
             `SELECT c.id, c.claimant_user_id, c.iscored_username, c.requested_at,
                     p.display_name, p.username,
-                    (SELECT COUNT(*) FROM score_history sh
+                    (SELECT COUNT(DISTINCT COALESCE(sh.same_play_of, sh.id)) FROM score_history sh
                       WHERE sh.game_room_id = c.game_room_id
                         AND LOWER(sh.iscored_username) = LOWER(c.iscored_username)) AS scores_in_room
                FROM identity_claims c
