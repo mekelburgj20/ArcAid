@@ -77,7 +77,7 @@ function supportsHover(): boolean {
 /** Small pill listing one engine or one device. */
 function AllowedChip({ label }: { label: string }) {
   return (
-    <span className="inline-flex items-center rounded-full border border-border/70 bg-raised/60 px-1.5 py-px text-[9px] leading-[14px] text-muted whitespace-nowrap">
+    <span className="inline-flex items-center rounded-full border border-border/70 bg-raised/60 px-1.5 py-px text-xs leading-4 text-muted whitespace-nowrap">
       {label}
     </span>
   );
@@ -302,7 +302,7 @@ export default function GameInfoPopup({
   const buttonPx = Math.max(BUTTON_MIN_PX, size * 2);
 
   return (
-    <span className={`relative inline-flex ${className}`}>
+    <span className={`relative z-[1] inline-flex ${className}`}>
       <button
         ref={buttonRef}
         onClick={(e) => {
@@ -354,46 +354,46 @@ export default function GameInfoPopup({
           onMouseLeave={handleHoverLeave}
         >
           {notes && (
-            <p className="text-[11px] text-muted mb-1.5 whitespace-pre-wrap">{notes}</p>
+            <p className="text-xs text-muted mb-1.5 whitespace-pre-wrap">{notes}</p>
           )}
           {externalUrl && (
             <a
               href={externalUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] text-neon-cyan hover:underline break-all"
+              className="inline-flex items-center gap-1 text-xs text-neon-cyan hover:underline break-all"
             >
-              <ExternalLink size={11} className="flex-shrink-0" />
+              <ExternalLink size={12} className="flex-shrink-0" />
               {externalUrl}
             </a>
           )}
           {canFetchAllowed && (
             <div className={notes || externalUrl ? 'mt-1.5 pt-1.5 border-t border-border/60' : ''}>
               {allowedLoading && !allowed && (
-                <p className="text-[9px] uppercase tracking-wider text-faint">Checking what's allowed…</p>
+                <p className="text-xs uppercase tracking-wider text-faint">Checking what's allowed…</p>
               )}
               {allowedError && !allowed && (
-                <p className="text-[9px] text-faint">Couldn't load what's allowed.</p>
+                <p className="text-xs text-faint">Couldn't load what's allowed.</p>
               )}
               {allowed && (engines.length > 0 || devices.length > 0) && (
                 <>
-                  <p className="text-[9px] uppercase tracking-wider text-faint mb-1">
+                  <p className="text-xs uppercase tracking-wider text-faint mb-1">
                     {allowedHeading}
                   </p>
                   {allowed.restrictedText && (
-                    <p className="text-[10px] text-neon-amber/90 mb-1 whitespace-pre-wrap">
+                    <p className="text-xs text-neon-amber mb-1 whitespace-pre-wrap">
                       {allowed.restrictedText}
                     </p>
                   )}
                   {/* W146 - a Sanctioned or Limited-attempts card takes no typed score. */}
                   {allowed.typedRefusal && (
-                    <p className="text-[10px] text-neon-amber/90 mb-1" data-testid="typed-refusal-note">
+                    <p className="text-xs text-neon-amber mb-1" data-testid="typed-refusal-note">
                       {allowed.typedRefusal}
                     </p>
                   )}
                   {engines.length > 0 && (
                     <div className="mb-1">
-                      <p className="text-[9px] text-muted mb-0.5">Engines</p>
+                      <p className="text-xs text-muted mb-0.5">Engines</p>
                       <div className="flex flex-wrap gap-1">
                         {engines.map(e => <AllowedChip key={e} label={getEngineDisplay(e)} />)}
                       </div>
@@ -401,14 +401,14 @@ export default function GameInfoPopup({
                   )}
                   {devices.length > 0 && (
                     <div>
-                      <p className="text-[9px] text-muted mb-0.5">Hardware</p>
+                      <p className="text-xs text-muted mb-0.5">Hardware</p>
                       <div className="flex flex-wrap gap-1">
                         {devices.map(d => <AllowedChip key={d} label={getDeviceDisplay(d)} />)}
                       </div>
                     </div>
                   )}
                   {narrowed && (
-                    <p className="text-[9px] text-faint mt-1">Narrowed by this tournament's rules.</p>
+                    <p className="text-xs text-faint mt-1">Narrowed by this tournament's rules.</p>
                   )}
                 </>
               )}

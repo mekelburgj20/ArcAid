@@ -50,7 +50,7 @@ export default function CardAttemptsLeft({
 
   return (
     <span
-      className={`sb-fs-10 inline-flex items-center whitespace-nowrap bg-surface/90 font-semibold leading-none text-[10px] backdrop-blur-sm ${shape} ${tone} ${className}`}
+      className={`sb-fs-11 inline-flex items-center whitespace-nowrap bg-surface/90 font-semibold leading-none text-xs backdrop-blur-sm ${shape} ${tone} ${className}`}
       title={label}
       aria-label={label}
       data-testid="card-attempts-left"

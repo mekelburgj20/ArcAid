@@ -16,8 +16,9 @@ stubResizeObserver();
  * nothing asked again until a manual refresh.
  *
  * The page must (1) say the load failed instead of showing the empty-room
- * text, (2) ask again by itself, and (3) keep "Waiting for active games" for a
- * room that really has none.
+ * text, (2) ask again by itself, and (3) keep the empty-room text for a room
+ * that really has none (G22: an EmptyState, "No tables in play yet", in place
+ * of "Waiting for active games...").
  */
 
 vi.mock('../../components/scoreboard/CardRouter', () => ({
@@ -118,7 +119,7 @@ describe('the room page when its loads fail for now', () => {
 
     expect(screen.getByTestId('board-load-failed')).toHaveTextContent("Couldn't load the scores");
     expect(screen.getByTestId('board-load-failed')).toHaveTextContent('Trying again automatically.');
-    expect(screen.queryByText('Waiting for active games...')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('board-empty')).not.toBeInTheDocument();
   });
 
   it('asks again by itself and draws the room when the requests are let through', async () => {
@@ -157,11 +158,14 @@ describe('the room page when its loads fail for now', () => {
     expect(calls('/leaderboard')).toBe(2);
   });
 
-  it('a room that really has no games still reads "Waiting for active games..."', async () => {
+  it('a room that really has no games says so, and what to do next', async () => {
     board = [];
     renderPage();
     await settle();
-    expect(screen.getByText('Waiting for active games...')).toBeInTheDocument();
+    expect(screen.getByTestId('board-empty')).toHaveTextContent('No tables in play yet');
+    expect(screen.getByRole('button', { name: 'See Room Scores' })).toBeInTheDocument();
+    // A player is not offered the admin's Tournaments page.
+    expect(screen.queryByRole('link', { name: 'Start a tournament' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('board-load-failed')).not.toBeInTheDocument();
     // An answered load schedules nothing.
     await advance(45_000);
@@ -171,7 +175,7 @@ describe('the room page when its loads fail for now', () => {
   it('before the first answer it reads "Loading games...", never the empty-room text', async () => {
     renderPage();
     expect(screen.getByText('Loading games...')).toBeInTheDocument();
-    expect(screen.queryByText('Waiting for active games...')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('board-empty')).not.toBeInTheDocument();
     await settle();
     expect(screen.queryByText('Loading games...')).not.toBeInTheDocument();
   });

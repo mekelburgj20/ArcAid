@@ -108,6 +108,12 @@ export interface ScoreboardSurfaceProps {
   boardPhase?: LoadPhase;
   /** Draws "Try now" beside the failed-load message. */
   onRetryBoard?: () => void;
+  /**
+   * G22 — what a room with no active games shows (the public page passes an
+   * `EmptyState` that says what goes here and what to do). Omitted, the
+   * kiosk and the admin preview keep "Waiting for active games...".
+   */
+  emptyBoard?: ReactNode;
 
   /** Highlights the viewer's own row. Omitted on admin. */
   viewerUsername?: string;
@@ -249,6 +255,7 @@ export default function ScoreboardSurface({
   rankingGroups,
   boardPhase = 'ready',
   onRetryBoard,
+  emptyBoard,
   viewerUsername,
   onSubmitScore,
   titleLinkTo,
@@ -502,18 +509,22 @@ export default function ScoreboardSurface({
   };
 
   /** The `+` submit affordance. Absolutely positioned in every branch, so
-   *  omitting it (admin) cannot shift anything around it. */
+   *  omitting it (admin) cannot shift anything around it. Both variants are a
+   *  44 px button around the drawn 36 px circle (G22: the inset one was the
+   *  circle alone), and dim while pressed. */
   const submitButton = (lb: LeaderboardWithViewer, variant: 'corner' | 'inset') => (
     onSubmitScore ? (
       variant === 'corner' ? (
         <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSubmitScore(lb); }} aria-label={`Submit score for ${lb.displayName || lb.gameName}`} title="Submit score" className="absolute top-0 right-0 z-20 w-11 h-11 inline-flex items-center justify-center bg-transparent border-0 cursor-pointer rounded-full group/submit focus:outline-none">
-          <span className="w-9 h-9 rounded-full bg-surface/90 border border-neon-cyan/40 text-neon-cyan group-hover/submit:bg-neon-cyan/20 group-focus/submit:bg-neon-cyan/20 flex items-center justify-center transition-colors backdrop-blur-sm">
+          <span className="w-9 h-9 rounded-full bg-surface/90 border border-neon-cyan/40 text-neon-cyan group-hover/submit:bg-neon-cyan/20 group-focus/submit:bg-neon-cyan/20 group-active/submit:opacity-70 flex items-center justify-center transition-colors backdrop-blur-sm">
             <Plus size={16} />
           </span>
         </button>
       ) : (
-        <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSubmitScore(lb); }} aria-label={`Submit score for ${lb.displayName || lb.gameName}`} title="Submit score" className="absolute top-2 right-2 z-20 w-9 h-9 rounded-full bg-surface/90 border border-neon-cyan/40 text-neon-cyan hover:bg-neon-cyan/20 focus:bg-neon-cyan/20 flex items-center justify-center transition-colors cursor-pointer backdrop-blur-sm">
-          <Plus size={16} />
+        <button type="button" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onSubmitScore(lb); }} aria-label={`Submit score for ${lb.displayName || lb.gameName}`} title="Submit score" className="absolute top-1 right-1 z-20 w-11 h-11 inline-flex items-center justify-center bg-transparent border-0 p-0 cursor-pointer rounded-full group/submit">
+          <span className="w-9 h-9 rounded-full bg-surface/90 border border-neon-cyan/40 text-neon-cyan group-hover/submit:bg-neon-cyan/20 group-focus/submit:bg-neon-cyan/20 group-active/submit:opacity-70 flex items-center justify-center transition-colors backdrop-blur-sm">
+            <Plus size={16} />
+          </span>
         </button>
       )
     ) : null
@@ -806,6 +817,8 @@ export default function ScoreboardSurface({
                (it used to read "Waiting for active games", the text of a room
                with nothing on) and that it is being asked again. */
             <LoadFailedNotice what="the scores" onRetry={onRetryBoard} testId="board-load-failed" className="flex-1 py-24" />
+          ) : emptyBoard && boardPhase !== 'loading' && !trimmedSearch ? (
+            <div className="flex-1 py-16" data-testid="board-empty">{emptyBoard}</div>
           ) : (
             <div className="flex-1 text-center py-24">
               <p className="text-muted font-display">

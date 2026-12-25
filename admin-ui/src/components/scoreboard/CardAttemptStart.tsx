@@ -30,7 +30,7 @@ import { PRACTICE_ON_TEXT, canPausePractice, isPracticing, practiceLeftText } fr
  * never shows through (owner 2026-11-28). The tint is a gradient layered over
  * the `bg-deep` colour; each tone is spelled out in full so Tailwind sees it.
  */
-const TILE_BUTTON = 'min-h-8 shrink-0 rounded border bg-deep/85 px-2.5 py-1 text-xs font-display uppercase tracking-wider disabled:opacity-50 cursor-pointer';
+const TILE_BUTTON = 'sb-hit min-h-8 shrink-0 rounded border bg-deep/85 px-2.5 py-1 text-xs font-display uppercase tracking-wider active:opacity-80 disabled:opacity-50 cursor-pointer';
 const TILE_TONE = {
   cyan: 'border-neon-cyan text-neon-cyan bg-[linear-gradient(color-mix(in_oklab,var(--color-neon-cyan)_15%,transparent),color-mix(in_oklab,var(--color-neon-cyan)_15%,transparent))] hover:bg-[linear-gradient(color-mix(in_oklab,var(--color-neon-cyan)_22%,transparent),color-mix(in_oklab,var(--color-neon-cyan)_22%,transparent))]',
   magenta: 'border-neon-magenta text-neon-magenta bg-[linear-gradient(color-mix(in_oklab,var(--color-neon-magenta)_15%,transparent),color-mix(in_oklab,var(--color-neon-magenta)_15%,transparent))] hover:bg-[linear-gradient(color-mix(in_oklab,var(--color-neon-magenta)_22%,transparent),color-mix(in_oklab,var(--color-neon-magenta)_22%,transparent))]',
