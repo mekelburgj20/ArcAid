@@ -27,7 +27,7 @@ export default function GlobalThemeToggle({ className }: { className?: string })
             onClick={() => setAppearance(next)}
             aria-label={`Switch to ${next} mode`}
             title={`Switch to ${next} mode`}
-            className={`inline-flex items-center justify-center w-8 h-8 rounded border border-border text-muted hover:text-neon-cyan hover:border-neon-cyan/60 transition-colors ${className ?? ''}`}
+            className={`inline-flex items-center justify-center w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 rounded border border-border text-muted hover:text-neon-cyan hover:border-neon-cyan/60 transition-colors ${className ?? ''}`}
         >
             {isLight ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
         </button>

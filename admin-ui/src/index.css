@@ -1,6 +1,14 @@
 @import "tailwindcss";
 @source "./**/*.{ts,tsx}";
 
+/* `pressed:` (G22): a control held down and not disabled, or one wearing
+   `data-show-pressed` (the style guide's still sample of the press). The
+   shared button (`parts/buttonClasses.ts`) sinks and deepens with it. */
+@custom-variant pressed {
+  &:not(:disabled):active { @slot; }
+  &[data-show-pressed] { @slot; }
+}
+
 /* Help-page in-content search highlighting (CSS Custom Highlight API).
    Ranges are registered from Help.tsx; no DOM mutation, so it's safe against
    React re-renders. Theme-aware via the @theme color vars. */
@@ -2358,6 +2366,21 @@ select option {
    pinch-zoom outright. */
 @media (pointer: coarse) {
   input, select, textarea { font-size: 16px; }
+}
+
+/* The rating badge's link (components/RatingBadge.tsx, G22): about 55 x 16, so
+   on a touch screen an invisible box makes it a 44 px tall target, same look.
+   It reaches only 4 px up (the gap above it on a Picks row, where the game
+   name sits right on top) and the rest down. Under a list row (`ListRow`'s
+   `below`, which sits a layer above the row's own link) it leans up instead,
+   into its own row, which goes to the same game: down, it would cover the top
+   of the next row. A mouse gets no box. */
+@layer components {
+  .rating-hit { position: relative; }
+  @media (pointer: coarse) {
+    .rating-hit::before { content: ""; position: absolute; left: 0; right: 0; top: -4px; height: 44px; }
+    .part-row__below .rating-hit::before { top: auto; bottom: -6px; }
+  }
 }
 
 /* A cyan label on a pale cyan fill takes the chip's ink, which is read on that

@@ -82,12 +82,14 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
-function ButtonRow({ label, size, disabled }: { label: string; size: 'md' | 'sm' | 'xs'; disabled?: boolean }) {
+/** `pressed` holds each button in its press look (G22: 1 px down, a deeper fill), as a still sample. */
+function ButtonRow({ label, size, disabled, pressed }: { label: string; size: 'md' | 'sm' | 'xs'; disabled?: boolean; pressed?: boolean }) {
+    const press = pressed ? { 'data-show-pressed': '' } : {};
     return (
         <Row label={label}>
-            <Button variant="primary" size={size} disabled={disabled}>Primary</Button>
-            <Button variant="secondary" size={size} disabled={disabled}>Secondary</Button>
-            <Button variant="danger" size={size} disabled={disabled}>Danger</Button>
+            <Button variant="primary" size={size} disabled={disabled} {...press}>Primary</Button>
+            <Button variant="secondary" size={size} disabled={disabled} {...press}>Secondary</Button>
+            <Button variant="danger" size={size} disabled={disabled} {...press}>Danger</Button>
         </Row>
     );
 }
@@ -272,11 +274,13 @@ function SampleGroups({ idPrefix }: { idPrefix: string }) {
                     <ButtonRow label="Medium" size="md" />
                     <ButtonRow label="Small" size="sm" />
                     <ButtonRow label="Extra small" size="xs" />
+                    <ButtonRow label="Pressed (held down)" size="md" pressed />
                     <ButtonRow label="Disabled" size="md" disabled />
                     <Row label="Link">
                         <ButtonLink to="/admin/style-guide">Primary link</ButtonLink>
                         <ButtonLink to="/admin/style-guide" variant="secondary" size="xs">Secondary link</ButtonLink>
                     </Row>
+                    <p className="text-xs text-muted mt-3">A press sinks the button 1 px and deepens its fill; a disabled one does not move. On a touch screen every size is at least 44 px tall.</p>
                 </Panel>
                 <Panel title="Tabs">
                     <TabsSample idPrefix={`${idPrefix}-tabs`} />
