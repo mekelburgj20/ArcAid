@@ -28,7 +28,7 @@ export default function CardAtGamesJoin({
       data-testid="card-atgames-join"
     >
       {ctx.joined.has(item.tournamentId) ? (
-        <span className="sb-art-text inline-flex items-center gap-1 text-[11px] text-muted">
+        <span className="sb-art-text inline-flex items-center gap-1 text-xs text-muted">
           <CheckCircle2 size={12} aria-hidden="true" className="shrink-0 text-neon-green" />
           Joined on AtGames
         </span>
@@ -37,12 +37,12 @@ export default function CardAtGamesJoin({
           <button
             type="button"
             onClick={(e) => { e.preventDefault(); e.stopPropagation(); ctx.open(item); }}
-            className="min-h-8 rounded border border-neon-cyan px-2.5 py-1 text-[11px] font-display uppercase tracking-wider text-neon-cyan transition-colors hover:bg-neon-cyan/10 cursor-pointer"
+            className="sb-hit min-h-8 rounded border border-neon-cyan px-2.5 py-1 text-xs font-display uppercase tracking-wider text-neon-cyan transition-colors hover:bg-neon-cyan/10 active:opacity-80 cursor-pointer"
             aria-label={`Join ${item.tournamentName} on AtGames`}
           >
             Join on AtGames
           </button>
-          <span className="sb-art-text text-[11px] text-muted">
+          <span className="sb-art-text text-xs text-muted">
             Your cabinet scores come in on their own
           </span>
         </>

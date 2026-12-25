@@ -22,6 +22,7 @@ import { SHOWCASE_THEMES, DEFAULT_SHOWCASE_THEME } from '../lib/scoreboardThemes
 import { formatScore, parseServerDate } from '../lib/format';
 import { getTournamentColorHex, getTournamentInk } from '../lib/tournamentColors';
 import CardPicture from './scoreboard/CardPicture';
+import CardNoScores from './scoreboard/CardNoScores';
 import { resolveAvatarUrl } from '../lib/avatar';
 import { roomFetch } from '../lib/roomFetch';
 import { ThemePolarityContext } from '../lib/themePolarity';
@@ -579,9 +580,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
       {/* Scores */}
       <div className={`flex-1 relative ${isFill && useGlassScores ? glassPanel + ' m-2' : isFill ? 'm-2' : ''}`} style={isFill && useGlassScores ? glassStyle : undefined}>
         {lb.rankings.length === 0 ? (
-          <div className="py-8 text-center">
-            <p className={`text-sm ${isFill ? 'text-white/60' : 'text-faint'}`}>No scores yet</p>
-          </div>
+          <CardNoScores lb={lb} onSubmitScore={onSubmitScore} />
         ) : (
           <div>
             {/* eslint-disable-next-line react-hooks/refs -- false positive:
@@ -710,7 +709,7 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
                             <button
                               type="button"
                               onClick={(e) => { e.stopPropagation(); togglePlayer(entry.iscored_username); }}
-                              className="p-1 -m-1 text-neon-cyan flex-shrink-0 cursor-pointer"
+                              className="sb-hit sb-hit--end p-1 -m-1 text-neon-cyan flex-shrink-0 cursor-pointer active:opacity-60"
                               aria-label="Hide score history"
                               title="Hide score history"
                             >
@@ -818,10 +817,10 @@ export function GameCard({ lb, slug, eventLinkTo, maxScores: maxScoresProp, room
       {/* Footer: link inside glass panel, QR code outside */}
       <div className={`relative flex items-center ${isFill ? 'mx-2 mb-2 mt-1 gap-2' : 'border-t border-border/50'}`}>
         <div className={`${isFill && useGlassScores ? glassPanel + ' px-3 py-2 flex-1' : isFill ? 'px-3 py-2 flex-1' : 'px-4 py-2.5 flex-1'} flex items-center gap-2`} style={isFill && useGlassScores ? glassStyle : undefined}>
-          <CardEventLink to={eventLinkTo} lb={lb} className="text-xs text-neon-cyan hover:text-neon-cyan/80 no-underline transition-colors" style={scoreTextCSS}>
+          <CardEventLink to={eventLinkTo} lb={lb} className="sb-hit sb-hit--foot text-xs text-neon-cyan hover:text-neon-cyan/80 active:opacity-70 no-underline transition-colors" style={scoreTextCSS}>
             <Link
               to={`/${slug}/games/${encodeURIComponent(lb.gameName)}`}
-              className="text-xs text-neon-cyan hover:text-neon-cyan/80 no-underline transition-colors"
+              className="sb-hit sb-hit--foot text-xs text-neon-cyan hover:text-neon-cyan/80 active:opacity-70 no-underline transition-colors"
               style={scoreTextCSS}
             >
               Full Leaderboard &rarr;
@@ -884,7 +883,8 @@ function TournamentChips({ tournaments, compact = false, justify = 'center' }: {
   const MAX_VISIBLE = 4;
   const visible = tournaments.slice(0, MAX_VISIBLE);
   const overflow = tournaments.length - visible.length;
-  const fontSize = compact ? 9 : 10;
+  // G22: 12px in both sizes (was 9 compact, 10 otherwise): a chip names a tournament.
+  const fontSize = 12;
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, justifyContent: justify, marginTop: compact ? 2 : 6 }}>
       {visible.map((t) => {
@@ -954,7 +954,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
   const fullStandingsLink = slug && rankings.length > 0 ? (
     <Link
       to={`/${slug}/rankings/${group.id}`}
-      className="text-neon-cyan hover:brightness-(--sb-chip-hover) no-underline transition-colors whitespace-nowrap"
+      className="sb-hit sb-hit--foot text-neon-cyan hover:brightness-(--sb-chip-hover) active:opacity-70 no-underline transition-colors whitespace-nowrap"
     >
       Full standings &rarr;
     </Link>
@@ -1310,7 +1310,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
           </div>
             <div className="flex-1 relative" style={{ padding: '4px 0' }}>
               {rankings.length === 0 ? (
-                <p style={{ fontSize: 11, textAlign: 'center', padding: '12px 0', color: 'var(--color-faint)' }}>
+                <p style={{ fontSize: 12, textAlign: 'center', padding: '12px 0', color: 'var(--color-faint)' }}>
                   No ranked players
                 </p>
               ) : (

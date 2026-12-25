@@ -278,19 +278,19 @@ export default function ShowcaseCard({
             )}
 
             {/* Meta: badge + timer */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', columnGap: 12, rowGap: 6 }}>
               {(() => {
                 // v2.4.0: pinned games get a "Pinned" chip in place of the
                 // tournament badge. Rendering preserves theme colors.
                 if (lb.isPinned) {
                   return (
-                    <span className="sb-fs-10" style={{
+                    <span className="sb-fs-12" style={{
                       padding: '4px 12px',
                       borderRadius: theme.badgeBorder ? 4 : 6,
                       background: cardBgFill ? 'rgba(0,0,0,0.6)' : theme.badgeBg,
                       border: theme.badgeBorder || 'none',
                       color: theme.badgeColor,
-                      fontSize: 10,
+                      fontSize: 12,
                       letterSpacing: 2,
                       textTransform: 'uppercase' as const,
                       fontWeight: 600,
@@ -305,7 +305,7 @@ export default function ShowcaseCard({
                 if (!label) return null;
                 return (
               <TournamentChipLink to={chipLinkTo} lb={lb} onDark>
-              <span className="sb-fs-10" style={{
+              <span className="sb-fs-12" style={{
                 padding: '4px 12px',
                 borderRadius: tBadge ? 4 : (theme.badgeBorder ? 4 : 6),
                 background: cardBgFill
@@ -313,7 +313,7 @@ export default function ShowcaseCard({
                   : (tBadge?.bg ?? theme.badgeBg),
                 border: tBadge ? `1px solid ${tBadge.border}` : (theme.badgeBorder || 'none'),
                 color: tBadge?.onDark ?? theme.badgeColor,
-                fontSize: 10,
+                fontSize: 12,
                 letterSpacing: 2,
                 textTransform: 'uppercase' as const,
                 fontWeight: 600,
@@ -335,8 +335,8 @@ export default function ShowcaseCard({
                 <Lock size={15} strokeWidth={2.5} style={{ color: 'var(--color-neon-amber)', flexShrink: 0 }} />
               )}
               {showTimer && timerText && (
-                <span className="sb-fs-9" style={{
-                  fontSize: 9,
+                <span className="sb-fs-12" style={{
+                  fontSize: 12,
                   color: cardBgFill ? 'rgba(255,255,255,0.7)' : theme.timerColor,
                   fontFamily: theme.monoFontFamily,
                   letterSpacing: 1,
@@ -436,11 +436,16 @@ export default function ShowcaseCard({
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'flex-start',
+            // G22: the player count drops under the link when both no longer fit at 12px.
+            flexWrap: 'wrap',
+            columnGap: 8,
+            rowGap: 4,
             ...(cardBgFill ? { background: 'rgba(0,0,0,0.3)' } : {}),
           }}>
             <CardEventLink
               to={eventLinkTo}
               lb={lb}
+              className="sb-hit sb-hit--foot active:opacity-70"
               style={{
                 fontSize: 12,
                 color: cardBgFill ? 'rgba(255,255,255,0.7)' : theme.linkColor,
@@ -448,10 +453,12 @@ export default function ShowcaseCard({
                 textDecoration: 'none',
                 letterSpacing: theme.linkLetterSpacing ? parseFloat(theme.linkLetterSpacing) : undefined,
                 textTransform: 'uppercase' as const,
+                whiteSpace: 'nowrap',
               }}
             >
               <a
                 href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`}
+                className="sb-hit sb-hit--foot active:opacity-70"
                 style={{
                   fontSize: 12,
                   color: cardBgFill ? 'rgba(255,255,255,0.7)' : theme.linkColor,
@@ -459,12 +466,13 @@ export default function ShowcaseCard({
                   textDecoration: 'none',
                   letterSpacing: theme.linkLetterSpacing ? parseFloat(theme.linkLetterSpacing) : undefined,
                   textTransform: 'uppercase' as const,
+                  whiteSpace: 'nowrap',
                 }}
               >
                 Full Leaderboard &rarr;
               </a>
             </CardEventLink>
-            <span className="sb-fs-11" style={{ fontSize: 11, color: cardBgFill ? 'rgba(255,255,255,0.55)' : theme.metaColor }}>
+            <span className="sb-fs-12" style={{ fontSize: 12, flexShrink: 0, marginLeft: 'auto', color: cardBgFill ? 'rgba(255,255,255,0.55)' : theme.metaColor }}>
               {lb.rankings.length} player{lb.rankings.length !== 1 ? 's' : ''}
             </span>
           </div>

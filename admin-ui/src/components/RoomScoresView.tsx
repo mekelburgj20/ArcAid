@@ -12,6 +12,8 @@ import type { GameLeaderboard, RankedEntry } from './ScoreboardComponents';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import { useRetryingLoad } from '../hooks/useRetryingLoad';
 import { decodeViewerClaims, isRoomAdminFor } from '../lib/viewerClaims';
+import EmptyState from './parts/EmptyState';
+import Button, { ButtonLink } from './parts/Button';
 import RoomNoticeSlot from './RoomNoticeSlot';
 import {
   ROOM_SCORES_SEARCH_PLACEHOLDER,
@@ -170,24 +172,27 @@ export default function RoomScoresView({ roomId, slug, config, roomName, viewerU
   const { href: browseHref, label: browseLabel } = browseLink({ isRoomAdmin, slug });
 
   const empty = roomScoresEmpty({ roomName });
+  // G22 — the shared EmptyState: what goes here, and the next step as buttons.
+  const browseButton = browseLabel.replace(/\s*→$/, '');
   const emptyState = (
-    <div className="text-center py-16">
+    <div className="py-12">
       {search ? (
-        <>
-          <p className="text-muted text-sm">{roomScoresSearchEmpty(search)}</p>
-          <button onClick={() => setSearchInput('')} className="mt-2 text-xs text-neon-cyan hover:text-neon-cyan/80 cursor-pointer">
-            Clear search
-          </button>
-        </>
+        <EmptyState
+          title={roomScoresSearchEmpty(search)}
+          action={(
+            <span className="flex flex-wrap justify-center gap-2">
+              <Button onClick={() => setSearchInput('')}>Clear search</Button>
+              <ButtonLink to={browseHref} variant="secondary">{browseButton}</ButtonLink>
+            </span>
+          )}
+        >
+          Try part of the name, or clear the search to see every game.
+        </EmptyState>
       ) : (
-        <>
-          <p className="text-primary font-display text-sm mb-1">{empty.title}</p>
-          <p className="text-muted text-sm">{empty.body}</p>
-        </>
+        <EmptyState title={empty.title} action={<ButtonLink to={browseHref}>{browseButton}</ButtonLink>}>
+          {empty.body}
+        </EmptyState>
       )}
-      <Link to={browseHref} className="inline-block mt-3 text-xs text-neon-cyan hover:text-neon-cyan/80 no-underline">
-        {browseLabel}
-      </Link>
     </div>
   );
 
@@ -225,7 +230,7 @@ export default function RoomScoresView({ roomId, slug, config, roomName, viewerU
               <button
                 key={key}
                 onClick={() => setSort(key)}
-                className={`px-3 py-1 rounded-full text-xs border transition-colors cursor-pointer whitespace-nowrap ${
+                className={`sb-hit px-3 py-1 rounded-full text-xs border transition-colors cursor-pointer whitespace-nowrap active:opacity-70 ${
                   sort === key
                     ? 'border-neon-cyan/60 text-neon-cyan bg-neon-cyan/10'
                     : 'border-border/50 text-muted hover:text-primary'
@@ -238,9 +243,9 @@ export default function RoomScoresView({ roomId, slug, config, roomName, viewerU
           </div>
 
           {/* Running total (F3 pagination fix) + persistent muted browse link (F5 (b)). */}
-          <div className="flex items-center gap-3 text-[11px] text-faint whitespace-nowrap">
+          <div className="flex items-center gap-3 text-xs text-faint whitespace-nowrap">
             {answered && total > 0 && <span>{total.toLocaleString()} game{total === 1 ? '' : 's'}</span>}
-            <Link to={browseHref} className="text-muted hover:text-primary transition-colors no-underline">
+            <Link to={browseHref} className="sb-hit text-muted hover:text-primary active:opacity-70 transition-colors no-underline">
               {browseLabel}
             </Link>
           </div>

@@ -29,6 +29,9 @@ import { useRoomAtGamesJoin } from '../hooks/useRoomAtGamesJoin';
 import { CardAtGamesJoinContext } from '../components/scoreboard/cardAtGamesJoinContext';
 import { usePinnedPiles } from '../hooks/usePinnedPiles';
 import RoomNoticeSlot from '../components/RoomNoticeSlot';
+import EmptyState from '../components/parts/EmptyState';
+import Button, { ButtonLink } from '../components/parts/Button';
+import { decodeViewerClaims, isRoomAdminFor } from '../lib/viewerClaims';
 
 type ScoresTab = 'tournaments' | 'room' | 'global';
 
@@ -306,6 +309,26 @@ export default function Scoreboard() {
   // feeds SubmissionSheet, which is page-owned.
   const requirePhoto = config.REQUIRE_SCORE_PHOTO === 'true';
 
+  // G22 — a room with no active games says what goes here and what to do,
+  // instead of "Waiting for active games...". A room admin is offered the
+  // Tournaments page; everyone gets Room Scores (scores from past tables).
+  const isRoomAdmin = isRoomAdminFor(decodeViewerClaims(playerToken), roomId);
+  const emptyBoard = (
+    <EmptyState
+      title="No tables in play yet"
+      action={(
+        <span className="flex flex-wrap justify-center gap-2">
+          {isRoomAdmin && <ButtonLink to={`/${slug}/admin/tournaments`}>Start a tournament</ButtonLink>}
+          <Button variant={isRoomAdmin ? 'secondary' : 'primary'} onClick={() => selectTab('room')}>See Room Scores</Button>
+        </span>
+      )}
+    >
+      {isRoomAdmin
+        ? 'Start a tournament and each of its tables gets a card here, with the best scores and a button to post one.'
+        : 'When the room starts a tournament, each of its tables gets a card here, with the best scores and a button to post yours.'}
+    </EmptyState>
+  );
+
   return (
     <CardAttemptStartContext.Provider value={attemptStartValue}>
     <CardAtGamesJoinContext.Provider value={atgamesJoinValue}>
@@ -318,6 +341,7 @@ export default function Scoreboard() {
         rankingGroups={rankingGroups}
         boardPhase={boardPhase}
         onRetryBoard={() => { loadData(); loadRankings(); loadConfig(); }}
+        emptyBoard={emptyBoard}
         viewerUsername={viewerUsername}
         onSubmitScore={(lb) => setSelectedGame(lb)}
         titleLinkTo={tournamentCardTitleLink(slug || '')}

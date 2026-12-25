@@ -1,10 +1,10 @@
 import type { ReactNode } from 'react';
-import { Plus, Minus, ChevronRight } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { RankedEntry } from '../ScoreboardComponents';
 import { PlayerAvatar } from '../ScoreboardComponents';
 import { playerName } from '../../lib/playerName';
 import PlayerNameLink from '../PlayerNameLink';
+import RowToggle from './RowToggle';
 import type { ShowcaseThemeConfig } from '../../lib/scoreboardThemes';
 import type { ScoreHistoryEntry } from './useScoreExpand';
 import { TrophyIcon } from '../../assets/icons/ThemedIcons';
@@ -40,13 +40,13 @@ function ExpandedHistory({ playerHistory, historyLoading, theme, onOpenQuickView
        and dates are ~75% opacity. */
     <div style={{ padding: '6px 10px 8px', background: 'rgba(0,0,0,0.55)', borderRadius: '0 0 8px 8px', marginTop: -2 }}>
       {historyLoading ? (
-        <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.55)', margin: '2px 0' }}>Loading…</p>
+        <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.55)', margin: '2px 0' }}>Loading…</p>
       ) : (playerHistory && playerHistory.length > 0) ? (
         <div>
           {playerHistory.map(h => (
             <div
               key={h.id}
-              style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, padding: '2px 0', ...(onOpenQuickView ? { cursor: 'pointer' } : {}) }}
+              style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '2px 0', ...(onOpenQuickView ? { cursor: 'pointer' } : {}) }}
               onClick={onOpenQuickView}
             >
               <span style={{ color: 'rgba(255,255,255,0.95)', fontFamily: theme.monoFontFamily, fontWeight: 600 }}>{h.score.toLocaleString()}</span>
@@ -55,7 +55,7 @@ function ExpandedHistory({ playerHistory, historyLoading, theme, onOpenQuickView
           ))}
         </div>
       ) : (
-        <p style={{ fontSize: 11, color: 'rgba(255,255,255,0.55)', margin: '2px 0' }}>No additional scores.</p>
+        <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.55)', margin: '2px 0' }}>No additional scores.</p>
       )}
     </div>
   );
@@ -74,13 +74,13 @@ interface PodiumSlotConfig {
 /**
  * Length-aware font step for podium scores. Podium slots are equal-width flex
  * columns with no room to grow, and numbers can't be ellipsised, so long values
- * shrink to stay inside the slot. Thresholds mirror `StatCard` in GameDetail;
- * the floor (9px) keeps the longest realistic render ("999,999,999,999", 15
- * chars) legible.
+ * shrink to stay inside the slot. Thresholds mirror `StatCard` in GameDetail.
+ * The floor is 12px (G22: no score under 12px; it was 9), so a long score
+ * stops shrinking there and its row wraps the +/chevron under it instead.
  */
 function podiumScoreFontSize(base: number, rendered: string): number {
   const scale = rendered.length > 13 ? 0.7 : rendered.length > 10 ? 0.8 : rendered.length > 7 ? 0.9 : 1;
-  return Math.max(9, Math.round(base * scale));
+  return Math.max(12, Math.round(base * scale));
 }
 
 /** A single podium card — always rendered (empty state if no entry) */
@@ -131,7 +131,7 @@ function PodiumSlot({
         {/* Rank label */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, marginBottom: 6 }}>
           {icon && <span style={{ display: 'inline-flex', lineHeight: 1, color: pod.rankColor }}>{icon}</span>}
-          <span style={{ fontSize: 11, fontWeight: 700, color: pod.rankColor }}>{label}</span>
+          <span style={{ fontSize: 12, fontWeight: 700, color: pod.rankColor }}>{label}</span>
         </div>
 
         {entry ? (
@@ -184,7 +184,7 @@ function PodiumSlot({
                 step the font down for long values instead (the same trick
                 StatCard uses) and keep it on one line: a 13-char score renders
                 at ~78% of the slot's nominal size and still fits. */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, maxWidth: '100%' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 5, maxWidth: '100%' }}>
               <span
                 style={{
                   fontWeight: 700,
@@ -197,25 +197,20 @@ function PodiumSlot({
               >
                 {formatScore(entry.score)}
               </span>
-              {canExpand && isExpanded ? (
-                <button
-                  type="button"
-                  onClick={(e) => { e.stopPropagation(); onTogglePlayer?.(entry!.iscored_username); }}
-                  style={{ padding: 4, margin: -4, border: 'none', background: 'transparent', display: 'inline-flex', flexShrink: 0, cursor: 'pointer' }}
-                  aria-label="Hide score history"
-                  title="Hide score history"
-                >
-                  <Minus size={11} style={{ color: 'var(--color-neon-cyan, #00e5ff)' }} />
-                </button>
-              ) : canExpand ? (
-                <Plus size={11} style={{ color: pod.rankColor, flexShrink: 0 }} />
-              ) : showHint ? (
-                <ChevronRight size={11} style={{ color: pod.rankColor, flexShrink: 0 }} aria-hidden />
-              ) : null}
+              <RowToggle
+                canExpand={canExpand}
+                isExpanded={isExpanded}
+                showHint={showHint}
+                onToggle={() => onTogglePlayer?.(entry!.iscored_username)}
+                onOpen={onOpenQuickView}
+                size={11}
+                idleStyle={{ color: pod.rankColor }}
+                openStyle={{ color: 'var(--color-neon-cyan, #00e5ff)' }}
+              />
             </div>
           </>
         ) : (
-          <span style={{ fontSize: 11, color: 'rgba(255,255,255,0.15)' }}>&mdash;</span>
+          <span style={{ fontSize: 12, color: 'rgba(255,255,255,0.15)' }} aria-hidden="true">&mdash;</span>
         )}
       </div>
 
@@ -412,7 +407,7 @@ function HoloStep({
                 entry={entry}
                 onClick={e => e.stopPropagation()}
                 style={{
-                  fontSize: first ? 12.5 : 11, fontWeight: 600, color: '#fff',
+                  fontSize: first ? 12.5 : 12, fontWeight: 600, color: '#fff',
                   overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                   /* required for busy-backglass legibility, not decorative */
                   textShadow: '0 1px 4px rgba(0,0,0,0.9)',
@@ -421,7 +416,7 @@ function HoloStep({
               />
             ) : (
               <span style={{
-                fontSize: first ? 12.5 : 11, fontWeight: 600, color: '#fff',
+                fontSize: first ? 12.5 : 12, fontWeight: 600, color: '#fff',
                 overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                 textShadow: '0 1px 4px rgba(0,0,0,0.9)',
               }}>
@@ -432,7 +427,7 @@ function HoloStep({
             <WitnessFlagMark witness={entry.witness} size={10} onDark />
             {entry.verified && <VerifiedMark size={10} onDark />}
           </span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 4, maxWidth: '100%' }}>
             <span
               style={{
                 fontFamily: theme.monoFontFamily,
@@ -444,21 +439,16 @@ function HoloStep({
             >
               {rendered}
             </span>
-            {canExpand && isExpanded ? (
-              <button
-                type="button"
-                onClick={(e) => { e.stopPropagation(); onTogglePlayer?.(entry!.iscored_username); }}
-                style={{ padding: 4, margin: -4, border: 'none', background: 'transparent', display: 'inline-flex', flexShrink: 0, cursor: 'pointer' }}
-                aria-label="Hide score history"
-                title="Hide score history"
-              >
-                <Minus size={10} style={{ color: 'var(--color-neon-cyan, #00e5ff)' }} />
-              </button>
-            ) : canExpand ? (
-              <Plus size={10} style={{ color: m, flexShrink: 0 }} />
-            ) : showHint ? (
-              <ChevronRight size={10} style={{ color: m, flexShrink: 0 }} aria-hidden />
-            ) : null}
+            <RowToggle
+              canExpand={canExpand}
+              isExpanded={isExpanded}
+              showHint={showHint}
+              onToggle={() => onTogglePlayer?.(entry!.iscored_username)}
+              onOpen={onOpenQuickView}
+              size={10}
+              idleStyle={{ color: m }}
+              openStyle={{ color: 'var(--color-neon-cyan, #00e5ff)' }}
+            />
           </span>
         </div>
       )}

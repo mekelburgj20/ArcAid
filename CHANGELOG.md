@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.335.3] - 2026-12-25 - The room Scoreboard is easier to read and tap
+
+### Fixed
+- **Room Scoreboard text sizes, tap targets and empty boards (G22).** On every card style the small words (the tournament chip, the time left, Full Leaderboard, the player count, score history and the podium scores) are now at least 12 pixels; on a phone no card text is smaller (it was 22% of it). On a touch screen the small controls (the + and arrow on a score row, the footer links, the chip, the info button and the + to post a score) answer a press anywhere in a finger-sized area, and the cards look as they did; the row's + and arrow are now real buttons ("Show score history", "Open game details") a keyboard can reach. A table with no scores says so and offers a Post a score button. A room with no tables in play explains that each tournament table gets a card here and offers See Room Scores; a room admin also gets Start a tournament. Room Scores says what to do when it is empty or a search finds nothing. Player names that shrink to fit beside a long score on Minimal and Arcade cards are unchanged (the 2.104.0 choice). New parts: `scoreboard/RowToggle.tsx`, `scoreboard/CardNoScores.tsx`, and the `.sb-hit` hit-area utility in `index.css`.
+
 ## [2.335.2] - 2026-12-25 - Picks is easier to tap on a phone
 
 ### Fixed
