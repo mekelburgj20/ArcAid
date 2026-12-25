@@ -20,7 +20,7 @@ export default function DisplaySettingsButton({ className }: { className?: strin
             }}
             aria-label="Display settings"
             title="Display settings"
-            className={`inline-flex items-center justify-center w-8 h-8 rounded border border-border text-muted hover:text-neon-cyan hover:border-neon-cyan/60 transition-colors ${className ?? ''}`}
+            className={`inline-flex items-center justify-center w-8 h-8 pointer-coarse:w-11 pointer-coarse:h-11 rounded border border-border text-muted hover:text-neon-cyan hover:border-neon-cyan/60 transition-colors ${className ?? ''}`}
         >
             <SlidersHorizontal className="w-4 h-4" />
         </button>

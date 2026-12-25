@@ -16,9 +16,11 @@ describe('Button', () => {
         expect(button.getAttribute('type')).toBe('button');
         expect(button.className).toBe(
             'part-focus inline-flex items-center justify-center gap-1.5 rounded border font-medium cursor-pointer transition-colors '
-            + 'disabled:opacity-50 disabled:cursor-not-allowed px-4 py-1.5 text-sm '
-            // The theme's lead (v2.263.0, G29), never a fixed accent.
-            + 'border-lead/40 bg-lead/10 ink-lead hover:bg-lead/20',
+            + 'disabled:opacity-50 disabled:cursor-not-allowed '
+            // G22: a press sinks it (not while disabled), and a touch screen gets 44 px.
+            + 'pressed:translate-y-px pointer-coarse:min-h-11 px-4 py-1.5 text-sm '
+            // The theme's lead (v2.263.0, G29), never a fixed accent; the press fill stays at 15 % (Nordic's contrast).
+            + 'border-lead/40 bg-lead/10 ink-lead hover:bg-lead/20 pressed:bg-lead/15 pressed:border-lead/70',
         );
         fireEvent.click(button);
         expect(onSubmit).not.toHaveBeenCalled();
