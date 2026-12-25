@@ -18,6 +18,7 @@ import NeonButton from '../components/NeonButton';
 import ConfirmModal from '../components/ConfirmModal';
 import LoadingState from '../components/LoadingState';
 import { InfoTip } from '../components/Tooltip';
+import { SettingChoiceRow, SettingFieldRow, SettingSwitchRow } from '../components/SettingRow';
 import MemberAdminPicker from '../components/MemberAdminPicker';
 import ChatResponsesSettings from '../components/ChatResponsesSettings';
 import DiscordBotInvite from '../components/DiscordBotInvite';
@@ -1089,7 +1090,7 @@ export default function Settings() {
           {discordAdmins.map(admin => {
             const resolvedName = admin.display_name || admin.username;
             return (
-            <div key={admin.discord_user_id} className="flex items-center justify-between bg-raised border border-border rounded px-4 py-2">
+            <div key={admin.discord_user_id} className="flex items-center justify-between gap-2 bg-raised border border-border rounded px-4 py-2">
               <div className="flex items-center gap-2 min-w-0">
                 <svg width="16" height="12" viewBox="0 0 71 55" fill="none" className="text-[#5865F2] flex-shrink-0">
                   <path d="M60.1045 4.8978C55.5792 2.8214 50.7265 1.2916 45.6527 0.41542C45.5603 0.39851 45.468 0.440769 45.4204 0.525289C44.7963 1.6353 44.105 3.0834 43.6209 4.2216C38.1637 3.4046 32.7345 3.4046 27.3892 4.2216C26.905 3.0581 26.1886 1.6353 25.5617 0.525289C25.5141 0.443589 25.4218 0.40133 25.3294 0.41542C20.2584 1.2888 15.4057 2.8186 10.8776 4.8978C10.8384 4.9147 10.8048 4.9429 10.7825 4.9795C1.57795 18.7309-0.943561 32.1443 0.293408 45.3914C0.299005 45.4562 0.335386 45.5182 0.385761 45.5576C6.45866 50.0174 12.3413 52.7249 18.1147 54.5195C18.2071 54.5477 18.305 54.5139 18.3638 54.4378C19.7295 52.5728 20.9469 50.6063 21.9907 48.5383C22.0523 48.4172 21.9935 48.2735 21.8676 48.2256C19.9366 47.4931 18.0979 46.6 16.3292 45.5858C16.1893 45.5041 16.1781 45.304 16.3068 45.2082C16.679 44.9293 17.0513 44.6391 17.4067 44.3461C17.471 44.2926 17.5606 44.2813 17.6362 44.3151C29.2558 49.6202 41.8354 49.6202 53.3179 44.3151C53.3935 44.2785 53.4831 44.2898 53.5502 44.3433C53.9057 44.6363 54.2779 44.9293 54.6529 45.2082C54.7816 45.304 54.7732 45.5041 54.6333 45.5858C52.8646 46.6197 51.0259 47.4931 49.0921 48.2228C48.9662 48.2707 48.9102 48.4172 48.9718 48.5383C50.038 50.6034 51.2554 52.5699 52.5959 54.435C52.6519 54.5139 52.7526 54.5477 52.845 54.5195C58.6464 52.7249 64.529 50.0174 70.6019 45.5576C70.6551 45.5182 70.6887 45.459 70.6943 45.3942C72.1747 30.0791 68.2147 16.7757 60.1968 4.9823C60.1772 4.9429 60.1437 4.9147 60.1045 4.8978ZM23.7259 37.3253C20.2276 37.3253 17.3451 34.1136 17.3451 30.1693C17.3451 26.225 20.1717 23.0133 23.7259 23.0133C27.308 23.0133 30.1626 26.2532 30.1099 30.1693C30.1099 34.1136 27.2802 37.3253 23.7259 37.3253ZM47.3178 37.3253C43.8196 37.3253 40.9371 34.1136 40.9371 30.1693C40.9371 26.225 43.7636 23.0133 47.3178 23.0133C50.9 23.0133 53.7545 26.2532 53.7018 30.1693C53.7018 34.1136 50.9 37.3253 47.3178 37.3253Z" fill="currentColor"/>
@@ -1190,8 +1191,8 @@ export default function Settings() {
           <p className="text-xs text-faint mb-3">Username/password accounts for users without Discord.</p>
           <div className="space-y-2 mb-3">
             {localAdmins.map(admin => (
-              <div key={admin.id} className="flex items-center justify-between bg-raised border border-border rounded px-4 py-2">
-                <div>
+              <div key={admin.id} className="flex items-center justify-between gap-2 bg-raised border border-border rounded px-4 py-2">
+                <div className="min-w-0 wrap-anywhere">
                   <span className="text-sm font-medium text-primary">{admin.display_name || admin.username}</span>
                   <span className="text-xs text-faint ml-2">@{admin.username}</span>
                 </div>
@@ -1217,8 +1218,8 @@ export default function Settings() {
           <p className="text-xs font-display uppercase tracking-wider text-neon-cyan/70 mb-2 pl-2 border-l-2 border-neon-cyan/30">Pending Invites</p>
           <div className="space-y-2">
             {pendingInvites.map(inv => (
-              <div key={inv.id} className="flex items-center justify-between bg-raised border border-neon-amber/20 rounded px-4 py-2">
-                <div>
+              <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 bg-raised border border-neon-amber/20 rounded px-4 py-2">
+                <div className="min-w-0">
                   <span className="text-sm text-primary">{inv.display_name}</span>
                   <span className="text-xs text-faint ml-2">
                     expires {new Date(inv.expires_at).toLocaleDateString()}
@@ -1258,11 +1259,7 @@ export default function Settings() {
         {Object.entries(TOGGLE_SETTINGS).map(([key, { label, description, defaultOn }]) => {
           const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
           return (
-            <div key={key} className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-sm font-medium text-primary">{label}</p>
-                <p className="text-xs text-muted">{description}</p>
-              </div>
+            <SettingSwitchRow key={key} label={label} help={description}>
               <button
                 onClick={() => handleChange(key, isOn ? 'false' : 'true')}
                 className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer border-none ${
@@ -1275,15 +1272,11 @@ export default function Settings() {
                   }`}
                 />
               </button>
-            </div>
+            </SettingSwitchRow>
           );
         })}
         {/* v2.39.0 — JOIN_POLICY 2-option select (approval rooms). */}
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium text-primary">{JOIN_POLICY_META.label}</p>
-            <p className="text-xs text-muted">{JOIN_POLICY_META.description}</p>
-          </div>
+        <SettingChoiceRow label={JOIN_POLICY_META.label} help={JOIN_POLICY_META.description}>
           <select
             value={settings[JOIN_POLICY_KEY] || 'open'}
             onChange={e => handleChange(JOIN_POLICY_KEY, e.target.value)}
@@ -1293,7 +1286,7 @@ export default function Settings() {
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </select>
-        </div>
+        </SettingChoiceRow>
         {/* v2.80.0 — AUTO_APPROVE_GUILD_MEMBERS: only meaningful when
             JOIN_POLICY is 'approval'. Enabled/disabled off the current
             (unsaved) select value so flipping JOIN_POLICY live-updates it. */}
@@ -1301,14 +1294,14 @@ export default function Settings() {
           const approvalSelected = (settings[JOIN_POLICY_KEY] || 'open') === 'approval';
           const autoApproveOn = settings[AUTO_APPROVE_GUILD_KEY] === 'true';
           return (
-            <div className={`flex items-center justify-between gap-4 ${approvalSelected ? '' : 'opacity-50'}`}>
-              <div>
-                <p className="text-sm font-medium text-primary">{AUTO_APPROVE_GUILD_META.label}</p>
-                <p className="text-xs text-muted">
-                  {AUTO_APPROVE_GUILD_META.description}
-                  {!approvalSelected && ' (Only applies when Room visibility is set to "Approval required".)'}
-                </p>
-              </div>
+            <SettingSwitchRow
+              className={approvalSelected ? '' : 'opacity-50'}
+              label={AUTO_APPROVE_GUILD_META.label}
+              help={<>
+                {AUTO_APPROVE_GUILD_META.description}
+                {!approvalSelected && ' (Only applies when Room visibility is set to "Approval required".)'}
+              </>}
+            >
               <button
                 onClick={() => handleChange(AUTO_APPROVE_GUILD_KEY, autoApproveOn ? 'false' : 'true')}
                 disabled={!approvalSelected}
@@ -1322,7 +1315,7 @@ export default function Settings() {
                   }`}
                 />
               </button>
-            </div>
+            </SettingSwitchRow>
           );
         })()}
         {/* v2.213.0 - the Discord role list: required to join a
@@ -1352,11 +1345,7 @@ export default function Settings() {
         {(() => {
           const remindersOn = settings[DISCORD_REMINDERS_KEY] !== 'false';
           return (
-            <div className="flex items-center justify-between gap-4">
-              <div>
-                <p className="text-sm font-medium text-primary">{DISCORD_REMINDERS_META.label}</p>
-                <p className="text-xs text-muted">{DISCORD_REMINDERS_META.description}</p>
-              </div>
+            <SettingSwitchRow label={DISCORD_REMINDERS_META.label} help={DISCORD_REMINDERS_META.description}>
               <button
                 onClick={() => handleChange(DISCORD_REMINDERS_KEY, remindersOn ? 'false' : 'true')}
                 className={`relative w-12 h-6 rounded-full transition-colors border-none cursor-pointer ${
@@ -1369,7 +1358,7 @@ export default function Settings() {
                   }`}
                 />
               </button>
-            </div>
+            </SettingSwitchRow>
           );
         })()}
       </div>
@@ -1381,10 +1370,10 @@ export default function Settings() {
 
   return (
     <div>
-      <div className="sticky top-0 z-20 bg-deep/95 backdrop-blur-sm -mx-4 px-4 py-3 mb-4 border-b border-border/20">
-        <div className="flex items-center justify-between">
+      <div className="sticky top-[calc(3.75rem+env(safe-area-inset-top,0px))] md:top-0 z-20 bg-deep/95 backdrop-blur-sm -mx-4 px-4 py-3 mb-4 border-b border-border/20">
+        <div className="flex flex-wrap items-center justify-between gap-y-2">
           <h1 className="font-display text-2xl font-bold">Settings</h1>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-3 ml-auto">
             {isDirty && (
               <span className="text-xs text-neon-amber whitespace-nowrap">
                 {dirtyKeys.length} unsaved change{dirtyKeys.length === 1 ? '' : 's'}
@@ -1498,14 +1487,13 @@ export default function Settings() {
                 const meta = SETTING_LABELS[key];
                 return (
                   <div key={key}>
-                    <div className="flex items-center gap-3">
-                      <label className="w-64 shrink-0 text-sm font-mono text-muted flex items-center">
-                        {meta?.label || key}
-                        {meta?.description && <InfoTip text={meta.description} />}
-                      </label>
+                    <SettingFieldRow label={<>
+                      {meta?.label || key}
+                      {meta?.description && <InfoTip text={meta.description} />}
+                    </>}>
                       {DEAD_KEYS.has(key) ? (
-                        <div className="flex-1">
-                          <p className="text-sm text-muted font-mono px-3 py-2 bg-surface border border-border/50 rounded">
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm text-muted font-mono px-3 py-2 bg-surface border border-border/50 rounded wrap-anywhere">
                             {(key === 'GAME_ROOM_NAME' ? room.roomName : room.roomSlug) || value || '—'}
                           </p>
                           <p className="text-xs text-faint mt-1">Contact your server admin to rename this room.</p>
@@ -1519,27 +1507,27 @@ export default function Settings() {
                           placeholder="(uses Scoreboard Zoom)"
                           value={value}
                           onChange={e => handleChange(key, e.target.value)}
-                          className={`${inputClass} flex-1`}
+                          className={`${inputClass} flex-1 min-w-0`}
                         />
                       ) : SELECT_OPTIONS[key] ? (
                         <select
                           value={value || SELECT_OPTIONS[key][0].value}
                           onChange={e => handleChange(key, e.target.value)}
-                          className={`${inputClass} flex-1`}
+                          className={`${inputClass} flex-1 min-w-0`}
                         >
                           {SELECT_OPTIONS[key].map(opt => (
                             <option key={opt.value} value={opt.value}>{opt.label}</option>
                           ))}
                         </select>
                       ) : key.startsWith('GLOBAL_CARD_CSS_') || key === 'GLOBAL_CARD_BG_COLOR' ? (
-                        <div className="flex items-center gap-2 flex-1">
+                        <div className="flex items-center gap-2 flex-1 min-w-0">
                           <input type="color" value={value || '#000000'}
                             onChange={e => handleChange(key, e.target.value)}
-                            className="w-10 h-9 rounded border border-border cursor-pointer bg-transparent p-0.5"
+                            className="w-10 h-9 shrink-0 rounded border border-border cursor-pointer bg-transparent p-0.5"
                           />
                           <input type="text" value={value}
                             onChange={e => handleChange(key, e.target.value)}
-                            placeholder="#000000" className={`${inputClass} flex-1`}
+                            placeholder="#000000" className={`${inputClass} flex-1 min-w-0`}
                           />
                           {value && (
                             <button onClick={() => handleChange(key, '')}
@@ -1553,14 +1541,14 @@ export default function Settings() {
                           value=""
                           placeholder="●●●●●●●● (stored — leave blank to keep, type to replace)"
                           onChange={e => handleChange(key, e.target.value)}
-                          className={`${inputClass} flex-1`}
+                          className={`${inputClass} flex-1 min-w-0`}
                         />
                       ) : (
                         <input
                           type={isSensitive(key) && !revealed.has(key) ? 'password' : 'text'}
                           value={value}
                           onChange={e => handleChange(key, e.target.value)}
-                          className={`${inputClass} flex-1`}
+                          className={`${inputClass} flex-1 min-w-0`}
                         />
                       )}
                       {isSensitive(key) && !isMaskedSecret(value) && (
@@ -1575,7 +1563,7 @@ export default function Settings() {
                           title="Remove this stored secret"
                         >Remove</button>
                       )}
-                    </div>
+                    </SettingFieldRow>
                   </div>
                 );
               })}
@@ -1642,11 +1630,7 @@ export default function Settings() {
                   {Object.entries(GAME_ROOM_TOGGLES).map(([key, { label, description, defaultOn }]) => {
                     const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
                     return (
-                      <div key={key} className="flex items-center justify-between gap-4">
-                        <div>
-                          <p className="text-sm font-medium text-primary">{label}</p>
-                          <p className="text-xs text-muted">{description}</p>
-                        </div>
+                      <SettingSwitchRow key={key} label={label} help={description}>
                         <button
                           onClick={() => handleChange(key, isOn ? 'false' : 'true')}
                           className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer border-none ${
@@ -1655,7 +1639,7 @@ export default function Settings() {
                         >
                           <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${isOn ? 'translate-x-6' : ''}`} />
                         </button>
-                      </div>
+                      </SettingSwitchRow>
                     );
                   })}
                   {/* Room default timezone — every admin schedule, poll and
@@ -1664,11 +1648,10 @@ export default function Settings() {
                   {(() => {
                     const roomTz = settings[ROOM_TIMEZONE_KEY] || DEFAULT_TIMEZONE;
                     return (
-                      <div className="flex items-center justify-between gap-4">
-                        <div>
-                          <p className="text-sm font-medium text-primary">Room timezone</p>
-                          <p className="text-xs text-muted">Every schedule, poll and round time you set in this room defaults to this zone and is shown in it. Tournaments keep the zone they were saved with.</p>
-                        </div>
+                      <SettingChoiceRow
+                        label="Room timezone"
+                        help="Every schedule, poll and round time you set in this room defaults to this zone and is shown in it. Tournaments keep the zone they were saved with."
+                      >
                         <select
                           value={roomTz}
                           onChange={e => handleChange(ROOM_TIMEZONE_KEY, e.target.value)}
@@ -1681,7 +1664,7 @@ export default function Settings() {
                             <option key={tz} value={tz}>{tz.replace(/_/g, ' ')} ({zoneLabel(tz)})</option>
                           ))}
                         </select>
-                      </div>
+                      </SettingChoiceRow>
                     );
                   })()}
                 </div>
@@ -1695,11 +1678,7 @@ export default function Settings() {
                   {Object.entries(ISCORED_TOGGLES).map(([key, { label, description, defaultOn }]) => {
                     const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
                     return (
-                      <div key={key} className="flex items-center justify-between gap-4">
-                        <div>
-                          <p className="text-sm font-medium text-primary">{label}</p>
-                          <p className="text-xs text-muted">{description}</p>
-                        </div>
+                      <SettingSwitchRow key={key} label={label} help={description}>
                         <button
                           onClick={() => handleChange(key, isOn ? 'false' : 'true')}
                           className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer border-none ${
@@ -1708,7 +1687,7 @@ export default function Settings() {
                         >
                           <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${isOn ? 'translate-x-6' : ''}`} />
                         </button>
-                      </div>
+                      </SettingSwitchRow>
                     );
                   })}
                 </div>
@@ -1720,11 +1699,7 @@ export default function Settings() {
                   {Object.entries(KIOSK_TOGGLES).map(([key, { label, description, defaultOn }]) => {
                     const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
                     return (
-                      <div key={key} className="flex items-center justify-between gap-4">
-                        <div>
-                          <p className="text-sm font-medium text-primary">{label}</p>
-                          <p className="text-xs text-muted">{description}</p>
-                        </div>
+                      <SettingSwitchRow key={key} label={label} help={description}>
                         <button
                           onClick={() => handleChange(key, isOn ? 'false' : 'true')}
                           className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer border-none ${
@@ -1733,7 +1708,7 @@ export default function Settings() {
                         >
                           <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${isOn ? 'translate-x-6' : ''}`} />
                         </button>
-                      </div>
+                      </SettingSwitchRow>
                     );
                   })}
                 </div>
@@ -1757,28 +1732,26 @@ export default function Settings() {
               const value = settings[key] ?? '';
               if (isMaskedSecret(value)) {
                 return (
-                  <div key={key} className="flex items-center gap-3">
-                    <label className="w-64 shrink-0 text-sm font-mono text-muted">{key}</label>
+                  <SettingFieldRow key={key} label={key}>
                     <input
                       type="password"
                       value=""
                       placeholder="●●●●●●●● (stored — leave blank to keep, type to replace)"
                       onChange={e => handleChange(key, e.target.value)}
-                      className={`${inputClass} flex-1`}
+                      className={`${inputClass} flex-1 min-w-0`}
                     />
-                  </div>
+                  </SettingFieldRow>
                 );
               }
               return (
-                <div key={key} className="flex items-center gap-3">
-                  <label className="w-64 shrink-0 text-sm font-mono text-muted">{key}</label>
+                <SettingFieldRow key={key} label={key}>
                   <input
                     type={isSensitive(key) && !revealed.has(key) ? 'password' : 'text'}
                     value={value}
                     onChange={e => handleChange(key, e.target.value)}
-                    className={`${inputClass} flex-1`}
+                    className={`${inputClass} flex-1 min-w-0`}
                   />
-                </div>
+                </SettingFieldRow>
               );
             })}
           </div>

@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.335.1] - 2026-12-23 - Room Settings fits a phone
+
+### Fixed
+- **Room Settings fits a phone (G22).** On a narrow screen each setting puts its name and explanation on top and its box or menu across the full width underneath, so fields such as Game Room Name, Guild ID and Default Announcement Channel ID show their whole value, and the explanations under Room visibility and Room timezone read as normal paragraphs again. The page no longer slides sideways (it was up to 80 px too wide at 390 px, 150 px at 320 px; now 0 at every width). On/off switches stay beside their setting at full size, which also fixes four switches on desktop that long explanations had squeezed. With unsaved changes, the count and Save All Changes wrap onto their own line, and the header now stays below the phone's top bar when you scroll instead of hiding behind it. On a larger screen the page looks as it did. The rows are three small shared parts in `components/SettingRow.tsx`.
+
 ## [2.335.0] - 2026-12-20 - Also count this score in another tournament
 
 ### Added
