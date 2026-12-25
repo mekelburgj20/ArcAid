@@ -1041,12 +1041,12 @@ export default function Picks() {
                   aria-label="Search games"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full bg-surface border border-border rounded-lg pl-9 pr-4 py-2 text-base sm:text-sm text-primary placeholder:text-faint focus:border-neon-cyan/50"
+                  className="pk-search w-full bg-surface border border-border rounded-lg pl-9 pr-4 py-2 text-base sm:text-sm text-primary placeholder:text-faint focus:border-neon-cyan/50"
                 />
               </div>
               {/* One row: Show (with counts), Engine (two or more engines), Sort. */}
-              <div className="flex justify-between items-center gap-x-4 gap-y-2.5 flex-wrap mb-3">
-                <div role="group" aria-label="Show" className="flex gap-1.5 flex-wrap items-center">
+              <div className="pk-filters flex justify-between items-center gap-x-4 gap-y-2.5 flex-wrap mb-3">
+                <div role="group" aria-label="Show" className="pk-fgroup flex gap-1.5 flex-wrap items-center">
                   {filterChips.map(f => (
                     <button
                       key={f.kind}
@@ -1076,7 +1076,7 @@ export default function Picks() {
                   )}
                 </div>
                 {engineOptions.length > 1 && (
-                  <div role="group" aria-label="Engine" data-testid="picks-engine-pills" className="flex gap-1.5 flex-wrap items-center">
+                  <div role="group" aria-label="Engine" data-testid="picks-engine-pills" className="pk-fgroup flex gap-1.5 flex-wrap items-center">
                     <button type="button" className="pk-fchip" aria-pressed={activeEngine === 'all'} onClick={() => setEngineFilter('all')}>
                       Any engine
                     </button>
@@ -1094,7 +1094,7 @@ export default function Picks() {
                   </div>
                 )}
                 {/* A14.1: list order. "Top rated" ranks by the per-rater average. */}
-                <div role="group" aria-label="Sort" data-testid="picks-sort" className="flex gap-1.5 items-center">
+                <div role="group" aria-label="Sort" data-testid="picks-sort" className="pk-fgroup flex gap-1.5 items-center">
                   <span className="text-xs text-faint">Sort</span>
                   {([['default', 'Default'], ['rating', 'Top rated']] as const).map(([mode, label]) => (
                     <button key={mode} type="button" className="pk-fchip" aria-pressed={sortMode === mode} onClick={() => setSortMode(mode)}>

@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.335.2] - 2026-12-25 - Picks is easier to tap on a phone
+
+### Fixed
+- **Picks tap targets and art placeholder (G22).** On a phone, the Picks page's small controls are now easy to hit with a thumb: the queue's move up and down arrows, To top and Remove, the filter and sort chips and the drag handle each take a full fingertip-sized tap (at least 44 px) without crowding their neighbours, and the queue bar, the "If I win here" choices, the Mystery Award button and the search box are a little taller. "Pick and start", "Pick" and "Queue and wait" visibly press in when tapped. A table with no artwork shows its initials on a lit tile instead of an empty dark square, and artwork that fails to load falls back to the same tile. On a computer with a mouse the page looks as it did (the touch sizes sit in a `pointer: coarse` block in `components/picks/picks.css`).
+
 ## [2.335.1] - 2026-12-23 - Room Settings fits a phone
 
 ### Fixed

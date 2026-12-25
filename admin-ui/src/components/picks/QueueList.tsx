@@ -164,7 +164,7 @@ export default function QueueList({ rows, subFor, tableFor, ineligibleIds, highl
                 </p>
               ) : null}
               {highlightRowId === q.id && <span className="pk-chip pk-chip--cyan self-start">Just added</span>}
-              <div className="flex gap-1 flex-wrap mt-1">
+              <div className="pk-qacts flex gap-1 flex-wrap mt-1">
                 {q.exception?.canAsk && onAsk && (
                   <button type="button" className="pk-ibtn" onClick={() => onAsk(q)} disabled={askingId === q.id}
                     aria-label={`Ask for an exception for ${q.game_name}`}>

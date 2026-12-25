@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Crosshair } from 'lucide-react';
 import PlatformChips from '../PlatformChips';
 import RatingBadge from '../RatingBadge';
@@ -77,6 +78,18 @@ function lastWinner(g: GameAvailabilityEntry): string {
   return g.lastPlayedDate && g.lastStatus === 'ACTIVE' ? 'In progress' : '--';
 }
 
+/**
+ * The placeholder's letters (the same rule as `GameArt`'s initials tile):
+ * "Attack from Mars" -> "AM", "Godzilla" -> "GO", "24" -> "24".
+ */
+function gameInitials(name: string): string {
+  const words = name.replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/).filter(Boolean);
+  const significant = words.filter(w => /^[\p{Lu}\p{N}]/u.test(w));
+  const pick = significant.length >= 2 ? significant : words;
+  if (pick.length >= 2) return (pick[0]![0]! + pick[1]![0]!).toUpperCase();
+  return (pick[0] ?? '?').slice(0, 2).toUpperCase();
+}
+
 /** Whether the browser drew a keyboard focus ring (no `:focus-visible` support: assume so). */
 function keyboardFocus(el: Element): boolean {
   try { return el.matches(':focus-visible'); } catch { return true; }
@@ -93,8 +106,11 @@ function Thumb({ game, onPress, trigger, expanded }: {
   trigger?: PreviewTrigger;
   expanded?: boolean;
 }) {
+  // Remembers WHICH picture failed, so a new one gets its own try.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const sub = subLine(game);
   const named = `${fullName(game)}${!game.disambiguation && sub ? ` (${sub})` : ''}`;
+  const src = game.image_url && game.image_url !== failedSrc ? game.image_url : null;
   return (
     <button
       {...trigger}
@@ -104,10 +120,13 @@ function Thumb({ game, onPress, trigger, expanded }: {
       aria-label={expanded === undefined ? `More about ${named}` : `Preview ${named}`}
       aria-expanded={expanded}
     >
-      {game.image_url ? (
-        <img className="pk-thumb" src={game.image_url} alt="" loading="lazy" />
+      {src ? (
+        <img className="pk-thumb" src={src} alt="" loading="lazy" onError={() => setFailedSrc(src)} />
       ) : (
-        <span className="pk-thumb pk-thumb--none" aria-hidden="true" />
+        // G22: no art (or it would not load): the game's initials on a lit tile.
+        <span className="pk-thumb pk-thumb--none" aria-hidden="true" data-testid="picks-thumb-placeholder">
+          {gameInitials(game.name)}
+        </span>
       )}
     </button>
   );

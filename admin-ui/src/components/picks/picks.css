@@ -96,9 +96,17 @@
 .pk-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 150px 112px; gap: 12px; align-items: start; padding: 12px 14px; }
 .pk-thumb-btn { display: block; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
 .pk-thumb { display: block; width: 64px; height: 48px; object-fit: cover; border-radius: 6px; flex-shrink: 0; }
+/* G22: a table with no art (or art that will not load) gets a lit tile with
+   the game's initials, never an empty square. Decorative: the name is beside it. */
 .pk-thumb--none {
-  background: var(--color-deep); border: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
-  display: flex; align-items: center; justify-content: center; color: var(--color-faint);
+  display: flex; align-items: center; justify-content: center; overflow: hidden; user-select: none;
+  background:
+    radial-gradient(circle at 28% 22%, color-mix(in srgb, var(--color-neon-cyan) 20%, transparent), transparent 62%),
+    linear-gradient(135deg, color-mix(in srgb, var(--color-neon-purple) 14%, var(--color-deep)), var(--color-deep));
+  border: 1px solid color-mix(in srgb, var(--color-neon-cyan) 35%, transparent);
+  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--color-neon-cyan) 50%, transparent);
+  font-family: var(--font-display); font-weight: 700; font-size: 16px; letter-spacing: .06em; line-height: 1;
+  color: var(--color-primary);
 }
 .pk-facts { margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; min-width: 0; }
 .pk-facts dt { display: inline; color: var(--color-faint); }
@@ -119,7 +127,7 @@
   border: 1px solid color-mix(in srgb, var(--color-neon-purple) 45%, transparent);
   background: color-mix(in srgb, var(--color-neon-purple) 12%, transparent);
   color: var(--color-neon-purple);
-  transition: background-color .12s, border-color .12s;
+  transition: background-color .12s, border-color .12s, transform .08s;
 }
 .pk-pick:hover { background: color-mix(in srgb, var(--color-neon-purple) 22%, transparent); }
 .pk-pick--turn {
@@ -132,6 +140,10 @@
 .pk-pick--wait { padding-inline: 9px; white-space: nowrap; border-color: var(--color-border); background: transparent; color: var(--color-muted); }
 .pk-pick--wait:hover { color: var(--color-primary); background: color-mix(in srgb, var(--color-neon-purple) 8%, transparent); }
 .pk-pick--wide { width: 100%; justify-content: center; padding: 10px 12px; font-size: 14px; }
+/* G22: press feedback. The button sinks a pixel and its fill deepens while held. */
+.pk-pick:not([aria-busy='true']):active { transform: translateY(1px) scale(.98); background: color-mix(in srgb, var(--color-neon-purple) 30%, transparent); }
+.pk-pick--turn:not([aria-busy='true']):active { background: color-mix(in srgb, var(--color-neon-green) 30%, transparent); }
+.pk-pick--wait:not([aria-busy='true']):active { color: var(--color-primary); background: color-mix(in srgb, var(--color-neon-purple) 14%, transparent); }
 /* A51.4: pressed, waiting on the game's tables. */
 .pk-pick[aria-busy='true'] { opacity: 0.7; cursor: progress; }
 
@@ -257,6 +269,29 @@
 }
 .pk-any:hover { color: var(--color-primary); }
 .pk-any[aria-pressed="true"] { border-color: var(--color-neon-cyan); color: var(--color-neon-cyan); box-shadow: 0 0 0 1px var(--color-neon-cyan); }
+
+/* Press feedback on the chips and the queue's buttons (G22). */
+.pk-fchip:active, .pk-ibtn:not(:disabled):active, .pk-opt:not(:disabled):active {
+  background: color-mix(in srgb, var(--color-neon-cyan) 18%, transparent);
+}
+
+/* --- Touch: a hit area of at least 44 x 44 px (G22) -----------------------
+   A mouse keeps the compact look above. On a touch screen the filter chips
+   and the queue's buttons are drawn a little taller (32 px) and an invisible
+   ::after reaches 6 px above and below, so each one takes a 44 px tap; the
+   grip takes a 44 px square around its dots. Rows of them that wrap are 12 px
+   apart, so no two hit areas overlap. The queue bar, the "If I win" options,
+   the Mystery Award button and the search box simply grow to 44 px. */
+@media (pointer: coarse) {
+  .pk-fchip, .pk-ibtn, .pk-grip { position: relative; }
+  .pk-fchip { min-height: 32px; min-width: 44px; }
+  .pk-ibtn { height: 32px; min-width: 44px; padding: 0 10px; }
+  .pk-fchip::after, .pk-ibtn::after { content: ""; position: absolute; inset: -7px 0; }
+  .pk-grip::after { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
+  .pk-filters, .pk-fgroup { row-gap: 12px; }
+  .pk-qacts { gap: 12px 6px; margin-top: 8px; }
+  .pk-qtoggle, .pk-opt, .pk-spin, .pk-search { min-height: 44px; }
+}
 
 /* --- Widths -------------------------------------------------------------- */
 @media (max-width: 1179px) {
