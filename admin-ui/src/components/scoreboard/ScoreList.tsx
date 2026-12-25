@@ -111,11 +111,10 @@ export default function ScoreList({
                 }
               } : undefined}
             >
-              {/* Rank. S21 — sb-fs-11 gives this a 12px mobile floor
-                  (readable now that mobileScale defaults to 1.0/no-shrink). */}
-              <span className="sb-fs-11" style={{
+              {/* Rank. 12px (G22; was 11), 13px on a phone (sb-fs-12). */}
+              <span className="sb-fs-12" style={{
                 fontFamily: monoFontFamily,
-                fontSize: '11px',
+                fontSize: '12px',
                 fontWeight: 600,
                 width: '20px',
                 textAlign: 'right',
@@ -192,6 +191,7 @@ export default function ScoreList({
                 <button
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onTogglePlayer?.(entry.iscored_username); }}
+                  className="sb-hit sb-hit--end active:opacity-60"
                   style={{ padding: 4, margin: -4, border: 'none', background: 'transparent', display: 'inline-flex', flexShrink: 0, cursor: 'pointer' }}
                   aria-label="Hide score history"
                   title="Hide score history"
@@ -210,22 +210,22 @@ export default function ScoreList({
             {isExpanded && (
               <div style={{ marginLeft: 40, marginRight: 10, padding: '4px 8px', background: 'rgba(0,0,0,0.3)', borderRadius: 4, marginBottom: 2 }}>
                 {historyLoading ? (
-                  <p style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', margin: '2px 0' }}>Loading...</p>
+                  <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.55)', margin: '2px 0' }}>Loading...</p>
                 ) : (playerHistory && playerHistory.length > 0) ? (
                   <div>
                     {playerHistory.map(h => (
                       <div
                         key={h.id}
-                        style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10, padding: '1px 0', ...(onOpenQuickView ? { cursor: 'pointer' } : {}) }}
+                        style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '1px 0', ...(onOpenQuickView ? { cursor: 'pointer' } : {}) }}
                         onClick={onOpenQuickView}
                       >
-                        <span style={{ color: 'rgba(255,255,255,0.5)' }}>{h.score.toLocaleString()}</span>
-                        <span style={{ color: 'rgba(255,255,255,0.25)' }}>{parseServerDate(h.created_at)?.toLocaleDateString() ?? ''}</span>
+                        <span style={{ color: 'rgba(255,255,255,0.95)' }}>{h.score.toLocaleString()}</span>
+                        <span style={{ color: 'rgba(255,255,255,0.65)' }}>{parseServerDate(h.created_at)?.toLocaleDateString() ?? ''}</span>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <p style={{ fontSize: 10, color: 'rgba(255,255,255,0.3)', margin: '2px 0' }}>No additional scores.</p>
+                  <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.55)', margin: '2px 0' }}>No additional scores.</p>
                 )}
               </div>
             )}

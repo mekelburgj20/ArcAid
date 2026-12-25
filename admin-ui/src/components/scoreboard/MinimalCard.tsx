@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Lock, Plus, Minus, ChevronRight } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { GameLeaderboard, RankedEntry } from '../ScoreboardComponents';
 import { PlayerAvatar, GameQRCode } from '../ScoreboardComponents';
@@ -22,6 +22,8 @@ import CardAttemptStart from './CardAttemptStart';
 import CardPlayTable from './CardPlayTable';
 import CardAtGamesJoin from './CardAtGamesJoin';
 import CardAttemptsLeft from './CardAttemptsLeft';
+import RowToggle from './RowToggle';
+import CardNoScores from './CardNoScores';
 import { CARD_TITLE, cardTitleMinHeight } from '../../hooks/useLevelCardTitles';
 
 interface MinimalCardProps {
@@ -72,6 +74,7 @@ export default function MinimalCard({
   cardBgFill = false,
   titleFontSize,
   gameTitleStyle = 'default',
+  onSubmitScore,
   titleLinkTo,
   titleLinkOnClick,
   chipLinkTo,
@@ -184,14 +187,14 @@ export default function MinimalCard({
             <GameInfoPopup externalUrl={lb.externalUrl} notes={lb.notes} roomId={roomId} gameName={lb.gameName} globalGameId={lb.globalGameId} size={13} />
           </h3>
         )}
-        <div className="flex items-center gap-3 mt-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
           {lb.isPinned ? (
-            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm bg-neon-cyan/10 text-neon-cyan/80 text-[10px] uppercase tracking-wider">
+            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm bg-neon-cyan/10 text-neon-cyan text-xs uppercase tracking-wider">
               Pinned
             </span>
           ) : chipLabel && (
             <TournamentChipLink to={chipLinkTo} lb={lb}>
-              <span className="sb-art-text text-[11px] uppercase tracking-wider text-muted">
+              <span className="sb-art-text text-xs uppercase tracking-wider text-muted">
                 {chipLabel}
               </span>
             </TournamentChipLink>
@@ -200,7 +203,7 @@ export default function MinimalCard({
             <Lock size={14} strokeWidth={2.5} className="text-neon-amber flex-shrink-0" />
           )}
           {showTimer && timerText && (
-            <span className="sb-art-text text-[10px] text-faint">{timerText}</span>
+            <span className="sb-art-text text-xs text-faint">{timerText}</span>
           )}
         </div>
       </div>
@@ -211,9 +214,7 @@ export default function MinimalCard({
       {/* Score list */}
       <div className="flex-1 px-2 py-2 relative z-[1]" style={{ minHeight: scoreAreaMinHeight }}>
         {lb.rankings.length === 0 ? (
-          <div className="py-8 text-center">
-            <p className="text-sm text-faint">No scores yet</p>
-          </div>
+          <CardNoScores lb={lb} onSubmitScore={onSubmitScore} />
         ) : (
           <div>
             {visibleEntries.map((entry) => {
@@ -235,7 +236,7 @@ export default function MinimalCard({
                     onClick={onRowClick}
                     title={showHint ? QUICK_VIEW_HINT : undefined}
                   >
-                    <span className={`sb-art-text w-5 text-right text-[11px] font-semibold tabular-nums ${rankColor}`}>
+                    <span className={`sb-art-text w-5 text-right text-xs font-semibold tabular-nums ${rankColor}`}>
                       {entry.rank}
                     </span>
                     <PlayerAvatar
@@ -264,32 +265,27 @@ export default function MinimalCard({
                     >
                       {formatScore(entry.score)}
                     </span>
-                    {canExpand && isExpanded ? (
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); togglePlayer(entry.iscored_username); }}
-                        className="p-1 -m-1 text-neon-cyan flex-shrink-0 cursor-pointer"
-                        aria-label="Hide score history"
-                        title="Hide score history"
-                      >
-                        <Minus size={12} />
-                      </button>
-                    ) : canExpand ? (
-                      <Plus size={12} className="text-faint flex-shrink-0" />
-                    ) : showHint ? (
-                      <ChevronRight size={12} className="text-faint flex-shrink-0" aria-hidden />
-                    ) : null}
+                    <RowToggle
+                      canExpand={canExpand}
+                      isExpanded={isExpanded}
+                      showHint={showHint}
+                      onToggle={() => togglePlayer(entry.iscored_username)}
+                      onOpen={onOpenQuickView}
+                      size={12}
+                      idleClassName="text-faint"
+                      openClassName="text-neon-cyan"
+                    />
                   </div>
                   {isExpanded && (
                     <div className="ml-10 mr-3 mt-0.5 mb-1 bg-deep/50 rounded px-3 py-1.5">
                       {historyLoading ? (
-                        <p className="text-faint text-[10px] py-0.5">Loading...</p>
+                        <p className="text-faint text-xs py-0.5">Loading...</p>
                       ) : playerHistory.length > 0 ? (
                         <div className="space-y-0.5">
                           {playerHistory.map(h => (
                             <div
                               key={h.id}
-                              className={`flex items-center justify-between text-[11px] ${onOpenQuickView ? 'cursor-pointer' : ''}`}
+                              className={`flex items-center justify-between text-xs ${onOpenQuickView ? 'cursor-pointer' : ''}`}
                               onClick={onOpenQuickView}
                             >
                               <span className="text-muted">{h.score.toLocaleString()}</span>
@@ -298,7 +294,7 @@ export default function MinimalCard({
                           ))}
                         </div>
                       ) : (
-                        <p className="text-faint text-[10px] py-0.5">No additional scores.</p>
+                        <p className="text-faint text-xs py-0.5">No additional scores.</p>
                       )}
                     </div>
                   )}
@@ -316,13 +312,13 @@ export default function MinimalCard({
       <CardAtGamesJoin lb={lb} className="px-5" />
 
       {/* Footer */}
-      <div className="border-t border-border/30 px-5 flex justify-between items-start relative z-[1]" style={{ paddingTop: 10, paddingBottom: 10 + qrMetrics.footerExtra }}>
-        <CardEventLink to={eventLinkTo} lb={lb} className="text-xs text-neon-cyan hover:text-neon-cyan/80 transition-colors">
-          <a href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`} className="text-xs text-neon-cyan hover:text-neon-cyan/80 transition-colors">
+      <div className="border-t border-border/30 px-5 flex justify-between items-start gap-2 relative z-[1]" style={{ paddingTop: 10, paddingBottom: 10 + qrMetrics.footerExtra }}>
+        <CardEventLink to={eventLinkTo} lb={lb} className="sb-hit sb-hit--foot text-xs text-neon-cyan hover:brightness-(--sb-chip-hover) active:opacity-70 transition-[filter]">
+          <a href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`} className="sb-hit sb-hit--foot text-xs text-neon-cyan hover:brightness-(--sb-chip-hover) active:opacity-70 transition-[filter]">
             Full Leaderboard &rarr;
           </a>
         </CardEventLink>
-        <span className="text-[11px] text-faint">
+        <span className="shrink-0 text-xs text-faint">
           {lb.rankings.length} player{lb.rankings.length !== 1 ? 's' : ''}
         </span>
       </div>

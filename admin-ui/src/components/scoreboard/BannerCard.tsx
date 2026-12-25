@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Lock, Plus, Minus, ChevronRight } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { GameLeaderboard, RankedEntry } from '../ScoreboardComponents';
 import { PlayerAvatar, GameQRCode } from '../ScoreboardComponents';
@@ -22,6 +22,8 @@ import CardAttemptStart from './CardAttemptStart';
 import CardPlayTable from './CardPlayTable';
 import CardAtGamesJoin from './CardAtGamesJoin';
 import CardAttemptsLeft from './CardAttemptsLeft';
+import RowToggle from './RowToggle';
+import CardNoScores from './CardNoScores';
 import { CARD_TITLE, cardTitleMinHeight } from '../../hooks/useLevelCardTitles';
 
 interface BannerCardProps {
@@ -91,6 +93,7 @@ export default function BannerCard({
   gameHeaderEnabled = true,
   titleFontSize,
   gameTitleStyle = 'default',
+  onSubmitScore,
   titleLinkTo,
   titleLinkOnClick,
   chipLinkTo,
@@ -226,9 +229,9 @@ export default function BannerCard({
           </div>
         )}
         {(chipLabel || lb.gameStatus === 'COMPLETED' || lb.isPinned) && (
-          <p className={`sb-art-text text-[11px] sb-fs-11 uppercase tracking-wider ${hasIdentifierImage ? '' : 'mt-0.5'} text-muted flex items-center justify-center gap-1`}>
+          <p className={`sb-art-text text-xs sb-fs-12 uppercase tracking-wider ${hasIdentifierImage ? '' : 'mt-0.5'} text-muted flex items-center justify-center gap-1`}>
             {lb.isPinned ? (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm bg-neon-cyan/10 text-neon-cyan/80 text-[10px] sb-fs-10 tracking-normal normal-case">
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-sm bg-neon-cyan/10 text-neon-cyan text-xs sb-fs-12 tracking-normal normal-case">
                 Pinned
               </span>
             ) : chipLabel && (
@@ -240,7 +243,7 @@ export default function BannerCard({
           </p>
         )}
         {showTimer && timerText && (
-          <p className="sb-art-text text-[10px] sb-fs-10 text-faint mt-0.5">{timerText}</p>
+          <p className="sb-art-text text-xs sb-fs-12 text-faint mt-0.5">{timerText}</p>
         )}
       </div>
 
@@ -267,9 +270,7 @@ export default function BannerCard({
       {/* Scores */}
       <div className="flex-1 relative" style={{ minHeight: scoreAreaMinHeight }}>
         {lb.rankings.length === 0 ? (
-          <div className="py-8 text-center">
-            <p className="text-sm text-faint">No scores yet</p>
-          </div>
+          <CardNoScores lb={lb} onSubmitScore={onSubmitScore} />
         ) : (
           <div className="space-y-1 py-1 px-2">
             {visibleEntries.map((entry) => {
@@ -317,7 +318,7 @@ export default function BannerCard({
                             avatarUrl={entry.avatar_url}
                             size={16}
                           />
-                          <FitRowName className="sb-art-text text-[11px] sb-row-name min-w-0">
+                          <FitRowName className="sb-art-text text-xs sb-row-name min-w-0">
                             <PlayerNameLink
                               slug={slug}
                               entry={entry}
@@ -337,32 +338,27 @@ export default function BannerCard({
                         </span>
                       </div>
                     </div>
-                    {canExpand && isExpanded ? (
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); togglePlayer(entry.iscored_username); }}
-                        className="p-1 -m-1 text-neon-cyan flex-shrink-0 cursor-pointer"
-                        aria-label="Hide score history"
-                        title="Hide score history"
-                      >
-                        <Minus size={10} />
-                      </button>
-                    ) : canExpand ? (
-                      <Plus size={10} className="text-faint flex-shrink-0" />
-                    ) : showHint ? (
-                      <ChevronRight size={10} className="text-faint flex-shrink-0" aria-hidden />
-                    ) : null}
+                    <RowToggle
+                      canExpand={canExpand}
+                      isExpanded={isExpanded}
+                      showHint={showHint}
+                      onToggle={() => togglePlayer(entry.iscored_username)}
+                      onOpen={onOpenQuickView}
+                      size={10}
+                      idleClassName="text-faint"
+                      openClassName="text-neon-cyan"
+                    />
                   </div>
                   {isExpanded && (
                     <div className="ml-8 mr-2 mt-0.5 mb-1 bg-deep/50 rounded px-2 py-1">
                       {historyLoading ? (
-                        <p className="text-faint text-[10px] py-0.5">Loading...</p>
+                        <p className="text-faint text-xs py-0.5">Loading...</p>
                       ) : playerHistory.length > 0 ? (
                         <div className="space-y-0.5">
                           {playerHistory.map(h => (
                             <div
                               key={h.id}
-                              className={`flex items-center justify-between text-[10px] ${onOpenQuickView ? 'cursor-pointer' : ''}`}
+                              className={`flex items-center justify-between text-xs ${onOpenQuickView ? 'cursor-pointer' : ''}`}
                               onClick={onOpenQuickView}
                             >
                               <span className="text-muted">{h.score.toLocaleString()}</span>
@@ -371,7 +367,7 @@ export default function BannerCard({
                           ))}
                         </div>
                       ) : (
-                        <p className="text-faint text-[10px] py-0.5">No additional scores.</p>
+                        <p className="text-faint text-xs py-0.5">No additional scores.</p>
                       )}
                     </div>
                   )}
@@ -389,13 +385,13 @@ export default function BannerCard({
       <CardAtGamesJoin lb={lb} />
 
       {/* Footer */}
-      <div className="relative z-[1] border-t border-border/30 px-3 flex justify-between items-start text-[10px] sb-fs-10 text-faint" style={{ paddingTop: 8, paddingBottom: 8 + qrMetrics.footerExtra }}>
-        <CardEventLink to={eventLinkTo} lb={lb} className="text-xs leading-none text-neon-cyan hover:text-neon-cyan/80 transition-colors">
-          <a href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`} className="text-neon-cyan/60 hover:text-neon-cyan transition-colors">
+      <div className="relative z-[1] border-t border-border/30 px-3 flex justify-between items-start gap-2 text-xs sb-fs-12 text-faint" style={{ paddingTop: 8, paddingBottom: 8 + qrMetrics.footerExtra }}>
+        <CardEventLink to={eventLinkTo} lb={lb} className="sb-hit sb-hit--foot text-xs leading-none text-neon-cyan hover:brightness-(--sb-chip-hover) active:opacity-70 transition-[filter]">
+          <a href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`} className="sb-hit sb-hit--foot text-neon-cyan hover:brightness-(--sb-chip-hover) active:opacity-70 transition-[filter]">
             Full Leaderboard &rarr;
           </a>
         </CardEventLink>
-        <span>{lb.rankings.length} player{lb.rankings.length !== 1 ? 's' : ''}</span>
+        <span className="shrink-0">{lb.rankings.length} player{lb.rankings.length !== 1 ? 's' : ''}</span>
       </div>
 
     </div>

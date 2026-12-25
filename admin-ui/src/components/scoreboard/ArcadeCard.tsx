@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Lock, Plus, Minus, ChevronRight } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { GameLeaderboard, RankedEntry } from '../ScoreboardComponents';
 import { PlayerAvatar, GameQRCode } from '../ScoreboardComponents';
@@ -24,6 +24,7 @@ import CardAttemptStart from './CardAttemptStart';
 import CardPlayTable from './CardPlayTable';
 import CardAtGamesJoin from './CardAtGamesJoin';
 import CardAttemptsLeft from './CardAttemptsLeft';
+import RowToggle from './RowToggle';
 import { CARD_TITLE, cardTitleMinHeight } from '../../hooks/useLevelCardTitles';
 
 /**
@@ -180,21 +181,16 @@ function ArcadeRow({ entry, slug, isViewer, canExpand, isExpanded, onToggle, onO
       >
         {abbreviated}
       </span>
-      {canExpand && isExpanded ? (
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); onToggle?.(); }}
-          className="shrink-0 p-1 -m-1 text-neon-cyan cursor-pointer"
-          aria-label="Hide score history"
-          title="Hide score history"
-        >
-          <Minus size={12} />
-        </button>
-      ) : canExpand ? (
-        <Plus size={12} className="shrink-0 text-faint" />
-      ) : showHint ? (
-        <ChevronRight size={12} className="shrink-0 text-faint" aria-hidden />
-      ) : null}
+      <RowToggle
+        canExpand={canExpand}
+        isExpanded={isExpanded}
+        showHint={showHint}
+        onToggle={() => onToggle?.()}
+        onOpen={onOpenQuickView}
+        size={12}
+        idleClassName="text-faint"
+        openClassName="text-neon-cyan"
+      />
     </div>
   );
 }
@@ -401,10 +397,10 @@ export default function ArcadeCard({
             {(label || lb.gameStatus === 'COMPLETED') && (
               <div className="pointer-events-auto flex items-center justify-center gap-1.5">
                 {label && (
-                  <TournamentChipLink to={chipLinkTo} lb={lb}>
+                  <TournamentChipLink to={chipLinkTo} lb={lb} hit="center">
                   <span
                     data-testid="arcade-chip"
-                    className="sb-fs-10 rounded-[4px] border px-2 py-[3px] text-[10px] font-semibold uppercase tracking-[0.5px]"
+                    className="sb-fs-12 rounded-[4px] border px-2 py-[3px] text-xs font-semibold uppercase tracking-[0.5px]"
                     style={{
                       background: 'var(--sb-pill-bg)',
                       borderColor: 'var(--arc-neon)',
@@ -441,7 +437,7 @@ export default function ArcadeCard({
             {/* Art off: the countdown joins the stack, since the art corner it
                 normally rides no longer exists. */}
             {!gameHeaderEnabled && showTimer && timerText && (
-              <span className="sb-art-text sb-fs-10 font-mono text-[10px] text-muted">{timerText}</span>
+              <span className="sb-art-text sb-fs-12 font-mono text-xs text-muted">{timerText}</span>
             )}
           </div>
 
@@ -449,7 +445,7 @@ export default function ArcadeCard({
               title's way and off the podium's first row. */}
           {gameHeaderEnabled && showTimer && timerText && (
             <span
-              className="sb-fs-10 absolute bottom-1 left-2 z-[2] font-mono text-[10px]"
+              className="sb-fs-12 absolute bottom-1 left-2 z-[2] font-mono text-xs"
               style={{ color: 'var(--sb-art-meta-strong)', textShadow: 'var(--sb-art-title-shadow)' }}
             >
               {timerText}
@@ -490,13 +486,13 @@ export default function ArcadeCard({
                   {isExpanded && (
                     <div className="mx-2 mt-0.5 mb-1 rounded bg-deep/50 px-2 py-1">
                       {historyLoading ? (
-                        <p className="py-0.5 text-[11px] text-faint">Loading…</p>
+                        <p className="py-0.5 text-xs text-faint">Loading…</p>
                       ) : playerHistory.length > 0 ? (
                         <div className="space-y-0.5">
                           {playerHistory.map(h => (
                             <div
                               key={h.id}
-                              className={`flex items-center justify-between text-[11px] ${onOpenQuickView ? 'cursor-pointer' : ''}`}
+                              className={`flex items-center justify-between text-xs ${onOpenQuickView ? 'cursor-pointer' : ''}`}
                               onClick={onOpenQuickView}
                             >
                               <span className="text-muted">{h.score.toLocaleString()}</span>
@@ -505,7 +501,7 @@ export default function ArcadeCard({
                           ))}
                         </div>
                       ) : (
-                        <p className="py-0.5 text-[11px] text-faint">No additional scores.</p>
+                        <p className="py-0.5 text-xs text-faint">No additional scores.</p>
                       )}
                     </div>
                   )}
@@ -542,16 +538,16 @@ export default function ArcadeCard({
           <CardEventLink
             to={eventLinkTo}
             lb={lb}
-            className="sb-fs-12 text-[12px] font-medium text-neon-cyan no-underline transition-colors hover:brightness-(--sb-chip-hover)"
+            className="sb-hit sb-hit--foot sb-fs-12 text-[12px] font-medium text-neon-cyan no-underline transition-[color,filter] hover:brightness-(--sb-chip-hover) active:opacity-70"
           >
             <a
               href={`/${slug}/games/${encodeURIComponent(lb.gameName)}`}
-              className="sb-fs-12 text-[12px] font-medium text-neon-cyan no-underline transition-colors hover:brightness-(--sb-chip-hover)"
+              className="sb-hit sb-hit--foot sb-fs-12 text-[12px] font-medium text-neon-cyan no-underline transition-[color,filter] hover:brightness-(--sb-chip-hover) active:opacity-70"
             >
               Full Leaderboard &rarr;
             </a>
           </CardEventLink>
-          <span className="sb-fs-11 text-[11px] text-muted">
+          <span className="sb-fs-12 shrink-0 text-xs text-muted">
             {lb.rankings.length} player{lb.rankings.length !== 1 ? 's' : ''}
           </span>
         </div>

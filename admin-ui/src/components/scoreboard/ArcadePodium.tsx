@@ -1,10 +1,11 @@
-import { Medal, Plus, Minus, ChevronRight } from 'lucide-react';
+import { Medal } from 'lucide-react';
 import { WitnessFlagMark, VerifiedMark } from '../WitnessBadge';
 import type { RankedEntry } from '../ScoreboardComponents';
 import { PlayerAvatar } from '../ScoreboardComponents';
 import { playerName } from '../../lib/playerName';
 import PlayerNameLink from '../PlayerNameLink';
 import FitRowName from './FitRowName';
+import RowToggle from './RowToggle';
 import { ARCADE_RANK_TINTS } from './arcadeNeon';
 import type { ScoreHistoryEntry } from './useScoreExpand';
 import { resolveRowClick, opensQuickView, QUICK_VIEW_HINT } from '../../lib/scoreGesture';
@@ -81,13 +82,13 @@ function ExpandedHistory({ playerHistory, historyLoading, onOpenQuickView }: {
   return (
     <div className="mx-2 mt-0.5 mb-1 rounded bg-deep/50 px-2 py-1" data-testid="arcade-history">
       {historyLoading ? (
-        <p className="py-0.5 text-[11px] text-faint">Loading…</p>
+        <p className="py-0.5 text-xs text-faint">Loading…</p>
       ) : (playerHistory && playerHistory.length > 0) ? (
         <div className="space-y-0.5">
           {playerHistory.map(h => (
             <div
               key={h.id}
-              className={`flex items-center justify-between text-[11px] ${onOpenQuickView ? 'cursor-pointer' : ''}`}
+              className={`flex items-center justify-between text-xs ${onOpenQuickView ? 'cursor-pointer' : ''}`}
               onClick={onOpenQuickView}
             >
               <span className="text-muted">{h.score.toLocaleString()}</span>
@@ -96,7 +97,7 @@ function ExpandedHistory({ playerHistory, historyLoading, onOpenQuickView }: {
           ))}
         </div>
       ) : (
-        <p className="py-0.5 text-[11px] text-faint">No additional scores.</p>
+        <p className="py-0.5 text-xs text-faint">No additional scores.</p>
       )}
     </div>
   );
@@ -160,21 +161,16 @@ function PodiumRow({
       >
         {abbreviated}
       </span>
-      {canExpand && isExpanded ? (
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); onToggle?.(); }}
-          className="shrink-0 p-1 -m-1 text-neon-cyan cursor-pointer"
-          aria-label="Hide score history"
-          title="Hide score history"
-        >
-          <Minus size={12} />
-        </button>
-      ) : canExpand ? (
-        <Plus size={12} className="shrink-0 text-faint" />
-      ) : showHint ? (
-        <ChevronRight size={12} className="shrink-0 text-faint" aria-hidden />
-      ) : null}
+      <RowToggle
+        canExpand={canExpand}
+        isExpanded={isExpanded}
+        showHint={showHint}
+        onToggle={() => onToggle?.()}
+        onOpen={onOpenQuickView}
+        size={12}
+        idleClassName="text-faint"
+        openClassName="text-neon-cyan"
+      />
     </div>
   );
 }

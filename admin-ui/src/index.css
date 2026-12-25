@@ -2327,6 +2327,29 @@ select option {
   .sb-row-score { font-size: 16px !important; }
 }
 
+/* A small control's tap area (G22, room Scoreboard): an invisible box around
+   the drawn glyph or link, so the card looks exactly as before. At least 24 x 24
+   with a mouse, 44 x 44 on a touch screen. Centred on the control; `--end`
+   grows it leftwards from the control's right edge (a row's +, - or chevron,
+   which sits against the card's clipped edge), `--foot` grows it upwards from
+   8 px below the control (a card footer's links, on the card's bottom edge),
+   `--below` grows it downwards from 4 px above (the tournament chip under a
+   card's title, so the title keeps its own full height). It makes the control `position: relative`, so it is for controls that are
+   not positioned already. */
+@layer utilities {
+  .sb-hit { position: relative; }
+  .sb-hit::after {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    width: max(100%, 24px); height: max(100%, 24px); transform: translate(-50%, -50%);
+  }
+  .sb-hit--end::after { left: auto; right: 0; transform: translateY(-50%); }
+  .sb-hit--foot::after { top: auto; bottom: -8px; transform: translateX(-50%); }
+  .sb-hit--below::after { top: -4px; transform: translateX(-50%); }
+  @media (pointer: coarse) {
+    .sb-hit::after { width: max(100%, 44px); height: max(100%, 44px); }
+  }
+}
+
 /* iOS Safari zooms the page in when a text field under 16px gets focus,
    and does not zoom back out (RTX player report 2026-10-30: score entry and
    table search). 16px on touch screens stops it. Unlayered, so it outranks

@@ -141,7 +141,7 @@ export default function HistoryPile({
               <ChevronsLeft size={16} />
             </span>
           ) : (
-            <span className={`${CHIP} ${CHIP_IDLE} flex-col gap-0.5 w-8 py-1.5 font-mono text-[11px] font-bold leading-none group-hover/pile:bg-neon-cyan/20 group-focus-visible/pile:ring-2 group-focus-visible/pile:ring-neon-cyan`}>
+            <span className={`${CHIP} ${CHIP_IDLE} flex-col gap-0.5 w-8 py-1.5 font-mono text-xs font-bold leading-none group-hover/pile:bg-neon-cyan/20 group-focus-visible/pile:ring-2 group-focus-visible/pile:ring-neon-cyan`}>
               <Layers size={14} />
               {historyCount}
             </span>
@@ -165,7 +165,7 @@ export default function HistoryPile({
         )}
         {expanded && (
           <span
-            className="relative mt-1 font-mono text-[10px] uppercase tracking-[0.2em] text-muted whitespace-nowrap select-none"
+            className="relative mt-1 font-mono text-xs uppercase tracking-[0.2em] text-muted whitespace-nowrap select-none"
             style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
           >
             {historyCount} past {games}
