@@ -2,6 +2,7 @@ import { getDatabase } from '../database/database.js';
 import { playerKeySql } from '../utils/playerKeySql.js';
 import { logInfo, logError } from '../utils/logger.js';
 import { gameRunWindowSql } from '../utils/gameRunWindow.js';
+import { isUnlinkedAtGamesId } from './PlayerProfileResolver.js';
 
 import { placementPoints, countedGames, placementTotal, compareTotals, type RankMethod } from '../utils/placementPoints.js';
 
@@ -336,8 +337,7 @@ export class RankingService {
         // Per-row deletes naturally fall out — admin/self delete drops the
         // score_history row, so it no longer contributes here.
         //
-        // Multi-alias collapse: PARTITION BY (game_id, COALESCE(submitted_by_user_id,
-        // 'iscored:' || LOWER(iscored_username))) — a Discord user with multiple
+        // Multi-alias collapse: PARTITION BY (game_id, playerKeySql) — a Discord user with multiple
         // iScored aliases gets one row per game; pure-anon submissions still
         // partition per-name (consistent with LeaderboardService).
         const rows = await db.all(`
@@ -346,7 +346,7 @@ export class RankingService {
                 best.game_name,
                 best.iscored_username,
                 best.discord_user_id,
-                best.submitted_by_user_id,
+                best.player_key,
                 best.score
             FROM (
                 SELECT
@@ -354,7 +354,7 @@ export class RankingService {
                     g.name AS game_name,
                     sh.iscored_username,
                     sh.discord_user_id,
-                    sh.submitted_by_user_id,
+                    ${playerKeySql('sh')} AS player_key,
                     sh.score,
                     ROW_NUMBER() OVER (
                         PARTITION BY g.id, ${playerKeySql('sh')}
@@ -402,7 +402,7 @@ export class RankingService {
             game_name: string;
             iscored_username: string;
             discord_user_id: string;
-            submitted_by_user_id: string | null;
+            player_key: string;
             score: number;
             rank: number;
         }>>();
@@ -424,8 +424,10 @@ export class RankingService {
             list.push({
                 game_name: row.game_name,
                 iscored_username: row.iscored_username || 'Unknown',
-                discord_user_id: row.discord_user_id || '',
-                submitted_by_user_id: row.submitted_by_user_id || null,
+                // An AtGames row's own id is its account; the key is the player
+                // that account is linked to, else the account (A52, A55).
+                discord_user_id: /^atgames:/i.test(row.discord_user_id ?? '') ? row.player_key : row.discord_user_id || '',
+                player_key: row.player_key,
                 score: row.score,
                 rank,
             });
@@ -442,7 +444,7 @@ export class RankingService {
         for (const [, rankings] of gameRankings) {
             const totalPlayers = rankings.length;
             for (const entry of rankings) {
-                const key = entry.submitted_by_user_id ?? `iscored:${entry.iscored_username.toLowerCase()}`;
+                const key = entry.player_key;
                 if (!playerData.has(key)) {
                     playerData.set(key, {
                         iscored_username: entry.iscored_username,
@@ -532,7 +534,8 @@ export class RankingService {
             let resolvedAvatar: string | null = avatarMap.get(player.discord_user_id) || null;
             let resolvedAvatarUrl: string | null = avatarUrlMap.get(player.discord_user_id) || null;
             let resolvedDisplayName: string | null = displayNameMap.get(player.discord_user_id) || null;
-            if (!resolvedAvatar || !resolvedAvatarUrl || !resolvedDisplayName) {
+            // Never by name for an unlinked AtGames player (A52).
+            if (!isUnlinkedAtGamesId(player.discord_user_id) && (!resolvedAvatar || !resolvedAvatarUrl || !resolvedDisplayName)) {
                 const fb = userAvatarMap.get(player.iscored_username.toLowerCase());
                 if (fb) {
                     if (!resolvedAvatar && fb.avatar_hash) resolvedAvatar = fb.avatar_hash;
@@ -714,7 +717,9 @@ export class RankingService {
         // the cached emptiness forever. Version-tagging the formula mismatches
         // every pre-fix watermark exactly once, forcing one recompute per
         // group (the v2.13.12 precedent, see the doc comment above).
-        return ['nk1',
+        // 'nk2' (A55): an unlinked AtGames player is no longer added to the
+        // room player of the same name.
+        return ['nk2',
             row?.eligible_games ?? 0,
             row?.score_count ?? 0,
             row?.score_sum ?? 0,

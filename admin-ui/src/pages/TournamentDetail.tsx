@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, Circle } from 'lucide-react';
 import { playerName } from '../lib/playerName';
+import { isUnlinkedAtGames } from '../lib/atGamesPlayer';
 import { TournamentTypeBadge } from '../components/TournamentTypeBadge';
 import GameArt from '../components/GameArt';
 import RankLine from '../components/results/RankLine';
@@ -138,6 +139,7 @@ function TablesView({ slug, boards }: { slug: string | undefined; boards: Board[
                   username={row.iscored_username}
                   label={playerName(row)}
                   score={row.score}
+                  plainName={isUnlinkedAtGames(row)}
                   date={row.created_at}
                   avatar={{ discordUserId: row.discord_user_id, avatarHash: row.avatar_hash, avatarUrl: row.avatar_url }}
                 />

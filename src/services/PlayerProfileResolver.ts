@@ -129,6 +129,14 @@ function isSyntheticRow(row: ProfileIdentityKey): boolean {
 }
 
 /**
+ * A55: an id `resolveProfiles` returned that is still an AtGames account is an
+ * account nobody linked. The FE shows such a player as plain text, never a link.
+ */
+export function isUnlinkedAtGamesId(resolvedId: string | null | undefined): boolean {
+    return !!resolvedId && resolvedId.toLowerCase().startsWith('atgames:');
+}
+
+/**
  * Resolve display identity for a batch of score rows. The returned array is
  * INDEX-ALIGNED with `rows`.
  *

@@ -27,6 +27,8 @@ export interface PlayerEntryLike {
   avatar_hash?: string | null;
   /** v2.74.0 (S24.1): full avatar URL (Google-linked users). */
   avatar_url?: string | null;
+  /** A55: the server's own answer; without it the id decides (`isUnlinkedAtGames`). */
+  atgames_unlinked?: boolean;
 }
 
 export interface OpenArgs {

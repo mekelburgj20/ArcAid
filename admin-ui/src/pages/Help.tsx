@@ -722,7 +722,7 @@ export default function Help() {
                 <tr><Td><strong>Lineup Position</strong></Td><Td>Position in the scoreboard and announcement order (lower = first)</Td></tr>
                 <tr><Td><strong>Active Slots</strong></Td><Td>How many games run simultaneously in this tournament</Td></tr>
                 <tr><Td><strong>Game Rotation</strong></Td><Td>Whether the round winner picks the next game, or Arcaid auto-picks</Td></tr>
-                <tr><Td><strong>Cooldown Days</strong></Td><Td>After a game finishes, how long before it can be played again. A player can still queue it: it waits on hold at the front of their queue until then</Td></tr>
+                <tr><Td><strong>Cooldown Days</strong></Td><Td>How long before the same game can be played again. Only that exact game waits: Pro, Premium, LE, Deluxe and Remake each count as their own game. A player can still queue it: it waits on hold at the front of their queue until then</Td></tr>
                 <tr><Td><strong>Cooldown exceptions</strong></Td><Td>Off by default. When on, players can ask you to let a queued game play once before its cooldown ends (see below)</Td></tr>
                 <tr><Td><strong>Winner / Runner-up Window</strong></Td><Td>Minutes the winner (then runner-up) has to pick before auto-selection</Td></tr>
                 <tr><Td><strong>Cleanup Rule</strong></Td><Td>What happens to finished games on iScored (see below)</Td></tr>

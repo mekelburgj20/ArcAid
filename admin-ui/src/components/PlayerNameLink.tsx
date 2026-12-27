@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { type ReactNode } from 'react';
 import { usePlayerQuickView, type PlayerEntryLike } from '../contexts/PlayerQuickViewContext';
 import { playerName } from '../lib/playerName';
+import { isUnlinkedAtGames } from '../lib/atGamesPlayer';
 
 interface Props {
   /** Room slug for navigation / context. */
@@ -26,6 +27,10 @@ interface Props {
   children?: ReactNode;
 }
 
+/** The caller's classes without the ones that make text look pressable. */
+const plainClasses = (className: string | undefined) =>
+  className?.split(/\s+/).filter(c => c !== 'group' && c !== 'transition-colors' && !c.startsWith('hover:')).join(' ');
+
 /**
  * v2.13.16 — wraps a player name in a Link that opens the PlayerQuickView
  * modal on plain left-click and falls through to the full PlayerDetail
@@ -37,6 +42,8 @@ interface Props {
  * Replaces inline `<Link to={`/${slug}/players/${name}`}>{name}</Link>`
  * patterns across the public scoreboard. Must be used inside a
  * `PlayerQuickViewProvider` (wired into PublicLayout).
+ *
+ * A55: an unlinked AtGames player is plain text (`isUnlinkedAtGames`).
  */
 export default function PlayerNameLink({
   slug,
@@ -51,6 +58,11 @@ export default function PlayerNameLink({
   // / admin Leaderboard). In that case the name stays a plain Link to the full
   // player page instead of crashing the page.
   const quickView = usePlayerQuickView();
+
+  // `onClick` only keeps the link's press from the row behind it, so text has none.
+  if (isUnlinkedAtGames(entry)) {
+    return <span className={plainClasses(className)} style={style}>{children ?? playerName(entry)}</span>;
+  }
 
   const href = `/${slug}/players/${encodeURIComponent(entry.iscored_username)}?from=${encodeURIComponent(slug)}${fromTab ? `&tab=${fromTab}` : ''}`;
 

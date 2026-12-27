@@ -6,6 +6,7 @@ import { tournamentRecapPath, tournamentResultsPath } from '../../lib/tournament
 import { ButtonLink } from '../parts/Button';
 import { PlayerAvatar } from '../ScoreboardComponents';
 import { playerName } from '../../lib/playerName';
+import { isUnlinkedAtGames } from '../../lib/atGamesPlayer';
 import { TournamentTypeBadge } from '../TournamentTypeBadge';
 import GameArt from '../GameArt';
 import RankLine from './RankLine';
@@ -353,6 +354,7 @@ function RunCard({ run, slug, showTournament, open, highlight, onToggle }: {
                   username={row.iscored_username}
                   label={playerName(row)}
                   score={row.score}
+                  plainName={isUnlinkedAtGames(row)}
                   avatar={{ discordUserId: row.discord_user_id, avatarHash: row.avatar_hash, avatarUrl: row.avatar_url }}
                 />
               ))}

@@ -10,6 +10,7 @@ const PLAYERS = [
   { discord_user_id: '111111111111111111', iscored_username: 'PeteG', display_name: 'Pete', games_played: 4, wins: 2, avg_finish_position: 1.5, top5_rate: 1, champion_streak: 1, avatar_hash: 'petehash', avatar_url: null },
   { discord_user_id: '222222222222222222', iscored_username: null, display_name: null, games_played: 1, wins: 0, avg_finish_position: 4, top5_rate: 0, champion_streak: 0, avatar_hash: null, avatar_url: null },
   { discord_user_id: 'iscored:anon', iscored_username: 'Anon', display_name: null, games_played: 1, wins: 0, avg_finish_position: 3, top5_rate: 1, champion_streak: 0, avatar_hash: null, avatar_url: null },
+  { discord_user_id: 'atgames:77', iscored_username: 'Cab', display_name: null, atgames_unlinked: true, games_played: 1, wins: 0, avg_finish_position: 3, top5_rate: 1, champion_streak: 0, avatar_hash: null, avatar_url: null },
 ];
 const GAMES = [
   { name: 'Godzilla', submissions: 9, players: 4, top_score: 1000, last_activity: null, image_url: '/api/catalogue-images/godzilla.png' },
@@ -57,6 +58,12 @@ describe('PublicStats — avatars and table art', () => {
     expect(screen.getByText('Anon')).toBeInTheDocument();
   });
 
+  it('an unlinked AtGames player\'s row is not a link (A55)', async () => {
+    renderStats();
+    expect((await screen.findByText('Cab')).closest('a')).toBeNull();
+    expect(screen.getByText('Anon').closest('a')).not.toBeNull();
+  });
+
   it('a player with no name reads as "A player", never an id or a piece of one (D29)', async () => {
     renderStats();
     await screen.findByAltText('Pete');
@@ -77,7 +84,7 @@ describe('PublicStats — avatars and table art', () => {
   });
 });
 
-describe('PublicStats � Room tab (B31.4)', () => {
+describe('PublicStats � Room tab (B31.4)', () => {
   it('the Room tab shows the records, hides the search box, and links each to its run recap', async () => {
     renderStats();
     await screen.findByAltText('Pete');

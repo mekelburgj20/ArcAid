@@ -19,7 +19,7 @@ const RANK_TINT = (rank: number) =>
  * icons (owner call, 2026-08-02). The score is content-sized and never
  * shrinks; the name beside it yields instead.
  */
-export default function RankLine({ slug, rank, username, label, score, date, avatar, avatarSize = 40 }: {
+export default function RankLine({ slug, rank, username, label, score, date, avatar, avatarSize = 40, plainName = false }: {
   slug: string | undefined;
   rank: number;
   /** Routing key for `/players/:name` (the iScored name). */
@@ -31,7 +31,10 @@ export default function RankLine({ slug, rank, username, label, score, date, ava
   date?: string | null;
   avatar?: AvatarSource;
   avatarSize?: number;
+  /** A55: no link, for an unlinked AtGames player (`isUnlinkedAtGames`). */
+  plainName?: boolean;
 }) {
+  const nameTint = rank === 1 ? 'text-neon-amber font-medium' : 'text-primary';
   return (
     <div className="flex items-center gap-3 px-4 py-2.5">
       <span className={`font-display font-bold text-base w-7 text-center flex-shrink-0 ${RANK_TINT(rank)}`}>
@@ -49,14 +52,16 @@ export default function RankLine({ slug, rank, username, label, score, date, ava
       {/* Name + date share the ONE flexible column: stacked on phones (where
           an inline date would starve the name), inline from `sm` up. */}
       <span className="min-w-0 flex flex-col sm:flex-row sm:items-baseline sm:gap-2">
-        <Link
-          to={`/${slug}/players/${encodeURIComponent(username)}`}
-          className={`min-w-0 truncate text-base no-underline hover:text-neon-cyan transition-colors ${
-            rank === 1 ? 'text-neon-amber font-medium' : 'text-primary'
-          }`}
-        >
-          {label}
-        </Link>
+        {plainName ? (
+          <span className={`min-w-0 truncate text-base ${nameTint}`}>{label}</span>
+        ) : (
+          <Link
+            to={`/${slug}/players/${encodeURIComponent(username)}`}
+            className={`min-w-0 truncate text-base no-underline hover:text-neon-cyan transition-colors ${nameTint}`}
+          >
+            {label}
+          </Link>
+        )}
         {date !== undefined && (
           <span className="flex-shrink-0 whitespace-nowrap text-xs text-faint">{shortDate(date) || '—'}</span>
         )}

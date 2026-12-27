@@ -298,18 +298,17 @@ describe('what still blocks a game of a shared name (review of #593)', () => {
         for (const c of choices) expect(c.name).toMatch(/\(recently played\)$/);
     });
 
-    it('a recent run under a variant name still cools down a game picked by id', async () => {
+    it('a recent run of a game whose name starts the same does not cool this one down (A8)', async () => {
         await bigTrouble();
         const { roomId, tournamentId } = await setup();
         await recentRun(tournamentId, roomId, `${BTILC} (VPW)`, 'some-other-row');
 
         const res = await pick(roomId, { tournamentId, gameName: BTILC, globalGameId: 'btilc-2022' });
-        expect(res.status).toBe(400);
-        expect(res.body.error).toMatch(/cooldown/);
+        expect(res.status).toBe(200);
 
         const list = await request(await app()).get(`/api/rooms/${roomId}/game-availability/${tournamentId}`).expect(200);
         const row = (list.body.games as Array<{ global_game_id: string; available: boolean }>).find(r => r.global_game_id === 'btilc-2022')!;
-        expect(row.available).toBe(false);
+        expect(row.available).toBe(true);
     });
 
     it('every catalogue:<id> choice carries its label even when the 25-choice cut splits its name', async () => {

@@ -14,6 +14,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 - **W147:** a Sanctioned tournament no longer takes scores typed on a linked iScored board. The sync skips them without a tombstone and asks again each time, so they land if the tournament stops being Sanctioned while its card is open. Finished cards keep their result (migration 276).
 - **B53:** a one-time repair (migration 275) puts back typed scores that were deleted and posted again within 30 minutes before v2.324.5 and never returned to Global. It skips scores deleted since, removed after a report, kept private, or whose player turned sharing off.
 
+## v2.337.0
+
+**Owner rulings: the cooldown is the exact game only, and an unlinked AtGames player's name is not a link (A8, A55)**
+
+- **A8:** only the exact game waits. Pro, Premium, LE, Deluxe and Remake each count as their own game. One rule (`runCountsForGame`) now decides it for the engine, the Picks list, days left, both auto-picks, Discord autocomplete and "allow once". An old run saved under a decorated name with no catalogue link no longer cools down the plain game. The all-time high on the Picks list follows the same rule.
+- **A55:** an unlinked AtGames player's name is plain text until they link their account, because the link could open another player of the same name.
+- **Rankings:** an unlinked AtGames player is no longer added to a room player of the same name. Cached rankings are worked out once more after the update, so totals can change where two such players shared a name, finished seasons included. Linking or unlinking an AtGames account now always refreshes them.
+
 ## [2.335.4] - 2026-12-25 - Whole menu labels on a phone, and buttons that press
 
 ### Fixed

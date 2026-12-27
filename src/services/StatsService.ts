@@ -1461,6 +1461,10 @@ export class StatsService {
                      THEN MAX(CASE WHEN s.discord_user_id != 'SYSTEM' THEN s.discord_user_id END)
                      ELSE s.discord_user_id
                 END as discord_user_id,
+                -- A55: every score of this name is an AtGames account's nobody linked.
+                MIN(s.discord_user_id LIKE 'atgames:%' AND NOT EXISTS (
+                    SELECT 1 FROM user_identity_links l WHERE l.provider_user_id = s.discord_user_id
+                )) as atgames_unlinked,
                 COUNT(DISTINCT s.game_id) as games_played
             FROM submissions s
             JOIN games g ON s.game_id = g.id
@@ -1553,11 +1557,14 @@ export class StatsService {
                 // Selected by the query's user_profiles JOIN all along but
                 // never mapped through — the compare picker (and any
                 // display-name-aware consumer) needs it (S14 check-agent catch).
-                display_name: p.display_name ?? null,
+                // An unlinked AtGames player never borrows the name of the
+                // room player whose alias matches (A52, A55).
+                display_name: p.atgames_unlinked ? null : p.display_name ?? null,
+                atgames_unlinked: !!p.atgames_unlinked,
                 // v2.141.1 — the Arcaid profile USERNAME, so the Stats search
                 // can find "Buke" for the player whose room name is "Jrbuch".
                 // Every other player surface knows both names; Stats didn't.
-                username: p.username ?? null,
+                username: p.atgames_unlinked ? null : p.username ?? null,
                 games_played: p.games_played,
                 wins: winMap.get(p.player_key) || 0,
                 avg_finish_position: Math.round(avgFinish * 10) / 10,

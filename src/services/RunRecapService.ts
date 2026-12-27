@@ -11,6 +11,7 @@ import { computeRunRecap, type ComputedRunRecap, type RecapPrefs, type RecapScor
 import { buildRunRecapText, DISCORD_COPY_MAX } from '../utils/runRecapText.js';
 import { LeaderboardService, type RankedEntry } from './LeaderboardService.js';
 import { IDENTITY_KEY_SQL, roundRowsWhere } from './EventResultService.js';
+import { isUnlinkedAtGamesId } from './PlayerProfileResolver.js';
 import { playerKeySql } from '../utils/playerKeySql.js';
 import { EventService, type EventRoundRow } from './EventService.js';
 import { PreferencesService } from './PreferencesService.js';
@@ -95,6 +96,7 @@ function refOf(key: string, e: RankedEntry): RecapPlayerRef {
     return {
         key, iscored_username: e.iscored_username, display_name: e.display_name ?? null,
         discord_user_id: e.discord_user_id || null, avatar_hash: e.avatar_hash ?? null, avatar_url: e.avatar_url ?? null,
+        atgames_unlinked: isUnlinkedAtGamesId(e.discord_user_id),
     };
 }
 
@@ -154,6 +156,7 @@ function attachNames(players: ComputedRunRecap['players'], refs: Map<string, Rec
             discord_user_id: ref?.discord_user_id ?? null,
             avatar_hash: ref?.avatar_hash ?? null,
             avatar_url: ref?.avatar_url ?? null,
+            atgames_unlinked: ref?.atgames_unlinked ?? false,
         };
     });
 }

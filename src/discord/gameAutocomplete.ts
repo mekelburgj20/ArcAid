@@ -125,7 +125,7 @@ export async function buildGameAutocompleteChoices(
         const value = c.shared ? `${CATALOGUE_CHOICE_PREFIX}${c.id}` : c.name;
         const label = c.shared ? (labels.get(c.id) ?? null) : null;
         if (!tournamentId) return { name: choiceLabel(c.name, label, null), value };
-        const eligible = await engine.isGameEligible(tournamentId, c.name, undefined, c.shared ? { globalGameId: c.id } : undefined);
+        const eligible = await engine.isGameEligible(tournamentId, c.name, undefined, { globalGameId: c.id });
         return { name: choiceLabel(c.name, label, eligible ? null : '(recently played)'), value };
     }));
 }

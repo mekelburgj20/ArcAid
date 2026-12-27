@@ -21,6 +21,8 @@ export interface RecapPlayerRef {
   discord_user_id: string | null;
   avatar_hash: string | null;
   avatar_url: string | null;
+  /** A55: an AtGames player with no linked account. Rendered as plain text, never a link. */
+  atgames_unlinked?: boolean;
 }
 
 export interface RecapPlayerRow extends RecapPlayerRef {
