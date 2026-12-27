@@ -132,7 +132,9 @@ export function DateTimeField({ value, onChange, disabled, invalid, label }: {
     );
 }
 
-interface CatalogueHit { name: string; platforms: string[] }
+/** One of the catalogue games that share a name ("Stern 2008", "Data East 1991"). */
+interface SharedNameChoice { id: string; label: string }
+interface CatalogueHit { name: string; platforms: string[]; choices: SharedNameChoice[] }
 
 function parsePlatforms(raw: unknown): string[] {
     if (Array.isArray(raw)) return raw.map(String);
@@ -149,11 +151,16 @@ function parsePlatforms(raw: unknown): string[] {
  * now opens under the field, AtGames tables are marked, and a name that is not
  * a catalogue game says so before the save. The server refuses it anyway
  * (`GAME_NOT_IN_CATALOGUE`); this is the early, friendly half.
+ *
+ * v2.336.0: when several games share the name ("Batman"), a second field asks
+ * which one. Unanswered, the server refuses the save (`GAME_NAME_SHARED`).
  */
-function GameNameInput({ roomId, value, onChange, invalid }: {
+function GameNameInput({ roomId, value, gameId, onChange, onChooseGame, invalid }: {
     roomId: string | undefined;
     value: string;
+    gameId: string | null;
     onChange: (v: string) => void;
+    onChooseGame: (id: string | null) => void;
     invalid?: boolean;
 }) {
     const listId = useId();
@@ -175,10 +182,10 @@ function GameNameInput({ roomId, value, onChange, invalid }: {
         clearTimeout(timer.current);
         timer.current = setTimeout(async () => {
             try {
-                const rows = await api.get<Array<{ name: string; platforms?: unknown }>>(
+                const rows = await api.get<Array<{ name: string; platforms?: unknown; choices?: SharedNameChoice[] }>>(
                     `/rooms/${roomId}/game_library/search?q=${encodeURIComponent(query)}`,
                 );
-                setHits(rows.slice(0, 10).map(r => ({ name: r.name, platforms: parsePlatforms(r.platforms) })));
+                setHits(rows.slice(0, 10).map(r => ({ name: r.name, platforms: parsePlatforms(r.platforms), choices: r.choices ?? [] })));
                 setLoaded(query);
             } catch {
                 // A failed lookup costs the list, nothing more: the server
@@ -190,7 +197,10 @@ function GameNameInput({ roomId, value, onChange, invalid }: {
         return () => clearTimeout(timer.current);
     }, [roomId, query]);
 
-    const exact = hits.some(h => h.name.toLowerCase() === query.toLowerCase());
+    const match = hits.find(h => h.name.toLowerCase() === query.toLowerCase());
+    const exact = !!match;
+    const choices = match?.choices ?? [];
+    const chosen = choices.some(c => c.id === gameId) ? gameId! : '';
     // Only claim "not in the catalogue" once the lookup for THIS text is back.
     const unknown = query.length >= 2 && loaded === query && !exact;
 
@@ -241,6 +251,20 @@ function GameNameInput({ roomId, value, onChange, invalid }: {
                 <p className="text-xs text-neon-coral mt-1">
                     Not a catalogue game. Pick one from the list{hits.length === 0 ? ' (try fewer letters)' : ''}.
                 </p>
+            )}
+            {choices.length > 1 && (
+                <label className="block mt-2">
+                    <span className={`block text-xs mb-1 ${chosen ? 'text-muted' : 'text-neon-coral'}`}>
+                        {choices.length} games are called {match!.name}. Which one?
+                    </span>
+                    <select
+                        value={chosen} onChange={e => onChooseGame(e.target.value || null)}
+                        className={`${selectClass} ${chosen ? '' : 'border-neon-coral'}`}
+                    >
+                        <option value="">Choose the game</option>
+                        {choices.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
+                    </select>
+                </label>
             )}
         </div>
     );
@@ -304,7 +328,7 @@ export default function EventSettingsFields({ state, onChange, roomId, lockedRou
                     // than on read, so unticking it leaves every round with the
                     // tables it already had instead of silently reverting them.
                     return state.sameTablesForAllRounds && patch.gameNames !== undefined && !isLocked(r.roundNo)
-                        ? { ...r, gameNames: [...patch.gameNames] }
+                        ? { ...r, gameNames: [...patch.gameNames], gameIds: [...(patch.gameIds ?? [])] }
                         : r;
                 }
                 return { ...r, ...patch };
@@ -313,12 +337,30 @@ export default function EventSettingsFields({ state, onChange, roomId, lockedRou
     };
 
     const tablesOf = (roundNo: number) => state.rounds.find(r => r.roundNo === roundNo)?.gameNames ?? [];
-    const setTable = (roundNo: number, index: number, name: string) =>
-        updateRound(roundNo, { gameNames: tablesOf(roundNo).map((n, i) => (i === index ? name : n)) });
+    /** The tables' chosen games, padded to one per table. */
+    const idsOf = (roundNo: number) => {
+        const ids = state.rounds.find(r => r.roundNo === roundNo)?.gameIds;
+        return tablesOf(roundNo).map((_, i) => ids?.[i] ?? null);
+    };
+    // Every table edit carries both lists, so a choice can never slide onto another table.
+    const setTable = (roundNo: number, index: number, name: string) => {
+        const same = tablesOf(roundNo)[index]?.trim().toLowerCase() === name.trim().toLowerCase();
+        updateRound(roundNo, {
+            gameNames: tablesOf(roundNo).map((n, i) => (i === index ? name : n)),
+            gameIds: idsOf(roundNo).map((id, i) => (i === index && !same ? null : id)),
+        });
+    };
+    const chooseGame = (roundNo: number, index: number, id: string | null) =>
+        updateRound(roundNo, {
+            gameNames: tablesOf(roundNo), gameIds: idsOf(roundNo).map((old, i) => (i === index ? id : old)),
+        });
     const addTable = (roundNo: number) =>
-        updateRound(roundNo, { gameNames: [...tablesOf(roundNo), ''] });
+        updateRound(roundNo, { gameNames: [...tablesOf(roundNo), ''], gameIds: [...idsOf(roundNo), null] });
     const removeTable = (roundNo: number, index: number) =>
-        updateRound(roundNo, { gameNames: tablesOf(roundNo).filter((_, i) => i !== index) });
+        updateRound(roundNo, {
+            gameNames: tablesOf(roundNo).filter((_, i) => i !== index),
+            gameIds: idsOf(roundNo).filter((_, i) => i !== index),
+        });
 
     const addRound = () => {
         const last = state.rounds[state.rounds.length - 1];
@@ -334,6 +376,7 @@ export default function EventSettingsFields({ state, onChange, roomId, lockedRou
             rounds: [...state.rounds, {
                 roundNo: nextNo,
                 gameNames: state.sameTablesForAllRounds && last ? [...last.gameNames] : [''],
+                gameIds: state.sameTablesForAllRounds && last ? idsOf(last.roundNo) : [null],
                 startLocal: start,
                 endLocal: end,
             }],
@@ -510,11 +553,12 @@ export default function EventSettingsFields({ state, onChange, roomId, lockedRou
                             onChange={e => {
                                 const on = e.target.checked;
                                 const first = state.rounds[0]?.gameNames ?? [''];
+                                const firstIds = state.rounds[0]?.gameIds ?? [];
                                 onChange({
                                     ...state,
                                     sameTablesForAllRounds: on,
                                     rounds: on
-                                        ? state.rounds.map(r => (isLocked(r.roundNo) ? r : { ...r, gameNames: [...first] }))
+                                        ? state.rounds.map(r => (isLocked(r.roundNo) ? r : { ...r, gameNames: [...first], gameIds: [...firstIds] }))
                                         : state.rounds,
                                 });
                             }}
@@ -581,7 +625,9 @@ export default function EventSettingsFields({ state, onChange, roomId, lockedRou
                                                     ) : (
                                                         <GameNameInput
                                                             roomId={roomId} value={gameName}
+                                                            gameId={round.gameIds?.[i] ?? null}
                                                             onChange={v => setTable(round.roundNo, i, v)}
+                                                            onChooseGame={id => chooseGame(round.roundNo, i, id)}
                                                             invalid={!!error && !gameName.trim()}
                                                         />
                                                     )}

@@ -120,3 +120,11 @@ catalogue (approved rows only) and LU's manifest:
   same, which the README never did, and it cannot tell a VPS original from its source machine.
 - **Hold new records until reviewed, with no game created** - correct but makes a new table wait for a
   human; the provisional row gives the same review with no wait, because a merge loses nothing.
+
+## Amendment, 2026-12-26 (v2.336.0): a tied name is asked about, never guessed
+
+An event card "Batman" was saved with no link (Data East 1991 and Stern 2008 share the name). The board then drew the Stern art, because `GameArtService` still took the first row of a tied name, and the scores could not reach the Global Scoreboard. Three changes:
+
+1. Saving an event table whose name several games share, with nothing to settle it, is refused (`GAME_NAME_SHARED`) until the host chooses.
+2. `GameArtService` resolves nothing for a tied name. A list that knows its `games` rows reads the link (`artForGames`).
+3. A play whose identity is certain does not match a card linked to another VPS game of the same name. This narrows W137 ("a name match is never refused for a different link"). Rows of one maker and year (a Pro and an LE), unlinked cards, rows with no VPS id and plays that name no machine keep matching by name.

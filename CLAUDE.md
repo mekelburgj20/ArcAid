@@ -126,6 +126,7 @@ Each line is the rule; the named rule file has the detail and the why.
 | 2026-12-13 | A Witness play that falls through to Global from a player who turned sharing off is saved privately, theirs to post later | `scores-identity.md`, W107 |
 | 2026-12-14 | A Sanctioned tournament refuses typed scores: only Witness / Castcade or an AtGames pull lands there; a player without either cannot post to it | ADR 0027 (amended), `witness.md`, W146 |
 | 2026-12-19 | One play may count in several tournaments as ONE linked play, Open play only (never Limited attempts or Sanctioned); a cabinet play on two or more Open-play boards is linked; with a Limited or Sanctioned one among them nothing changes | ADR 0054, `same-play.md` (B1) |
+| 2026-12-26 | A card linked to one machine does not take a play the device names as another machine of the same name ("Batman" 1991 / 2008); an event table with a shared name is asked about on save | ADR 0053 (amended), `witness.md`, `events.md` |
 | ADR 0018 | Personal rooms were REJECTED; Throwdowns are room-less | `events.md` |
 | ADR 0034 | The room owner decides whether a room is listed | `rooms-tournaments.md` |
 

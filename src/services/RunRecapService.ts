@@ -263,8 +263,8 @@ export class RunRecapService {
         const rows = await RunRecapService.loadRunRows(ctx);
         const entries = (await LeaderboardService.getRunStandings([gameId])).get(gameId) ?? [];
         const built = await RunRecapService.assemble(ctx, rows, entries, now);
-        const art = await GameArtService.artForNames([ctx.gameName]);
-        built.recap.run.image_url = art.get(GameArtService.key(ctx.gameName)) ?? null;
+        const art = await GameArtService.artForGames([{ id: gameId, name: ctx.gameName }]);
+        built.recap.run.image_url = art.get(gameId) ?? null;
         return { ctx, built };
     }
 
@@ -298,11 +298,11 @@ export class RunRecapService {
               ORDER BY g.start_date ASC, g.name ASC`,
             tournamentId, roomId,
         );
-        const art = await GameArtService.artForNames(rows.map(r => r.name));
+        const art = await GameArtService.artForGames(rows);
         return {
             runs: rows.map(r => ({
                 game_id: r.id, game_name: r.name, start_date: r.start_date,
-                image_url: art.get(GameArtService.key(r.name)) ?? null,
+                image_url: art.get(r.id) ?? null,
             })),
         };
     }
@@ -411,7 +411,7 @@ export class RunRecapService {
                 usedByTournament.set(c.tournament.id, await AttemptService.usedByGame(c.tournament.id));
             }
         }
-        const art = await GameArtService.artForNames(selected.map(c => c.gameName));
+        const art = await GameArtService.artForGames(selected.map(c => ({ id: c.gameId, name: c.gameName })));
 
         const now = new Date();
         const refs = new Map<string, RecapPlayerRef>();
@@ -423,7 +423,7 @@ export class RunRecapService {
                 { prefs, canon, used: usedByTournament.get(c.tournament.id) ?? null }, roomTz,
             );
             for (const [k, ref] of entryLists[i]!.refs) if (!refs.has(k)) refs.set(k, ref);
-            const image = art.get(GameArtService.key(c.gameName)) ?? null;
+            const image = art.get(c.gameId) ?? null;
             runs.push({ run: runInfo(c, image, built.closeAt), recap: built.computed });
         }
         return { runs, refs };

@@ -470,9 +470,9 @@ export class CabinetFrameService {
             if (bg) out.set(s.id, `/api/styles/images/backgrounds/${encodeURIComponent(bg)}.png`);
         }
         const { GameArtService } = await import('./GameArtService.js');
-        const art = await GameArtService.artForNames(cards.map(c => c.gameName));
+        const art = await GameArtService.artForGames(cards.map(c => ({ id: c.gameId, name: c.gameName })));
         for (const c of cards) {
-            const url = art.get(GameArtService.key(c.gameName));
+            const url = art.get(c.gameId);
             if (!out.has(c.gameId) && url && url.startsWith('/')) out.set(c.gameId, url);
         }
         return out;
@@ -570,7 +570,7 @@ export class CabinetFrameService {
             const idx = mine ? board.indexOf(mine) : -1;
             const above = idx > 0 ? board[idx - 1] : undefined;
             const table = shout(name);
-            const art = (await GameArtService.artForNames([name])).get(GameArtService.key(name)) ?? null;
+            const art = await GameArtService.artForCatalogueGame(globalGameId);
             const data: CabinetGlobalData = {
                 table,
                 artUrl: art && art.startsWith('/') ? art : null,
@@ -702,7 +702,7 @@ export class CabinetFrameService {
         const tz = event.game_room_id ? resolveTimezone(null, await roomTimezone(event.game_room_id)) : serverTimezone();
         const startSec = Math.floor(Date.parse(round.scheduled_start_at) / 1000);
         const endSec = Math.floor(Date.parse(round.scheduled_end_at) / 1000);
-        const art = (await GameArtService.artForNames([round.name])).get(GameArtService.key(round.name)) ?? null;
+        const art = (await GameArtService.artForGames([round])).get(round.id) ?? null;
         const checkedIn = !!(await EventService.isParticipant(event.id, ctx.playerId));
         const players = await EventService.participantCount(event.id);
         const stateLabel = live ? 'LIVE'

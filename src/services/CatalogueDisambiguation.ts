@@ -34,6 +34,35 @@ function parseAuthors(raw: string | null | undefined): string[] {
     }
 }
 
+/** One of the catalogue games that share a name, for a person to choose from. */
+export interface SharedNameChoice { id: string; label: string }
+
+/**
+ * v2.336.0: the games behind each name that MORE than one approved row holds
+ * (key: the name trimmed and lowercased), oldest first. A name with one row,
+ * or none, is absent.
+ */
+export async function sharedNameChoices(names: string[]): Promise<Map<string, SharedNameChoice[]>> {
+    const out = new Map<string, SharedNameChoice[]>();
+    const keys = [...new Set(names.map(n => n.trim().toLowerCase()).filter(Boolean))];
+    if (keys.length === 0) return out;
+    const db = await getDatabase();
+    const rows = await db.all<Array<{ id: string; name: string }>>(
+        `SELECT id, name FROM global_games
+          WHERE status = 'approved' AND LOWER(name) IN (${keys.map(() => '?').join(',')})
+          ORDER BY COALESCE(year, 9999), id`,
+        ...keys,
+    );
+    const labels = await disambiguationsFor(rows);
+    for (const row of rows) {
+        const label = labels.get(row.id);
+        if (!label) continue; // the only row of its name
+        const key = row.name.trim().toLowerCase();
+        out.set(key, [...(out.get(key) ?? []), { id: row.id, label }]);
+    }
+    return out;
+}
+
 /**
  * Labels for the rows of a pick list whose name another row in the SAME list
  * shares (case-insensitive, trimmed). Rows with a unique name get nothing.

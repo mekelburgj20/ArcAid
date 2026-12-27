@@ -116,7 +116,7 @@ import { AtGamesJoinService } from '../../services/AtGamesJoinService.js';
 import { describeChanges, diffSettings, diffTournament, tournamentSnapshotForDiff, ROOM_TOGGLES_DEFAULT_ON } from '../../utils/activityDiff.js';
 import { checkEventSubmission, checkAttemptLimitSubmission, checkSanctionedTypedSubmission } from '../../services/EventSubmissionGate.js';
 import { TournamentEntryService } from '../../services/TournamentEntryService.js';
-import { EventService, EventConfigError } from '../../services/EventService.js';
+import { EventService, EventConfigError, type EventRoundInput } from '../../services/EventService.js';
 import { EventSlugService } from '../../services/EventSlugService.js';
 import { PreferencesService } from '../../services/PreferencesService.js';
 import { onlyRowOfItsNameSql } from '../../utils/catalogueNameSql.js';
@@ -5398,7 +5398,7 @@ async function decorateRuns(
     const [summaries, boards, art] = await Promise.all([
         withStandings ? Promise.resolve(null) : LeaderboardService.getRunSummaries(ids),
         withStandings ? LeaderboardService.getRunStandings(ids) : Promise.resolve(null),
-        GameArtService.artForNames(rows.map(r => r.game_name as string)),
+        GameArtService.artForGames(rows.map(r => ({ id: r.game_id, name: r.game_name as string }))),
     ]);
     return rows.map(row => {
         const board = boards?.get(row.game_id) ?? null;
@@ -5406,7 +5406,7 @@ async function decorateRuns(
         const winner = board ? (board[0] ?? null) : (summary?.winner ?? null);
         return {
             ...row,
-            image_url: art.get(GameArtService.key(String(row.game_name ?? ''))) ?? null,
+            image_url: art.get(row.game_id) ?? null,
             winner_name: winner ? (winner.display_name ?? winner.iscored_username) : null,
             winner_username: winner?.iscored_username ?? null,
             winner_score: winner?.score ?? null,
@@ -5756,21 +5756,35 @@ router.get('/:roomId/tournaments', async (req, res) => {
 });
 
 /**
- * Refusal body when a round names a game the catalogue does not have, else
+ * Refusal body when a round names a game the catalogue does not have, or one
+ * that several catalogue games share with nothing to say which (v2.336.0), else
  * null. On success the rounds are rewritten IN PLACE to the catalogue's
  * spelling, so the save stores the canonical name.
  */
 async function roundGamesRefusal(
-    tournamentId: string | null,
-    event: { rounds: Array<{ roundNo: number; gameName: string; scheduledStartAt: string; scheduledEndAt: string }> },
+    tournamentId: string | null, roomId: string,
+    event: { rounds: EventRoundInput[] },
 ): Promise<{ error: string; code: string; games: string[] } | null> {
-    const { rounds, missing } = await EventService.checkRoundGames(tournamentId, event.rounds);
+    const { rounds, missing, shared } = await EventService.checkRoundGames(tournamentId, event.rounds, roomId);
     if (missing.length > 0) {
         const list = missing.map(n => `"${n}"`).join(', ');
         return {
             error: `${list} ${missing.length === 1 ? 'is' : 'are'} not in the game catalogue. Pick each round's game from the list as you type (AtGames' own tables often end in "(Pinball)").`,
             code: 'GAME_NOT_IN_CATALOGUE',
             games: missing,
+        };
+    }
+    if (shared.length > 0) {
+        // One sentence per name, with the rounds it is in.
+        const names = [...new Set(shared.map(s => s.gameName))];
+        const where = names.map(n => {
+            const nos = [...new Set(shared.filter(s => s.gameName === n).map(s => s.roundNo))];
+            return `"${n}" (round ${nos.join(', ')})`;
+        }).join(', ');
+        return {
+            error: `More than one game is called ${where}. Choose which one you mean under the table's name, then save again.`,
+            code: 'GAME_NAME_SHARED',
+            games: names,
         };
     }
     event.rounds = rounds;
@@ -5785,7 +5799,7 @@ router.post('/:roomId/tournaments', requireAuth, requireRoomAccess('roomId'), re
         // v2.233.0 (A34): every round must be a catalogue game, checked before
         // anything is written.
         if (data.format === 'event' && data.event?.rounds) {
-            const refusal = await roundGamesRefusal(null, data.event);
+            const refusal = await roundGamesRefusal(null, data.game_room_id, data.event);
             if (refusal) return res.status(400).json(refusal);
         }
         try {
@@ -5834,7 +5848,7 @@ router.put('/:roomId/tournaments/:id', requireAuth, requireRoomAccess('roomId'),
         // v2.233.0 (A34): before the tournament row is touched, so a refused
         // round leaves the whole edit unsaved.
         if (data.format === 'event' && data.event?.rounds) {
-            const refusal = await roundGamesRefusal(req.params.id as string, data.event);
+            const refusal = await roundGamesRefusal(req.params.id as string, data.game_room_id, data.event);
             if (refusal) return res.status(400).json(refusal);
         }
         try {

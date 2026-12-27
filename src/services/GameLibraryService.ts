@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { sharedNameChoices, type SharedNameChoice } from './CatalogueDisambiguation.js';
 import { nameRankSqlCase, nameRankSqlParams } from '../utils/searchRank.js';
 import { clampOrNull, type BgFraming } from '../utils/bgFraming.js';
 
@@ -48,14 +49,14 @@ export class GameLibraryService {
      * Add Game autocomplete on the per-room library page. Ranked
      * nearest-exact-match first (search-relevance work package, 2026-08-13).
      */
-    static async search(query: string, limit: number = 10): Promise<Array<{ name: string; mode: string; platforms: string }>> {
+    static async search(query: string, limit: number = 10): Promise<Array<{ name: string; mode: string; platforms: string; choices?: SharedNameChoice[] }>> {
         const db = await getDatabase();
         // Empty query → existing default order, untouched (search-relevance
         // work package, 2026-08-13).
         const trimmed = (query || '').trim();
         const orderBy = trimmed ? `${nameRankSqlCase('name')}, name COLLATE NOCASE` : 'name';
         const orderParams = trimmed ? nameRankSqlParams(trimmed) : [];
-        return db.all(
+        const rows = await db.all<Array<{ name: string; mode: string; platforms: string }>>(
             `SELECT name, type AS mode, platforms FROM global_games
              WHERE status = 'approved' AND name LIKE ? COLLATE NOCASE
              GROUP BY LOWER(name)
@@ -63,6 +64,12 @@ export class GameLibraryService {
              LIMIT ?`,
             `%${query}%`, ...orderParams, limit,
         );
+        // v2.336.0: one line per name, so a name several games share carries them.
+        const shared = await sharedNameChoices(rows.map(r => r.name));
+        return rows.map(r => {
+            const choices = shared.get(r.name.trim().toLowerCase());
+            return choices ? { ...r, choices } : r;
+        });
     }
 
     /**
