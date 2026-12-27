@@ -144,7 +144,7 @@ export default function RankingsFullStandings() {
         </p>
       ) : (
         <div className="bg-surface border border-border rounded-lg overflow-hidden">
-          <div className="hidden sm:grid grid-cols-[48px_1fr_120px_90px] gap-2 px-4 py-2 border-b border-border/50 text-[10px] text-faint uppercase tracking-wider">
+          <div className="hidden sm:grid grid-cols-[48px_1fr_120px_90px] gap-2 px-4 py-2 border-b border-border/50 text-xs text-faint uppercase tracking-wider">
             <span className="text-center">#</span>
             <span>Player</span>
             <span className="text-right">{methodInfo.scoreLabel}</span>

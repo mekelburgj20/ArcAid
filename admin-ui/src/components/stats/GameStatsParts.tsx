@@ -204,12 +204,12 @@ export function TopPlayers({ rows, note }: { rows: TopPlayerRow[]; note?: string
 export function MiniStat({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   // Length-aware ramp: a Personal Best can be 12+ digits and these sit in a
   // 4-column grid on phones.
-  const fontSize = value.length > 13 ? 'text-[11px]' : value.length > 10 ? 'text-xs' : value.length > 7 ? 'text-sm' : 'text-lg';
+  const fontSize = value.length > 10 ? 'text-xs' : value.length > 7 ? 'text-sm' : 'text-lg';
   return (
     <div className="bg-raised border border-border/50 rounded-lg p-3 text-center">
       <div className="flex items-center justify-center gap-1 text-faint mb-1">
         {icon}
-        <span className="text-[10px] uppercase tracking-wider">{label}</span>
+        <span className="text-xs uppercase tracking-wider">{label}</span>
       </div>
       <p className={`font-display font-bold ${fontSize} text-primary whitespace-nowrap tabular-nums`}>{value}</p>
     </div>

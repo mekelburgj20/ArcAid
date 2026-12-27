@@ -74,7 +74,7 @@ function DeltaBadge({ delta }: { delta: number }) {
         : `Down ${delta} ${delta === 1 ? 'place' : 'places'} since you pinned it`;
     return (
         <span
-            className={`inline-flex items-center gap-0.5 rounded-[3px] px-1.5 py-px font-mono text-[9px] font-bold ${
+            className={`inline-flex items-center gap-0.5 rounded-[3px] px-1.5 py-px font-mono text-xs font-bold ${
                 improved ? 'text-neon-green' : 'text-neon-coral'
             }`}
             style={{ background: 'var(--sb-art-btn-bg)' }}
@@ -239,7 +239,7 @@ export default function PinnedCarousel({ pins, onSubmit, onAdd, onTogglePin }: P
         <div className="mb-2.5 flex items-center gap-2">
             <Pin className="h-3.5 w-3.5 text-neon-amber" aria-hidden="true" />
             <h2 className="font-display text-[14px] font-bold tracking-[0.5px]">MY PINS</h2>
-            <span className="text-[10px] text-muted">
+            <span className="text-xs text-muted">
                 — {pins.length} {pins.length === 1 ? 'game' : 'games'} watched
             </span>
         </div>

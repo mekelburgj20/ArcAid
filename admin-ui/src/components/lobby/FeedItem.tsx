@@ -129,7 +129,7 @@ export default function FeedItem({ event, slug }: FeedItemProps) {
           <PickCountdown deadline={event.metadata.deadline} fallback={event.metadata.fallback} />
         )}
       </div>
-      <span className="text-[10px] text-faint flex-shrink-0 mt-0.5">
+      <span className="text-xs text-faint flex-shrink-0 mt-0.5">
         {relativeTimeFrom(event.created_at)}
       </span>
     </div>

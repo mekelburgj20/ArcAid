@@ -47,7 +47,7 @@ export default function CommunityShelf({ items }: { items: ShelfItem[] }) {
               {item.description && (
                 <p className="text-xs text-muted mt-0.5 line-clamp-2">{item.description}</p>
               )}
-              <span className="text-[10px] text-faint mt-1 inline-flex items-center gap-0.5">
+              <span className="text-xs text-faint mt-1 inline-flex items-center gap-0.5">
                 {item.type.replace('_', ' ')} <ExternalLink size={8} />
               </span>
             </div>

@@ -12,7 +12,7 @@ export default function WitnessBuildChip({ version, className = '' }: { version?
   return (
     <span
       data-testid="witness-build-chip"
-      className={`inline-block px-1.5 py-px rounded text-[10px] border border-border text-faint break-words ${className}`}
+      className={`inline-block px-1.5 py-px rounded text-xs border border-border text-faint break-words ${className}`}
     >
       {known ? `Witness ${version}` : 'Witness build unknown (before 1.0.8)'}
     </span>

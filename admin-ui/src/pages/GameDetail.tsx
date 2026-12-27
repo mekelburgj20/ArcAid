@@ -1661,18 +1661,18 @@ export default function GameDetail() {
                                 <div className="space-y-3">
                                   {chron.length > 1 && (
                                     <div>
-                                      <p className="text-faint text-[10px] uppercase tracking-wider mb-1">Progression</p>
+                                      <p className="text-faint text-xs uppercase tracking-wider mb-1">Progression</p>
                                       <Sparkline data={chron.map(h => h.score)} width={400} height={40} />
                                     </div>
                                   )}
                                   {totalRankings >= 2 && (
-                                    <p className="text-faint text-[10px] uppercase tracking-wider">
+                                    <p className="text-faint text-xs uppercase tracking-wider">
                                       Top {Math.ceil((entry.rank / totalRankings) * 100)}% of {totalRankings} players
                                     </p>
                                   )}
                                   {activeEntries.length > 0 && (
                                     <div>
-                                      <p className="text-neon-cyan text-[10px] uppercase tracking-wider mb-1">
+                                      <p className="text-neon-cyan text-xs uppercase tracking-wider mb-1">
                                         This tournament{activeTournamentName ? ` · ${activeTournamentName}` : ''}
                                       </p>
                                       <div className="space-y-1">
@@ -1709,7 +1709,7 @@ export default function GameDetail() {
                                   )}
                                   {otherEntries.length > 0 && (
                                     <div>
-                                      <p className="text-faint text-[10px] uppercase tracking-wider mb-1">
+                                      <p className="text-faint text-xs uppercase tracking-wider mb-1">
                                         {activeEntries.length > 0 ? 'All time' : 'Score history'}
                                       </p>
                                       <div className="space-y-1">
@@ -1817,7 +1817,7 @@ export default function GameDetail() {
                     </div>
                   )}
                   <div className="bg-surface border border-border rounded-lg overflow-hidden">
-                    <div className="flex items-center justify-between px-5 py-2 border-b border-border/50 text-[10px] text-faint uppercase tracking-wider">
+                    <div className="flex items-center justify-between px-5 py-2 border-b border-border/50 text-xs text-faint uppercase tracking-wider">
                       <div className="flex items-center gap-3">
                         <span className="w-8 text-center">Rank</span>
                         <span>Player</span>
@@ -1922,7 +1922,7 @@ export default function GameDetail() {
                       {/* Score column is `min-w`, never `w` — it lines up with the
                           header for ordinary scores but grows rather than clipping
                           when a 12+ digit score lands. */}
-                      <div className="flex items-center justify-between gap-3 px-5 py-2 border-b border-border/50 text-[10px] text-faint uppercase tracking-wider">
+                      <div className="flex items-center justify-between gap-3 px-5 py-2 border-b border-border/50 text-xs text-faint uppercase tracking-wider">
                         <span className="min-w-0 truncate">Player</span>
                         <div className="flex items-center gap-2 sm:gap-6 flex-shrink-0">
                           <span>Source</span>
@@ -2194,11 +2194,11 @@ export default function GameDetail() {
                   {/* Score trend chart */}
                   {playerStats.trend.length >= 2 && (
                     <div className="pt-3 border-t border-border/30 mb-4">
-                      <span className="text-faint text-[10px] uppercase tracking-wider block mb-2">Score Trend</span>
+                      <span className="text-faint text-xs uppercase tracking-wider block mb-2">Score Trend</span>
                       <div className="bg-raised/50 rounded-lg p-3">
                         <Sparkline data={playerStats.trend.map(t => t.score)} width={400} height={80} />
                       </div>
-                      <div className="flex justify-between text-[10px] text-faint mt-1 px-1">
+                      <div className="flex justify-between text-xs text-faint mt-1 px-1">
                         <span>{playerStats.trend[0]?.date ? new Date(playerStats.trend[0].date).toLocaleDateString() : ''}</span>
                         <span>{playerStats.trend[playerStats.trend.length - 1]?.date ? new Date(playerStats.trend[playerStats.trend.length - 1].date).toLocaleDateString() : ''}</span>
                       </div>
@@ -2208,7 +2208,7 @@ export default function GameDetail() {
                   {/* Score history with dates */}
                   {playerScoreHistory.length > 0 && (
                     <div className="pt-3 border-t border-border/30">
-                      <h3 className="text-faint text-[10px] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                      <h3 className="text-faint text-xs uppercase tracking-wider mb-2 flex items-center gap-1.5">
                         <History size={12} /> Score History
                       </h3>
                       <div className="space-y-1">
@@ -2228,7 +2228,7 @@ export default function GameDetail() {
                   {/* Show trend data as history fallback when score_history is empty */}
                   {playerScoreHistory.length === 0 && playerStats.trend.length > 0 && (
                     <div className="pt-3 border-t border-border/30">
-                      <h3 className="text-faint text-[10px] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                      <h3 className="text-faint text-xs uppercase tracking-wider mb-2 flex items-center gap-1.5">
                         <History size={12} /> Tournament History
                       </h3>
                       <div className="space-y-1">
@@ -2236,7 +2236,7 @@ export default function GameDetail() {
                           <div key={i} className="flex items-center justify-between text-sm">
                             <div className="flex items-center gap-2">
                               <span className="font-display font-bold text-primary">{t.score.toLocaleString()}</span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan">#{t.rank}</span>
+                              <span className="text-xs px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan">#{t.rank}</span>
                             </div>
                             <span className="text-faint text-xs">{t.date ? new Date(t.date).toLocaleDateString() : '--'}</span>
                           </div>
@@ -2303,14 +2303,14 @@ export default function GameDetail() {
 
             {catalogueGame.table_authors.length > 0 && (
               <div className="bg-surface border border-border rounded-lg p-4 mb-4">
-                <div className="text-faint text-[10px] uppercase tracking-wider mb-2">Table Authors</div>
+                <div className="text-faint text-xs uppercase tracking-wider mb-2">Table Authors</div>
                 <div className="text-sm text-primary">{catalogueGame.table_authors.join(', ')}</div>
               </div>
             )}
 
             {catalogueGame.table_download_urls.length > 0 && (
               <div className="mb-4">
-                <h3 className="text-faint text-[10px] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <h3 className="text-faint text-xs uppercase tracking-wider mb-2 flex items-center gap-1.5">
                   <Download size={12} /> Downloads
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2335,7 +2335,7 @@ export default function GameDetail() {
 
             {catalogueGame.tutorial_urls.length > 0 && (
               <div className="mb-4">
-                <h3 className="text-faint text-[10px] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <h3 className="text-faint text-xs uppercase tracking-wider mb-2 flex items-center gap-1.5">
                   <Play size={12} /> Tutorials
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -2361,7 +2361,7 @@ export default function GameDetail() {
 
             {(catalogueGame.rules_urls.length > 0 || catalogueGame.ipdb_url) && (
               <div className="mb-4">
-                <h3 className="text-faint text-[10px] uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                <h3 className="text-faint text-xs uppercase tracking-wider mb-2 flex items-center gap-1.5">
                   <BookOpen size={12} /> References
                 </h3>
                 <div className="flex flex-col gap-1.5">

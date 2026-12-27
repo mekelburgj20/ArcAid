@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.338.5] - 2026-12-27 - Easier to read room pages
+
+### Changed
+- The smallest text on the room pages is bigger: column headings, labels and times on the game page, Stats, tournament pages, the Lobby, player comparison, standings and the score form are now at least 12 px (many were 9 to 11).
+- Stats shows long table names in full instead of cutting them off.
+
 ## [2.338.4] - 2026-12-27 - Dragging the score cards no longer freezes Firefox
 
 ### Fixed

@@ -341,7 +341,7 @@ function RunCard({ run, slug, showTournament, open, highlight, onToggle }: {
       </header>
       {open && (
         <div id={panelId} data-testid="run-board" className="border-t border-border/60 bg-deep/30">
-          <div className="px-4 pt-3 pb-1 text-[10px] uppercase tracking-wider text-faint">Final standings</div>
+          <div className="px-4 pt-3 pb-1 text-xs uppercase tracking-wider text-faint">Final standings</div>
           {standings.length === 0 ? (
             <p className="px-4 pb-4 pt-1 text-sm text-faint">Nobody posted a score in this run.</p>
           ) : (

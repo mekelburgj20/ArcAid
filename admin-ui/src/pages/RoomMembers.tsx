@@ -68,7 +68,7 @@ function MemberRow({ slug, mode, entry }: { slug: string; mode: 'approval' | 'op
     <>
       <span className="font-medium text-sm text-primary truncate">{entry.displayName}</span>
       {badge && (
-        <span className={`text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0 ${
+        <span className={`text-xs uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0 ${
           entry.isOwner ? 'bg-neon-amber/15 text-neon-amber' : 'bg-neon-cyan/15 text-neon-cyan'
         }`}>
           {badge}
