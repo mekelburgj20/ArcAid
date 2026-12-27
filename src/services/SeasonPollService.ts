@@ -15,7 +15,10 @@ import {
 import { parsePlatformsList, parseTournamentRules, passesplatformRules, hasAnyPlatformRules } from '../utils/platformRules.js';
 import { catalogueTypesForTournamentMode } from '../utils/tournamentMode.js';
 import { roomUrl } from '../utils/publicLinks.js';
-import { pollOptionLabel } from '../utils/pollOptionLabel.js';
+import { formerlyNamedSql } from '../utils/catalogueNameSql.js';
+import { disambiguationsFor } from './CatalogueDisambiguation.js';
+import { pollOptionLabel, sharedPollOptionLabel } from '../utils/pollOptionLabel.js';
+import { sharedNameRefusal } from './CatalogueEntryResolver.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
 import { RoomGameTagsService } from './RoomGameTagsService.js';
 import { GameRoomSettingsService } from './GameRoomSettingsService.js';
@@ -91,6 +94,8 @@ export interface SeasonPollRow {
     posted_at: string | null;
     tie_rule: SeasonTieRule | null;
     result_game_name: string | null;
+    /** The winning candidate (C23.4.7); null on polls from before it. */
+    result_position: number | null;
     result_queued_game_id: string | null;
     tied: number;
     resolved_at: string | null;
@@ -202,7 +207,17 @@ export class SeasonPollService {
                LEFT JOIN global_games g ON g.id = c.global_game_id
               WHERE c.poll_id = ? ORDER BY c.position ASC`, pollId,
         );
-        return rows.map(({ gg_manufacturer, gg_year, ...c }) => ({ ...c, label: pollOptionLabel(c.game_name, gg_manufacturer, gg_year) }));
+        // C23.4.7: two games of one name in a poll are told apart by the table's author too.
+        const apart = await disambiguationsFor(rows.flatMap(r => (r.global_game_id ? [{ id: r.global_game_id, name: r.game_name }] : [])));
+        return rows.map(({ gg_manufacturer, gg_year, ...c }) => {
+            const facts = c.global_game_id ? apart.get(c.global_game_id) : undefined;
+            return { ...c, label: facts ? sharedPollOptionLabel(c.game_name, facts) : pollOptionLabel(c.game_name, gg_manufacturer, gg_year) };
+        });
+    }
+
+    /** This candidate is the poll's result: by position, by name on polls from before C23.4.7. */
+    static wonBy(poll: SeasonPollRow, c: SeasonPollCandidateRow): boolean {
+        return poll.result_position != null ? c.position === poll.result_position : poll.result_game_name != null && c.game_name === poll.result_game_name;
     }
 
     /** Count per candidate position over the merged votes. */
@@ -280,13 +295,20 @@ export class SeasonPollService {
     /**
      * Same check as admin activate-game: an APPROVED catalogue game whose
      * platforms (catalogue ∪ room tags) pass the tournament's platform rules.
+     * With `globalGameId`, that game alone is judged (C23.4.7).
      */
-    static async checkEligible(t: SeasonTournamentRow, gameName: string): Promise<{ ok: boolean; globalGameId: string | null }> {
+    static async checkEligible(t: SeasonTournamentRow, gameName: string, globalGameId?: string | null): Promise<{ ok: boolean; globalGameId: string | null }> {
         const db = await getDatabase();
-        const rows = await db.all<Array<{ id: string; platforms: string | null; features: string | null }>>(
-            `SELECT id, platforms, features FROM global_games WHERE LOWER(name) = LOWER(?) AND status = 'approved'`,
-            gameName,
-        );
+        const rows = globalGameId
+            ? await db.all<Array<{ id: string; platforms: string | null; features: string | null }>>(
+                `SELECT gg.id, gg.platforms, gg.features FROM global_games gg
+                  WHERE gg.id = ? AND gg.status = 'approved' AND (LOWER(gg.name) = LOWER(TRIM(?)) OR ${formerlyNamedSql('gg')})`,
+                globalGameId, gameName, gameName,
+            )
+            : await db.all<Array<{ id: string; platforms: string | null; features: string | null }>>(
+                `SELECT id, platforms, features FROM global_games WHERE LOWER(name) = LOWER(?) AND status = 'approved'`,
+                gameName,
+            );
         if (rows.length === 0) return { ok: false, globalGameId: null };
         const rules = parseTournamentRules(t);
         if (!hasAnyPlatformRules(rules)) return { ok: true, globalGameId: rows[0]!.id };
@@ -307,6 +329,8 @@ export class SeasonPollService {
      */
     static async listCandidates(t: SeasonTournamentRow, opts: { q?: string; unplayed?: boolean; limit?: number }): Promise<Array<{
         global_game_id: string; name: string; manufacturer: string | null; year: number | null; played_before: boolean;
+        /** Maker, year and table author, when another result has the same name (C23.4.7). */
+        told_apart_by?: string;
     }>> {
         const db = await getDatabase();
         const limit = Math.min(Math.max(opts.limit ?? 50, 1), 200);
@@ -326,15 +350,18 @@ export class SeasonPollService {
             ...params,
         );
 
+        // By catalogue game where the room's game has one (C23.4.7): playing one
+        // Star Trek does not make the others played.
         const played = new Set<string>();
+        const playedIds = new Set<string>();
         if (t.game_room_id) {
-            const playedRows = await db.all<Array<{ n: string }>>(
-                `SELECT DISTINCT LOWER(g.name) AS n FROM games g
+            const playedRows = await db.all<Array<{ n: string; id: string | null }>>(
+                `SELECT DISTINCT LOWER(g.name) AS n, g.global_game_id AS id FROM games g
                    LEFT JOIN tournaments tt ON tt.id = g.tournament_id
                   WHERE COALESCE(g.game_room_id, tt.game_room_id) = ?`,
                 t.game_room_id,
             );
-            for (const r of playedRows) played.add(r.n);
+            for (const r of playedRows) { if (r.id) playedIds.add(r.id); else played.add(r.n); }
         }
 
         const rules = parseTournamentRules(t);
@@ -350,12 +377,13 @@ export class SeasonPollService {
                 const platforms = Array.from(new Set([...parsePlatformsList(row.platforms || '[]'), ...tags]));
                 if (!passesplatformRules(platforms, rules, parsePlatformsList(row.features || '[]'))) continue;
             }
-            const playedBefore = played.has(row.name.toLowerCase());
+            const playedBefore = playedIds.has(row.id) || played.has(row.name.toLowerCase());
             if (opts.unplayed && playedBefore) continue;
             out.push({ global_game_id: row.id, name: row.name, manufacturer: row.manufacturer, year: row.year, played_before: playedBefore });
             if (out.length >= limit) break;
         }
-        return out;
+        const apart = await disambiguationsFor(out.map(o => ({ id: o.global_game_id, name: o.name })));
+        return out.map(o => (apart.has(o.global_game_id) ? { ...o, told_apart_by: apart.get(o.global_game_id)! } : o));
     }
 
     // ------------------------------------------------------------------
@@ -371,15 +399,21 @@ export class SeasonPollService {
         for (const c of candidates) {
             const name = (c.game_name ?? '').trim();
             if (!name) throw new SeasonPollError('CANDIDATE_INVALID', 'Every candidate needs a game name.');
-            const key = name.toLowerCase();
+            // C23.4.7: a candidate is a catalogue game. A name several games
+            // share needs the choice; two games of one name may both stand.
+            if (!c.global_game_id) {
+                const shared = await sharedNameRefusal({ name, tournamentId: t.id, roomId: t.game_room_id });
+                if (shared) throw new SeasonPollError(shared.code, shared.message);
+            }
+            const elig = await this.checkEligible(t, name, c.global_game_id);
+            const key = elig.globalGameId ?? name.toLowerCase();
             if (seen.has(key)) throw new SeasonPollError('CANDIDATE_DUPLICATE', `"${name}" is listed twice.`);
             seen.add(key);
-            const elig = await this.checkEligible(t, name);
             if (!elig.ok) {
                 throw new SeasonPollError('CANDIDATE_INELIGIBLE',
                     `"${name}" is not an approved catalogue game that meets this tournament's platform rules.`);
             }
-            out.push({ game_name: name, global_game_id: c.global_game_id ?? elig.globalGameId });
+            out.push({ game_name: name, global_game_id: elig.globalGameId });
         }
         return out;
     }
@@ -749,7 +783,7 @@ export class SeasonPollService {
         // behaviour ("No Table Queued", wait for admin) is the admin alert.
         if (tied && rule === 'admin') {
             await db.run(
-                `UPDATE season_polls SET tied = 1, result_game_name = NULL, result_queued_game_id = NULL WHERE id = ?`,
+                `UPDATE season_polls SET tied = 1, result_game_name = NULL, result_position = NULL, result_queued_game_id = NULL WHERE id = ?`,
                 poll.id,
             );
             const names = candidates.filter(c => tiedPositions.includes(c.position)).map(c => c.label);
@@ -765,7 +799,7 @@ export class SeasonPollService {
         const skipped: string[] = [];
         let chosen: SeasonPollCandidateRow | null = null;
         for (const c of order) {
-            const elig = await this.checkEligible(t, c.game_name);
+            const elig = await this.checkEligible(t, c.game_name, c.global_game_id);
             if (elig.ok) { chosen = c; break; }
             skipped.push(c.game_name);
         }
@@ -780,10 +814,10 @@ export class SeasonPollService {
         }
 
         const { TournamentEngine } = await import('../engine/TournamentEngine.js');
-        const game = await TournamentEngine.getInstance().queueGame(t.id, chosen.game_name);
+        const game = await TournamentEngine.getInstance().queueGame(t.id, chosen.game_name, undefined, undefined, undefined, { globalGameId: chosen.global_game_id });
         await db.run(
-            `UPDATE season_polls SET result_game_name = ?, result_queued_game_id = ?, tied = 0 WHERE id = ?`,
-            chosen.game_name, game.id, poll.id,
+            `UPDATE season_polls SET result_game_name = ?, result_position = ?, result_queued_game_id = ?, tied = 0 WHERE id = ?`,
+            chosen.game_name, chosen.position, game.id, poll.id,
         );
         logInfo(`Season '${t.name}' week ${week} poll resolved: ${chosen.game_name} queued (${game.id})${tied ? ` after a tie (${rule})` : ''}.`);
 
@@ -832,8 +866,8 @@ export class SeasonPollService {
         if (!pick || !tiedPositions.includes(position)) {
             throw new SeasonPollError('CANDIDATE_NOT_TIED', 'Choose one of the tied candidates.');
         }
-        if (pick.game_name === poll.result_game_name) return poll;
-        const elig = await this.checkEligible(t, pick.game_name);
+        if (this.wonBy(poll, pick)) return poll;
+        const elig = await this.checkEligible(t, pick.game_name, pick.global_game_id);
         if (!elig.ok) throw new SeasonPollError('CANDIDATE_INELIGIBLE', `"${pick.game_name}" is not eligible for this tournament.`);
 
         const { TournamentEngine } = await import('../engine/TournamentEngine.js');
@@ -847,15 +881,15 @@ export class SeasonPollService {
         // Decided after the swap's removal: a still-QUEUED earlier choice is
         // not live, so it never blocks the start.
         const startNow = await this.chooseStartsNow(t, poll, now);
-        const game = await engine.queueGame(t.id, pick.game_name);
+        const game = await engine.queueGame(t.id, pick.game_name, undefined, undefined, undefined, { globalGameId: pick.global_game_id });
         const db = await getDatabase();
         await db.run(
-            'UPDATE season_polls SET result_game_name = ?, result_queued_game_id = ? WHERE id = ?',
-            pick.game_name, game.id, pollId,
+            'UPDATE season_polls SET result_game_name = ?, result_position = ?, result_queued_game_id = ? WHERE id = ?',
+            pick.game_name, pick.position, game.id, pollId,
         );
         logInfo(`Season '${t.name}' week ${poll.slot_no}: admin chose ${pick.game_name}${poll.result_game_name ? ` over ${poll.result_game_name}` : ' (nothing was queued)'}${startNow ? ' — its rotation has passed, starting it now' : ''}.`);
         if (startNow) {
-            await this.startChosenNow(t, engine, pick.game_name, actor);
+            await this.startChosenNow(t, engine, pick, actor);
             this.emit(t, pollId);
             return (await this.getPoll(pollId))!;
         }
@@ -898,11 +932,11 @@ export class SeasonPollService {
     private static async startChosenNow(
         t: SeasonTournamentRow,
         engine: import('../engine/TournamentEngine.js').TournamentEngine,
-        gameName: string,
+        pick: SeasonPollCandidateRow,
         actor: string,
     ): Promise<void> {
-        const game = await engine.activateGame(t.id, gameName, undefined, undefined, false,
-            { actor, source: 'admin_manual' }, { promoteQueued: true });
+        const game = await engine.activateGame(t.id, pick.game_name, undefined, undefined, false,
+            { actor, source: 'admin_manual' }, { promoteQueued: true, chosen: { globalGameId: pick.global_game_id } });
         trackBackground(engine.announceGameActivated({ tournamentId: t.id, gameName: game.name, gameId: game.id }).catch(err =>
             logWarn('Failed to announce the chosen tie winner:', err)));
         if (!t.game_room_id || game.iscoredId) return;
@@ -1329,6 +1363,7 @@ export class SeasonPollService {
                 tie_rule: poll.tie_rule,
                 effective_tie_rule: rule,
                 result_game_name: poll.result_game_name,
+                result_position: candidates.find(c => this.wonBy(poll, c))?.position ?? null,
                 result_queued_game_id: poll.result_queued_game_id,
                 result_queued_status: queued?.status ?? null,
                 tied: !!poll.tied,

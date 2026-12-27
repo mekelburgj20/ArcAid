@@ -2,6 +2,8 @@ import crypto from 'crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase } from '../database/database.js';
 import { EventService, type EventTournamentRow } from './EventService.js';
+import { sharedNameRefusal } from './CatalogueEntryResolver.js';
+import type { SharedNameChoice } from './CatalogueDisambiguation.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
 import { logInfo } from '../utils/logger.js';
 
@@ -45,13 +47,14 @@ export const MIN_THROWDOWN_MINUTES = 5;
 
 export type ThrowdownErrorCode =
     | 'INVALID_GAME'
+    | 'GAME_NAME_SHARED'
     | 'INVALID_DURATION'
     | 'CODE_GENERATION_FAILED'
     | 'REMATCH_EXISTS'
     | 'NOT_A_THROWDOWN';
 
 export class ThrowdownError extends Error {
-    constructor(public code: ThrowdownErrorCode, message: string, public existingCode?: string) {
+    constructor(public code: ThrowdownErrorCode, message: string, public existingCode?: string, public choices?: SharedNameChoice[]) {
         super(message);
         this.name = 'ThrowdownError';
     }
@@ -59,6 +62,8 @@ export class ThrowdownError extends Error {
 
 export interface CreateThrowdownInput {
     gameName: string;
+    /** Which game of that name, when several share it (C23.4.7). */
+    globalGameId?: string | null;
     durationMinutes: number;
     /** Provenance for the creator's own scores; the round carries no rules. */
     engine?: string | null;
@@ -126,6 +131,17 @@ export class ThrowdownService {
         }
 
         const db = await getDatabase();
+        // C23.4.7: the exact game. A rematch is the game that was just played.
+        let globalGameId = input.globalGameId ?? null;
+        if (!globalGameId && input.rematchOf) {
+            globalGameId = (await db.get<{ id: string | null }>(
+                'SELECT global_game_id AS id FROM games WHERE tournament_id = ? AND LOWER(name) = LOWER(?) LIMIT 1', input.rematchOf, gameName,
+            ))?.id ?? null;
+        }
+        if (!globalGameId) {
+            const shared = await sharedNameRefusal({ name: gameName });
+            if (shared) throw new ThrowdownError(shared.code, shared.message, undefined, shared.choices);
+        }
         const canonical = await IdentityLinkService.resolveCanonical(creatorUserId);
 
         // First-click-wins rematch. The UNIQUE index is the authority; this
@@ -164,6 +180,7 @@ export class ThrowdownService {
             rounds: [{
                 roundNo: 1,
                 gameName,
+                globalGameId,
                 scheduledStartAt: startsAt.toISOString(),
                 scheduledEndAt: endsAt.toISOString(),
             }],

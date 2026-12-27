@@ -87,13 +87,14 @@ describe('catalogue rename: the next import does not undo it', () => {
         expect(await aliasesOf(id)).toEqual(['Second Name']);
     });
 
-    it('a respelling that normalizes to the same key records no alias', async () => {
+    // C23.5.1: a room's game is looked up by the exact spelling it was saved under.
+    it('a respelling keeps the old spelling, though both normalize to one key', async () => {
         await setupTestDb();
         const { id } = await GlobalGameService.upsert({
             name: 'Scooby-Doo', type: 'pinball', manufacturer: 'Original', year: 2022,
         });
         await GlobalGameService.update(id, { name: 'Scooby-Doo!' });
-        expect(await aliasesOf(id)).toEqual([]);
+        expect(await aliasesOf(id)).toEqual(['Scooby-Doo']);
     });
 
     it('an edit that does not touch the name leaves the aliases alone', async () => {

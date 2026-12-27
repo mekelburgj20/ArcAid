@@ -238,6 +238,26 @@ export class CatalogueHealthService {
         const byLowerName = new Map(sharedNames.map(i => [i.label!.trim().toLowerCase(), i.rows]));
         //     C23.4.3: each item carries its room game, so the page can ask
         //     which row it is, and the linked ones are listed to be corrected.
+        const { tied, linked } = await CatalogueHealthService.roomGamesOf(db, byLowerName, null);
+        checks.push({ ...check('room_games_tied', true, tied), linked: linked.slice(0, ITEM_CAP) });
+        checks.push(check('shared_names', false, sharedNames));
+
+        return {
+            checkedAt: new Date().toISOString(),
+            approvedRows: rows.length,
+            checks,
+            previous: await CatalogueHealthService.lastSnapshot(),
+        };
+    }
+
+    /**
+     * The room games whose name several approved rows hold: `tied` = live and
+     * linked to none, `linked` = already linked to one of them. One room's with
+     * `roomId` (C23.4.8), else every room's and Throwdown's.
+     */
+    private static async roomGamesOf(
+        db: Awaited<ReturnType<typeof getDatabase>>, byLowerName: Map<string, HealthRow[]>, roomId: string | null,
+    ): Promise<{ tied: HealthItem[]; linked: HealthItem[] }> {
         const roomGames = (await db.all<Array<{
             name: string; room_id: string | null; room: string; tournament_id: string | null; linked_to: string | null; live: number; finished: number;
         }>>(
@@ -249,12 +269,13 @@ export class CatalogueHealthService {
                LEFT JOIN tournaments t ON t.id = g.tournament_id
                LEFT JOIN game_rooms r ON r.id = COALESCE(g.game_room_id, t.game_room_id)
                LEFT JOIN global_games gg ON gg.id = g.global_game_id AND gg.status = 'approved'
-              WHERE g.name <> '[Pending Pick]'
+              WHERE g.name <> '[Pending Pick]' AND (? IS NULL OR r.id = ?)
               GROUP BY LOWER(TRIM(g.name)), COALESCE(r.id, g.tournament_id), gg.id`,
+            roomId, roomId,
         )).filter(g => byLowerName.has(g.name.toLowerCase()));
         const choices = await CatalogueHealthService.choiceRows(roomGames.flatMap(g => byLowerName.get(g.name.toLowerCase())!));
         const toItem = (g: typeof roomGames[number]): HealthItem => ({
-            label: `${g.name} in ${g.room}${g.live > 1 ? ` (${g.live} games)` : ''}`,
+            label: `${g.name}${roomId ? '' : ` in ${g.room}`}${g.live > 1 ? ` (${g.live} games)` : ''}`,
             rows: byLowerName.get(g.name.toLowerCase())!.map(r => choices.get(r.id)!),
             game: {
                 roomId: g.room_id, tournamentId: g.tournament_id, name: g.name,
@@ -262,21 +283,30 @@ export class CatalogueHealthService {
             },
         });
         const byLabel = (a: HealthItem, b: HealthItem) => a.label!.localeCompare(b.label!);
-        checks.push({
-            ...check('room_games_tied', true, roomGames.filter(g => !g.linked_to && g.live > 0).map(toItem).sort(byLabel)),
+        return {
+            tied: roomGames.filter(g => !g.linked_to && g.live > 0).map(toItem).sort(byLabel),
             linked: roomGames.filter(g => g.linked_to
                 // Linked by a name since changed: its rows are not the choice.
                 && byLowerName.get(g.name.toLowerCase())!.some(r => r.id === g.linked_to))
-                .map(toItem).sort((a, b) => Number(b.game!.live > 0) - Number(a.game!.live > 0) || byLabel(a, b)).slice(0, ITEM_CAP),
-        });
-        checks.push(check('shared_names', false, sharedNames));
-
-        return {
-            checkedAt: new Date().toISOString(),
-            approvedRows: rows.length,
-            checks,
-            previous: await CatalogueHealthService.lastSnapshot(),
+                .map(toItem).sort((a, b) => Number(b.game!.live > 0) - Number(a.game!.live > 0) || byLabel(a, b)),
         };
+    }
+
+    /** C23.4.8: "Which game is this?" for one room's admins, the same lists as the super admin's check. */
+    static async roomGamesToIdentify(roomId: string): Promise<{ tied: HealthItem[]; linked: HealthItem[] }> {
+        const db = await getDatabase();
+        const rows = await db.all<CatalogueRow[]>(
+            `SELECT ${ROW_COLUMNS} FROM global_games
+              WHERE status = 'approved' AND LOWER(TRIM(name)) IN (
+                SELECT LOWER(TRIM(g.name)) FROM games g LEFT JOIN tournaments t ON t.id = g.tournament_id
+                 WHERE COALESCE(g.game_room_id, t.game_room_id) = ?)`,
+            roomId,
+        );
+        const shared = new Map<string, HealthRow[]>();
+        for (const [name, group] of groupBy(rows, r => r.name.trim().toLowerCase())) {
+            if (group.length > 1) shared.set(name, group.map(toHealthRow).sort(byName));
+        }
+        return CatalogueHealthService.roomGamesOf(db, shared, roomId);
     }
 
     /** The rows a person chooses between, with the picture, platforms and authors that tell them apart. */
@@ -373,6 +403,6 @@ export const HEALTH_LABELS: Record<HealthCheckKey, string> = {
     no_id_unused: 'No source id, nothing uses it',
     no_id_used: 'No source id, in use',
     review_waiting: 'New games waiting for review over a week',
-    room_games_tied: 'Live room games whose name more than one row holds',
+    room_games_tied: 'Which game is this? Room games whose name several games share',
     shared_names: 'Names held by more than one row',
 };

@@ -64,6 +64,7 @@ import {
     AddGameSchema, AddGameByHandSchema,
     RoomMessageSchema,
 } from '../schemas.js';
+import { handleRoomGameLink } from '../roomGameLink.js';
 import { SeasonPollService, SeasonPollError, type SeasonTournamentRow } from '../../services/SeasonPollService.js';
 import { SeasonConfigError, TournamentFormatLockedError } from '../../services/TournamentService.js';
 import { RotationAuditService } from '../../services/RotationAuditService.js';
@@ -117,7 +118,7 @@ import { AtGamesJoinService } from '../../services/AtGamesJoinService.js';
 import { describeChanges, diffSettings, diffTournament, tournamentSnapshotForDiff, ROOM_TOGGLES_DEFAULT_ON } from '../../utils/activityDiff.js';
 import { checkEventSubmission, checkAttemptLimitSubmission, checkSanctionedTypedSubmission } from '../../services/EventSubmissionGate.js';
 import { TournamentEntryService } from '../../services/TournamentEntryService.js';
-import { EventService, EventConfigError } from '../../services/EventService.js';
+import { EventService, EventConfigError, type EventRoundInput } from '../../services/EventService.js';
 import { EventSlugService } from '../../services/EventSlugService.js';
 import { PreferencesService } from '../../services/PreferencesService.js';
 import { onlyRowOfItsNameSql } from '../../utils/catalogueNameSql.js';
@@ -5738,21 +5739,35 @@ router.get('/:roomId/tournaments', async (req, res) => {
 });
 
 /**
- * Refusal body when a round names a game the catalogue does not have, else
+ * Refusal body when a round names a game the catalogue does not have, or one
+ * that several catalogue games share with nothing to say which (v2.339.0), else
  * null. On success the rounds are rewritten IN PLACE to the catalogue's
  * spelling, so the save stores the canonical name.
  */
 async function roundGamesRefusal(
-    tournamentId: string | null,
-    event: { rounds: Array<{ roundNo: number; gameName: string; scheduledStartAt: string; scheduledEndAt: string }> },
+    tournamentId: string | null, roomId: string,
+    event: { rounds: EventRoundInput[] },
 ): Promise<{ error: string; code: string; games: string[] } | null> {
-    const { rounds, missing } = await EventService.checkRoundGames(tournamentId, event.rounds);
+    const { rounds, missing, shared } = await EventService.checkRoundGames(tournamentId, event.rounds, roomId);
     if (missing.length > 0) {
         const list = missing.map(n => `"${n}"`).join(', ');
         return {
             error: `${list} ${missing.length === 1 ? 'is' : 'are'} not in the game catalogue. Pick each round's game from the list as you type (AtGames' own tables often end in "(Pinball)").`,
             code: 'GAME_NOT_IN_CATALOGUE',
             games: missing,
+        };
+    }
+    if (shared.length > 0) {
+        // One sentence per name, with the rounds it is in.
+        const names = [...new Set(shared.map(s => s.gameName))];
+        const where = names.map(n => {
+            const nos = [...new Set(shared.filter(s => s.gameName === n).map(s => s.roundNo))];
+            return `"${n}" (round ${nos.join(', ')})`;
+        }).join(', ');
+        return {
+            error: `More than one game is called ${where}. Choose which one you mean under the table's name, then save again.`,
+            code: 'GAME_NAME_SHARED',
+            games: names,
         };
     }
     event.rounds = rounds;
@@ -5767,7 +5782,7 @@ router.post('/:roomId/tournaments', requireAuth, requireRoomAccess('roomId'), re
         // v2.233.0 (A34): every round must be a catalogue game, checked before
         // anything is written.
         if (data.format === 'event' && data.event?.rounds) {
-            const refusal = await roundGamesRefusal(null, data.event);
+            const refusal = await roundGamesRefusal(null, data.game_room_id, data.event);
             if (refusal) return res.status(400).json(refusal);
         }
         try {
@@ -5816,7 +5831,7 @@ router.put('/:roomId/tournaments/:id', requireAuth, requireRoomAccess('roomId'),
         // v2.233.0 (A34): before the tournament row is touched, so a refused
         // round leaves the whole edit unsaved.
         if (data.format === 'event' && data.event?.rounds) {
-            const refusal = await roundGamesRefusal(req.params.id as string, data.event);
+            const refusal = await roundGamesRefusal(req.params.id as string, data.game_room_id, data.event);
             if (refusal) return res.status(400).json(refusal);
         }
         try {
@@ -6656,6 +6671,21 @@ router.delete('/:roomId/tournaments/:id', requireAuth, requireRoomAccess('roomId
     }
 });
 
+// C23.4.8: "Which game is this?" - this room's games whose name several
+// catalogue games share, and the room's own answer. The path is the room.
+router.get('/:roomId/admin/games-to-identify', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
+    try {
+        const { CatalogueHealthService } = await import('../../services/CatalogueHealthService.js');
+        res.json(await CatalogueHealthService.roomGamesToIdentify(req.params.roomId as string));
+    } catch (error) {
+        logError('API Error (GET rooms/:roomId/admin/games-to-identify):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
+router.post('/:roomId/admin/game-link', requireAuth, requireRoomAccess('roomId'), (req, res) =>
+    handleRoomGameLink(req, res, req.params.roomId as string));
+
 // Tournament game activation
 router.post('/:roomId/tournaments/:id/activate-game', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
     try {
@@ -6666,6 +6696,8 @@ router.post('/:roomId/tournaments/:id/activate-game', requireAuth, requireRoomAc
         }
         // C20.2.1: which game of that name the page offered, when several share it.
         const globalGameId = typeof req.body.globalGameId === 'string' ? req.body.globalGameId : null;
+        // C23.4.7: one of that game's VPS tables; none = any version.
+        const vpsTableId = typeof req.body.vpsTableId === 'string' && req.body.vpsTableId ? req.body.vpsTableId : null;
 
         const db = await getDatabase();
         const tournament = await db.get('SELECT id, name, type, mode, discord_channel_id, game_room_id, platform_rules FROM tournaments WHERE id = ?', tournamentId);
@@ -6673,7 +6705,18 @@ router.post('/:roomId/tournaments/:id/activate-game', requireAuth, requireRoomAc
 
         // Enforce platform rules. Game's effective platforms = catalogue ∪ room tags.
         const platformRules = parseTournamentRules(tournament);
-        const { resolveCatalogueEntry } = await import('../../services/CatalogueEntryResolver.js');
+        const { resolveCatalogueEntry, sharedNameRefusal } = await import('../../services/CatalogueEntryResolver.js');
+        if (!globalGameId) {
+            const shared = await sharedNameRefusal({ name: gameName, tournamentId, roomId: tournament.game_room_id });
+            if (shared) return res.status(400).json({ error: shared.message, code: shared.code, choices: shared.choices });
+        }
+        if (vpsTableId) {
+            const { resolveChosenCatalogueRow } = await import('../../services/PickQueueService.js');
+            const table = await resolveChosenCatalogueRow({ globalGameId, vpsTableId });
+            if (!globalGameId || (table && !table.ok)) {
+                return res.status(400).json({ error: table && !table.ok ? table.message : 'Say which game the table is for', code: 'TABLE_MISMATCH' });
+            }
+        }
         const entry = (await resolveCatalogueEntry({ gameName, tournamentId, globalGameId }))?.entry;
         if (hasAnyPlatformRules(platformRules)) {
             const cataloguePlatforms = entry?.platforms ?? [];
@@ -6715,7 +6758,7 @@ router.post('/:roomId/tournaments/:id/activate-game', requireAuth, requireRoomAc
                 game = await engine.activateGame(tournamentId, gameName, styleId, undefined, false, {
                     actor: adminActor(req),
                     source: 'admin_manual',
-                }, { promoteQueued: true, ...(globalGameId && entry?.id === globalGameId ? { chosen: { globalGameId } } : {}) });
+                }, { promoteQueued: true, ...(globalGameId && entry?.id === globalGameId ? { chosen: { globalGameId, vpsTableId } } : {}) });
             } catch (err) {
                 // v2.103.0 — duplicate-activation guard: surface the friendly
                 // message instead of a 500 (the admin can Deactivate the twin
@@ -6790,6 +6833,13 @@ router.post('/:roomId/games/pin', requireAuth, requireRoomAccess('roomId'), asyn
         );
         if (!exists) {
             return res.status(404).json({ error: `Game "${gameName}" not found in the catalogue — pin the canonical name` });
+        }
+
+        // C23.4.7: a shared name needs the exact game, or its scores never reach Global.
+        if (typeof globalGameId !== 'string' || !globalGameId) {
+            const { sharedNameRefusal } = await import('../../services/CatalogueEntryResolver.js');
+            const shared = await sharedNameRefusal({ name: gameName, roomId });
+            if (shared) return res.status(400).json({ error: shared.message, code: shared.code, choices: shared.choices });
         }
 
         try {

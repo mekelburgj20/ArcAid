@@ -8,6 +8,7 @@ import { eventPagePath } from '../lib/tournamentLinks';
 import EventRoundCard from '../components/event/EventRoundCard';
 import type { EventRoundBoard } from '../components/event/eventRound';
 import ShareButton from '../components/ShareButton';
+import Button from '../components/parts/Button';
 import { buttonClasses } from '../components/parts/buttonClasses';
 import EventLobbyRoster, { type LobbyEntry } from '../components/EventLobbyRoster';
 import { useOptionalRoom } from '../contexts/RoomContext';
@@ -207,6 +208,8 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
     const { search, hash } = useLocation();
     const [scoreDraft, setScoreDraft] = useState('');
     const [submitting, setSubmitting] = useState(false);
+    /** C23.4.7: the games the typed name could be, when several share it. */
+    const [sameName, setSameName] = useState<Array<{ id: string; label: string; name: string }>>([]);
     const [nextGame, setNextGame] = useState('');
     const [starting, setStarting] = useState(false);
     const [notice, setNotice] = useState('');
@@ -331,23 +334,29 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
      * behaviour is to send this player to that one rather than show an error —
      * two rematches of the same challenge would split the field in half.
      */
-    const startFollowUp = async (gameName: string) => {
+    const startFollowUp = async (gameName: string, globalGameId?: string) => {
         if (!data || !gameName.trim()) return;
         setStarting(true);
         setError('');
         setNotice('');
+        setSameName([]);
         try {
             const res = await playerApi.post<{ code: string }>('/throwdowns', {
                 gameName: gameName.trim(),
+                ...(globalGameId ? { globalGameId } : {}),
                 durationMinutes: 60,
                 rematchOf: data.event.id,
             }, { token: playerToken });
             navigate(`/throwdown/${res.code}`);
         } catch (err) {
-            const body = err instanceof ApiError ? err.body as { code?: string; existingCode?: string } : null;
+            const body = err instanceof ApiError ? err.body as { code?: string; existingCode?: string; choices?: Array<{ id: string; label: string }> } : null;
             if (body?.code === 'REMATCH_EXISTS' && body.existingCode) {
                 setNotice('Someone already started the rematch — taking you there.');
                 navigate(`/throwdown/${body.existingCode}`);
+                return;
+            }
+            if (body?.code === 'GAME_NAME_SHARED' && Array.isArray(body.choices)) {
+                setSameName(body.choices.map(c => ({ ...c, name: gameName.trim() })));
                 return;
             }
             setError((err as Error)?.message || 'Could not start that.');
@@ -627,6 +636,16 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
                                     disabled={starting}
                                     className="ml-auto px-4 py-2 rounded border border-neon-cyan bg-neon-cyan/15 text-neon-cyan text-sm hover:bg-neon-cyan/25 transition-colors disabled:opacity-50"
                                 >{starting ? 'Starting…' : 'Rematch'}</button>
+                            </div>
+                        )}
+                        {sameName.length > 0 && (
+                            <div className="mt-3">
+                                <p className="text-sm text-primary mb-2">{sameName.length} games are called {sameName[0]!.name}. Which one?</p>
+                                <div className="flex flex-wrap gap-2">
+                                    {sameName.map(c => (
+                                        <Button key={c.id} variant="secondary" size="sm" disabled={starting} onClick={() => void startFollowUp(c.name, c.id)}>{c.label}</Button>
+                                    ))}
+                                </div>
                             </div>
                         )}
                         {notice && <p className="text-xs text-neon-cyan mt-2">{notice}</p>}

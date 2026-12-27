@@ -78,6 +78,8 @@ const isoDateTime = z.string().refine(
 const eventRoundSchema = z.object({
     roundNo: z.number().int().min(1).max(12),
     gameName: z.string().min(1).max(200),
+    /** v2.339.0: which catalogue game, when several share the name. */
+    globalGameId: z.string().min(1).max(100).nullish(),
     scheduledStartAt: isoDateTime,
     scheduledEndAt: isoDateTime,
 });
@@ -594,6 +596,8 @@ export const MAX_SCORE = 1_000_000_000_000_000;
 export const CreateThrowdownSchema = z.object({
     gameName: z.string().min(1, 'Pick a game').max(200).refine(noBlockedTerm, blockedTermMessage),
     durationMinutes: z.number().int().min(5).max(7 * 24 * 60),
+    /** Which game of that name, when several share it (C23.4.7). */
+    globalGameId: z.string().max(100).optional(),
     engine: z.string().max(60).optional(),
     device: z.string().max(60).optional(),
     /** Set when this is the rematch of a finished Throwdown. */

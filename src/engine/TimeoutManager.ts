@@ -876,9 +876,14 @@ export class TimeoutManager {
             }
 
             // A51.2: a Tier 1 pick is the game its queue rows named, when they agree.
-            const chosen = ranked.tier === 1
+            const named = ranked.tier === 1
                 ? await AutoPickSignalService.contributorsCatalogueGame(ranked.contributors)
                 : undefined;
+            // C23.4.7: else the exact game, never just a name several games share.
+            const { exactGameForAutoPick } = await import('../services/CatalogueEntryResolver.js');
+            const chosen = named ?? await exactGameForAutoPick({
+                name: pick.name, tournamentId: game.tournamentId, roomId: tournament.game_room_id ?? null,
+            });
             // Update the QUEUED slot with the selected game — activate immediately
             await db.run(
                 `UPDATE games

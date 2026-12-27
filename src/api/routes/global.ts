@@ -3623,12 +3623,12 @@ router.post('/throwdowns', writeLimiter, requireLinkedUser, requireNotBannedGlob
     try {
         const validationResult = validate(CreateThrowdownSchema, req.body);
         if ('error' in validationResult) return res.status(400).json({ error: validationResult.error });
-        const { gameName, durationMinutes, engine, device, rematchOf } = validationResult.data;
+        const { gameName, globalGameId, durationMinutes, engine, device, rematchOf } = validationResult.data;
 
         const { ThrowdownService, ThrowdownError } = await import('../../services/ThrowdownService.js');
         try {
             const throwdown = await ThrowdownService.create(req.user!.discordId!, {
-                gameName, durationMinutes, engine, device, rematchOf,
+                gameName, globalGameId, durationMinutes, engine, device, rematchOf,
             });
             res.status(201).json({ success: true, ...throwdown, url: `/throwdown/${throwdown.code}` });
         } catch (err) {
@@ -3639,6 +3639,7 @@ router.post('/throwdowns', writeLimiter, requireLinkedUser, requireNotBannedGlob
                 return res.status(err.code === 'REMATCH_EXISTS' ? 409 : 400).json({
                     error: err.message,
                     code: err.code,
+                    ...(err.choices ? { choices: err.choices } : {}),
                     ...(err.existingCode ? { existingCode: err.existingCode, url: `/throwdown/${err.existingCode}` } : {}),
                 });
             }

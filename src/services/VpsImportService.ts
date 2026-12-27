@@ -1,4 +1,5 @@
 import { GlobalGameService, GlobalGameInput } from './GlobalGameService.js';
+import { CatalogueNameService } from './CatalogueNameService.js';
 import { SyncLogService } from './SyncLogService.js';
 import { VPS_FORMAT_MAP } from '../utils/platformMapping.js';
 import { foldCataloguePlatforms } from '../utils/scoreProvenance.js';
@@ -425,6 +426,8 @@ export class VpsImportService {
     }> {
         const syncLogId = await SyncLogService.start('vps');
         const errors: string[] = [];
+        let renamed = 0;
+        const waitingNames: string[] = [];
 
         try {
             logInfo('VPS Import: fetching database...');
@@ -487,6 +490,12 @@ export class VpsImportService {
                     if (result.action === 'inserted') inserted++;
                     else if (result.action === 'updated') updated++;
                     else skipped++;
+                    // C23.5.1: VPS's name wins on the game VPS anchors.
+                    if (result.action !== 'inserted') {
+                        const named = await CatalogueNameService.applyVpsName(await getDatabase(), result.id, table.id, table.name);
+                        if (named === 'renamed') renamed++;
+                        else if (named === 'waiting') waitingNames.push(table.name);
+                    }
                     // v2.165.0 — the per-game table list for the Sanctioned
                     // required-table picker. Best-effort: a failure here must
                     // not fail the game's import.
@@ -506,6 +515,10 @@ export class VpsImportService {
                 }
             }
 
+            if (renamed > 0) logInfo(`VPS Import: ${renamed} game(s) took the name VPS gives them.`);
+            if (waitingNames.length > 0) {
+                logWarn(`VPS Import: ${waitingNames.length} game(s) keep their old name until a room says which game it is playing: ${waitingNames.join(', ')}`);
+            }
             logInfo(`VPS Import: metadata pass complete. Starting background image downloads...`);
 
             // Background image download pass — parallelized with concurrency limit.

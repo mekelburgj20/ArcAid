@@ -66,6 +66,8 @@ export interface SeasonPoll {
     tie_rule: SeasonTieRule | null;
     effective_tie_rule: SeasonTieRule;
     result_game_name: string | null;
+    /** Which candidate won: two may share a name (C23.4.7). */
+    result_position?: number | null;
     result_queued_game_id: string | null;
     result_queued_status: string | null;
     tied: boolean;
@@ -100,11 +102,15 @@ interface CandidateOption {
     manufacturer: string | null;
     year: number | null;
     played_before: boolean;
+    /** Maker, year and table author, when another result has the same name. */
+    told_apart_by?: string;
 }
 
 interface DraftCandidate {
     game_name: string;
     global_game_id: string | null;
+    /** What the list shows: the name with what tells it apart. */
+    label?: string;
 }
 
 /** Editor state. `pollId: null` = a new draft. */
@@ -170,7 +176,7 @@ function editorFor(poll: SeasonPoll, tz: string): EditorState {
         candidates: poll.candidates
             .slice()
             .sort((a, b) => a.position - b.position)
-            .map(c => ({ game_name: c.game_name, global_game_id: c.global_game_id })),
+            .map(c => ({ game_name: c.game_name, global_game_id: c.global_game_id, label: c.label })),
         timeMode: 'keep',
         opensLocal: utcIsoToWallTime(poll.opens_at, tz),
         closesLocal: utcIsoToWallTime(poll.closes_at, tz),
@@ -224,6 +230,9 @@ function editorBody(ed: EditorState, tz: string): Record<string, unknown> {
     return body;
 }
 
+const factsOf = (r: CandidateOption) => r.told_apart_by ?? [r.manufacturer, r.year].filter(Boolean).join(' ');
+const fullLabel = (r: CandidateOption) => (factsOf(r) ? `${r.name} (${factsOf(r)})` : r.name);
+
 /** Search the approved catalogue for candidates that pass the tournament's platform rules. */
 function CandidatePicker({ roomId, tournamentId, chosen, onAdd }: {
     roomId: string;
@@ -260,7 +269,7 @@ function CandidatePicker({ roomId, tournamentId, chosen, onAdd }: {
 
     const full = chosen.length >= MAX_CANDIDATES;
     const isChosen = (r: CandidateOption) =>
-        chosen.some(c => (c.global_game_id && c.global_game_id === r.global_game_id) || c.game_name.toLowerCase() === r.name.toLowerCase());
+        chosen.some(c => (c.global_game_id ? c.global_game_id === r.global_game_id : c.game_name.toLowerCase() === r.name.toLowerCase()));
 
     return (
         <div className="rounded border border-border/60 p-3 space-y-2">
@@ -285,17 +294,15 @@ function CandidatePicker({ roomId, tournamentId, chosen, onAdd }: {
                         <li key={r.global_game_id} className="flex items-center gap-2 py-1.5">
                             <span className="min-w-0 flex-1 text-sm text-primary break-words">
                                 {r.name}
-                                {(r.manufacturer || r.year) && (
-                                    <span className="text-xs text-faint"> ({[r.manufacturer, r.year].filter(Boolean).join(' ')})</span>
-                                )}
+                                {factsOf(r) && <span className="text-xs text-faint"> ({factsOf(r)})</span>}
                                 {r.played_before && (
                                     <span className="ml-2 text-[10px] uppercase tracking-wider text-neon-amber whitespace-nowrap">Played before</span>
                                 )}
                             </span>
                             <NeonButton
                                 variant="ghost" className={smallBtn} disabled={taken || full}
-                                onClick={() => onAdd({ game_name: r.name, global_game_id: r.global_game_id })}
-                                aria-label={`Add ${r.name}`}
+                                onClick={() => onAdd({ game_name: r.name, global_game_id: r.global_game_id, label: fullLabel(r) })}
+                                aria-label={`Add ${r.told_apart_by ? fullLabel(r) : r.name}`}
                             >
                                 {taken ? 'Added' : 'Add'}
                             </NeonButton>
@@ -306,6 +313,10 @@ function CandidatePicker({ roomId, tournamentId, chosen, onAdd }: {
         </div>
     );
 }
+
+/** What a chosen candidate's buttons call it: the name, or the full label when another chosen one has it too. */
+const spokenName = (c: DraftCandidate, all: DraftCandidate[]) =>
+    (all.some(o => o !== c && o.game_name.toLowerCase() === c.game_name.toLowerCase()) ? c.label ?? c.game_name : c.game_name);
 
 function PollEditor({ roomId, tournamentId, tz, defaultTieRule, editor, setEditor, onSave, onCancel, saving }: {
     roomId: string;
@@ -364,14 +375,14 @@ function PollEditor({ roomId, tournamentId, tz, defaultTieRule, editor, setEdito
                 ) : (
                     <ol className="space-y-1 mb-2" aria-label="Chosen candidates">
                         {editor.candidates.map((c, i) => (
-                            <li key={`${c.game_name}-${i}`} className="flex items-center gap-2 rounded border border-border/50 px-2 py-1">
+                            <li key={`${c.global_game_id ?? c.game_name}-${i}`} className="flex items-center gap-2 rounded border border-border/50 px-2 py-1">
                                 <span className="font-mono text-xs text-faint w-5 text-right flex-shrink-0">{i + 1}</span>
-                                <span className="min-w-0 flex-1 text-sm text-primary break-words">{c.game_name}</span>
+                                <span className="min-w-0 flex-1 text-sm text-primary break-words">{c.label ?? c.game_name}</span>
                                 {!locked && (
                                     <span className="flex gap-1 flex-shrink-0">
-                                        <NeonButton variant="ghost" className={smallBtn} disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${c.game_name} up`}><ChevronUp size={14} /></NeonButton>
-                                        <NeonButton variant="ghost" className={smallBtn} disabled={i === editor.candidates.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${c.game_name} down`}><ChevronDown size={14} /></NeonButton>
-                                        <NeonButton variant="ghost" className={smallBtn} onClick={() => patch({ candidates: editor.candidates.filter((_, k) => k !== i) })} aria-label={`Remove ${c.game_name}`}><X size={14} /></NeonButton>
+                                        <NeonButton variant="ghost" className={smallBtn} disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${spokenName(c, editor.candidates)} up`}><ChevronUp size={14} /></NeonButton>
+                                        <NeonButton variant="ghost" className={smallBtn} disabled={i === editor.candidates.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${spokenName(c, editor.candidates)} down`}><ChevronDown size={14} /></NeonButton>
+                                        <NeonButton variant="ghost" className={smallBtn} onClick={() => patch({ candidates: editor.candidates.filter((_, k) => k !== i) })} aria-label={`Remove ${spokenName(c, editor.candidates)}`}><X size={14} /></NeonButton>
                                     </span>
                                 )}
                             </li>
@@ -684,7 +695,16 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
     const meta = STATUS_META[poll.status];
     const maxVotes = Math.max(0, ...poll.candidates.map(c => c.votes));
     const candidates = poll.candidates.slice().sort((a, b) => a.position - b.position);
-    const nameAt = (pos: number) => candidates.find(c => c.position === pos)?.game_name ?? `#${pos}`;
+    /** The name, or the name with what tells it apart when two candidates share it. */
+    const nameOf = (c: PollCandidate) =>
+        (candidates.some(o => o !== c && o.game_name.toLowerCase() === c.game_name.toLowerCase()) ? c.label ?? c.game_name : c.game_name);
+    const nameAt = (pos: number) => {
+        const c = candidates.find(o => o.position === pos);
+        return c ? nameOf(c) : `#${pos}`;
+    };
+    const won = (c: PollCandidate) => (poll.result_position != null ? c.position === poll.result_position : poll.result_game_name != null && c.game_name === poll.result_game_name);
+    const winning = candidates.find(won);
+    const winnerName = winning ? nameOf(winning) : poll.result_game_name;
     const isBusy = (action: string) => busy === `${poll.id}-${action}`;
     const opens = formatWhen(poll.opens_at, tz);
     const closes = formatWhen(poll.closes_at, tz);
@@ -726,7 +746,7 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
             ) : (
                 <ul className="mt-3 space-y-1.5" aria-label={`Week ${poll.slot_no} candidates`}>
                     {candidates.map(c => {
-                        const winner = poll.result_game_name != null && c.game_name === poll.result_game_name;
+                        const winner = won(c);
                         const pct = maxVotes > 0 ? Math.round((c.votes / maxVotes) * 100) : 0;
                         return (
                             <li key={c.position} className="text-sm">
@@ -752,7 +772,7 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                 <span>{poll.total_votes} vote{poll.total_votes === 1 ? '' : 's'} in total</span>
                 {poll.result_game_name && (
                     <span>
-                        Winner: <span className="text-neon-green break-words">{poll.result_game_name}</span>
+                        Winner: <span className="text-neon-green break-words">{winnerName}</span>
                         {poll.result_queued_status && <span className="text-faint"> · {poll.result_queued_status.toLowerCase()}</span>}
                     </span>
                 )}
@@ -770,13 +790,13 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                                 ? ' The rotation has passed with no table. The one you choose starts now and runs until the next rotation.'
                                 : ' No table queued — choose one. The rotation waits until you do.'
                             : poll.can_choose
-                                ? ` You chose ${poll.result_game_name}; you can switch to another tied table until it starts.`
-                                : ` You chose ${poll.result_game_name}; it has started, so it can no longer be changed.`}
+                                ? ` You chose ${winnerName}; you can switch to another tied table until it starts.`
+                                : ` You chose ${winnerName}; it has started, so it can no longer be changed.`}
                     </p>
                     {poll.can_choose && (
                         <div className="flex flex-wrap gap-2 mt-2">
                             {poll.tied_positions.map(pos => {
-                                const current = nameAt(pos) === poll.result_game_name;
+                                const current = winning?.position === pos;
                                 return (
                                     <NeonButton
                                         key={pos} variant={current ? 'secondary' : 'primary'} className={smallBtn}

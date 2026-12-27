@@ -1,3 +1,5 @@
+import { sharedNameChoices, type SharedNameChoice } from './CatalogueDisambiguation.js';
+import { formerlyNamedSql } from '../utils/catalogueNameSql.js';
 import { getDatabase } from '../database/database.js';
 import { logWarn } from '../utils/logger.js';
 import { parsePlatformsList, parseTournamentRules, variantQualifies } from '../utils/platformRules.js';
@@ -78,8 +80,8 @@ export async function resolveCatalogueEntry(opts: {
     if (opts.globalGameId) {
         const named = await db.get<Row>(
             `SELECT ${ROW_COLUMNS} FROM global_games gg
-              WHERE gg.id = ? AND gg.status = 'approved' AND LOWER(gg.name) = LOWER(?)`,
-            opts.globalGameId, opts.gameName,
+              WHERE gg.id = ? AND gg.status = 'approved' AND (LOWER(gg.name) = LOWER(TRIM(?)) OR ${formerlyNamedSql('gg')})`,
+            opts.globalGameId, opts.gameName, opts.gameName,
         );
         if (named) return { entry: toEntry(named), via: 'linked' };
     }
@@ -106,11 +108,7 @@ export async function resolveCatalogueEntry(opts: {
     if (linked) return { entry: toEntry(linked), via: 'linked' };
 
     // 2. By name.
-    const rows = await db.all<Row[]>(
-        `SELECT ${ROW_COLUMNS} FROM global_games gg
-         WHERE LOWER(gg.name) = LOWER(?) AND gg.status = 'approved'`,
-        opts.gameName,
-    );
+    const rows = await rowsNamed(db, opts.gameName);
     const first = rows[0];
     if (!first) return null;
     if (rows.length === 1) return { entry: toEntry(first), via: 'only' };
@@ -146,7 +144,8 @@ export async function resolveCatalogueEntry(opts: {
  *               tournament's rules (with the room's tags), as at pick time
  *  3. `library` the room's game list links that name to an approved row
  *               (`game_room_game_library.global_game_id`; a merge moves it)
- *  4. `only`    exactly one approved row holds the name
+ *  4. `only`    exactly one approved row holds the name (or, when none does
+ *               today, used to: C23.5.1)
  *
  * Several rows and none of the above: `'tie'`, never the first. No row at
  * all: null. Takes `db` so a migration can run it (`getDatabase` waits for
@@ -157,6 +156,73 @@ export interface CatalogueLink { id: string; name: string; via: CatalogueLinkVia
 export const NO_GAME_YET = '[Pending Pick]';
 
 type LinkDb = Pick<Awaited<ReturnType<typeof getDatabase>>, 'get' | 'all'>;
+
+/**
+ * The approved rows of a name; with none, the rows that used to have it
+ * (C23.5.1: a rename or merge keeps the old name, and rooms still use it).
+ */
+async function rowsNamed(db: LinkDb, name: string): Promise<Row[]> {
+    const now = await db.all<Row[]>(
+        `SELECT ${ROW_COLUMNS} FROM global_games gg
+          WHERE LOWER(gg.name) = LOWER(TRIM(?)) AND gg.status = 'approved' ORDER BY gg.id`,
+        name,
+    );
+    if (now.length > 0) return now;
+    return db.all<Row[]>(
+        `SELECT ${ROW_COLUMNS} FROM global_games gg
+          WHERE gg.status = 'approved' AND ${formerlyNamedSql('gg')} ORDER BY gg.id`,
+        name,
+    );
+}
+
+/** What to say when a game was named only by a name several games share. */
+export interface SharedNameRefusal {
+    code: 'GAME_NAME_SHARED';
+    message: string;
+    choices: SharedNameChoice[];
+}
+
+/**
+ * C23.4.7 (ADR 0053 decision 5): the check before a game is started, queued or
+ * pinned BY NAME. Null when the name stands for one game here (or for none:
+ * the caller's own check answers that); otherwise the games to choose from,
+ * because a game saved without its catalogue id shows no art and its scores
+ * never reach the Global Scoreboard.
+ */
+export async function sharedNameRefusal(game: { name: string; tournamentId?: string | null; roomId?: string | null }): Promise<SharedNameRefusal | null> {
+    if (await catalogueLinkFor(game) !== 'tie') return null;
+    const name = game.name.trim();
+    const choices = (await sharedNameChoices([name])).get(name.toLowerCase()) ?? [];
+    return {
+        code: 'GAME_NAME_SHARED',
+        message: `${choices.length > 1 ? choices.length : 'Several'} games are called "${name}". Choose the exact one from the list`
+            + `${choices.length ? `: ${choices.map(c => c.label).join('; ')}` : ''}.`,
+        choices,
+    };
+}
+
+/**
+ * C23.4.7: the exact game an AUTO-pick of a name starts. The name's one game;
+ * for a shared name, one of the games the tournament allows, drawn at random,
+ * so an auto-pick never starts a game nobody can identify. Null: no such game.
+ */
+export async function exactGameForAutoPick(
+    game: { name: string; tournamentId: string; roomId?: string | null }, rng: () => number = Math.random,
+): Promise<{ globalGameId: string; vpsTableId: null } | undefined> {
+    const link = await catalogueLinkFor(game);
+    if (!link) return undefined;
+    if (link !== 'tie') return { globalGameId: link.id, vpsTableId: null };
+    const db = await getDatabase();
+    const t = await db.get<{ mode: string | null; game_room_id: string | null; platform_rules: string | null }>(
+        'SELECT mode, game_room_id, platform_rules FROM tournaments WHERE id = ?', game.tournamentId,
+    );
+    if (!t) return undefined;
+    const rules = parseTournamentRules(t.platform_rules, game.tournamentId);
+    const tags = t.game_room_id ? await RoomGameTagsService.getTagsForGameName(t.game_room_id, game.name) : [];
+    const fits = (await rowsNamed(db, game.name)).filter(r => variantQualifies({ mode: r.mode, ...toEntry(r) }, t.mode, rules, tags));
+    const drawn = fits[Math.min(fits.length - 1, Math.floor(rng() * fits.length))];
+    return drawn ? { globalGameId: drawn.id, vpsTableId: null } : undefined;
+}
 
 export async function catalogueLinkFor(game: {
     name: string;
@@ -193,11 +259,7 @@ export async function catalogueLinkFor(game: {
         if (linked) return { ...linked, via: 'linked' };
     }
 
-    const rows = await db.all<Row[]>(
-        `SELECT ${ROW_COLUMNS} FROM global_games gg
-          WHERE LOWER(gg.name) = LOWER(?) AND gg.status = 'approved' ORDER BY gg.id`,
-        name,
-    );
+    const rows = await rowsNamed(db, name);
 
     const t = game.tournamentId
         ? await db.get<{ mode: string | null; game_room_id: string | null; platform_rules: string | null }>(
@@ -284,8 +346,8 @@ export async function rememberCatalogueEntry(
                   WHERE id = ? AND global_game_id IS NULL
                     AND EXISTS (SELECT 1 FROM global_games gg
                                  WHERE gg.id = ? AND gg.status = 'approved'
-                                   AND LOWER(TRIM(gg.name)) = LOWER(TRIM(games.name)))`,
-                chosen.globalGameId, gameRowId, chosen.globalGameId,
+                                   AND (LOWER(TRIM(gg.name)) = LOWER(TRIM(games.name)) OR ${formerlyNamedSql('gg')}))`,
+                chosen.globalGameId, gameRowId, chosen.globalGameId, game.name,
             );
             if ((res?.changes ?? 0) === 1) {
                 await linked();

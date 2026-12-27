@@ -1,3 +1,4 @@
+import { formerlyNamedSql } from './catalogueNameSql.js';
 import { isCanonicalEngine, normalizeProvenanceToken } from './scoreProvenance.js';
 
 /**
@@ -24,10 +25,16 @@ export async function catalogueIdForName(db: Db, gameName: string): Promise<stri
     // Trimmed: catalogue names are stored trimmed (C23.7), room names may not be.
     const name = (gameName ?? '').trim();
     if (!name) return null;
-    const rows = await db.all<Array<{ id: string }>>(
+    let rows = await db.all<Array<{ id: string }>>(
         `SELECT id FROM global_games WHERE LOWER(name) = LOWER(?) AND status = 'approved' LIMIT 2`,
         name,
     );
+    if (rows.length === 0) {
+        // C23.5.1: a name the catalogue has since renamed or merged.
+        rows = await db.all<Array<{ id: string }>>(
+            `SELECT gg.id FROM global_games gg WHERE gg.status = 'approved' AND ${formerlyNamedSql('gg')} LIMIT 2`, name,
+        );
+    }
     // Zero rows, or an ambiguous name (ADR 0004 lets same-name tables from
     // different manufacturers coexist) - never guess between them.
     return rows.length === 1 ? (rows[0]?.id ?? null) : null;

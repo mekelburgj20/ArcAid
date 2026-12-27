@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { getDatabase } from '../database/database.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
+import { formerlyNamedSql } from '../utils/catalogueNameSql.js';
 import { applyLibraryDefaults } from '../utils/gameLibraryDefaults.js';
 import { logInfo, logWarn } from '../utils/logger.js';
 import { settleRoomRatings } from '../utils/ratingTarget.js';
@@ -58,6 +59,11 @@ export const MAX_EVENT_TABLES = 60;
 export interface EventRoundInput {
     roundNo: number;
     gameName: string;
+    /**
+     * v2.339.0: the catalogue game the host chose. Read only while it is an
+     * approved row of that name; it outranks the chain (`roundCatalogueId`).
+     */
+    globalGameId?: string | null | undefined;
     /** ISO UTC. */
     scheduledStartAt: string;
     scheduledEndAt: string;
@@ -92,6 +98,8 @@ export interface EventRoundRow {
     start_date: string | null;
     end_date: string | null;
     iscored_id: string | null;
+    /** The catalogue game the table is linked to; null = not settled. */
+    global_game_id: string | null;
 }
 
 export interface EventTournamentRow {
@@ -179,7 +187,7 @@ export class EventService {
         const db = await getDatabase();
         return db.all<EventRoundRow[]>(
             `SELECT id, tournament_id, game_room_id, name, status, round_no,
-                    scheduled_start_at, scheduled_end_at, start_date, end_date, iscored_id
+                    scheduled_start_at, scheduled_end_at, start_date, end_date, iscored_id, global_game_id
                FROM games
               WHERE tournament_id = ? AND round_no IS NOT NULL
               ORDER BY round_no ASC, rowid ASC`,
@@ -255,7 +263,7 @@ export class EventService {
                 const sameGame = prior.name.toLowerCase() === input.gameName.toLowerCase();
                 await db.run(
                     `UPDATE games SET global_game_id = COALESCE(?, CASE WHEN ? THEN global_game_id END) WHERE id = ?`,
-                    await roundCatalogueId(db, input.gameName, tournamentId, tournament.game_room_id), sameGame ? 1 : 0, prior.id,
+                    await roundCatalogueId(db, input, tournamentId, tournament.game_room_id), sameGame ? 1 : 0, prior.id,
                 );
                 if (!sameGame) {
                     await applyLibraryDefaults(db, tournament.game_room_id, prior.id, input.gameName);
@@ -273,7 +281,7 @@ export class EventService {
                 // v2.233.0 (A34): the round names its catalogue game, so the Global
                 // Scoreboard fan-out reads the id instead of re-matching the name.
                 // C23.4: the one chain, and before the defaults that read it.
-                await db.run('UPDATE games SET global_game_id = ? WHERE id = ?', await roundCatalogueId(db, input.gameName, tournamentId, tournament.game_room_id), gameId);
+                await db.run('UPDATE games SET global_game_id = ? WHERE id = ?', await roundCatalogueId(db, input, tournamentId, tournament.game_room_id), gameId);
                 await applyLibraryDefaults(db, tournament.game_room_id, gameId, input.gameName);
             }
 
@@ -413,32 +421,52 @@ export class EventService {
      * it already has is exempt, so an event saved before this rule (or a round
      * already played) can still be edited.
      *
+     * v2.339.0 (owner 2026-12-26): `shared` lists the tables whose name several
+     * catalogue games hold when nothing says which: no `globalGameId` from the
+     * host, no link the table already has, and a tie on the one chain. The
+     * routes refuse those and ask, because an unlinked table shows no art, and
+     * its scores cannot reach the Global Scoreboard. A round that has started
+     * is not asked about (its tables are fixed).
+     *
      * Called by the admin save routes BEFORE anything is written. Not inside
      * createOrUpdateEvent: Throwdowns and tests save rounds through that too.
      */
     static async checkRoundGames(
         tournamentId: string | null,
         rounds: EventRoundInput[],
-    ): Promise<{ rounds: EventRoundInput[]; missing: string[] }> {
+        roomId: string | null = null,
+    ): Promise<{ rounds: EventRoundInput[]; missing: string[]; shared: Array<{ roundNo: number; gameName: string }> }> {
         const db = await getDatabase();
         const existing = tournamentId ? await EventService.getRounds(tournamentId) : [];
         // A21: a round holds several tables, so "the name it already has" is a
         // (round, table name) pair.
-        const kept = new Set(existing.map(r => `${r.round_no}\n${r.name.toLowerCase()}`));
+        const kept = new Map(existing.map(r => [`${r.round_no}\n${r.name.toLowerCase()}`, r]));
+        const started = new Set(existing.filter(r => r.status !== 'SCHEDULED').map(r => r.round_no));
+        const shared: Array<{ roundNo: number; gameName: string }> = [];
+        const ask = async (round: EventRoundInput, link: string | null) => {
+            if (link || started.has(round.roundNo) || await chosenRow(db, round)) return;
+            if (await catalogueLinkFor({ name: round.gameName, tournamentId, roomId }, db) === 'tie') {
+                shared.push({ roundNo: round.roundNo, gameName: round.gameName });
+            }
+        };
         const missing: string[] = [];
         const out: EventRoundInput[] = [];
         for (const round of rounds) {
             const name = (round.gameName ?? '').trim();
-            if (kept.has(`${round.roundNo}\n${name.toLowerCase()}`)) { out.push(round); continue; }
+            const prior = kept.get(`${round.roundNo}\n${name.toLowerCase()}`);
+            if (prior) { await ask(round, prior.global_game_id); out.push(round); continue; }
             const hit = name
                 ? await db.get<{ name: string }>(
                     `SELECT name FROM global_games WHERE status = 'approved' AND LOWER(name) = LOWER(?) LIMIT 1`, name,
                 )
                 : undefined;
-            if (hit) out.push({ ...round, gameName: hit.name });
-            else { if (name) missing.push(name); out.push(round); }
+            if (hit) {
+                const named = { ...round, gameName: hit.name };
+                await ask(named, null);
+                out.push(named);
+            } else { if (name) missing.push(name); out.push(round); }
         }
-        return { rounds: out, missing: [...new Set(missing)] };
+        return { rounds: out, missing: [...new Set(missing)], shared };
     }
 
     /**
@@ -657,11 +685,27 @@ export class EventService {
     }
 }
 
-/** C23.4: a round's catalogue row through the one chain; a tie or no row links nothing. */
+type LinkDb = Parameters<typeof catalogueLinkFor>[1];
+
+/** The host's own choice of catalogue game, while it is an approved row of the table's name. */
+async function chosenRow(dbIn: LinkDb, input: EventRoundInput): Promise<string | null> {
+    if (!input.globalGameId) return null;
+    const db = dbIn ?? await getDatabase();
+    const row = await db.get<{ id: string }>(
+        `SELECT gg.id FROM global_games gg
+          WHERE gg.id = ? AND gg.status = 'approved' AND (LOWER(gg.name) = LOWER(?) OR ${formerlyNamedSql('gg')})`,
+        input.globalGameId, input.gameName.trim(), input.gameName.trim(),
+    );
+    return row?.id ?? null;
+}
+
+/** C23.4: a round's catalogue row: the host's choice, else the one chain; a tie or no row links nothing. */
 async function roundCatalogueId(
-    db: Parameters<typeof catalogueLinkFor>[1],
-    gameName: string, tournamentId: string, roomId: string | null,
+    db: LinkDb,
+    input: EventRoundInput, tournamentId: string, roomId: string | null,
 ): Promise<string | null> {
-    const link = await catalogueLinkFor({ name: gameName, tournamentId, roomId }, db);
+    const chosen = await chosenRow(db, input);
+    if (chosen) return chosen;
+    const link = await catalogueLinkFor({ name: input.gameName, tournamentId, roomId }, db);
     return link && link !== 'tie' ? link.id : null;
 }

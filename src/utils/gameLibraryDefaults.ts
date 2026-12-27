@@ -21,6 +21,26 @@ interface CatalogueDefaultsRow {
 }
 
 /**
+ * The room's saved look for a game. C23.5.1: a row linked to this catalogue
+ * game wins whatever name it was saved under (the catalogue may have renamed
+ * the game since), and a row linked to ANOTHER game of the name is not this
+ * game's. A row with no link goes by name.
+ */
+export async function libraryStyleFor(
+    db: Pick<Db, 'get'>, gameRoomId: string, gameName: string, globalGameId: string | null,
+): Promise<StyleOverlayRow | undefined> {
+    return db.get<StyleOverlayRow>(
+        `SELECT catalogue_style_id, logo_style_id, bg_style_id, style_header_disabled,
+                bg_zoom, bg_pos_x, bg_pos_y
+         FROM game_room_game_library
+         WHERE game_room_id = ? AND (catalogue_style_id IS NOT NULL OR logo_style_id IS NOT NULL OR bg_style_id IS NOT NULL)
+           AND (global_game_id = ? OR (LOWER(game_name) = LOWER(?) AND (global_game_id IS NULL OR ? IS NULL)))
+         ORDER BY (global_game_id IS NOT NULL) DESC, game_name = ? DESC LIMIT 1`,
+        gameRoomId, globalGameId, gameName, globalGameId, gameName,
+    );
+}
+
+/**
  * Apply the room's saved presentation defaults to a freshly-created `games` row.
  *
  * Two independent overlays, both best-effort:
@@ -46,24 +66,6 @@ export async function applyLibraryDefaults(
 ): Promise<void> {
     if (!gameRoomId) return;
     try {
-        const libraryEntry = await db.get<StyleOverlayRow>(
-            `SELECT catalogue_style_id, logo_style_id, bg_style_id, style_header_disabled,
-                    bg_zoom, bg_pos_x, bg_pos_y
-             FROM game_room_game_library
-             WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) AND (catalogue_style_id IS NOT NULL OR logo_style_id IS NOT NULL OR bg_style_id IS NOT NULL)
-             ORDER BY game_name = ? DESC LIMIT 1`,
-            gameRoomId, gameName, gameName,
-        );
-        if (libraryEntry) {
-            await db.run(
-                `UPDATE games SET catalogue_style_id = ?, logo_style_id = ?, bg_style_id = ?, style_header_disabled = ?,
-                    bg_zoom = ?, bg_pos_x = ?, bg_pos_y = ? WHERE id = ?`,
-                libraryEntry.catalogue_style_id, libraryEntry.logo_style_id, libraryEntry.bg_style_id, libraryEntry.style_header_disabled,
-                libraryEntry.bg_zoom ?? null, libraryEntry.bg_pos_x ?? null, libraryEntry.bg_pos_y ?? null,
-                gameId,
-            );
-        }
-
         // C23.4: the game's own catalogue row (its link, else the one chain),
         // never the first of several rows sharing the name.
         const own = await db.get<{ global_game_id: string | null; tournament_id: string | null }>(
@@ -75,6 +77,18 @@ export async function applyLibraryDefaults(
             const link = await catalogueLinkFor({ name: gameName, tournamentId: own?.tournament_id ?? null, roomId: gameRoomId });
             catalogueId = link && link !== 'tie' ? link.id : null;
         }
+
+        const libraryEntry = await libraryStyleFor(db, gameRoomId, gameName, catalogueId);
+        if (libraryEntry) {
+            await db.run(
+                `UPDATE games SET catalogue_style_id = ?, logo_style_id = ?, bg_style_id = ?, style_header_disabled = ?,
+                    bg_zoom = ?, bg_pos_x = ?, bg_pos_y = ? WHERE id = ?`,
+                libraryEntry.catalogue_style_id, libraryEntry.logo_style_id, libraryEntry.bg_style_id, libraryEntry.style_header_disabled,
+                libraryEntry.bg_zoom ?? null, libraryEntry.bg_pos_x ?? null, libraryEntry.bg_pos_y ?? null,
+                gameId,
+            );
+        }
+
         const libGame = catalogueId
             ? await db.get<CatalogueDefaultsRow>(
                 `SELECT display_name, external_url FROM global_games WHERE id = ? AND status = 'approved'`,

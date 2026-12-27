@@ -238,6 +238,14 @@ export const pickgame: Command = {
                     }
                     gameName = check.name;
                     chosen = { globalGameId: check.globalGameId, vpsTableId: null };
+                } else {
+                    // C23.4.7: a typed name several games share is asked about, never guessed.
+                    const { sharedNameRefusal } = await import('../../services/CatalogueEntryResolver.js');
+                    const shared = await sharedNameRefusal({ name: gameName!, tournamentId: tournament.id, roomId: tournament.game_room_id });
+                    if (shared) {
+                        await interaction.editReply(shared.message);
+                        return;
+                    }
                 }
 
                 // Check eligibility

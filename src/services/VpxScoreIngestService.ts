@@ -1,6 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { ScoreHistoryService } from './ScoreHistoryService.js';
 import { ActivityLogService } from './ActivityLogService.js';
+import { formatDisambiguation } from './CatalogueDisambiguation.js';
 import { IdentityLinkService, LOGINS_OF_SQL } from './IdentityLinkService.js';
 import { resolveUserLabels } from './PlayerProfileResolver.js';
 import { eventEndGraceSec } from './EventSubmissionGate.js';
@@ -1413,7 +1414,7 @@ export class VpxScoreIngestService {
         const routing = input.target ?? { roomId: null, tournamentId: null, globalFallback: true };
         const provenance = VpxScoreIngestService.provenanceFor(input.deviceType, input.playDevice);
         const loaded = await VpxScoreIngestService.loadCandidates(input.canonicalUserId);
-        const candidates = loaded.filter(row => VpxScoreIngestService.inScope(row, routing));
+        const inScope = loaded.filter(row => VpxScoreIngestService.inScope(row, routing));
 
         // v2.165.0 — the VPS game id first (the companion resolved the table to
         // a catalogue game; the room's spelling of the name no longer matters),
@@ -1425,6 +1426,9 @@ export class VpxScoreIngestService {
         // W110 - between the two, a cabinet's Wizard install folder the
         // manifest maps to a VPS game (`identityFor`).
         const catalogue = await VpxScoreIngestService.identityFor(input);
+        // v2.339.0 - a card linked to ANOTHER game of the same name is not this play's.
+        const otherTables = await VpxScoreIngestService.otherTables(inScope, catalogue);
+        const candidates = inScope.filter(row => !otherTables.has(row.id));
         const byVps = catalogue
             ? candidates.filter(row =>
                 (row.global_game_id != null && row.global_game_id === catalogue.id)
@@ -1456,7 +1460,7 @@ export class VpxScoreIngestService {
             return {
                 kind: 'none', needles, routing, provenance, catalogue,
                 // A player posting to Global chose it; there is no miss to explain.
-                reason: post ? null : VpxScoreIngestService.missReason(input, loaded, routing, provenance, catalogue),
+                reason: post ? null : VpxScoreIngestService.missReason(input, loaded, routing, provenance, catalogue, otherTables),
             };
         }
         // v2.175.0 (W37, ADR 0033): the play counts in EVERY tournament it
@@ -1480,8 +1484,7 @@ export class VpxScoreIngestService {
                 // W137 (Castcade F22) - two open games of one tournament match
                 // by name, and exactly one is linked to the catalogue game the
                 // desktop's own `vps_game` names (a game only one approved row
-                // holds): that one is the table. Never a reason to refuse a
-                // name match, only to break a tie inside this tournament.
+                // holds): that one is the table.
                 targets.push(linked);
             } else {
                 ambiguousCount += rows.length;
@@ -1503,6 +1506,52 @@ export class VpxScoreIngestService {
             gameRoomId: target.game_room_id, tournamentId: target.tournament_id,
         };
         return { kind: 'target', target, where, targets, needles, routing, provenance, catalogue };
+    }
+
+    /**
+     * v2.339.0 (owner 2026-12-26) - the cards that share the play's NAME but are
+     * linked to a different machine: "Batman" linked to Stern 2008 while the
+     * cabinet played Data East 1991. Keyed by `games.id`, with that machine's
+     * label for `missReason`. Such a card is not a match for the play, which
+     * goes on to the player's other tournaments or Global and uses no attempt.
+     *
+     * Only when both sides are certain; anything less lands by name as before:
+     *  - the play: a `vps_game` one approved row holds, a Wizard folder, or a
+     *    ROM the map gives to one game (`identityFor`);
+     *  - the card: linked by a person or the one chain. An unlinked card is
+     *    never refused;
+     *  - the two rows are different VPS games (ADR 0053), and not the same
+     *    maker and year (a Pro and an LE are one machine to a tournament);
+     *  - the card's name IS one of the play's game's names. A device name that
+     *    matches while the identity's names do not (a retheme on another
+     *    game's ROM) is left alone.
+     */
+    private static async otherTables(
+        rows: CandidateRow[], catalogue: VpxMatchResult['catalogue'],
+    ): Promise<Map<string, string>> {
+        const out = new Map<string, string>();
+        if (!catalogue || (catalogue.via === 'vps_game' && !catalogue.unique)) return out;
+        const suspects = rows.filter(row => row.global_game_id != null && row.global_game_id !== catalogue.id
+            && [...nameKeys([row.name])].some(key => catalogue.keys.has(key)));
+        if (suspects.length === 0) return out;
+        const ids = [...new Set([catalogue.id, ...suspects.map(row => row.global_game_id!)])];
+        const db = await getDatabase();
+        const facts = new Map((await db.all<Array<{ id: string; name: string; vps_id: string | null; manufacturer: string | null; year: number | null }>>(
+            `SELECT id, name, vps_id, manufacturer, year FROM global_games
+              WHERE status = 'approved' AND id IN (${ids.map(() => '?').join(',')})`,
+            ...ids,
+        )).map(row => [row.id, row]));
+        const played = facts.get(catalogue.id);
+        if (!played?.vps_id) return out;
+        const maker = (m: string | null) => (m ?? '').trim().toLowerCase();
+        for (const row of suspects) {
+            const card = facts.get(row.global_game_id!);
+            if (!card?.vps_id || card.vps_id === played.vps_id) continue;
+            if (maker(card.manufacturer) === maker(played.manufacturer) && card.year === played.year) continue;
+            const label = formatDisambiguation({ manufacturer: card.manufacturer, year: card.year });
+            out.set(row.id, label && !card.name.includes(label) ? `${card.name} (${label})` : card.name);
+        }
+        return out;
     }
 
     /**
@@ -1557,7 +1606,7 @@ export class VpxScoreIngestService {
     /**
      * W27 (ADR 0033 §5) — why a play counts in NO tournament, in words a player
      * can act on. Walks the same filters as `match`, in the same order (the
-     * device target, the window, the tournament's device rules, entry), over the
+     * device target, the linked table, the window, the tournament's device rules, entry), over the
      * open games whose NAME matched, and names the furthest one any of them
      * reached: that is the step the player missed. Null when no open game of
      * that name is open to the player at all — ordinary play at home, where
@@ -1566,7 +1615,7 @@ export class VpxScoreIngestService {
     private static missReason(
         input: VpxScoreInput, loaded: CandidateRow[],
         routing: VpxMatchResult['routing'], provenance: WitnessProvenance,
-        catalogue: VpxMatchResult['catalogue'],
+        catalogue: VpxMatchResult['catalogue'], otherTables: Map<string, string>,
     ): string | null {
         const needles = VpxScoreIngestService.deviceKeys(input);
         const byVps = catalogue
@@ -1598,9 +1647,15 @@ export class VpxScoreIngestService {
             return `your device is set to send to ${to}, so it did not count in ${label(named[0]!)}`;
         }
 
-        const timed = scoped.filter(row => VpxScoreIngestService.inWindow(row, input.endedTs));
-        if (timed.length === 0) {
+        const same = scoped.filter(row => !otherTables.has(row.id));
+        if (same.length === 0) {
             const row = scoped[0]!;
+            return `${label(row)} is playing ${otherTables.get(row.id)}, a different table with the same name`;
+        }
+
+        const timed = same.filter(row => VpxScoreIngestService.inWindow(row, input.endedTs));
+        if (timed.length === 0) {
+            const row = same[0]!;
             if (row.round_no != null) {
                 const start = epochOf(row.scheduled_start_at);
                 return start != null && input.endedTs < start

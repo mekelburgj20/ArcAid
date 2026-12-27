@@ -70,6 +70,40 @@ describe('GameArtService.artForNames', () => {
     });
 });
 
+describe('a name two catalogue games share (v2.339.0)', () => {
+    beforeEach(async () => {
+        await setupTestDb();
+        await catalogue('a-stern', 'Batman', { local: 'data/catalogue-images/stern.png' });
+        // One name, two machines: the catalogue's identity index tells them apart by year.
+        await (await getDatabase()).run("UPDATE global_games SET manufacturer = 'Stern', year = 2008 WHERE id = 'a-stern'");
+        await catalogue('b-de', 'Batman', { remote: 'https://cdn.example/de.jpg' });
+    });
+
+    it('resolves to neither: no id and no art', async () => {
+        expect((await GameArtService.catalogueForNames(['Batman'])).size).toBe(0);
+        expect((await GameArtService.artForNames(['batman'])).size).toBe(0);
+    });
+
+    it('a game linked to one of them wears that one; an unlinked game wears none', async () => {
+        const roomId = await createTestRoom('bat', 'Bat');
+        const tournamentId = await createTestTournament(roomId);
+        const linked = await createTestGame(tournamentId, roomId, 'Batman');
+        const unlinked = await createTestGame(tournamentId, roomId, 'Batman');
+        const db = await getDatabase();
+        await db.run('UPDATE games SET global_game_id = ? WHERE id = ?', 'b-de', linked);
+        await db.run('UPDATE games SET global_game_id = NULL WHERE id = ?', unlinked);
+
+        const art = await GameArtService.artForGames([{ gameId: linked, name: 'Batman' }, { gameId: unlinked, name: 'Batman' }]);
+        expect(art[0]).toBe('https://cdn.example/de.jpg');
+        expect(art[1]).toBeNull();
+
+        const { LeaderboardService } = await import('../services/LeaderboardService.js');
+        const { cards } = await (LeaderboardService as any).loadBoardCards(roomId);
+        const card = cards.find((c: any) => c.id === unlinked);
+        if (card) expect(card.global_game_id ?? null).toBeNull();
+    });
+});
+
 describe('GameArtService.catalogueForNames — names no catalogue row holds exactly (v2.292.4)', () => {
     beforeEach(async () => { await setupTestDb(); });
 
@@ -278,7 +312,7 @@ describe('GameArtService.artForGames — two machines share a name (C23.4.6)', (
 
     beforeEach(async () => {
         await setupTestDb();
-        // By name alone the first row, Data East's, always wins.
+        // By name alone neither: a shared name is never the first row's.
         await catalogue('gg-a', 'Turtles', { local: 'data/catalogue-images/data-east.png', maker: 'Data East' });
         await catalogue('gg-b', 'Turtles', { local: 'data/catalogue-images/stern.png', maker: 'Stern' });
         roomId = await createTestRoom('turtles', 'Turtles Room');
@@ -292,7 +326,7 @@ describe('GameArtService.artForGames — two machines share a name (C23.4.6)', (
         await catalogue('gg-c', 'Funhouse', { remote: 'https://cdn.example/funhouse.jpg' });
         const unlinked = await createTestGame(tournamentId, { name: 'Funhouse' });
 
-        expect(await GameArtService.artForNames(['Turtles'])).toEqual(new Map([['turtles', DE]]));
+        expect(await GameArtService.artForNames(['Turtles'])).toEqual(new Map());
         expect(await GameArtService.artForGames([
             { name: 'Turtles', gameId: linked },
             { name: 'Funhouse', gameId: unlinked },
@@ -308,7 +342,7 @@ describe('GameArtService.artForGames — two machines share a name (C23.4.6)', (
         expect(await GameArtService.artForGames([
             { name: 'Turtles', globalGameId: 'gg-bare' },
             { name: 'Turtles', globalGameId: 'gg-pending' },
-        ])).toEqual([null, DE]);
+        ])).toEqual([null, null]);
     });
 
     it('the tournament page, the live runs list and the room list wear the linked machine', async () => {
