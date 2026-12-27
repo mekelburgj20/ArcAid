@@ -258,7 +258,8 @@ export default function KioskScoreboard() {
       raf = requestAnimationFrame(step);
       const dt = last ? (now - last) / 1000 : 0;
       last = now;
-      if (now < pauseUntil) return;
+      // Paused: someone may be dragging or swiping, so carry on from where they leave it.
+      if (now < pauseUntil) { pos = el.scrollLeft; return; }
       const max = el.scrollWidth - el.clientWidth;
       if (max <= 4) return;
       pos = Math.min(max, Math.max(0, pos + dir * SPEED_PX_PER_SEC * dt));

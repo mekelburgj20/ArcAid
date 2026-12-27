@@ -142,4 +142,73 @@ describe('HorizontalScrollNav', () => {
     expect(screen.getByText('cards')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Game cards' })).toBeInTheDocument();
   });
+
+  /** Owner report 2026-12-27: dragging the cards froze, then jumped after the release. */
+  describe('drag to scroll', () => {
+    function strip(onOpen = vi.fn()) {
+      const { container } = render(
+        <HorizontalScrollNav>
+          <a href="#t" onClick={onOpen}>Attack from Mars</a>
+          <img src="x.png" alt="art" />
+          <div style={{ width: 3000 }}>cards</div>
+        </HorizontalScrollNav>,
+      );
+      const { scroller } = makeScrollable(container);
+      scroller.scrollLeft = 500;
+      return { scroller, onOpen };
+    }
+
+    it('cancels the native drag of a link or a picture, which would swallow the mouse', () => {
+      strip();
+      // fireEvent answers false when the event was cancelled.
+      expect(fireEvent.dragStart(screen.getByRole('link'))).toBe(false);
+      expect(fireEvent.dragStart(screen.getByAltText('art'))).toBe(false);
+    });
+
+    it('follows the mouse from a press on a link, and does not open it', () => {
+      const { scroller, onOpen } = strip();
+      const link = screen.getByRole('link');
+      fireEvent.mouseDown(link, { button: 0, buttons: 1, clientX: 400 });
+      fireEvent.mouseMove(document, { buttons: 1, clientX: 300 });
+      expect(scroller.scrollLeft).toBe(600);
+      fireEvent.mouseUp(document, { clientX: 300 });
+      fireEvent.click(link);
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it('a press that barely moves is still a click', () => {
+      const { scroller, onOpen } = strip();
+      const link = screen.getByRole('link');
+      fireEvent.mouseDown(link, { button: 0, buttons: 1, clientX: 400 });
+      fireEvent.mouseMove(document, { buttons: 1, clientX: 397 });
+      fireEvent.mouseUp(document, { clientX: 397 });
+      fireEvent.click(link);
+      expect(scroller.scrollLeft).toBe(500);
+      expect(onOpen).toHaveBeenCalledOnce();
+    });
+
+    it('ends when the button came up unseen: a move with no button never scrolls', () => {
+      const { scroller } = strip();
+      fireEvent.mouseDown(scroller, { button: 0, buttons: 1, clientX: 400 });
+      fireEvent.mouseMove(document, { buttons: 1, clientX: 300 });
+      fireEvent.mouseMove(document, { buttons: 0, clientX: 100 });
+      fireEvent.mouseMove(document, { buttons: 1, clientX: 50 });
+      expect(scroller.scrollLeft).toBe(600);
+      expect(document.body.style.cursor).toBe('');
+    });
+  });
+
+  it('shows the arrows for keyboard focus, not for a mouse press', () => {
+    const { container } = render(<HorizontalScrollNav><div style={{ width: 3000 }}>cards</div></HorizontalScrollNav>);
+    const { scroller } = makeScrollable(container);
+    fireEvent.scroll(scroller);
+    const visible = vi.spyOn(scroller, 'matches');
+    visible.mockReturnValue(false);
+    fireEvent.focus(scroller);
+    expect(screen.queryByRole('button', { name: 'Scroll right' })).toBeNull();
+    visible.mockReturnValue(true);
+    fireEvent.focus(scroller);
+    expect(screen.getByRole('button', { name: 'Scroll right' })).toBeInTheDocument();
+    expect(visible).toHaveBeenCalledWith(':focus-visible');
+  });
 });

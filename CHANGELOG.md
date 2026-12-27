@@ -6,6 +6,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.338.2] - 2026-12-27 - Dragging the score cards follows the mouse
+
+### Fixed
+- **Dragging the score cards sideways (room Scoreboard, admin Leaderboard, kiosk).** A press on a table title, player name or picture started the browser's own drag of that link or picture: the cards stayed still, then jumped to the mouse after the button came up. The cards now follow the mouse from any spot. A click still opens what it opened before.
+- A mouse press no longer leaves the two scroll arrows up over the cards, where the next press sent the cards running. They still show at the edges and for the keyboard.
+- On the admin Leaderboard a scroll step no longer redraws every card.
+- **Kiosk:** after a drag or swipe, auto-scroll carries on from there instead of jumping back.
+
+### Changed
+- **One on/off switch (G22).** Every switch in Room Settings, Display settings, Discord, chat responses and Game Rooms is the same shared part. A screen reader says its name and whether it is on, it is 44 px tall on a touch screen, and an off switch has an outline.
+
 ## [2.338.1] - 2026-12-26 - Player page text sizes, full table names, shared buttons (G22)
 
 ### Changed
