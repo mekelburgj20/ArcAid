@@ -36,3 +36,17 @@ export function pollOptionLabel(
     }
     return base;
 }
+
+/**
+ * C23.4.7: the option for a game whose name another option in the same poll
+ * shares: "Star Trek (Bally 1979, Bord)". The facts give way first, never the
+ * name, unless the name alone fills the limit.
+ */
+export function sharedPollOptionLabel(name: string, facts: string, max: number = POLL_OPTION_MAX): string {
+    const base = name.trim();
+    const full = `${base} (${facts})`;
+    if (full.length <= max) return full;
+    // Two long facts may start alike and differ at the end, so the end is kept.
+    const room = max - base.length - 3;
+    return room >= 4 ? `${base} (${facts.slice(-room).trim()})` : `${base.slice(0, max - 11)} (${facts.slice(-8).trim()})`;
+}

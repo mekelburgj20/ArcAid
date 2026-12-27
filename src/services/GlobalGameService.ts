@@ -1,3 +1,4 @@
+import { withFormerName } from '../utils/catalogueNameSql.js';
 import crypto from 'crypto';
 import { getDatabase } from '../database/database.js';
 import { normalizeGameName, trimCatalogueName } from '../utils/catalogueUtils.js';
@@ -1510,8 +1511,9 @@ export class GlobalGameService {
             // C10: a name OR a search alias (the Wizard's edition names, e.g.
             // "Baby Driver" for the Getaway row). `aliases` is a JSON array text,
             // so this is a substring test; alias-only hits rank last (tier 4).
-            conditions.push('(name LIKE ? COLLATE NOCASE OR aliases LIKE ? COLLATE NOCASE)');
-            params.push(`%${query}%`, `%${query}%`);
+            // C23.5.1: and a name it used to have (`dedup_aliases`).
+            conditions.push('(name LIKE ? COLLATE NOCASE OR aliases LIKE ? COLLATE NOCASE OR dedup_aliases LIKE ? COLLATE NOCASE)');
+            params.push(`%${query}%`, `%${query}%`, `%${query}%`);
         }
         if (options?.type) {
             conditions.push('type = ?');
@@ -1778,21 +1780,15 @@ export class GlobalGameService {
         // the game straight back as a duplicate. A row matched by external id
         // needs no alias (the upsert UPDATE never writes `name`), and gets one
         // anyway: the alias lookup is only a fallback for a name that matched
-        // nothing. An alias that now normalizes to the row's own name is dropped.
+        // nothing. An alias equal to the row's new name is dropped.
         if (current && 'name' in fields) {
             const oldName = typeof current.name === 'string' ? current.name : '';
-            const oldKey = normalizeGameName(oldName);
-            const newKey = normalizeGameName(fields.name || '');
-            if (oldKey && newKey && oldKey !== newKey) {
-                let aliases: string[] = [];
-                try {
-                    const parsed = JSON.parse((current.dedup_aliases as string | null) || '[]');
-                    if (Array.isArray(parsed)) aliases = parsed.filter((a): a is string => typeof a === 'string');
-                } catch { /* unreadable aliases are replaced */ }
-                const kept = aliases.filter(a => normalizeGameName(a) !== newKey);
-                if (!kept.some(a => normalizeGameName(a) === oldKey)) kept.push(oldName);
+            const newName = fields.name || '';
+            // C23.5.1: compared as spelled, not normalized: rooms still say
+            // "Star Trek (Bally, 1979)" after it becomes "Star Trek".
+            if (oldName && newName && oldName !== newName) {
                 sets.push('dedup_aliases = ?');
-                params.push(JSON.stringify(kept));
+                params.push(withFormerName(current.dedup_aliases as string | null, oldName, newName));
             }
         }
         const changed: Partial<GlobalGameInput> = {};

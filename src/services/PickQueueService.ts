@@ -1,5 +1,6 @@
 import { getDatabase } from '../database/database.js';
 import { TournamentEngine } from '../engine/TournamentEngine.js';
+import { sharedNameRefusal } from './CatalogueEntryResolver.js';
 import { lastRunOfGame } from './GameCooldownService.js';
 import { catalogueTypeMatchesTournamentMode } from '../utils/tournamentMode.js';
 import {
@@ -108,6 +109,7 @@ export type PickQueueRejectionReason =
     | 'TOURNAMENT_NOT_FOUND'
     | 'PICK_AWARD_DISABLED'
     | 'GAME_NOT_FOUND'
+    | 'GAME_NAME_SHARED'
     | 'MODE_MISMATCH'
     | 'PLATFORM_RESTRICTED'
     | 'COOLDOWN'
@@ -346,6 +348,11 @@ export async function checkPickQueueEligibility(input: PickEligibilityInput): Pr
             ok: false, reason: 'PLATFORM_RESTRICTED', status: 400,
             message: platformRules.restrictedText || 'This game is not available for this tournament type (platform restriction)',
         };
+    }
+    // C23.4.7: a name several games share, with nothing here to say which one.
+    if (!chosenRow && gameLibRows.length > 1) {
+        const shared = await sharedNameRefusal({ name: gameName, tournamentId: tournament.id, roomId });
+        if (shared) return { ok: false, reason: shared.code, status: 400, message: shared.message };
     }
     const gameLibEntry = { name: qualifying.name };
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { LogIn, ArrowLeft } from 'lucide-react';
 import MysteryAward from '../components/MysteryAward';
@@ -26,7 +26,13 @@ import RoomNoticeSlot from '../components/RoomNoticeSlot';
 interface GameAvailabilityEntry {
     name: string;
     available: boolean;
+    global_game_id?: string | null;
+    /** Maker, year and author, when another game has the same name. */
+    disambiguation?: string | null;
 }
+
+/** What the wheel shows: games that share a name are separate, each told apart (C23.4.7). */
+const wheelName = (g: GameAvailabilityEntry) => (g.disambiguation ? `${g.name} (${g.disambiguation})` : g.name);
 
 interface TournamentInfo {
     id: string;
@@ -50,7 +56,9 @@ export default function MysteryAwardPage() {
     const [roomId, setRoomId] = useState<string | null>(null);
     const [roomName, setRoomName] = useState<string>('');
     const [roomLogo, setRoomLogo] = useState<string>('');
-    const [availableGames, setAvailableGames] = useState<string[]>([]);
+    /** What the wheel shows -> the game it is. */
+    const [pool, setPool] = useState<Map<string, GameAvailabilityEntry>>(new Map());
+    const availableGames = useMemo(() => [...pool.keys()], [pool]);
     // v2.2.6 — full tournament list so the user can switch pools.
     const [tournaments, setTournaments] = useState<TournamentInfo[]>([]);
     const [selectedTournamentId, setSelectedTournamentId] = useState<string | null>(null);
@@ -90,7 +98,7 @@ export default function MysteryAwardPage() {
     const poolChanged = useDepsChanged([roomId, selectedTournamentId]);
     if (poolChanged && roomId && selectedTournamentId) {
         setReady(false);
-        setAvailableGames([]);
+        setPool(new Map());
     }
     useEffect(() => {
         if (!roomId || !selectedTournamentId) return;
@@ -98,19 +106,23 @@ export default function MysteryAwardPage() {
             .then(r => r.ok ? r.json() : null)
             .then((data: AvailabilityData | null) => {
                 if (!data) return;
-                setAvailableGames([...new Set(data.games.filter(g => g.available).map(g => g.name))]);
+                setPool(new Map(data.games.filter(g => g.available).map(g => [wheelName(g), g])));
                 setReady(true);
             })
             .catch(() => setReady(true));
     }, [roomId, selectedTournamentId]);
 
-    const handlePick = useCallback(async (gameName: string) => {
+    const handlePick = useCallback(async (shown: string) => {
         if (!roomId || !playerToken || !selectedTournamentId) return;
+        const game = pool.get(shown);
         try {
             const res = await fetch(`/api/rooms/${roomId}/pick-game`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${playerToken}` },
-                body: JSON.stringify({ tournamentId: selectedTournamentId, gameName }),
+                body: JSON.stringify({
+                    tournamentId: selectedTournamentId, gameName: game?.name ?? shown,
+                    ...(game?.global_game_id ? { globalGameId: game.global_game_id } : {}),
+                }),
             });
             const result = await res.json();
             if (!res.ok) throw new Error(result.error || 'Pick failed');
@@ -122,7 +134,7 @@ export default function MysteryAwardPage() {
         } catch (err) {
             toast(err instanceof Error ? err.message : 'Failed to queue game', 'error');
         }
-    }, [roomId, playerToken, selectedTournamentId, toast]);
+    }, [roomId, playerToken, selectedTournamentId, pool, toast]);
 
     // Defense-in-depth: if the room has the pick flow off, bounce to the scoreboard.
     if (!gateLoading && !gateEnabled && slug) {

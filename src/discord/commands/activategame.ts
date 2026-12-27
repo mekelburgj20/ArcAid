@@ -7,8 +7,7 @@ import { TournamentEngine, DuplicateActiveGameError } from '../../engine/Tournam
 // IScoredClient construction is owned by IScoredSessionRegistry.
 import { getTournamentColor } from '../../utils/discord.js';
 import { passesplatformRules, parsePlatformsList, parseTournamentRules, hasAnyPlatformRules } from '../../utils/platformRules.js';
-import { catalogueTypeMatchesTournamentMode } from '../../utils/tournamentMode.js';
-import { catalogueSnapshot, matchTyped } from '../autocompleteSnapshot.js';
+import { buildGameAutocompleteChoices, exactGameOption } from '../gameAutocomplete.js';
 import { resolveGuildReadScope } from '../../utils/discordRoomFilter.js';
 import { tournamentChoices, chosenTournament, resolveTournamentOption } from '../tournamentChoice.js';
 import { trackBackground } from '../../utils/backgroundTasks.js';
@@ -48,16 +47,10 @@ export const activategame: Command = {
         if (focusedOption.name === 'tournament') {
             await interaction.respond(await tournamentChoices(scope, focusedOption.value));
         } else if (focusedOption.name === 'game_name') {
-            // Filter by tournament mode, same as /pick-game's autocomplete
-            // (catalogueTypeMatchesTournamentMode bridges tournament.mode
-            // against global_games.type — see src/utils/tournamentMode.ts).
-            const tournamentMode = (await chosenTournament(scope, interaction.options.getString('tournament')))?.mode ?? null;
-
-            // A shared name fits when any of its games does.
-            const filtered = matchTyped(await catalogueSnapshot(), focusedOption.value)
-                .filter(n => n.variants.some(v => catalogueTypeMatchesTournamentMode(v.mode, tournamentMode)))
-                .slice(0, 25);
-            await interaction.respond(filtered.map(({ name }) => ({ name, value: name })));
+            // C23.4.7: the list /pick-game offers, so games that share a name
+            // are separate choices, each with its maker, year and author.
+            const tournament = await chosenTournament(scope, interaction.options.getString('tournament'));
+            await interaction.respond(await buildGameAutocompleteChoices(tournament ?? null, focusedOption.value));
         }
     },
 
@@ -74,7 +67,7 @@ export const activategame: Command = {
 
         await interaction.deferReply();
 
-        const gameName = interaction.options.getString('game_name', true);
+        let gameName = interaction.options.getString('game_name', true);
 
         try {
             const db = await getDatabase();
@@ -94,11 +87,19 @@ export const activategame: Command = {
                 }
             }
 
+            const exact = await exactGameOption(tournament, gameName);
+            if (!exact.ok) {
+                await interaction.editReply(exact.message);
+                return;
+            }
+            gameName = exact.gameName;
+            const chosen = exact.chosen;
+
             // Enforce platform rules. Game's effective platforms = catalogue ∪ room tags.
             const platformRules = parseTournamentRules(tournament);
             if (hasAnyPlatformRules(platformRules)) {
                 const { resolveCatalogueEntry } = await import('../../services/CatalogueEntryResolver.js');
-                const entry = (await resolveCatalogueEntry({ gameName, tournamentId: tournament.id }))?.entry;
+                const entry = (await resolveCatalogueEntry({ gameName, tournamentId: tournament.id, globalGameId: chosen?.globalGameId ?? null }))?.entry;
                 const cataloguePlatforms = entry?.platforms ?? [];
                 const { RoomGameTagsService } = await import('../../services/RoomGameTagsService.js');
                 const roomTags = await RoomGameTagsService.getTagsForGameName(tournament.game_room_id, gameName);
@@ -153,7 +154,7 @@ export const activategame: Command = {
                 activatedGameId = (await engine.activateGame(tournament.id, gameName, styleId, iscoredId, false, {
                     actor: `admin:${interaction.user.id}`,
                     source: 'admin_manual',
-                }, { promoteQueued: true })).id;
+                }, { promoteQueued: true, ...(chosen ? { chosen } : {}) })).id;
                 await db.exec('COMMIT');
             } catch (dbError) {
                 await db.exec('ROLLBACK');

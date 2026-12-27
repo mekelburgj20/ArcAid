@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { formerlyNamedSql } from '../utils/catalogueNameSql.js';
 
 /**
  * Per-room game tags. Variant-keyed via `global_games.id` so each catalogue
@@ -118,8 +119,8 @@ export class RoomGameTagsService {
             `SELECT DISTINCT rgt.tag
              FROM room_game_tags rgt
              JOIN global_games gg ON gg.id = rgt.global_game_id
-             WHERE rgt.game_room_id = ? AND LOWER(gg.name) = LOWER(?)`,
-            roomId, gameName,
+             WHERE rgt.game_room_id = ? AND (LOWER(gg.name) = LOWER(TRIM(?)) OR ${formerlyNamedSql('gg')})`,
+            roomId, gameName, gameName,
         ) as Array<{ tag: string }>;
         return rows.map(r => r.tag);
     }

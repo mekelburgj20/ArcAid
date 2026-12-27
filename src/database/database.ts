@@ -4367,6 +4367,14 @@ async function doInitDatabase(): Promise<Database> {
                 await db.exec('ALTER TABLE games ADD COLUMN iscored_scores_refused INTEGER NOT NULL DEFAULT 0');
             }
         } },
+        // C23.4.7: which candidate won, now that a poll may hold two games of
+        // one name. NULL on older polls, whose names are unique.
+        { name: '277_season_polls_result_position', handler: async (db) => {
+            const cols = await db.all<Array<{ name: string }>>('PRAGMA table_info(season_polls)');
+            if (cols.length > 0 && !cols.some(c => c.name === 'result_position')) {
+                await db.exec('ALTER TABLE season_polls ADD COLUMN result_position INTEGER');
+            }
+        } },
     ];
 
     const recordSql = 'INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)';

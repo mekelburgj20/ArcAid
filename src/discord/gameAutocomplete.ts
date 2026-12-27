@@ -3,6 +3,8 @@ import {
     parseTournamentRules, emptyTournamentRules, firstQualifyingVariant,
     type TournamentRules,
 } from '../utils/platformRules.js';
+import { sharedNameRefusal } from '../services/CatalogueEntryResolver.js';
+import { checkChosenCatalogueGame } from '../services/PickQueueService.js';
 import { disambiguationsFor } from '../services/CatalogueDisambiguation.js';
 import { catalogueSnapshot, roomTagSnapshot, matchTyped } from './autocompleteSnapshot.js';
 
@@ -46,6 +48,27 @@ export function parseGameChoice(value: string): { gameName: string | null; globa
         return { gameName: null, globalGameId: id || null };
     }
     return { gameName: v, globalGameId: null };
+}
+
+/**
+ * C23.4.7: the exact game an admin command's `game` option names. A chosen
+ * `catalogue:<id>` is checked against the tournament; a typed name that several
+ * games share is refused with the games it could be. `chosen` is absent for a
+ * name one game (or none) holds: the caller's own link step finds it.
+ */
+export async function exactGameOption(
+    tournament: { id: string; mode: string | null; game_room_id: string | null; platform_rules?: string | null },
+    value: string,
+): Promise<{ ok: true; gameName: string; chosen?: { globalGameId: string; vpsTableId: null } } | { ok: false; message: string }> {
+    const { gameName, globalGameId } = parseGameChoice(value);
+    if (globalGameId) {
+        const check = await checkChosenCatalogueGame({ tournament, globalGameId });
+        if (!check || !check.ok) return { ok: false, message: check?.message ?? 'That game is not in the catalogue. Choose it from the list again.' };
+        return { ok: true, gameName: check.name, chosen: { globalGameId: check.globalGameId, vpsTableId: null } };
+    }
+    const shared = await sharedNameRefusal({ name: gameName ?? '', tournamentId: tournament.id, roomId: tournament.game_room_id });
+    if (shared) return { ok: false, message: shared.message };
+    return { ok: true, gameName: gameName ?? '' };
 }
 
 /**

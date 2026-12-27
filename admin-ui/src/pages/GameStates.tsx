@@ -7,6 +7,7 @@ import { formatInZone } from '../lib/timezone';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
 import LoadingState from '../components/LoadingState';
+import GamesToIdentify from '../components/GamesToIdentify';
 import AdminPickOnBehalf from '../components/AdminPickOnBehalf';
 import RotationLogPanel from '../components/RotationLogPanel';
 import { deletionSentence, iscoredGameLabel, joinGameNames } from '../lib/iscoredReconcile';
@@ -508,6 +509,8 @@ export default function GameStates() {
           </div>
         </NeonCard>
       )}
+
+      <GamesToIdentify roomId={room.roomId} />
 
       {/* Pick on behalf of a player (v2.121.0) */}
       <AdminPickOnBehalf

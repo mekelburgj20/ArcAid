@@ -124,3 +124,21 @@ catalogue (approved rows only) and LU's manifest:
   same, which the README never did, and it cannot tell a VPS original from its source machine.
 - **Hold new records until reviewed, with no game created** - correct but makes a new table wait for a
   human; the provisional row gives the same review with no wait, because a merge loses nothing.
+
+## Amendment, 2026-12-26 (v2.339.0): a tied name is asked about, never guessed
+
+An event card "Batman" was saved with no link (Data East 1991 and Stern 2008 share the name). The board then drew the Stern art, because `GameArtService` still took the first row of a tied name, and the scores could not reach the Global Scoreboard. Three changes:
+
+1. Saving an event table whose name several games share, with nothing to settle it, is refused (`GAME_NAME_SHARED`) until the host chooses.
+2. `GameArtService` resolves nothing for a tied name. A list that knows its `games` rows reads the link (`artForGames`).
+3. A play whose identity is certain does not match a card linked to another VPS game of the same name. This narrows W137 ("a name match is never refused for a different link"). Rows of one maker and year (a Pro and an LE), unlinked cards, rows with no VPS id and plays that name no machine keep matching by name.
+
+## Amendment, 2026-12-27 (v2.339.0): VPS names win, and the exact game is saved everywhere
+
+Owner: "VPSpreadsheet does not have a problem of duplicates. Can we not match the source and have game room owners pick the exact game and table they want?" Three changes:
+
+1. **Names.** The VPS sync renames a game it anchors to VPS's name (194 differed, nearly all by a "(Maker, Year)" suffix, which kept that game out of every same-name choice). Maker, year and author are shown beside a shared name instead. The old name is kept as an exact alias and every lookup of a room's name falls back to it. A name a person chose stays. A rename waits while it would settle an unidentified room game by leaving one holder of the old name.
+2. **Choice.** Every path that starts a game (activation, pin, pick, poll, Throwdown, event round, Discord) saves the catalogue id, and refuses a shared name with no choice. An auto-pick draws one of the games the tournament allows.
+3. **Who answers.** A room's own admins are asked "Which game is this?" on their Dashboard and Game States pages.
+
+The Global Scoreboard stays one board per game: a chosen VPS table version is a suggestion on the card, never a separate board.

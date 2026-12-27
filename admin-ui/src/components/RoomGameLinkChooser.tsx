@@ -10,10 +10,11 @@ import Button from './parts/Button';
 import { ListRow, ListRows } from './parts/ListRow';
 
 /**
- * C23.4.3 (ADR 0053 decision 5) - Catalogue health -> "Live room games whose
- * name more than one row holds": say which catalogue game each one is. Under
- * them, the room games of a shared name that already are linked, so a wrong
- * link (a choice made here, or one a pick or a rule made) can be changed.
+ * C23.4.3 (ADR 0053 decision 5) - "Which game is this?": say which catalogue
+ * game each room game of a shared name is. Under them, the ones that already
+ * are linked, so a wrong link (a choice made here, or one a pick or a rule
+ * made) can be changed. On Catalogue health for every room, and for one room's
+ * admins through `GamesToIdentify` (C23.4.8), which passes its own `endpoint`.
  */
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -37,11 +38,13 @@ function outcome(item: HealthItem, row: HealthRow, r: RoomGameLinkResult): strin
   return `${item.label} is now ${fullName(row)}: ${plural(r.games, 'game')} linked${moved ? `, ${moved} moved to it` : ''}.`;
 }
 
-export default function RoomGameLinkChooser({ tied, linked, onChanged }: {
+export default function RoomGameLinkChooser({ tied, linked, onChanged, endpoint = '/admin/catalogue/room-game-link' }: {
   tied: HealthItem[];
   linked: HealthItem[];
   /** Read the report again. */
   onChanged: () => Promise<void>;
+  /** Where a choice is sent. */
+  endpoint?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -59,7 +62,7 @@ export default function RoomGameLinkChooser({ tied, linked, onChanged }: {
     setError(null);
     setDone(null);
     try {
-      const r = await api.post<RoomGameLinkResult>('/admin/catalogue/room-game-link', {
+      const r = await api.post<RoomGameLinkResult>(endpoint, {
         roomId, tournamentId, name, from: linkedTo, globalGameId: row.id,
       });
       setChanging(null);

@@ -117,8 +117,8 @@ export const CHECK_TEXT: Record<HealthCheckKey, { label: string; about: string }
     about: 'Provisional games (a pinball table an import made, or a video or arcade game a room added by hand) that nobody has kept or merged in seven days. See New games to review below.',
   },
   room_games_tied: {
-    label: 'Live room games whose name more than one row holds',
-    about: 'A room game that is live, queued or scheduled, not linked to a catalogue game, under a name two or more rows hold. Nothing can say which machine it is, so its scores stay off the Global Scoreboard. If the rows are the same game, merge them; if not, open this and say which one it is.',
+    label: 'Which game is this?',
+    about: 'These room games share a name with more than one game in the catalogue. Pick the right one so new scores reach the Global Scoreboard. The room\'s own admins are asked too, on their Dashboard and Game States pages.',
   },
   shared_names: {
     label: 'Names held by more than one row',

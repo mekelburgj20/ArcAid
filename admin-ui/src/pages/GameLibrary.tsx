@@ -26,6 +26,8 @@ import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
 import {
   catalogueTypeLabel, parseCatalogueType, type CatalogueType,
 } from '../lib/catalogueType';
+import { useGameInfo, versionLabel } from '../components/picks/gameInfo';
+import { Select } from '../components/parts/Field';
 import { rankName } from '../lib/searchRank';
 
 interface GameRow {
@@ -548,12 +550,20 @@ export default function GameLibrary() {
 
   useEffect(() => { fetchGames(); fetchTournaments(); fetchRatings(); }, []);
 
+  // C23.4.7: a game with several VPS tables may be started on one of them.
+  const { loadTables, view: tablesOf } = useGameInfo();
+  const [activateTable, setActivateTable] = useState('');
+  const activateId = activateTarget?.id;
+  useEffect(() => { if (activateId) void loadTables(activateId); }, [activateId, loadTables]);
+  const versions = (activateId && tablesOf(activateId).tables) || [];
+
   const handleActivate = async (tournamentId: string) => {
     if (!activateTarget) return;
     setActivatingFor(tournamentId);
     try {
       const result = await api.post<{ iscoredStatus?: 'pending' | 'skipped' }>(
-        `${prefix}/tournaments/${tournamentId}/activate-game`, { gameName: activateTarget.name, globalGameId: activateTarget.id },
+        `${prefix}/tournaments/${tournamentId}/activate-game`,
+        { gameName: activateTarget.name, globalGameId: activateTarget.id, ...(activateTable ? { vpsTableId: activateTable } : {}) },
       );
       // The iScored board is built after the response (F10); a failure shows
       // on Room Admin -> Activity.
@@ -1506,7 +1516,7 @@ export default function GameLibrary() {
                       )}
                       <td className="px-4 py-3 text-right">
                         <div className="flex justify-end gap-1 flex-wrap">
-                          {room && <NeonButton variant="ghost" onClick={() => setActivateTarget({ name: g.name, id: g.id })} className="text-xs px-2 py-1">Activate</NeonButton>}
+                          {room && <NeonButton variant="ghost" onClick={() => { setActivateTable(''); setActivateTarget({ name: g.name, id: g.id }); }} className="text-xs px-2 py-1">Activate</NeonButton>}
                           {room && <NeonButton variant="ghost" onClick={() => { setPinTarget({ name: g.name, id: g.id }); setPinOnIScored(true); }} className="text-xs px-2 py-1">Pin</NeonButton>}
                           {room && <NeonButton variant="ghost" onClick={() => setTagTarget(g)} className="text-xs px-2 py-1">Tag</NeonButton>}
                           {room && (
@@ -1673,6 +1683,18 @@ export default function GameLibrary() {
             <p className="text-muted text-sm mb-4">
               Activate <span className="text-primary font-medium">{activateTarget.name}</span> for which tournament?
             </p>
+            {versions.length > 1 && (
+              <div className="mb-4">
+                <Select id="activate-table" label={`Table version (VPS lists ${versions.length})`} value={activateTable} onChange={e => setActivateTable(e.target.value)} disabled={activatingFor !== null}>
+                  <option value="">Any version</option>
+                  {versions.map(v => (
+                    <option key={v.vpsTableId} value={v.vpsTableId}>
+                      {[versionLabel(v), v.authors.length > 0 ? `by ${v.authors.join(', ')}` : null, v.tableFormat].filter(Boolean).join(' · ')}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
             <div className="space-y-2 mb-4">
               {tournaments.map(t => (
                 <NeonButton

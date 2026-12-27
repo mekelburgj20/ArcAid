@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useRoom } from '../contexts/RoomContext';
+import GamesToIdentify from '../components/GamesToIdentify';
 import NeonCard from '../components/NeonCard';
 import StatusBadge from '../components/StatusBadge';
 import TournamentBadge from '../components/TournamentBadge';
@@ -162,6 +163,7 @@ export default function Dashboard() {
 
       {/* Setup Progress Checklist */}
       <SetupChecklist roomId={room.roomId} roomSlug={room.roomSlug} />
+      <GamesToIdentify roomId={room.roomId} summary={{ to: `/${room.roomSlug}/admin/games` }} />
 
       {error && (
         <NeonCard glowColor="magenta" className="mb-6">

@@ -169,17 +169,15 @@ describe('POST /:roomId/pick-game with a catalogue id', () => {
         expect(active.picked_vps_table_id).toBe('btilc-2020-t1');
     });
 
-    it('a name-only pick behaves as before: queued, and a tie stays unlinked', async () => {
+    it('a name-only pick of a shared name is asked which game it means (C23.4.7)', async () => {
         await bigTrouble();
         const { roomId, tournamentId } = await setup();
 
         const res = await pick(roomId, { tournamentId, gameName: BTILC });
 
-        expect(res.status).toBe(200);
-        expect(res.body.status).toBe('queued');
-        expect(res.body.gameName).toBe(BTILC);
-        const [row] = await queuedRows(tournamentId);
-        expect(row!.global_game_id).toBeNull();
+        expect(res.status).toBe(400);
+        expect(res.body.error).toContain(`games are called "${BTILC}"`);
+        expect(await queuedRows(tournamentId)).toHaveLength(0);
     });
 
     it('an id the tournament\'s rules do not allow is refused', async () => {

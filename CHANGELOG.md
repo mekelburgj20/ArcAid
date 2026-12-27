@@ -6,6 +6,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.339.0] - 2026-12-27 - Arcaid asks which game you mean, and uses VPS names
+
+### Added
+- **Every way to start a game now saves exactly which game it is (C23.4.7).** Three different games are called "Big Trouble in Little China". When a name is shared, Arcaid lists the games with their maker, year and table author and asks you to choose: in event rounds, Pick by poll, Throwdowns, the Game Library, the mystery award wheel, and Discord `/activate-game`, `/pause-pick` and `/pick-game`. A poll can hold two games of the same name. Auto-pick settles on one exact game by itself.
+- **Room admins answer "Which game is this?" for their own room (C23.4.8).** A game Arcaid could not identify shows on the room's Dashboard, and Game States lets the admins pick the right one or change a wrong answer. New scores reach the Global Scoreboard once it is answered.
+- **Choose the table version when you activate a game.** Game Library -> Activate lists the versions on the Virtual Pinball Spreadsheet, or leave it on Any version.
+
+### Changed
+- **Games use their name on the Virtual Pinball Spreadsheet (C23.5.1).** About 190 games had a maker and year stuck to their name ("Big Trouble in Little China (Original, 2020)"), so they were missing when you had to choose between games of one name. The nightly update corrects them. Searching the old name still finds the game, and scores, ratings and room games stay attached. A name a super admin chose is left alone.
+- **A cabinet or Castcade score stays off a card set to a different machine of the same name (C23.4.6).** The score goes to the player's other tournaments or the Global Scoreboard, uses no attempt, and the player is told why. Pro and LE versions of one machine still count together, and a card that is not linked still takes plays by name.
+
+### Fixed
+- **The scoreboard no longer guesses a card's art and game info (C23.4.6).** A card whose name several games share, with nothing to say which, took the first one's picture and details. It now shows none until it is linked.
+
 ## [2.338.5] - 2026-12-27 - Easier to read room pages
 
 ### Changed

@@ -7,6 +7,8 @@ import { createIScoredGame } from './iscoredGameCreate.js';
 import { getIScoredCredsForRoom } from '../utils/iscoredCreds.js';
 import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 import { isCatalogueType } from '../utils/catalogueType.js';
+import { formerlyNamedSql } from '../utils/catalogueNameSql.js';
+import { libraryStyleFor } from '../utils/gameLibraryDefaults.js';
 import { settleRoomRatings } from '../utils/ratingTarget.js';
 
 /**
@@ -78,8 +80,9 @@ export async function pinGameToScoreboard(opts: PinGameOptions): Promise<PinGame
     // style overlay (game_room_game_library) survives until 2e drops the table.
     const chosen = opts.globalGameId
         ? await db.get<{ id: string }>(
-            `SELECT id FROM global_games WHERE id = ? AND status = 'approved' AND LOWER(name) = LOWER(?)`,
-            opts.globalGameId, opts.gameName,
+            `SELECT gg.id FROM global_games gg
+              WHERE gg.id = ? AND gg.status = 'approved' AND (LOWER(gg.name) = LOWER(TRIM(?)) OR ${formerlyNamedSql('gg')})`,
+            opts.globalGameId, opts.gameName, opts.gameName,
         )
         : undefined;
     const link = chosen ?? await catalogueLinkFor({ name: opts.gameName, roomId: opts.roomId }, db);
@@ -91,13 +94,7 @@ export async function pinGameToScoreboard(opts: PinGameOptions): Promise<PinGame
             link.id,
         )
         : undefined;
-    const styleOverlay = await db.get(
-        `SELECT catalogue_style_id, logo_style_id, bg_style_id, style_header_disabled,
-                bg_zoom, bg_pos_x, bg_pos_y
-         FROM game_room_game_library
-         WHERE game_name = ? COLLATE NOCASE AND game_room_id = ?`,
-        opts.gameName, opts.roomId,
-    );
+    const styleOverlay = await libraryStyleFor(db, opts.roomId, opts.gameName, catEntry?.id ?? null);
     const libEntry = catEntry && styleOverlay ? { ...catEntry, ...styleOverlay } : (catEntry || styleOverlay);
 
     let globalGameId: string | null = catEntry?.id ?? null;

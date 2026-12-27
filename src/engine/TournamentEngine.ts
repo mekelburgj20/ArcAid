@@ -34,7 +34,7 @@ import { tournamentUrlSlug } from '../utils/tournamentSlug.js';
 import { QUEUE_LEAVE_SET_SQL, QUEUE_ORDER_SQL } from '../utils/queueOrder.js';
 import { gameRunWindowSql } from '../utils/gameRunWindow.js';
 import { resolveTournamentTimezone, serverTimezone } from '../utils/roomTimezone.js';
-import { applyLibraryDefaults } from '../utils/gameLibraryDefaults.js';
+import { applyLibraryDefaults, libraryStyleFor } from '../utils/gameLibraryDefaults.js';
 import { rememberCatalogueEntry, type PickedCatalogueGame } from '../services/CatalogueEntryResolver.js';
 import { RotationAuditService, type RotationSource } from '../services/RotationAuditService.js';
 import { rankAutoPick } from '../utils/autoPickRanking.js';
@@ -2822,15 +2822,13 @@ export class TournamentEngine {
 
         const eligibilityDays = tournamentRow.eligibility_days ?? 120;
 
-        // Get the catalogue (one row per name — variants collapsed for autopick).
-        // `MIN(features)` alongside `MIN(platforms)`: the device axis reads
-        // availability out of `features` post-fold (ADR 0016 catalogue phase
-        // §4). Both are MIN over a name-group for the same pre-existing reason
-        // — variants are collapsed for autopick and one row stands for the name.
+        // The catalogue, one entry per game; the filter below keeps the first
+        // of a name that fits. Each game is judged on its own platforms and
+        // features (C23.4.7), as in TimeoutManager: a MIN() per name-group let
+        // one game's platforms qualify another's.
         const libraryGames = await db.all(`
-            SELECT name, MIN(type) AS mode, MIN(platforms) AS platforms, MIN(features) AS features
-            FROM global_games WHERE status = 'approved'
-            GROUP BY LOWER(name)
+            SELECT name, type AS mode, platforms, features
+            FROM global_games WHERE status = 'approved' ORDER BY name, id
         `);
 
         // Pre-load this room's tag map (single query) so the platform-rule
@@ -2849,6 +2847,7 @@ export class TournamentEngine {
         // — the same helper every other eligibility gate uses, so autopick can
         // no longer disagree with the pick/activate paths about what qualifies.
         const gameLevelRules = hasGameLevelPlatformRules(platformRules);
+        const seenNames = new Set<string>();
         const eligible = libraryGames.filter((g: any) => {
             // `catalogueTypeMatchesTournamentMode` bridges tournamentRow.mode
             // ('videogame') against global_games.type ('video_game' |
@@ -2860,6 +2859,9 @@ export class TournamentEngine {
             return passesplatformRules(
                 [...cataloguePlatforms, ...tags], platformRules, parsePlatformsList(g.features || '[]'),
             );
+        }).filter((g: any) => {
+            const k = g.name.toLowerCase();
+            return !seenNames.has(k) && !!seenNames.add(k);
         });
 
         // Filter by cooldown
@@ -2912,12 +2914,14 @@ export class TournamentEngine {
         // Create game record as ACTIVE immediately
         const gameId = uuidv4();
         // A51.2: a Tier 1 pick is the game its queue rows named, when they agree.
-        const chosen = ranked.tier === 1
+        const named = ranked.tier === 1
             ? await AutoPickSignalService.contributorsCatalogueGame(ranked.contributors)
             : undefined;
+        // C23.4.7: else the exact game, never just a name several games share.
+        const { catalogueLinkFor, exactGameForAutoPick } = await import('../services/CatalogueEntryResolver.js');
+        const chosen = named ?? await exactGameForAutoPick({ name: pick.name, tournamentId, roomId: tournamentRow.game_room_id ?? null });
         // Propagate display_name from the catalogue row this game will be
         // linked to (C23.4: the one chain, never the first of a tied name).
-        const { catalogueLinkFor } = await import('../services/CatalogueEntryResolver.js');
         const pickLink = chosen
             ? { id: chosen.globalGameId }
             : await catalogueLinkFor({ name: pick.name, tournamentId, roomId: tournamentRow.game_room_id ?? null }, db);
@@ -2928,11 +2932,7 @@ export class TournamentEngine {
         let logoStyleId: string | null = null;
         let bgStyleId: string | null = null;
         if (tournamentRow.game_room_id) {
-            const libStyle = await db.get(
-                `SELECT catalogue_style_id, logo_style_id, bg_style_id FROM game_room_game_library
-                  WHERE game_room_id = ? AND LOWER(game_name) = LOWER(?) ORDER BY game_name = ? DESC LIMIT 1`,
-                tournamentRow.game_room_id, pick.name, pick.name
-            );
+            const libStyle = await libraryStyleFor(db, tournamentRow.game_room_id, pick.name, pickLink && pickLink !== 'tie' ? pickLink.id : null);
             if (libStyle) {
                 catalogueStyleId = libStyle.catalogue_style_id;
                 logoStyleId = libStyle.logo_style_id;
