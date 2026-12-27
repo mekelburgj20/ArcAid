@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Switch from './parts/Switch';
 
 /**
  * Room Settings -> Discord -> **Post top scores to Discord** (v2.225.0, E13).
@@ -63,27 +64,7 @@ export default function DiscordScorePosts({ settings, onSaveNow }: Props) {
             unless set); a tournament can override it in its own Announcements setting.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={toggle}
-          role="switch"
-          aria-checked={enabled}
-          aria-label="Post top scores to Discord"
-          data-testid="score-posts-toggle"
-          className="relative shrink-0 w-12 h-6 min-h-[44px] flex items-center rounded-full transition-colors cursor-pointer border-none bg-transparent"
-        >
-          <span
-            className={`relative block w-12 h-6 rounded-full transition-colors ${
-              enabled ? 'bg-neon-cyan' : 'bg-raised border border-border'
-            }`}
-          >
-            <span
-              className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${
-                enabled ? 'translate-x-6' : ''
-              }`}
-            />
-          </span>
-        </button>
+        <Switch checked={enabled} onChange={toggle} label="Post top scores to Discord" data-testid="score-posts-toggle" />
       </div>
 
       <div

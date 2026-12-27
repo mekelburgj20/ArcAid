@@ -10,6 +10,7 @@ import { SkeletonRows, SkeletonTiles } from '../components/parts/Skeleton';
 import EmptyState from '../components/parts/EmptyState';
 import { RailTabs } from '../components/parts/Tabs';
 import { tabPanelProps } from '../components/parts/tabPanel';
+import Switch from '../components/parts/Switch';
 import StatTiles from '../components/parts/StatTiles';
 import { ListRows, ListRow } from '../components/parts/ListRow';
 import { ConfirmDialog, Dialog } from '../components/parts/Dialog';
@@ -259,6 +260,18 @@ function ChipsSample() {
     return <div className="flex flex-wrap items-center gap-1.5"><span className="text-xs text-muted">Owned on:</span>{chip('VPX')}{chip('AtGames')}</div>;
 }
 
+/** The on/off switch: one to press, and both states disabled. */
+function SwitchSample() {
+    const [on, setOn] = useState(true);
+    return (
+        <div className="flex flex-wrap items-center gap-4">
+            <Switch checked={on} onChange={setOn} label="Sample switch" />
+            <Switch checked onChange={() => {}} label="On, disabled" disabled />
+            <Switch checked={false} onChange={() => {}} label="Off, disabled" disabled />
+        </div>
+    );
+}
+
 /** One component shown in both looks, so the two previews show the same thing. */
 function SampleGroups({ idPrefix }: { idPrefix: string }) {
     const id = (k: string) => `${idPrefix}-${k}`;
@@ -284,6 +297,9 @@ function SampleGroups({ idPrefix }: { idPrefix: string }) {
                 </Panel>
                 <Panel title="Tabs">
                     <TabsSample idPrefix={`${idPrefix}-tabs`} />
+                </Panel>
+                <Panel title="Switch">
+                    <SwitchSample />
                 </Panel>
                 <Panel title="Stat tiles" wide>
                     <StatTiles tiles={[{ label: 'Plays', value: '128' }, { label: 'Best rank', value: '3rd' }, { label: 'Points', value: '12,450' }]} />

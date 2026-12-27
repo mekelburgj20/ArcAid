@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Switch from './parts/Switch';
 import { api } from '../lib/api';
 import { useToast } from './Toast';
 import NeonCard from './NeonCard';
@@ -449,20 +450,12 @@ export default function CalloutsCard() {
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          onClick={() => handleToggle(row)}
+                        <Switch
+                          checked={!!row.enabled}
+                          onChange={() => handleToggle(row)}
                           disabled={busy}
-                          aria-label={row.enabled ? 'Disable chat response' : 'Enable chat response'}
-                          className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer border-none ${
-                            row.enabled ? 'bg-neon-cyan' : 'bg-raised border border-border'
-                          }`}
-                        >
-                          <span
-                            className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${
-                              row.enabled ? 'translate-x-6' : ''
-                            }`}
-                          />
-                        </button>
+                          label={`Chat response to ${row.triggers.join(', ')}`}
+                        />
                         <NeonButton variant="ghost" className="text-xs px-2 py-1" onClick={() => startEdit(row)}>
                           Edit
                         </NeonButton>

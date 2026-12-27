@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import Switch from './parts/Switch';
 import { api } from '../lib/api';
 import { useDepsChanged } from '../hooks/useDepsChanged';
 import { InfoTip } from './Tooltip';
@@ -344,25 +345,7 @@ export default function ChatResponsesSettings({ roomId, settings, onSaveNow, has
             individual responses inside each kind.
           </p>
         </div>
-        <button
-          onClick={toggleMaster}
-          role="switch"
-          aria-checked={enabled}
-          aria-label="Arcaid Chat Responses"
-          className={`relative shrink-0 w-12 h-6 min-h-[44px] flex items-center rounded-full transition-colors cursor-pointer border-none bg-transparent`}
-        >
-          <span
-            className={`relative block w-12 h-6 rounded-full transition-colors ${
-              enabled ? 'bg-neon-cyan' : 'bg-raised border border-border'
-            }`}
-          >
-            <span
-              className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${
-                enabled ? 'translate-x-6' : ''
-              }`}
-            />
-          </span>
-        </button>
+        <Switch checked={enabled} onChange={toggleMaster} label="Arcaid Chat Responses" />
       </div>
 
       {/* Sub-toggles stay VISIBLE but inert while the master is off: hiding
@@ -390,27 +373,13 @@ export default function ChatResponsesSettings({ roomId, settings, onSaveNow, has
                   <p className="text-sm text-primary">{CALLOUT_CATEGORY_LABELS[category]}</p>
                   <p className="text-xs text-muted">{CATEGORY_HELP[category]}</p>
                 </div>
-                <button
-                  onClick={() => toggleCategory(category)}
-                  role="switch"
-                  aria-checked={on}
-                  aria-label={CALLOUT_CATEGORY_LABELS[category]}
+                <Switch
+                  checked={on}
+                  onChange={() => toggleCategory(category)}
+                  label={CALLOUT_CATEGORY_LABELS[category]}
                   disabled={!enabled}
                   data-testid={`chat-category-${category}`}
-                  className="relative shrink-0 min-h-[44px] flex items-center cursor-pointer border-none bg-transparent"
-                >
-                  <span
-                    className={`relative block w-12 h-6 rounded-full transition-colors ${
-                      on ? 'bg-neon-cyan' : 'bg-raised border border-border'
-                    }`}
-                  >
-                    <span
-                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${
-                        on ? 'translate-x-6' : ''
-                      }`}
-                    />
-                  </span>
-                </button>
+                />
               </div>
 
               {categoryOptions.length > 0 && (

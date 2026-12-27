@@ -142,8 +142,8 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       renderSettings();
       await waitForLoaded();
 
-      const button = within(controlFor('Listed on Arcaid')).getByRole('button');
-      expect(button.className).toMatch(/bg-neon-cyan/);
+      const button = within(controlFor('Listed on Arcaid')).getByRole('switch');
+      expect(button).toHaveAttribute('aria-checked', 'true');
     });
 
     it('renders OFF when explicitly stored as \'false\'', async () => {
@@ -151,8 +151,8 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       renderSettings();
       await waitForLoaded();
 
-      const button = within(controlFor('Listed on Arcaid')).getByRole('button');
-      expect(button.className).not.toMatch(/bg-neon-cyan/);
+      const button = within(controlFor('Listed on Arcaid')).getByRole('switch');
+      expect(button).toHaveAttribute('aria-checked', 'false');
     });
 
     it('toggling off marks the page dirty and saves ROOM_LISTED=false (not dangerous — no confirm)', async () => {
@@ -161,7 +161,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       renderSettings();
       await waitForLoaded();
 
-      const button = within(controlFor('Listed on Arcaid')).getByRole('button');
+      const button = within(controlFor('Listed on Arcaid')).getByRole('switch');
       fireEvent.click(button);
 
       expect(await screen.findByText('1 unsaved change')).toBeInTheDocument();
@@ -180,7 +180,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       renderSettings();
       await waitForLoaded();
 
-      const button = within(controlFor('Listed on Arcaid')).getByRole('button');
+      const button = within(controlFor('Listed on Arcaid')).getByRole('switch');
       fireEvent.click(button); // off
       expect(await screen.findByText('1 unsaved change')).toBeInTheDocument();
       fireEvent.click(button); // back on (== absent-default)
@@ -302,7 +302,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
 
       const row = controlFor('Auto-approve Discord server members');
       expect(row.className).toMatch(/opacity-50/);
-      expect(within(row).getByRole('button')).toBeDisabled();
+      expect(within(row).getByRole('switch')).toBeDisabled();
     });
 
     it('is enabled once JOIN_POLICY is "approval", and clicking it saves without a confirm (only JOIN_POLICY is dangerous)', async () => {
@@ -313,7 +313,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
 
       const row = controlFor('Auto-approve Discord server members');
       expect(row.className).not.toMatch(/opacity-50/);
-      const button = within(row).getByRole('button');
+      const button = within(row).getByRole('switch');
       expect(button).not.toBeDisabled();
 
       fireEvent.click(button);
@@ -334,7 +334,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       fireEvent.change(select, { target: { value: 'approval' } });
 
       const row = controlFor('Auto-approve Discord server members');
-      expect(within(row).getByRole('button')).not.toBeDisabled();
+      expect(within(row).getByRole('switch')).not.toBeDisabled();
     });
   });
 
@@ -366,8 +366,8 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       renderSettings();
       await waitForLoaded();
 
-      const button = within(controlFor('iScored Integration')).getByRole('button');
-      expect(button.className).not.toMatch(/bg-neon-cyan/);
+      const button = within(controlFor('iScored Integration')).getByRole('switch');
+      expect(button).toHaveAttribute('aria-checked', 'false');
     });
 
     it('flipping ISCORED_ENABLED on is a DANGEROUS_KEYS change and prompts before saving', async () => {
@@ -376,7 +376,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       renderSettings();
       await waitForLoaded();
 
-      const button = within(controlFor('iScored Integration')).getByRole('button');
+      const button = within(controlFor('iScored Integration')).getByRole('switch');
       fireEvent.click(button);
       fireEvent.click(screen.getByRole('button', { name: /Save All Changes/ }));
 
@@ -472,8 +472,8 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       expect(within(iscoredCard).getByText('iScored Username')).toBeInTheDocument();
 
       // Absent → on.
-      const button = within(controlFor(ALLOW_DELETE_LABEL)).getByRole('button');
-      expect(button.className).toMatch(/bg-neon-cyan/);
+      const button = within(controlFor(ALLOW_DELETE_LABEL)).getByRole('switch');
+      expect(button).toHaveAttribute('aria-checked', 'true');
     });
 
     it('never leaks into the raw "Other" card', async () => {
@@ -490,7 +490,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       renderSettings();
       await waitForLoaded();
 
-      fireEvent.click(within(controlFor(ALLOW_DELETE_LABEL)).getByRole('button'));
+      fireEvent.click(within(controlFor(ALLOW_DELETE_LABEL)).getByRole('switch'));
       fireEvent.click(screen.getByRole('button', { name: /Save All Changes/ }));
 
       await waitFor(() => expect(lastSavePayload(fetchMock)).not.toBeNull());
@@ -505,8 +505,8 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       renderSettings();
       await waitForLoaded();
 
-      const button = within(controlFor(ALLOW_DELETE_LABEL)).getByRole('button');
-      expect(button.className).not.toMatch(/bg-neon-cyan/);
+      const button = within(controlFor(ALLOW_DELETE_LABEL)).getByRole('switch');
+      expect(button).toHaveAttribute('aria-checked', 'false');
     });
 
     // F1 — on unless the room stored 'false' (`iscoredLocksOnComplete`).
@@ -518,8 +518,8 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       const iscoredCard = screen.getByRole('heading', { name: 'iScored' }).parentElement as HTMLElement;
       const label = 'Lock finished games on iScored';
       expect(within(iscoredCard).getByText(label)).toBeInTheDocument();
-      const button = within(controlFor(label)).getByRole('button');
-      expect(button.className).toMatch(/bg-neon-cyan/);
+      const button = within(controlFor(label)).getByRole('switch');
+      expect(button).toHaveAttribute('aria-checked', 'true');
       fireEvent.click(button);
       fireEvent.click(screen.getByRole('button', { name: /Save All Changes/ }));
       await waitFor(() => expect(lastSavePayload(fetchMock)?.ISCORED_LOCK_ON_COMPLETE).toBe('false'));

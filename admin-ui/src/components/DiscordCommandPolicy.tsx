@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Switch from './parts/Switch';
 import { api } from '../lib/api';
 
 /**
@@ -303,18 +304,11 @@ export default function DiscordCommandPolicy({ roomId, settings, onSaveNow }: Pr
                     <p className="text-sm font-mono text-primary">/{cmd.name}</p>
                     {cmd.description && <p className="text-xs text-muted">{cmd.description}</p>}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => updateRule(cmd.name, { enabled: !rule.enabled })}
-                    role="switch"
-                    aria-checked={rule.enabled}
-                    aria-label={`Answer /${cmd.name}`}
-                    className="relative shrink-0 min-h-[44px] flex items-center cursor-pointer border-none bg-transparent"
-                  >
-                    <span className={`relative block w-12 h-6 rounded-full transition-colors ${rule.enabled ? 'bg-neon-cyan' : 'bg-raised border border-border'}`}>
-                      <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${rule.enabled ? 'translate-x-6' : ''}`} />
-                    </span>
-                  </button>
+                  <Switch
+                    checked={rule.enabled}
+                    onChange={on => updateRule(cmd.name, { enabled: on })}
+                    label={`Answer /${cmd.name}`}
+                  />
                 </div>
                 <div className={`flex flex-col sm:flex-row sm:gap-3 ${rule.enabled ? '' : 'opacity-50 pointer-events-none'}`} aria-disabled={!rule.enabled}>
                   <label className="flex items-center gap-2 text-xs text-muted cursor-pointer min-h-[44px] shrink-0">
