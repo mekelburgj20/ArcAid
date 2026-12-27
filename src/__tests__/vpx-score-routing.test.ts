@@ -1035,6 +1035,70 @@ describe('W137: underscores in a table name, and a desktop\'s vps_game', () => {
             expect(await boardCount(gameId)).toBe(1);
         });
 
+        /** The owner's report: a "Batman" card linked to one machine, the cabinet on the other. */
+        async function twoBatmans() {
+            return {
+                dataEast: await seedCatalogue('Batman', 'Data East', 1991, 'vpsDE1991'),
+                stern: await seedCatalogue('Batman', 'Stern', 2008, 'vpsST2008'),
+            };
+        }
+
+        it('a card linked to another machine of the same name does not get the play; it goes to Global', async () => {
+            const { dataEast, stern } = await twoBatmans();
+            const { gameId } = await createRotationGame(roomId, 'Batman');
+            await link(gameId, stern);
+            const res = await sendScore({ table: 'Batman', vps_game: 'vpsDE1991' });
+            expect(res.body).toMatchObject({ ok: true, status: 'global' });
+            expect(res.body.notCounted).toMatch(/is playing Batman \(Stern 2008\), a different table with the same name/);
+            expect(await boardCount(gameId)).toBe(0);
+            expect(await latestGlobalGameId()).toBe(dataEast);
+        });
+
+        it('the same card linked to the machine played gets it, and so does an unlinked one', async () => {
+            const { dataEast } = await twoBatmans();
+            const { gameId } = await createRotationGame(roomId, 'Batman');
+            await sendScore({ table: 'Batman', vps_game: 'vpsDE1991' });
+            expect(await boardCount(gameId)).toBe(1);
+            await link(gameId, dataEast);
+            await sendScore({ table: 'Batman', vps_game: 'vpsDE1991', score: 5_000_000 });
+            expect(await boardCount(gameId)).toBe(2);
+        });
+
+        it('a play that does not say which machine it is still lands by name', async () => {
+            const { stern } = await twoBatmans();
+            const { gameId } = await createRotationGame(roomId, 'Batman');
+            await link(gameId, stern);
+            await sendScore({ table: 'Batman' });
+            expect(await boardCount(gameId)).toBe(1);
+        });
+
+        it('two editions of one maker and year are one machine: the play lands', async () => {
+            await seedCatalogue('TRON Legacy', 'Stern', 2011, 'vpsPro');
+            const le = await seedCatalogue('TRON Legacy', 'Stern', 2011, 'vpsLE');
+            const { gameId } = await createRotationGame(roomId, 'TRON Legacy');
+            await link(gameId, le);
+            await sendScore({ table: 'TRON Legacy', vps_game: 'vpsPro' });
+            expect(await boardCount(gameId)).toBe(1);
+        });
+
+        it('an attempt start on another machine of the same name uses no attempt', async () => {
+            const { stern } = await twoBatmans();
+            const db = await getDatabase();
+            const tournamentId = crypto.randomUUID();
+            await db.run(
+                `INSERT INTO tournaments (id, name, type, mode, cadence, is_active, game_room_id, format, max_attempts)
+                 VALUES (?, 'Five Shots', 'WG', 'pinball', '{}', 1, ?, 'rotation', 3)`,
+                tournamentId, roomId,
+            );
+            await addGame(tournamentId, 'Batman', stern);
+            const att = await request(app).get('/api/witness/attempt').query({
+                device: DESKTOP, token: desktopToken, table: 'Batman', vps_game: 'vpsDE1991',
+                started: Math.floor(Date.now() / 1000), key: 'sess-batman',
+            });
+            expect(att.body.status).toBe('no_match');
+            expect(await db.get(`SELECT 1 FROM attempts WHERE attempt_key = 'sess-batman'`)).toBeUndefined();
+        });
+
         it('two tournaments that both match both still get the play', async () => {
             const a = await seedCatalogue('Pulp Fiction', null, 2023, VPS_2023);
             const first = await createRotationGame(roomId, 'Pulp Fiction');

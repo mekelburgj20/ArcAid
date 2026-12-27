@@ -6,6 +6,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.336.0] - 2026-12-26 - Arcaid asks which Batman you mean
+
+### Added
+
+- **An event asks which game you mean when several share a name (C23.4.6).** Pick "Batman" for a round and a second field asks which one: Data East 1991 or Stern 2008. The event does not save until you choose. A round that already has its game, or that has started, is not asked about.
+
+### Changed
+
+- **A cabinet or Castcade score stays off a card set to a different machine of the same name.** When the device says which machine was played and the card is linked to another one, the score goes to the player's other tournaments or the Global Scoreboard, uses no attempt, and the player is told why. Pro and LE versions of one machine still count together, and a card that is not linked still takes plays by name.
+
+### Fixed
+
+- **The scoreboard no longer guesses a card's art and game info.** A card whose name several games share, with nothing to say which, took the first one's picture and details. It now shows none until it is linked, and a linked card's own picture is used on History, recaps, room stats, the room list and cabinet screens too.
+
 ## [2.335.4] - 2026-12-25 - Whole menu labels on a phone, and buttons that press
 
 ### Fixed

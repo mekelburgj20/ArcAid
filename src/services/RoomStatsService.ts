@@ -85,6 +85,7 @@ const cache = new Map<string, { at: number; core: Promise<RoomStatsCore> }>();
 export function clearRoomStatsCache(): void { cache.clear(); }
 
 interface RunRow {
+    id: string;
     name: string;
     status: string;
     started: string | null;
@@ -136,7 +137,7 @@ async function build(roomId: string): Promise<RoomStatsCore> {
     // `game_id` follows the rating rule (`ratingGameFor`): the link, else the one
     // approved row of the name. ISO starts, so two stored shapes compare.
     const runs = await db.all<RunRow[]>(
-        `SELECT g.name, g.status, g.tournament_id,
+        `SELECT g.id, g.name, g.status, g.tournament_id,
                 strftime('%Y-%m-%dT%H:%M:%SZ', g.start_date) AS started,
                 strftime('%Y-%m-%dT%H:%M:%SZ', g.end_date) AS ended,
                 COALESCE(g.global_game_id, (SELECT gg.id FROM global_games gg
@@ -158,16 +159,17 @@ async function build(roomId: string): Promise<RoomStatsCore> {
         groups.set(key, group);
     }
     const all = [...groups.values()];
-    const nameOf = (g: TableGroup) => g.rows[g.rows.length - 1]!.name; // the newest run's
+    const newest = (g: TableGroup) => g.rows[g.rows.length - 1]!;
+    const nameOf = (g: TableGroup) => newest(g).name;
     const [art, labels] = await Promise.all([
-        GameArtService.artForNames(all.map(nameOf)),
+        GameArtService.artForGames(all.map(newest)),
         disambiguationsFor(all.flatMap(g => (g.globalGameId ? [{ id: g.globalGameId, name: nameOf(g) }] : []))),
     ]);
     const describe = (g: TableGroup): RoomTable => ({
         key: g.key,
         name: nameOf(g),
         disambiguation: labels.get(g.key) || null,
-        image_url: art.get(GameArtService.key(nameOf(g))) ?? null,
+        image_url: art.get(newest(g).id) ?? null,
     });
     const lastRun = (g: TableGroup) => g.rows.reduce<string | null>((at, r) => latest(at, r.ended ?? r.started), null);
     const byName = (a: RoomTable, b: RoomTable) => a.name.localeCompare(b.name);

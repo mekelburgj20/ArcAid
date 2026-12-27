@@ -70,6 +70,40 @@ describe('GameArtService.artForNames', () => {
     });
 });
 
+describe('a name two catalogue games share (v2.336.0)', () => {
+    beforeEach(async () => {
+        await setupTestDb();
+        await catalogue('a-stern', 'Batman', { local: 'data/catalogue-images/stern.png' });
+        // One name, two machines: the catalogue's identity index tells them apart by year.
+        await (await getDatabase()).run("UPDATE global_games SET manufacturer = 'Stern', year = 2008 WHERE id = 'a-stern'");
+        await catalogue('b-de', 'Batman', { remote: 'https://cdn.example/de.jpg' });
+    });
+
+    it('resolves to neither: no id and no art', async () => {
+        expect((await GameArtService.catalogueForNames(['Batman'])).size).toBe(0);
+        expect((await GameArtService.artForNames(['batman'])).size).toBe(0);
+    });
+
+    it('a game linked to one of them wears that one; an unlinked game wears none', async () => {
+        const roomId = await createTestRoom('bat', 'Bat');
+        const tournamentId = await createTestTournament(roomId);
+        const linked = await createTestGame(tournamentId, roomId, 'Batman');
+        const unlinked = await createTestGame(tournamentId, roomId, 'Batman');
+        const db = await getDatabase();
+        await db.run('UPDATE games SET global_game_id = ? WHERE id = ?', 'b-de', linked);
+        await db.run('UPDATE games SET global_game_id = NULL WHERE id = ?', unlinked);
+
+        const art = await GameArtService.artForGames([{ id: linked, name: 'Batman' }, { id: unlinked, name: 'Batman' }]);
+        expect(art.get(linked)).toBe('https://cdn.example/de.jpg');
+        expect(art.has(unlinked)).toBe(false);
+
+        const { LeaderboardService } = await import('../services/LeaderboardService.js');
+        const { cards } = await (LeaderboardService as any).loadBoardCards(roomId);
+        const card = cards.find((c: any) => c.id === unlinked);
+        if (card) expect(card.global_game_id ?? null).toBeNull();
+    });
+});
+
 describe('GameArtService.catalogueForNames — names no catalogue row holds exactly (v2.292.4)', () => {
     beforeEach(async () => { await setupTestDb(); });
 

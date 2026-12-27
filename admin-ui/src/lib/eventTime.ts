@@ -112,6 +112,11 @@ export interface RoundDraft {
     roundNo: number;
     /** The round's tables, in the order the host listed them. Never empty. */
     gameNames: string[];
+    /**
+     * v2.336.0: the catalogue game of each table, in step with `gameNames`.
+     * Needed only for a name several games share; absent or null = not chosen.
+     */
+    gameIds?: (string | null)[];
     /** datetime-local, in the event's timezone. */
     startLocal: string;
     /**
@@ -193,7 +198,9 @@ export function validateRoundDrafts(
 /** True when every named table in the event is the same game (blank tables are ignored). */
 export function allTablesSameGame(rounds: RoundDraft[]): boolean {
     const names = new Set(rounds.flatMap(r => r.gameNames).map(n => n.trim().toLowerCase()).filter(Boolean));
-    return names.size <= 1;
+    // Two games of one name are two games, once the host has said which.
+    const ids = new Set(rounds.flatMap(r => r.gameIds ?? []).filter(Boolean));
+    return names.size <= 1 && ids.size <= 1;
 }
 
 /**

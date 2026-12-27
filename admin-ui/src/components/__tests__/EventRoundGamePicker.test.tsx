@@ -23,6 +23,7 @@ function Harness() {
         <>
             <EventSettingsFields state={state} onChange={setState} roomId="room-1" />
             <output data-testid="picked">{state.rounds[0]?.gameNames[0]}</output>
+            <output data-testid="picked-id">{state.rounds[0]?.gameIds?.[0] ?? ''}</output>
         </>
     );
 }
@@ -39,6 +40,23 @@ beforeEach(() => {
 });
 
 describe('event round game picker', () => {
+    it('asks which game when several share the name, and drops the choice when the name changes', async () => {
+        getMock.mockImplementation((path: string) => Promise.resolve(path.includes('q=Batman') ? [{
+            name: 'Batman', platforms: '[]',
+            choices: [{ id: 'de', label: 'Data East 1991' }, { id: 'st', label: 'Stern 2008' }],
+        }] : []));
+        render(<Harness />);
+        const input = screen.getByPlaceholderText('Search the catalogue');
+        fireEvent.change(input, { target: { value: 'Batman' } });
+
+        const which = await screen.findByLabelText(/2 games are called Batman\. Which one\?/, {}, { timeout: 2000 });
+        fireEvent.change(which, { target: { value: 'de' } });
+        expect(screen.getByTestId('picked-id').textContent).toBe('de');
+
+        fireEvent.change(input, { target: { value: 'Batman Forever' } });
+        expect(screen.getByTestId('picked-id').textContent).toBe('');
+    });
+
     it('lists catalogue matches visibly, marks AtGames tables, and picks one', async () => {
         render(<Harness />);
         const input = screen.getByPlaceholderText('Search the catalogue');

@@ -27,7 +27,10 @@ export interface CatalogueNameMatch {
  * rename strands them on a name the catalogue no longer holds: the Old Wizard
  * Rows merge folded "Star Wars Trilogy" into "Star Wars Trilogy Special
  * Edition" and RTX's queued and live cards lost their art and game info.
- * Never a guess: two candidates on a tier resolve nothing.
+ * Never a guess: two candidates on ANY tier resolve nothing (v2.336.0). Two
+ * approved rows named exactly "Batman" used to give the first one, so a card
+ * nobody had linked wore the wrong machine's art and game info. A list that
+ * knows its `games` rows asks `artForGames`, which reads the link first.
  */
 export class GameArtService {
     /** The map key for a game name: trimmed (catalogue names are stored trimmed, C23.7) and lowercased. */
@@ -51,8 +54,9 @@ export class GameArtService {
         const db = await getDatabase();
         const CHUNK = 500;
 
-        // 1. Exact name. Per name: the row with art first (local file before
-        //    wheel before URL), so one artless duplicate never blanks a card.
+        // 1. Exact name, held by ONE row. A name several rows hold is a tie: it
+        //    resolves nothing, here or on the tiers below.
+        const tied = new Set<string>();
         const keys = [...byKey.keys()];
         for (let i = 0; i < keys.length; i += CHUNK) {
             const chunk = keys.slice(i, i + CHUNK);
@@ -60,18 +64,18 @@ export class GameArtService {
                 `SELECT LOWER(name) AS k, id, COALESCE(local_image_path, wheel_image_path, image_url) AS img
                  FROM global_games
                  WHERE status = 'approved'
-                   AND LOWER(name) IN (${chunk.map(() => '?').join(',')})
-                 ORDER BY (COALESCE(local_image_path, wheel_image_path, image_url) IS NULL), (local_image_path IS NULL), id`,
+                   AND LOWER(name) IN (${chunk.map(() => '?').join(',')})`,
                 ...chunk,
             );
             for (const row of rows) {
-                if (out.has(row.k)) continue; // first (best) row per name wins
+                if (tied.has(row.k)) continue;
+                if (out.delete(row.k)) { tied.add(row.k); continue; }
                 out.set(row.k, { globalGameId: row.id, art: normalizeImageUrl(row.img) });
             }
         }
 
         // 2. Normalized name, for names no row holds exactly.
-        const missing = keys.filter(k => !out.has(k));
+        const missing = keys.filter(k => !out.has(k) && !tied.has(k));
         if (missing.length === 0) return out;
         const normOf = new Map<string, string>(); // key -> normalized
         for (const k of missing) {
@@ -151,6 +155,51 @@ export class GameArtService {
             if (m.art) out.set(k, m.art);
         }
         return out;
+    }
+
+    /**
+     * Art per `games` row (key: the game id): the catalogue row the game is
+     * LINKED to, else its name as `artForNames` reads it. A linked game never
+     * takes a namesake's art, even when its own row has none.
+     */
+    static async artForGames(games: ReadonlyArray<{ id: string; name: string | null | undefined }>): Promise<Map<string, string>> {
+        const out = new Map<string, string>();
+        if (games.length === 0) return out;
+        const db = await getDatabase();
+        const linked = new Set<string>();
+        const ids = [...new Set(games.map(g => g.id))];
+        for (let i = 0; i < ids.length; i += 500) {
+            const chunk = ids.slice(i, i + 500);
+            const rows = await db.all<Array<{ id: string; img: string | null }>>(
+                `SELECT g.id, COALESCE(gg.local_image_path, gg.wheel_image_path, gg.image_url) AS img
+                   FROM games g JOIN global_games gg ON gg.id = g.global_game_id AND gg.status = 'approved'
+                  WHERE g.id IN (${chunk.map(() => '?').join(',')})`,
+                ...chunk,
+            );
+            for (const row of rows) {
+                linked.add(row.id);
+                const art = normalizeImageUrl(row.img);
+                if (art) out.set(row.id, art);
+            }
+        }
+        const rest = games.filter(g => !linked.has(g.id));
+        const byName = await GameArtService.artForNames(rest.map(g => g.name));
+        for (const g of rest) {
+            const art = g.name ? byName.get(GameArtService.key(g.name)) : undefined;
+            if (art) out.set(g.id, art);
+        }
+        return out;
+    }
+
+    /** Art of ONE catalogue row the caller already knows. */
+    static async artForCatalogueGame(globalGameId: string): Promise<string | null> {
+        const db = await getDatabase();
+        const row = await db.get<{ img: string | null }>(
+            `SELECT COALESCE(local_image_path, wheel_image_path, image_url) AS img
+               FROM global_games WHERE id = ? AND status = 'approved'`,
+            globalGameId,
+        );
+        return normalizeImageUrl(row?.img ?? null);
     }
 
     /** Same as `artForNames`, as a plain object for a JSON response. */

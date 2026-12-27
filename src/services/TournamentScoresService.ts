@@ -98,6 +98,7 @@ export interface TournamentScoresResult {
 }
 
 interface SlotRow {
+    id: string;
     name: string;
     status: string | null;
     start_date: string | null;
@@ -127,7 +128,7 @@ export class TournamentScoresService {
         // Slot metadata. Read separately from the scores so a deleted slot can
         // never suppress a board (and an empty slot can never invent one).
         const slots = await db.all<SlotRow[]>(
-            `SELECT name, status, start_date, end_date FROM games WHERE tournament_id = ?`,
+            `SELECT id, name, status, start_date, end_date FROM games WHERE tournament_id = ?`,
             tournamentId,
         );
         const slotsByKey = new Map<string, SlotRow[]>();
@@ -257,10 +258,12 @@ export class TournamentScoresService {
         });
 
         const boards = [...boardsByKey.values()];
-        const art = await GameArtService.artForNames(boards.map(b => b.game_name));
+        // The newest slot's own link first; a board whose slot is gone has only its name.
+        const slotId = (b: TournamentScoreBoard) => pickNewestSlot(slotsByKey.get(b.game_key) ?? [])?.id ?? b.game_key;
+        const art = await GameArtService.artForGames(boards.map(b => ({ id: slotId(b), name: b.game_name })));
         for (const board of boards) {
             board.winner = board.scores[0] ?? null;
-            board.image_url = art.get(GameArtService.key(board.game_name)) ?? null;
+            board.image_url = art.get(slotId(board)) ?? null;
         }
 
         // Most recently completed slot first. Boards whose slot was deleted (or

@@ -78,6 +78,8 @@ const isoDateTime = z.string().refine(
 const eventRoundSchema = z.object({
     roundNo: z.number().int().min(1).max(12),
     gameName: z.string().min(1).max(200),
+    /** v2.336.0: which catalogue game, when several share the name. */
+    globalGameId: z.string().min(1).max(100).nullish(),
     scheduledStartAt: isoDateTime,
     scheduledEndAt: isoDateTime,
 });

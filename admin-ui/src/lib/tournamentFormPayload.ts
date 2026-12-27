@@ -131,6 +131,8 @@ export interface EventRoundRow {
   round_no: number;
   scheduled_start_at: string;
   scheduled_end_at: string;
+  /** The catalogue game the table is linked to; null = not settled. */
+  global_game_id?: string | null;
 }
 
 /** Rounds the server will refuse to change (`ROUND_LOCKED`), so the form greys them out. */
@@ -154,6 +156,11 @@ export function roundDraftsFromRows(rows: EventRoundRow[], timeZone: string): Ro
       startLocal: utcIsoToWallTime(r.scheduled_start_at, timeZone),
       endLocal: utcIsoToWallTime(r.scheduled_end_at, timeZone),
     });
+  }
+  // The tables' catalogue links, in the same order; left out when no table has one.
+  for (const draft of byRound.values()) {
+    const ids = rows.filter(r => r.round_no === draft.roundNo).map(r => r.global_game_id ?? null);
+    if (ids.some(Boolean)) draft.gameIds = ids;
   }
   return [...byRound.values()].sort((a, b) => a.roundNo - b.roundNo);
 }
@@ -198,9 +205,10 @@ export function toPayload(state: TournamentFormState, extra: Record<string, unkn
         rounds: state.event.rounds.flatMap(r => {
           const scheduledStartAt = wallTimeToUtcIso(r.startLocal, tz);
           const scheduledEndAt = wallTimeToUtcIso(r.endLocal, tz);
-          return r.gameNames.map(gameName => ({
+          return r.gameNames.map((gameName, i) => ({
             roundNo: r.roundNo,
             gameName: gameName.trim(),
+            ...(r.gameIds?.[i] ? { globalGameId: r.gameIds[i] } : {}),
             scheduledStartAt,
             scheduledEndAt,
           }));
