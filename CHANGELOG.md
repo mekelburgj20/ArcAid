@@ -6,29 +6,33 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
-## v2.336.0
+## [2.338.1] - 2026-12-26 - Player page text sizes, full table names, shared buttons (G22)
 
-**Owner rulings: bans and the Global Scoreboard, iScored scores in Sanctioned play, eight missing scores (B51, W147, B53)**
+### Changed
+- No text on a player's page or in the Personal Bests table is under 12 px, and long table names there wrap onto a second line instead of being cut off.
+- Follow, Compare, Share and Report on the player page, and "Show all" under Personal Bests, are the shared button: 44 px tall on a touch screen, and a press shows.
+- The Share button on an event's page has its border and padding back (a layout-only class had replaced its whole style). The one over a table's picture keeps its look and gains the touch height, press and focus ring.
 
-- **B51:** a site-wide ban hides the player's scores from the Global Scoreboard, game pages, ranks and Global Standings while it is in force. They return when it is lifted or runs out; nothing is deleted. A room ban does not affect Global. Caches keep a fingerprint of the bans in force, so an expiry is noticed on the next read.
-- **W147:** a Sanctioned tournament no longer takes scores typed on a linked iScored board. The sync skips them without a tombstone and asks again each time, so they land if the tournament stops being Sanctioned while its card is open. Finished cards keep their result (migration 276).
-- **B53:** a one-time repair (migration 275) puts back typed scores that were deleted and posted again within 30 minutes before v2.324.5 and never returned to Global. It skips scores deleted since, removed after a report, kept private, or whose player turned sharing off.
+## [2.338.0] - 2026-12-26 - Owner rulings: readable long names on desktop cards, and deleting unused catalogue rows after a review (G49, C23.6)
 
-## v2.337.0
+### Changed
+- **G49:** on desktop Minimal and Arcade cards a player name is never drawn under 12 px. It shrinks to 12 px, then takes two lines broken at spaces; where that does not fit, the score moves under the name. Phones, Banner and Showcase are unchanged.
+- **C23.6:** Global Catalogue -> Catalogue health -> "No source id, nothing uses it" has a tick box per row and a Delete button. Nothing is ticked at first, and the confirm lists the names. The server tests each row again as it goes, skips one that is in use, and keeps the whole deleted row in the audit log.
+- The list and the delete share one "in use" test, which now also counts community scores, room ratings and tips, polls, achievements, table files, ROM links, problem reports, other spellings of the name, and plays a player holds privately.
 
-**Owner rulings: the cooldown is the exact game only, and an unlinked AtGames player's name is not a link (A8, A55)**
+## [2.337.0] - 2026-12-26 - Owner rulings: the cooldown is the exact game only, and an unlinked AtGames player's name is not a link (A8, A55)
 
+### Changed
 - **A8:** only the exact game waits. Pro, Premium, LE, Deluxe and Remake each count as their own game. One rule (`runCountsForGame`) now decides it for the engine, the Picks list, days left, both auto-picks, Discord autocomplete and "allow once". An old run saved under a decorated name with no catalogue link no longer cools down the plain game. The all-time high on the Picks list follows the same rule.
 - **A55:** an unlinked AtGames player's name is plain text until they link their account, because the link could open another player of the same name.
 - **Rankings:** an unlinked AtGames player is no longer added to a room player of the same name. Cached rankings are worked out once more after the update, so totals can change where two such players shared a name, finished seasons included. Linking or unlinking an AtGames account now always refreshes them.
 
-## v2.338.0
+## [2.336.0] - 2026-12-26 - Owner rulings: bans and the Global Scoreboard, iScored scores in Sanctioned play, eight missing scores (B51, W147, B53)
 
-**Owner rulings: readable long names on desktop cards, and deleting unused catalogue rows after a review (G49, C23.6)**
-
-- **G49:** on desktop Minimal and Arcade cards a player name is never drawn under 12 px. It shrinks to 12 px, then takes two lines broken at spaces; where that does not fit, the score moves under the name. Phones, Banner and Showcase are unchanged.
-- **C23.6:** Global Catalogue -> Catalogue health -> "No source id, nothing uses it" has a tick box per row and a Delete button. Nothing is ticked at first, and the confirm lists the names. The server tests each row again as it goes, skips one that is in use, and keeps the whole deleted row in the audit log.
-- The list and the delete share one "in use" test, which now also counts community scores, room ratings and tips, polls, achievements, table files, ROM links, problem reports, other spellings of the name, and plays a player holds privately.
+### Changed
+- **B51:** a site-wide ban hides the player's scores from the Global Scoreboard, game pages, ranks and Global Standings while it is in force. They return when it is lifted or runs out; nothing is deleted. A room ban does not affect Global. Caches keep a fingerprint of the bans in force, so an expiry is noticed on the next read.
+- **W147:** a Sanctioned tournament no longer takes scores typed on a linked iScored board. The sync skips them without a tombstone and asks again each time, so they land if the tournament stops being Sanctioned while its card is open. Finished cards keep their result (migration 276).
+- **B53:** a one-time repair (migration 275) puts back typed scores that were deleted and posted again within 30 minutes before v2.324.5 and never returned to Global. It skips scores deleted since, removed after a report, kept private, or whose player turned sharing off.
 
 ## [2.335.4] - 2026-12-25 - Whole menu labels on a phone, and buttons that press
 

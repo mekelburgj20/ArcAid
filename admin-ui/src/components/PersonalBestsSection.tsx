@@ -5,6 +5,7 @@ import { formatScore, scoreTitle } from '../lib/format';
 import { compareByRank } from '../lib/searchRank';
 import { gameArtFor } from '../lib/gameArt';
 import GameArt from './GameArt';
+import { buttonClasses } from './parts/buttonClasses';
 import { usePartSkin } from './parts/skin';
 
 /**
@@ -96,7 +97,7 @@ const PERSONAL_BESTS_GRID =
 
 /** Header-strip cell: a grid child, so the row chrome lives on the cell.
  *  Hidden on phones — the stacked layout has no columns to label. */
-const PB_HEAD = 'hidden sm:block py-2 border-b border-border/50 text-[10px] text-faint uppercase tracking-wider truncate';
+const PB_HEAD = 'hidden sm:block py-2 border-b border-border/50 text-xs text-faint uppercase tracking-wider truncate';
 
 /** Rows shown by default before the "Show all N" toggle is used. */
 const PERSONAL_BESTS_DEFAULT_VISIBLE = 20;
@@ -279,7 +280,7 @@ export function PersonalBestsSection({
                     // instead of implying exclusivity. Wider padding than the
                     // old 3-char label needs to keep the pill from feeling
                     // cramped around the longer text.
-                    <span className="text-[10px] px-2 py-0.5 rounded bg-neon-magenta/10 text-neon-magenta font-medium uppercase tracking-wider whitespace-nowrap">
+                    <span className="text-xs px-2 py-0.5 rounded bg-neon-magenta/10 text-neon-magenta font-medium uppercase tracking-wider whitespace-nowrap">
                       Global Scoreboard
                     </span>
                   )}
@@ -292,11 +293,11 @@ export function PersonalBestsSection({
                     />
                   )}
                   {roomCaption && (
-                    <span className="text-[10px] text-faint truncate max-w-full">{roomCaption}</span>
+                    <span className="text-xs text-faint break-words max-w-full">{roomCaption}</span>
                   )}
                 </span>
                 {/* Phone-only caption carrying the two columns the reflow drops. */}
-                <span className={`${lineTwo} sm:hidden pl-5 pr-3 min-w-0 text-faint text-[11px]`}>
+                <span className={`${lineTwo} sm:hidden pl-5 pr-3 min-w-0 text-faint text-xs`}>
                   <span className="min-w-0 truncate">
                     #{rankValue} of {pb.total_players} · {new Date(pb.achieved_at).toLocaleDateString()}
                   </span>
@@ -323,7 +324,7 @@ export function PersonalBestsSection({
         <button
           type="button"
           onClick={() => setShowAll(v => !v)}
-          className="mt-2 text-xs text-muted hover:text-neon-cyan transition-colors bg-transparent border-0 cursor-pointer p-0"
+          className={`mt-2 ${buttonClasses('secondary', 'sm')}`}
         >
           {showAll ? 'Show fewer' : `Show all ${matches.length}`}
         </button>
