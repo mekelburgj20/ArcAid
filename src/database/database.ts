@@ -4353,9 +4353,14 @@ async function doInitDatabase(): Promise<Database> {
             const { copySharedTips } = await import('./migrations/sharedTips.js');
             await copySharedTips(db);
         } },
+        // B53: scores deleted and typed again within minutes, which B49's fault kept off Global.
+        { name: '275_retyped_scores_to_global', repair: async (db) => {
+            const { retypedScoresToGlobal } = await import('./migrations/retypedScoresToGlobal.js');
+            await retypedScoresToGlobal(db);
+        } },
         // W147: a card that finished while its tournament was Sanctioned. The iScored
         // sync refused its typed scores and must go on refusing them after the
-        // tournament is opened (275 is B53's repair).
+        // tournament is opened.
         { name: '276_games_iscored_scores_refused', handler: async (db) => {
             const cols = await db.all<Array<{ name: string }>>('PRAGMA table_info(games)');
             if (!cols.some(c => c.name === 'iscored_scores_refused')) {

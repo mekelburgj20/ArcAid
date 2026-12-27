@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## v2.336.0
+
+**Owner rulings: bans and the Global Scoreboard, iScored scores in Sanctioned play, eight missing scores (B51, W147, B53)**
+
+- **B51:** a site-wide ban hides the player's scores from the Global Scoreboard, game pages, ranks and Global Standings while it is in force. They return when it is lifted or runs out; nothing is deleted. A room ban does not affect Global. Caches keep a fingerprint of the bans in force, so an expiry is noticed on the next read.
+- **W147:** a Sanctioned tournament no longer takes scores typed on a linked iScored board. The sync skips them without a tombstone and asks again each time, so they land if the tournament stops being Sanctioned while its card is open. Finished cards keep their result (migration 276).
+- **B53:** a one-time repair (migration 275) puts back typed scores that were deleted and posted again within 30 minutes before v2.324.5 and never returned to Global. It skips scores deleted since, removed after a report, kept private, or whose player turned sharing off.
+
 ## [2.335.4] - 2026-12-25 - Whole menu labels on a phone, and buttons that press
 
 ### Fixed

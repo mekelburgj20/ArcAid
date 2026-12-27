@@ -114,6 +114,7 @@ Loads when you touch score storage, submission resolution, identity/alias linkin
 - **A kept-private score can be posted later, by its player only (v2.252.0, B27).** The per-submission box and the rule above write the `global_scores` row with `exclude_from_global = 1`; `GlobalScoreService.setShareToGlobal` is the ONE writer that flips it afterwards (`PATCH /api/me/global-scores/:scoreId`, raw `player_id` ownership like the per-score delete; list at `GET /api/me/global-scores/private`). Posting is a deferred fan-out, so it re-checks the ban and the room's `GLOBAL_SCOREBOARD_ENABLED`; hiding is never refused. The flag is the player's alone: never reuse it for moderation (that is `deleted_at`), or a player could undo it. Surface: Account Settings → Global Scoreboard (`components/GlobalPrivateScores.tsx`).
 
 - **A site-wide ban hides Global scores at read** (B51): `notBannedSql`, `standings.md`.
+- Migration 275 (B53) put back typed scores B49's fault kept off Global; its rule is in `migrations/retypedScoresToGlobal.ts`.
 
 ## Score correction (not moderation)
 
