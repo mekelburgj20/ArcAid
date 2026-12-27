@@ -5380,15 +5380,15 @@ async function decorateRuns(
     const [summaries, boards, art] = await Promise.all([
         withStandings ? Promise.resolve(null) : LeaderboardService.getRunSummaries(ids),
         withStandings ? LeaderboardService.getRunStandings(ids) : Promise.resolve(null),
-        GameArtService.artForNames(rows.map(r => r.game_name as string)),
+        GameArtService.artForGames(rows.map(r => ({ name: r.game_name as string, gameId: r.game_id }))),
     ]);
-    return rows.map(row => {
+    return rows.map((row, i) => {
         const board = boards?.get(row.game_id) ?? null;
         const summary = summaries?.get(row.game_id) ?? null;
         const winner = board ? (board[0] ?? null) : (summary?.winner ?? null);
         return {
             ...row,
-            image_url: art.get(GameArtService.key(String(row.game_name ?? ''))) ?? null,
+            image_url: art[i] ?? null,
             winner_name: winner ? (winner.display_name ?? winner.iscored_username) : null,
             winner_username: winner?.iscored_username ?? null,
             winner_score: winner?.score ?? null,

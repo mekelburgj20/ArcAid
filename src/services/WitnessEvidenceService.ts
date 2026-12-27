@@ -1,4 +1,5 @@
 import { getDatabase } from '../database/database.js';
+import { onlyRowOfItsNameSql } from '../utils/catalogueNameSql.js';
 import { normalizePracticeGames } from '../utils/practiceGames.js';
 import {
     normalizeIntegrityMode, normalizeSanctionedRules, parseEngineEvidence, parseScorePlausibility,
@@ -381,8 +382,8 @@ export type TournamentIntegrity = {
          * v2.166.0 — the catalogue game this room game is (for the required-table
          * picker, which lists `global_game_tables` by catalogue id): the pinned
          * `games.global_game_id` when there is one, else the approved catalogue
-         * row with exactly this name (the join the room leaderboard uses), else
-         * null — "not linked to the catalogue".
+         * row with exactly this name when only one has it (the join the room
+         * leaderboard uses), else null — "not linked to the catalogue".
          */
         globalGameId: string | null;
     } & GameRequirements>;
@@ -823,7 +824,7 @@ export class WitnessEvidenceService {
             `SELECT g.id, g.name, g.status, g.required_vps_table_id, g.required_rom, g.required_fingerprint,
                     COALESCE(g.global_game_id,
                              (SELECT gg.id FROM global_games gg
-                               WHERE LOWER(gg.name) = LOWER(g.name) AND gg.status = 'approved' LIMIT 1)) AS global_game_id
+                               WHERE LOWER(gg.name) = LOWER(TRIM(g.name)) AND gg.status = 'approved' AND ${onlyRowOfItsNameSql('gg')})) AS global_game_id
                FROM games g WHERE g.tournament_id = ?
               ORDER BY CASE g.status WHEN 'ACTIVE' THEN 0 WHEN 'SCHEDULED' THEN 1 WHEN 'QUEUED' THEN 2 ELSE 3 END, g.start_date DESC, g.created_at DESC`,
             tournamentId,

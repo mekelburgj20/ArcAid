@@ -207,18 +207,14 @@ export async function maybeBuildOgShell(req: Request, frontendPath: string): Pro
 
         if (route.kind === 'game') {
             // Canonical casing from the room's games row when it exists.
-            const gameRow = await db.get<{ name: string }>(
-                'SELECT name FROM games WHERE game_room_id = ? AND LOWER(name) = LOWER(?) LIMIT 1',
+            const gameRow = await db.get<{ id: string; name: string }>(
+                `SELECT id, name FROM games WHERE game_room_id = ? AND LOWER(name) = LOWER(?)
+                  ORDER BY (status = 'ACTIVE') DESC, start_date DESC LIMIT 1`,
                 room.id, route.name,
             );
             const gameName = gameRow?.name ?? route.name;
-            const art = await db.get<{ image_url: string | null; local_image_path: string | null }>(
-                `SELECT image_url, local_image_path FROM global_games
-                  WHERE LOWER(name) = LOWER(?) AND status = 'approved'
-                    AND (local_image_path IS NOT NULL OR image_url IS NOT NULL)
-                  ORDER BY created_at ASC LIMIT 1`,
-                route.name,
-            );
+            const { GameArtService } = await import('../services/GameArtService.js');
+            const art = (await GameArtService.artForGames([{ name: route.name, gameId: gameRow?.id }]))[0];
 
             // v2.147.0 — per-score share link (`?score=<score_history.id>`).
             // A hit overrides the plain-game title/description/image below and
@@ -266,11 +262,11 @@ export async function maybeBuildOgShell(req: Request, frontendPath: string): Pro
                     : '';
                 title = `${scoreHit.playerName} — ${formattedScore} · ${gameName}`;
                 description = `Score on ${gameName} at ${room.name}${dateText} on Arcaid.`;
-                image = normalizeImageUrl(scoreHit.photoUrl) || normalizeImageUrl(art?.local_image_path || art?.image_url);
+                image = normalizeImageUrl(scoreHit.photoUrl) || normalizeImageUrl(art);
             } else {
                 title = `${gameName} · ${room.name}`;
                 description = `Leaderboard and top scores for ${gameName} at ${room.name} on Arcaid.`;
-                image = normalizeImageUrl(art?.local_image_path || art?.image_url);
+                image = normalizeImageUrl(art);
             }
         } else if (route.kind === 'event') {
             // `route.name` is the event's id or its readable slug (B36). A miss
@@ -292,8 +288,8 @@ export async function maybeBuildOgShell(req: Request, frontendPath: string): Pro
 
             // Round 1's table is the event's face — it is the game people will
             // actually be playing when they follow the link.
-            const firstRound = await db.get<{ name: string }>(
-                `SELECT name FROM games WHERE tournament_id = ? AND round_no IS NOT NULL
+            const firstRound = await db.get<{ id: string; name: string }>(
+                `SELECT id, name FROM games WHERE tournament_id = ? AND round_no IS NOT NULL
                   ORDER BY round_no ASC, rowid ASC LIMIT 1`,
                 eventId,
             );
@@ -304,14 +300,8 @@ export async function maybeBuildOgShell(req: Request, frontendPath: string): Pro
             );
 
             if (firstRound?.name) {
-                const art = await db.get<{ image_url: string | null; local_image_path: string | null }>(
-                    `SELECT image_url, local_image_path FROM global_games
-                      WHERE LOWER(name) = LOWER(?) AND status = 'approved'
-                        AND (local_image_path IS NOT NULL OR image_url IS NOT NULL)
-                      ORDER BY created_at ASC LIMIT 1`,
-                    firstRound.name,
-                );
-                image = normalizeImageUrl(art?.local_image_path || art?.image_url);
+                const { GameArtService } = await import('../services/GameArtService.js');
+                image = normalizeImageUrl((await GameArtService.artForGames([{ name: firstRound.name, gameId: firstRound.id }]))[0]);
             }
 
             const rounds = roundCount?.n ?? 0;

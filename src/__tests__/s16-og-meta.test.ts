@@ -156,6 +156,24 @@ describe('OG shell serving', () => {
         expect(res.text).toContain('<div id="root">');
     });
 
+    it('a shared name shows the picture of the machine the room game is linked to (C23.4.6)', async () => {
+        const roomId = await createTestRoom('sharetest', 'Share Test Room');
+        const db = await getDatabase();
+        for (const [id, maker] of [['gg-a', 'Data East'], ['gg-b', 'Stern']]) {
+            await db.run(
+                `INSERT INTO global_games (id, name, type, manufacturer, local_image_path, status)
+                 VALUES (?, 'Turtles', 'pinball', ?, ?, 'approved')`, id, maker, `data/catalogue-images/${id}.png`,
+            );
+        }
+        await db.run(
+            `INSERT INTO games (id, name, status, game_room_id, global_game_id) VALUES (?, 'Turtles', 'ACTIVE', ?, 'gg-b')`,
+            crypto.randomUUID(), roomId,
+        );
+        const res = await request(createTestApp()).get('/sharetest/games/Turtles').set('User-Agent', DISCORD_UA);
+        expect(res.text).toContain('/api/catalogue-images/gg-b.png');
+        expect(res.text).not.toContain('gg-a.png');
+    });
+
     it('serves the unmodified shell to a human browser on the same route', async () => {
         await createTestRoom('sharetest', 'Share Test Room');
         const res = await request(createTestApp())
