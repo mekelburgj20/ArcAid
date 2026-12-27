@@ -31,6 +31,8 @@ interface PlayerSummary {
   /** v2.240.0 (B25): the player's avatar, resolved at read. */
   avatar_hash?: string | null;
   avatar_url?: string | null;
+  /** A55: only an AtGames account nobody linked has scores under this name. */
+  atgames_unlinked?: boolean;
 }
 
 interface GameActivity {
@@ -440,6 +442,7 @@ export default function PublicStats() {
                       discord_user_id: p.discord_user_id,
                       avatar_hash: p.avatar_hash ?? null,
                       avatar_url: p.avatar_url ?? null,
+                      atgames_unlinked: p.atgames_unlinked,
                     }}
                     className="grid grid-cols-[40px_1fr_auto] sm:grid-cols-[40px_1fr_80px_80px_70px_70px_60px] gap-2 px-4 py-3 border-b border-border/20 last:border-0 items-center hover:bg-raised/50 transition-colors no-underline group"
                   >

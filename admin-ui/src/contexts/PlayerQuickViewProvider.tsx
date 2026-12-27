@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Flame, Users, Trophy, Target, Medal, UserPlus, GitCompare } from 'lucide-react';
 import { PlayerAvatar } from '../components/ScoreboardComponents';
 import { playerName } from '../lib/playerName';
+import { isUnlinkedAtGames } from '../lib/atGamesPlayer';
 import FollowButton from '../components/FollowButton';
 import { Dialog } from '../components/parts/Dialog';
 import Button, { ButtonLink } from '../components/parts/Button';
@@ -46,7 +47,8 @@ interface Stats {
 export function PlayerQuickViewProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<OpenArgs | null>(null);
 
-  const open = useCallback((args: OpenArgs) => setState(args), []);
+  // A55: an unlinked AtGames player has no page here; the name could be someone else's.
+  const open = useCallback((args: OpenArgs) => { if (!isUnlinkedAtGames(args.entry)) setState(args); }, []);
   const close = useCallback(() => setState(null), []);
 
   // useMemo so consumers using `usePlayerQuickView()` don't see a new object

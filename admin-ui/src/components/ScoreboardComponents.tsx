@@ -140,6 +140,10 @@ export interface GameLeaderboard {
   witnessByHistoryId?: Record<string, WitnessVerdict>;
 }
 
+/** Two ranked players can share a name: an unlinked AtGames one is their own player (A52). */
+const rankingRowKey = (entry: { discord_user_id?: string | null; iscored_username: string }) =>
+  `${entry.discord_user_id ?? ''}:${entry.iscored_username}`;
+
 export interface RankingGroupData {
   group: {
     id: string;
@@ -995,7 +999,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
       <div className="relative">
         {rankings.slice(0, RANKINGS_TOP_N).map((entry) => (
           <div
-            key={entry.iscored_username}
+            key={rankingRowKey(entry)}
             className={`flex items-center gap-2.5 px-3 py-2 ${entry.rank === 1 ? 'bg-neon-amber/8' : ''}`}
             style={{ borderBottom: borderStyle }}
           >
@@ -1107,7 +1111,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
                 </p>
               ) : (
                 rankings.slice(0, RANKINGS_TOP_N).map((entry) => (
-                  <div key={entry.iscored_username} style={{
+                  <div key={rankingRowKey(entry)} style={{
                     padding: '8px 4px',
                     textAlign: 'center',
                     borderBottom: `1px solid ${tokens.border}22`,
@@ -1197,7 +1201,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
               <p style={{ fontSize: 12, color: 'var(--color-faint)', padding: '8px 0' }}>No ranked players yet</p>
             ) : (
               rankings.slice(0, RANKINGS_TOP_N).map((entry) => (
-                <div key={entry.iscored_username} style={{
+                <div key={rankingRowKey(entry)} style={{
                   display: 'flex',
                   alignItems: 'baseline',
                   gap: 8,
@@ -1315,7 +1319,7 @@ export function RankingGroupCard({ group, rankings, cardOpacity, scoreboardStyle
                 </p>
               ) : (
                 rankings.slice(0, RANKINGS_TOP_N).map((entry) => (
-                  <div key={entry.iscored_username} style={{
+                  <div key={rankingRowKey(entry)} style={{
                     display: 'flex',
                     alignItems: 'center',
                     gap: 6,

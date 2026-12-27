@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ChevronLeft } from 'lucide-react';
 import { useRoom } from '../contexts/RoomContext';
 import { PlayerAvatar } from '../components/ScoreboardComponents';
 import { METHOD_LABELS } from '../lib/scoreboardHelpers';
 import { playerName } from '../lib/playerName';
+import { isUnlinkedAtGames } from '../lib/atGamesPlayer';
 import { roomFetch } from '../lib/roomFetch';
 import { useDepsChanged } from '../hooks/useDepsChanged';
 import RoomNoticeSlot from '../components/RoomNoticeSlot';
@@ -23,6 +24,13 @@ import RoomNoticeSlot from '../components/RoomNoticeSlot';
  * `GET /rooms/:roomId/ranking-groups/:id/rankings` endpoint (no new BE
  * route needed — it was already unauthenticated).
  */
+
+/** One standings row: a link to the player, or plain when there is none to open (A55). */
+function RankingRowFrame({ to, className, children }: { to: string | null; className: string; children: ReactNode }) {
+  return to
+    ? <Link to={to} className={`${className} no-underline hover:bg-raised/50 transition-colors group`}>{children}</Link>
+    : <div className={className}>{children}</div>;
+}
 
 interface RankingRow {
   rank: number;
@@ -144,10 +152,11 @@ export default function RankingsFullStandings() {
           </div>
           <div className="divide-y divide-border/20">
             {rankings.map(r => (
-              <Link
-                key={r.iscored_username}
-                to={`/${roomSlug}/players/${encodeURIComponent(r.iscored_username)}`}
-                className={`grid grid-cols-[36px_1fr_auto] sm:grid-cols-[48px_1fr_120px_90px] gap-2 sm:gap-3 px-4 py-2.5 items-center no-underline hover:bg-raised/50 transition-colors group ${r.rank === 1 ? 'bg-neon-amber/8' : ''}`}
+              <RankingRowFrame
+                // Two players can share a name (an unlinked AtGames one, A52).
+                key={`${r.discord_user_id ?? ''}:${r.iscored_username}`}
+                to={isUnlinkedAtGames(r) ? null : `/${roomSlug}/players/${encodeURIComponent(r.iscored_username)}`}
+                className={`grid grid-cols-[36px_1fr_auto] sm:grid-cols-[48px_1fr_120px_90px] gap-2 sm:gap-3 px-4 py-2.5 items-center ${r.rank === 1 ? 'bg-neon-amber/8' : ''}`}
               >
                 <span className={`font-display font-bold text-sm text-center flex-shrink-0 tabular-nums ${
                   r.rank === 1 ? 'text-neon-amber' :
@@ -171,7 +180,7 @@ export default function RankingsFullStandings() {
                 <span className="sm:hidden text-right text-xs text-faint whitespace-nowrap">
                   {scoreDisplay(r)} · {r.games_played}g
                 </span>
-              </Link>
+              </RankingRowFrame>
             ))}
           </div>
         </div>

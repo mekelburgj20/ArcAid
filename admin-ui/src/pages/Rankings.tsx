@@ -39,6 +39,7 @@ interface Tournament {
 interface OverallRanking {
   rank: number;
   iscored_username: string;
+  discord_user_id?: string;
   /** v2.8.0: user-chosen global display name. */
   display_name?: string | null;
   total_points: number;
@@ -511,7 +512,7 @@ export default function Rankings() {
                         </thead>
                         <tbody>
                           {rankings[group.id].map(r => (
-                            <tr key={r.iscored_username} className="border-b border-border/30 last:border-0">
+                            <tr key={`${r.discord_user_id ?? ''}:${r.iscored_username}`} className="border-b border-border/30 last:border-0">
                               <td className={`py-2 pr-3 font-display font-bold ${
                                 r.rank === 1 ? 'text-neon-amber' :
                                 r.rank === 2 ? 'text-neon-cyan' :

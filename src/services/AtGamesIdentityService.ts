@@ -218,7 +218,9 @@ export class AtGamesIdentityService {
             throw err;
         }
 
-        if (rowsAttributed > 0) await invalidateIdentityCaches();
+        // A new link counts even when no row moved: a finished event's rows stay
+        // unclaimed, but the cached rankings hold who they belong to.
+        if (rowsAttributed > 0 || !existing) await invalidateIdentityCaches();
         logInfo(`AtGames: linked ${provider} to ${canonicalUserId}; ${rowsAttributed} score(s) re-attributed`);
         return { rowsAttributed };
     }
@@ -264,7 +266,7 @@ export class AtGamesIdentityService {
             throw err;
         }
 
-        if (rowsReanonymized > 0) await invalidateIdentityCaches();
+        await invalidateIdentityCaches();
         logInfo(`AtGames: unlinked ${provider}; ${rowsReanonymized} score(s) returned to anonymous`);
         return { rowsReanonymized };
     }

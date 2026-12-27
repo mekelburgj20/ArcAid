@@ -3,7 +3,7 @@ import { getRecapPrefsVersion } from './PreferencesService.js';
 import { sqliteLower } from '../utils/sqliteLower.js';
 import { unlinkedAtGamesRowSql } from '../utils/playerKeySql.js';
 import { RunRecapService } from './RunRecapService.js';
-import { resolveProfiles } from './PlayerProfileResolver.js';
+import { isUnlinkedAtGamesId, resolveProfiles } from './PlayerProfileResolver.js';
 import type { ComputedRunRecap } from '../utils/runRecapCompute.js';
 import type {
     RecapPlayerRef, RecapRunLink, RoomRecord, RoomRecordId, RoomRecordsResponse, RunRecap,
@@ -130,6 +130,7 @@ export async function resolveRefs(roomId: string, keys: string[]): Promise<Map<s
             key: k, iscored_username: row.iscored_username, display_name: p.display_name ?? null,
             discord_user_id: p.discord_user_id && !/^(iscored|atgames):/i.test(p.discord_user_id) ? p.discord_user_id : null,
             avatar_hash: p.avatar_hash ?? null, avatar_url: p.avatar_url ?? null,
+            atgames_unlinked: isUnlinkedAtGamesId(p.discord_user_id),
         });
     });
     return out;

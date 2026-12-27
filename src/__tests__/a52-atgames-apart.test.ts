@@ -10,6 +10,7 @@ import { StatsService } from '../services/StatsService.js';
 import { AtGamesIdentityService } from '../services/AtGamesIdentityService.js';
 import { resolveRefs } from '../services/SeasonRecapService.js';
 import { getRoomTableStandings } from '../services/RoomTableStandings.js';
+import { RankingService } from '../services/RankingService.js';
 
 /**
  * A52 (owner ruling 2026-12-14): an AtGames score whose AtGames account is not
@@ -168,6 +169,55 @@ describe('A52 - an unlinked AtGames player is never folded into a room player by
         expect(board.scores.map(s => [s.score, s.display_name, s.identity_key])).toEqual([[9_000, 'Bobby Room', ROOM_BOB]]);
         const stats = await StatsService.getEnhancedPlayerStats(ROOM_BOB, roomId);
         expect(stats.personalBests[0]).toMatchObject({ best_score: 9_000, total_players: 1 });
+    });
+});
+
+describe('A55 - who the boards say has no account to open', () => {
+    async function rankingGroup() {
+        const db = await getDatabase();
+        await db.run(
+            `INSERT INTO ranking_groups (id, name, description, rank_method, best_n, min_games, is_active, game_room_id)
+             VALUES ('rg', 'Group', '', 'max_10', 5, 1, 1, ?)`, roomId);
+        await db.run('INSERT INTO ranking_group_tournaments (ranking_group_id, tournament_id) VALUES (?, ?)', 'rg', tournamentId);
+        return async () => (await RankingService.getRankings('rg')).map(r => [r.discord_user_id, r.display_name, r.total_points]);
+    }
+
+    it('an unlinked AtGames player carries its AtGames id, or the flag where no id is sent', async () => {
+        await addScore({ source: 'atgames', name: 'Bob', discordUserId: AG_ID, submittedBy: null, score: 9_000 });
+        const { board, scoresPage, recap } = await surfaces();
+        expect(board.scores.map(s => s.discord_user_id)).toEqual([AG_ID, ROOM_BOB]);
+        expect(scoresPage.boards[0]!.scores.map(s => s.discord_user_id)).toEqual([AG_ID, ROOM_BOB]);
+        expect(recap.players.map(p => p.atgames_unlinked)).toEqual([true, false]);
+        const refs = await resolveRefs(roomId, [AG_ID, ROOM_BOB]);
+        expect(refs.get(AG_ID)).toMatchObject({ discord_user_id: null, atgames_unlinked: true });
+        expect(refs.get(ROOM_BOB)).toMatchObject({ discord_user_id: ROOM_BOB, atgames_unlinked: false });
+    });
+
+    it('the rankings keep the two Bobs apart, and a link made after the event joins them', async () => {
+        await addScore({ source: 'atgames', name: 'Bob', discordUserId: AG_ID, submittedBy: null, score: 9_000 });
+        const rankings = await rankingGroup();
+        expect(await rankings()).toEqual([[AG_ID, null, 100], [ROOM_BOB, 'Bobby Room', 80]]);
+
+        await (await getDatabase()).run('UPDATE tournaments SET is_active = 0 WHERE id = ?', tournamentId);
+        await AtGamesIdentityService.linkAccount(AG_ACCOUNT, ROOM_BOB);
+        expect(await rankings()).toEqual([[ROOM_BOB, 'Bobby Room', 100]]);
+        await AtGamesIdentityService.unlinkAccount(AG_ACCOUNT);
+        expect(await rankings()).toEqual([[AG_ID, null, 100], [ROOM_BOB, 'Bobby Room', 80]]);
+    });
+
+    it('the Players list flags a name only an unlinked AtGames account has', async () => {
+        const db = await getDatabase();
+        await db.run(`UPDATE games SET status = 'COMPLETED', end_date = ? WHERE id = ?`, new Date().toISOString(), roundId);
+        const add = (id: string, user: string, name: string) => db.run(
+            'INSERT INTO submissions (id, game_id, discord_user_id, iscored_username, score, timestamp) VALUES (?, ?, ?, ?, 100, ?)',
+            id, roundId, user, name, new Date().toISOString());
+        await add('s1', AG_ID, 'Bob');
+        await add('s2', 'iscored:ann', 'Ann');
+        const flags = async () => (await StatsService.getEnhancedAllPlayerStats(roomId))
+            .map((p: any) => [p.iscored_username, p.display_name, p.atgames_unlinked]).sort();
+        expect(await flags()).toEqual([['Ann', null, false], ['Bob', null, true]]);
+        await AtGamesIdentityService.linkAccount(AG_ACCOUNT, ROOM_BOB);
+        expect(await flags()).toEqual([['Ann', null, false], ['Bob', 'Bobby Room', false]]);
     });
 });
 
