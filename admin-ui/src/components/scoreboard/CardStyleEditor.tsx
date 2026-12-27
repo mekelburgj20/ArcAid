@@ -184,7 +184,7 @@ export default function CardStyleEditor({
 
   return (
     <div data-testid="card-style-editor" className="pt-3">
-      <p className="text-[11px] text-faint mb-3">
+      <p className="text-xs text-faint mb-3">
         Editing <span className="text-primary">{cardName}</span>. Every change previews on the card itself — nothing is
         saved until you press Apply.
       </p>
@@ -248,13 +248,13 @@ export default function CardStyleEditor({
                     <div className="flex items-center justify-center h-full text-faint"><Image size={16} /></div>
                   )}
                   <div className="absolute bottom-1 left-1 flex gap-0.5">
-                    {style.has_background ? <span className="px-1 py-0.5 text-[8px] font-bold rounded bg-black/60 text-neon-green">BG</span> : null}
-                    {style.has_header ? <span className="px-1 py-0.5 text-[8px] font-bold rounded bg-black/60 text-neon-amber">HDR</span> : null}
+                    {style.has_background ? <span className="px-1 py-0.5 text-xs font-bold rounded bg-black/60 text-neon-green">BG</span> : null}
+                    {style.has_header ? <span className="px-1 py-0.5 text-xs font-bold rounded bg-black/60 text-neon-amber">HDR</span> : null}
                   </div>
                 </div>
                 <div className="bg-surface p-1.5">
-                  <div className="text-[11px] text-primary truncate">{style.name}</div>
-                  <div className="text-[10px] text-faint truncate">{style.author}</div>
+                  <div className="text-xs text-primary truncate">{style.name}</div>
+                  <div className="text-xs text-faint truncate">{style.author}</div>
                 </div>
               </button>
             );
@@ -336,7 +336,7 @@ export default function CardStyleEditor({
 
               {!fillOn && (
                 <div className="mt-1.5 rounded border border-neon-amber/30 bg-neon-amber/10 px-3 py-2">
-                  <p className="text-[11px] text-neon-amber">
+                  <p className="text-xs text-neon-amber">
                     Framing has no effect while Card Background Fill is off — the card draws its art in a separate
                     panel instead of behind the scores.
                   </p>
@@ -344,12 +344,12 @@ export default function CardStyleEditor({
                     <button
                       type="button"
                       onClick={onEnableFill}
-                      className={`${TOUCH} mt-1 px-0 text-[11px] text-neon-cyan underline bg-transparent border-0 cursor-pointer`}
+                      className={`${TOUCH} mt-1 px-0 text-xs text-neon-cyan underline bg-transparent border-0 cursor-pointer`}
                     >
                       Turn Card Background Fill on
                     </button>
                   ) : (
-                    <p className="mt-1 text-[11px] text-faint">
+                    <p className="mt-1 text-xs text-faint">
                       Turn it on under Display settings on the admin Leaderboard page.
                     </p>
                   )}
@@ -384,7 +384,7 @@ export default function CardStyleEditor({
                 title={fitZoom === null
                   ? 'Available once the background image has loaded'
                   : `Zoom to ${fitZoom}% and centre, so the whole picture is inside the card`}
-                className={`${TOUCH} mt-1 inline-flex items-center px-2 text-[11px] rounded border bg-transparent cursor-pointer transition-colors ${
+                className={`${TOUCH} mt-1 inline-flex items-center px-2 text-xs rounded border bg-transparent cursor-pointer transition-colors ${
                   fitZoom === null
                     ? 'text-faint border-border cursor-not-allowed'
                     : 'text-neon-cyan border-neon-cyan/40 hover:bg-neon-cyan/10'
@@ -392,7 +392,7 @@ export default function CardStyleEditor({
               >
                 Fit whole image
               </button>
-              <p className="text-[11px] text-faint mt-1">
+              <p className="text-xs text-faint mt-1">
                 Drag the highlighted card to reposition the art. Below 100% the whole picture is zoomed out to fit,
                 so the card shows through as bars on the short side.
               </p>
@@ -451,7 +451,7 @@ function ToggleRow({ label, hint, checked, onChange }: {
     <div className="mt-4 flex items-start justify-between gap-3">
       <div className="min-w-0">
         <div className="text-sm text-primary">{label}</div>
-        {hint && <div className="text-[11px] text-faint">{hint}</div>}
+        {hint && <div className="text-xs text-faint">{hint}</div>}
       </div>
       <button
         type="button"
@@ -459,7 +459,7 @@ function ToggleRow({ label, hint, checked, onChange }: {
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className={`${TOUCH} min-w-11 shrink-0 inline-flex items-center justify-center rounded border px-2 text-[11px] cursor-pointer transition-colors ${
+        className={`${TOUCH} min-w-11 shrink-0 inline-flex items-center justify-center rounded border px-2 text-xs cursor-pointer transition-colors ${
           checked
             ? 'bg-neon-cyan/20 text-neon-cyan border-neon-cyan/40'
             : 'bg-surface text-muted border-border hover:text-primary'

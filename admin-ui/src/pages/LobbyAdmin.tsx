@@ -273,7 +273,7 @@ export default function LobbyAdmin() {
           />
           {pinned.enabled && pinned.content && (
             <div className="bg-neon-cyan/5 border border-neon-cyan/20 rounded-lg px-3 py-2 text-sm text-primary">
-              <span className="text-[10px] uppercase text-faint block mb-1">Preview</span>
+              <span className="text-xs uppercase text-faint block mb-1">Preview</span>
               {pinned.content}
             </div>
           )}
@@ -293,9 +293,9 @@ export default function LobbyAdmin() {
             <div key={a.id} className="flex items-start gap-3 py-2 border-b border-border/30 last:border-0">
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-medium text-primary truncate">{a.title}</span>
-                  <span className={`text-[10px] ${status.color}`}>{status.label}</span>
-                  <span className="text-[10px] text-faint bg-raised px-1.5 py-0.5 rounded">{a.type}</span>
+                  <span className="text-sm font-medium text-primary min-w-0 [overflow-wrap:anywhere]">{a.title}</span>
+                  <span className={`text-xs ${status.color}`}>{status.label}</span>
+                  <span className="text-xs text-faint bg-raised px-1.5 py-0.5 rounded">{a.type}</span>
                 </div>
                 {a.body && <p className="text-xs text-muted mt-0.5 truncate">{a.body}</p>}
               </div>
@@ -374,7 +374,7 @@ export default function LobbyAdmin() {
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="text-[10px] text-faint block mb-0.5">Show from</label>
+                <label className="text-xs text-faint block mb-0.5">Show from</label>
                 <input
                   type="datetime-local"
                   value={annForm.display_from?.slice(0, 16) || ''}
@@ -383,7 +383,7 @@ export default function LobbyAdmin() {
                 />
               </div>
               <div>
-                <label className="text-[10px] text-faint block mb-0.5">Hide after (optional)</label>
+                <label className="text-xs text-faint block mb-0.5">Hide after (optional)</label>
                 <input
                   type="datetime-local"
                   value={annForm.display_until?.slice(0, 16) || ''}
@@ -412,7 +412,7 @@ export default function LobbyAdmin() {
         {shelf.map(item => (
           <div key={item.id} className="flex items-center gap-2 py-1.5 border-b border-border/30 last:border-0">
             <GripVertical size={14} className="text-faint flex-shrink-0" />
-            <span className="text-[10px] text-faint bg-raised px-1.5 py-0.5 rounded flex-shrink-0">{item.type}</span>
+            <span className="text-xs text-faint bg-raised px-1.5 py-0.5 rounded flex-shrink-0">{item.type}</span>
             <span className="text-sm text-primary truncate flex-1 min-w-0">{item.title}</span>
             <a href={item.url} target="_blank" rel="noopener noreferrer" className="text-muted hover:text-neon-cyan flex-shrink-0">
               <ExternalLink size={13} />

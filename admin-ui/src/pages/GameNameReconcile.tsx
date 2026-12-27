@@ -49,7 +49,7 @@ function SuggestionLabel({ s }: { s: Suggestion }) {
     <span className="min-w-0 break-words">
       <span className="text-primary">{s.name}</span>
       {meta && <span className="text-faint"> · {meta}</span>}
-      {s.atgames && <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded border border-neon-cyan/40 text-neon-cyan align-middle">AtGames</span>}
+      {s.atgames && <span className="ml-2 text-xs px-1.5 py-0.5 rounded border border-neon-cyan/40 text-neon-cyan align-middle">AtGames</span>}
     </span>
   );
 }

@@ -65,7 +65,7 @@ export default function StyleThemePicker({ settings, onChange }: StyleThemePicke
         <div className="flex items-baseline justify-between mb-2">
           <label className="text-xs text-muted">Look</label>
           {activeLook === 'custom' && (
-            <span className="flex items-center gap-1 text-[10px] font-display uppercase tracking-wider text-neon-amber">
+            <span className="flex items-center gap-1 text-xs font-display uppercase tracking-wider text-neon-amber">
               <SlidersHorizontal size={11} />
               Customised
             </span>
@@ -95,13 +95,13 @@ export default function StyleThemePicker({ settings, onChange }: StyleThemePicke
               >
                 <Icon size={20} />
                 <span className="text-xs font-bold font-display">{look.label}</span>
-                <span className="text-[10px] text-center leading-tight opacity-70">{look.description}</span>
+                <span className="text-xs text-center leading-tight opacity-70">{look.description}</span>
               </button>
             );
           })}
         </div>
         {activeLook === 'custom' && (
-          <p className="mt-1.5 text-[10px] text-faint">
+          <p className="mt-1.5 text-xs text-faint">
             You've tuned settings away from the stock {LOOK_DEFINITIONS.find(l => l.id === currentStyle)?.label ?? 'chosen'} look.
             Clicking a Look resets its card height, spacing and layout — your title styles, QR and mobile settings are left alone.
           </p>
@@ -138,7 +138,7 @@ export default function StyleThemePicker({ settings, onChange }: StyleThemePicke
                   <span className={`text-xs font-bold font-display ${isActive ? 'text-neon-cyan' : 'text-primary'}`}>
                     {theme.name}
                   </span>
-                  <span className="text-[10px] text-muted leading-tight">{theme.description}</span>
+                  <span className="text-xs text-muted leading-tight">{theme.description}</span>
                 </button>
               );
             })}
@@ -215,7 +215,7 @@ export default function StyleThemePicker({ settings, onChange }: StyleThemePicke
 
           {/* QR codes — grouped: QR never shows on phones (inert <=640px by design, v2.104.0) */}
           <div>
-            <p className="text-[10px] text-faint uppercase tracking-wider mb-1">QR codes — never show on phones</p>
+            <p className="text-xs text-faint uppercase tracking-wider mb-1">QR codes — never show on phones</p>
             <div className="flex items-center gap-3">
               <label className="w-48 shrink-0 text-sm text-muted">QR codes</label>
               <select
@@ -247,7 +247,7 @@ export default function StyleThemePicker({ settings, onChange }: StyleThemePicke
             </div>
           )}
           {rankingsIsTicker && (
-            <p className="text-[10px] text-faint">Ticker pins to the top — position doesn't apply</p>
+            <p className="text-xs text-faint">Ticker pins to the top — position doesn't apply</p>
           )}
 
           {/* Zoom */}

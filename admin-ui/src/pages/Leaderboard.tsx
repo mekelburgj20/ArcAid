@@ -691,14 +691,14 @@ export default function Leaderboard() {
           {cardOrder.active && (
             <span
               data-testid="card-order-chip"
-              className="inline-flex items-center gap-2 rounded-full border border-neon-cyan/40 bg-raised px-3 py-1 text-[11px] text-neon-cyan"
+              className="inline-flex items-center gap-2 rounded-full border border-neon-cyan/40 bg-raised px-3 py-1 text-xs text-neon-cyan"
               title={cardOrder.savedAt ? `Saved ${new Date(cardOrder.savedAt).toLocaleString()}` : undefined}
             >
               <ListOrdered size={12} /> Manual order
               <button
                 type="button"
                 onClick={() => setConfirmResetOrder(true)}
-                className="bg-transparent border-0 p-0 text-muted hover:text-primary underline cursor-pointer text-[11px]"
+                className="bg-transparent border-0 p-0 text-muted hover:text-primary underline cursor-pointer text-xs"
               >
                 Reset
               </button>
@@ -1091,7 +1091,7 @@ function DisplaySettingsSheet({ title, onClose, footer, children }: {
               type="button"
               onClick={() => setSnap(i)}
               aria-pressed={snap === i}
-              className={`min-h-11 px-2 text-[11px] font-display uppercase tracking-wider cursor-pointer bg-transparent border-none transition-colors ${
+              className={`min-h-11 px-2 text-xs font-display uppercase tracking-wider cursor-pointer bg-transparent border-none transition-colors ${
                 snap === i ? 'text-neon-cyan' : 'text-faint hover:text-primary'
               }`}
             >
@@ -1182,10 +1182,10 @@ function AdminControlsStrip({ lb, dragHandleProps, dragging, editing, onStyleCli
           <GripHorizontal size={14} />
         </button>
       )}
-      <NeonButton variant="ghost" onClick={() => onEditDisplayName(lb)} className="text-[10px] px-1.5 py-0.5" title="Edit display name">
+      <NeonButton variant="ghost" onClick={() => onEditDisplayName(lb)} className="text-xs px-1.5 py-0.5" title="Edit display name">
         <Pencil size={11} /> Name
       </NeonButton>
-      <NeonButton variant={lb.notes ? 'secondary' : 'ghost'} onClick={() => onEditNotes(lb)} className="text-[10px] px-1.5 py-0.5" title="Edit notes">
+      <NeonButton variant={lb.notes ? 'secondary' : 'ghost'} onClick={() => onEditNotes(lb)} className="text-xs px-1.5 py-0.5" title="Edit notes">
         <StickyNote size={11} /> Notes
       </NeonButton>
       {/* v2.119.0 (C2) — relabelled from "Style": it no longer opens a style
@@ -1193,16 +1193,16 @@ function AdminControlsStrip({ lb, dragHandleProps, dragging, editing, onStyleCli
       <NeonButton
         variant={editing ? 'primary' : lb.catalogueStyleId ? 'secondary' : 'ghost'}
         onClick={() => onStyleClick(lb)}
-        className="text-[10px] px-1.5 py-0.5"
+        className="text-xs px-1.5 py-0.5"
         title="Edit this card's art, identifier and background framing"
         aria-pressed={!!editing}
       >
         Edit card
       </NeonButton>
-      <NeonButton variant="ghost" onClick={() => onManageScores(lb)} className="text-[10px] px-1.5 py-0.5" title="Manage submitted scores">
+      <NeonButton variant="ghost" onClick={() => onManageScores(lb)} className="text-xs px-1.5 py-0.5" title="Manage submitted scores">
         Scores
       </NeonButton>
-      <NeonButton variant="ghost" onClick={() => onDeleteGame(lb)} className="text-[10px] px-1.5 py-0.5 text-red-400/60 hover:text-red-400" title="Remove game" aria-label="Remove game">
+      <NeonButton variant="ghost" onClick={() => onDeleteGame(lb)} className="text-xs px-1.5 py-0.5 text-red-400/60 hover:text-red-400" title="Remove game" aria-label="Remove game">
         <Trash2 size={11} />
       </NeonButton>
     </div>
@@ -1237,7 +1237,7 @@ function RankingAdminControlsStrip({ group, editing, onStyleClick }: {
       <NeonButton
         variant={editing ? 'primary' : group.bg_style_id ? 'secondary' : 'ghost'}
         onClick={() => onStyleClick(group)}
-        className="text-[10px] px-1.5 py-0.5"
+        className="text-xs px-1.5 py-0.5"
         title="Edit this card's background"
         aria-pressed={!!editing}
       >
@@ -1384,7 +1384,7 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
                   </div>
                   <div className="flex items-center gap-3 flex-shrink-0">
                     <span className="font-display font-bold text-sm flex-shrink-0 whitespace-nowrap tabular-nums">{sub.score.toLocaleString()}</span>
-                    <span className="text-faint text-[10px] w-20 text-right">{parseServerDate(sub.timestamp)?.toLocaleDateString() ?? ''}</span>
+                    <span className="text-faint text-xs w-20 text-right">{parseServerDate(sub.timestamp)?.toLocaleDateString() ?? ''}</span>
                     {/* Correction first: on a mistyped score it is almost
                         always the right action, and the delete here is the
                         BLUNT one (it wipes the player from the game, not just
@@ -1418,7 +1418,7 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
 
           <div className="px-5 pt-4 pb-1 border-t border-border/50 mt-2">
             <h3 className="font-display text-sm font-bold mb-0.5">Suppressed scores</h3>
-            <p className="text-[11px] text-faint">Deleted scores that iScored will not re-import until removed.</p>
+            <p className="text-xs text-faint">Deleted scores that iScored will not re-import until removed.</p>
           </div>
           {suppressions === null ? (
             <p className="text-faint text-sm text-center py-6">Loading...</p>
@@ -1434,7 +1434,7 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
                   </div>
                   <div className="flex items-center gap-3 flex-shrink-0">
                     <span className="font-display font-bold text-sm flex-shrink-0 whitespace-nowrap tabular-nums">{s.suppressedScore.toLocaleString()}</span>
-                    <span className="text-faint text-[10px] w-28 text-right truncate" title={s.deletedBy ? `Deleted by ${s.deletedBy}` : 'Deleted'}>
+                    <span className="text-faint text-xs w-28 text-right truncate" title={s.deletedBy ? `Deleted by ${s.deletedBy}` : 'Deleted'}>
                       {new Date(s.deletedAt).toLocaleDateString()}{s.deletedBy ? ` · ${s.deletedBy}` : ''}
                     </span>
                     <button

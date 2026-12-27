@@ -159,7 +159,7 @@ export default function StyleUploadForm({ uploadPath, gameName, onUploaded, onCa
         )}
       </div>
 
-      <p className="text-[11px] text-faint">At least one image is required. Upload both, or just a background or identifier.</p>
+      <p className="text-xs text-faint">At least one image is required. Upload both, or just a background or identifier.</p>
 
       {/* Game identifier image */}
       <div>

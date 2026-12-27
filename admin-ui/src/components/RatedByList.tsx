@@ -55,7 +55,7 @@ export interface RatingInfo {
 export function RatingEngineChip({ platform }: { platform: string }) {
   return (
     <span
-      className="px-1.5 py-px rounded border border-border text-[10px] text-muted"
+      className="px-1.5 py-px rounded border border-border text-xs text-muted"
       data-testid="rater-engine-chip"
     >
       {getEngineShortLabel(platform)}

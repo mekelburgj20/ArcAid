@@ -346,7 +346,7 @@ export default function Backups() {
           {item.reason}
           {(!item.gamesCaptured || !item.scoresCaptured) && (
             <span
-              className="ml-2 text-[10px] uppercase tracking-wider text-neon-amber"
+              className="ml-2 text-xs uppercase tracking-wider text-neon-amber"
               title={`Incomplete capture — ${!item.gamesCaptured ? 'game list' : 'scores'} could not be read`}
             >
               partial

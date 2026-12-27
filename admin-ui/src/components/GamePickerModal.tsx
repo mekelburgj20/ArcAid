@@ -188,7 +188,7 @@ export default function GamePickerModal({ styleName, styleId, onClose, onApplied
               {/* Leaderboard games */}
               {filteredLB.length > 0 && (
                 <div className="mb-3">
-                  <p className="text-[10px] text-faint uppercase tracking-wider mb-1.5">Current Games</p>
+                  <p className="text-xs text-faint uppercase tracking-wider mb-1.5">Current Games</p>
                   {filteredLB.map(g => {
                     const isSelected = selectedGame && isLeaderboardGame(selectedGame) && selectedGame.gameId === g.gameId;
                     return (
@@ -201,9 +201,9 @@ export default function GamePickerModal({ styleName, styleId, onClose, onApplied
                       >
                         <div className="min-w-0">
                           <div className="text-sm text-primary truncate">{g.gameName}</div>
-                          <div className="text-[11px] text-faint">{g.tournamentName}</div>
+                          <div className="text-xs text-faint">{g.tournamentName}</div>
                         </div>
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded ${
+                        <span className={`text-xs px-1.5 py-0.5 rounded ${
                           g.gameStatus === 'ACTIVE' ? 'bg-neon-green/10 text-neon-green' : 'bg-neon-amber/10 text-neon-amber'
                         }`}>
                           {g.gameStatus === 'ACTIVE' ? 'Active' : 'Locked'}
@@ -217,7 +217,7 @@ export default function GamePickerModal({ styleName, styleId, onClose, onApplied
               {/* Library games */}
               {filteredLib.length > 0 && (
                 <div>
-                  <p className="text-[10px] text-faint uppercase tracking-wider mb-1.5">Library Games</p>
+                  <p className="text-xs text-faint uppercase tracking-wider mb-1.5">Library Games</p>
                   {filteredLib.map(g => {
                     const isSelected = selectedGame && !isLeaderboardGame(selectedGame) && getGameName(selectedGame) === g.gameName;
                     return (

@@ -369,7 +369,7 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
                     {g.name}{g.disambiguation && <span className="text-muted"> ({g.disambiguation})</span>}
                   </span>
                   {!g.available && (
-                    <span className="text-[10px] text-neon-amber flex-shrink-0">
+                    <span className="text-xs text-neon-amber flex-shrink-0">
                       cooldown {g.daysUntilAvailable}d
                     </span>
                   )}
@@ -396,7 +396,7 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
                       {row.held && (
                         <span
                           data-testid={`on-behalf-hold-chip-${row.id}`}
-                          className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${holdChip(row).cls}`}
+                          className={`px-1.5 py-0.5 rounded text-xs font-medium border ${holdChip(row).cls}`}
                         >
                           {holdChip(row).text}
                         </span>

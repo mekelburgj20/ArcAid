@@ -229,7 +229,7 @@ export default function StyleProfiles({ roomId, onApplied, hasUnsavedChanges, on
         </button>
       </div>
       {hasUnsavedChanges && (
-        <p className="mt-1.5 text-[11px] text-neon-amber">
+        <p className="mt-1.5 text-xs text-neon-amber">
           You have unsaved changes. Saving a profile captures this room's <em>saved</em> settings — save the page first
           to include them.
         </p>
@@ -254,9 +254,9 @@ export default function StyleProfiles({ roomId, onApplied, hasUnsavedChanges, on
                   <div className="flex-1 min-w-0">
                     <p className="text-sm text-primary truncate">
                       {p.name}
-                      {p.isDefault && <span className="ml-2 text-[10px] text-neon-amber uppercase tracking-wider">Default</span>}
+                      {p.isDefault && <span className="ml-2 text-xs text-neon-amber uppercase tracking-wider">Default</span>}
                     </p>
-                    <p className="text-[11px] text-faint">{Object.keys(p.settings).length} settings</p>
+                    <p className="text-xs text-faint">{Object.keys(p.settings).length} settings</p>
                   </div>
                   <button
                     type="button"

@@ -558,7 +558,7 @@ export default function GameStates() {
                     >
                       {/* Status */}
                       <td className="py-2.5 px-2">
-                        <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${badge.color}`}>
+                        <span className={`text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${badge.color}`}>
                           {game.status}
                         </span>
                       </td>
@@ -591,7 +591,7 @@ export default function GameStates() {
                           <span className="text-xs text-faint">none</span>
                         )}
                         {linkMissing && (
-                          <span className="ml-1.5 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-red-500/15 text-red-400 border-red-500/40 whitespace-nowrap">
+                          <span className="ml-1.5 text-xs font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-red-500/15 text-red-400 border-red-500/40 whitespace-nowrap">
                             missing on iScored
                           </span>
                         )}
@@ -605,9 +605,9 @@ export default function GameStates() {
                               {game.picker_name || game.picker_discord_id}
                             </span>
                             {game.picker_type && (
-                              <span className="text-[10px] text-neon-amber uppercase tracking-wider whitespace-nowrap">{game.picker_type}</span>
+                              <span className="text-xs text-neon-amber uppercase tracking-wider whitespace-nowrap">{game.picker_type}</span>
                             )}
-                            <span className="text-[10px] text-faint whitespace-nowrap" title="Pick reminders sent">({game.reminder_count}r)</span>
+                            <span className="text-xs text-faint whitespace-nowrap" title="Pick reminders sent">({game.reminder_count}r)</span>
                           </div>
                         ) : (
                           <span className="text-faint text-xs">--</span>
@@ -755,8 +755,8 @@ function ReconcileModal({ state, onToggle, onRun, onCancel }: {
     <label key={e.id} className="flex items-start gap-2 py-1.5 px-2 rounded hover:bg-raised cursor-pointer text-sm">
       <input type="checkbox" checked={selected.has(e.id)} onChange={() => toggle(e.id)} className="accent-red-400 mt-1" disabled={running} />
       <span className="text-primary flex-1 break-words">{iscoredGameLabel(e)}</span>
-      {e.tags.length > 0 && <span className="text-[10px] text-muted shrink-0 mt-1">{e.tags.join(', ')}</span>}
-      <span className="text-[10px] text-faint shrink-0 mt-1">{kind === 'orphan' ? `Arcaid: ${e.localStatuses.join('/').toLowerCase()}` : 'not linked'}</span>
+      {e.tags.length > 0 && <span className="text-xs text-muted shrink-0 mt-1">{e.tags.join(', ')}</span>}
+      <span className="text-xs text-faint shrink-0 mt-1">{kind === 'orphan' ? `Arcaid: ${e.localStatuses.join('/').toLowerCase()}` : 'not linked'}</span>
     </label>
   );
   const candidates = plan ? plan.orphans.length + plan.unmanaged.length : 0;
@@ -803,13 +803,13 @@ function ReconcileModal({ state, onToggle, onRun, onCancel }: {
             <div className="overflow-y-auto flex-1 -mx-2 px-2 space-y-3">
               {plan.orphans.length > 0 && (
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider text-red-400 mb-1">Finished in Arcaid, still on iScored</div>
+                  <div className="text-xs uppercase tracking-wider text-red-400 mb-1">Finished in Arcaid, still on iScored</div>
                   {plan.orphans.map(e => row(e, 'orphan'))}
                 </div>
               )}
               {plan.unmanaged.length > 0 && (
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider text-neon-amber mb-1">Not linked to Arcaid (tick only if you are sure)</div>
+                  <div className="text-xs uppercase tracking-wider text-neon-amber mb-1">Not linked to Arcaid (tick only if you are sure)</div>
                   {plan.unmanaged.map(e => row(e, 'unmanaged'))}
                 </div>
               )}

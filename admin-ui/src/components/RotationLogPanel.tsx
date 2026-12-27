@@ -311,7 +311,7 @@ export default function RotationLogPanel({ roomId, tournaments, roomTimezone: ro
                 <div className="min-w-0 flex-1">
                   {/* break-words, never truncate — a long table title wraps. */}
                   <div className="text-sm text-primary break-words">{describe(e, names, roomTz)}</div>
-                  <div className="text-[11px] text-faint flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
+                  <div className="text-xs text-faint flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
                     <span className={meta.color}>{meta.label}</span>
                     <span>{fmtTime(e.created_at, roomTz)}</span>
                     <span>by {actorLabel(e.actor, names)}</span>

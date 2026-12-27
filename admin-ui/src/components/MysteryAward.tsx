@@ -828,7 +828,7 @@ export default function MysteryAward({
                   style={{ background: 'radial-gradient(ellipse at 50% 50%, rgba(0,200,200,0.03), transparent 70%)' }}
                 />
                 <span
-                  className="text-[11px] font-bold tracking-[3px] uppercase"
+                  className="text-xs font-bold tracking-[3px] uppercase"
                   style={{ color: 'rgba(255,180,80,0.5)', textShadow: '0 0 8px rgba(255,140,40,0.15)' }}
                   aria-hidden="true"
                 >
@@ -885,7 +885,7 @@ export default function MysteryAward({
               >
                 <span className="pinball-round-btn__face">Queue</span>
               </button>
-              <span className="text-[9px] tracking-[0.15em] uppercase text-muted">Add</span>
+              <span className="text-xs tracking-[0.15em] uppercase text-muted">Add</span>
             </div>
 
             {/* FIRE (right) — spin trigger. Always enabled unless cycling. */}
@@ -899,7 +899,7 @@ export default function MysteryAward({
               >
                 <span className="pinball-round-btn__face">Fire</span>
               </button>
-              <span className="text-[9px] tracking-[0.15em] uppercase text-muted">Spin</span>
+              <span className="text-xs tracking-[0.15em] uppercase text-muted">Spin</span>
             </div>
           </div>
 
@@ -908,23 +908,23 @@ export default function MysteryAward({
             <button
               type="button"
               onClick={onClose}
-              className="text-[10px] uppercase tracking-[0.15em] text-muted hover:text-neon-cyan transition-colors bg-transparent border-0 cursor-pointer"
+              className="text-xs uppercase tracking-[0.15em] text-muted hover:text-neon-cyan transition-colors bg-transparent border-0 cursor-pointer"
             >
               Close
             </button>
             <div className="flex-1 text-center">
               {phase === 'landed' && result && (
-                <p className="text-[11px] tracking-[2px] text-amber-500/60">
+                <p className="text-xs tracking-[2px] text-amber-500/60">
                   {availableGames.length} TABLES &bull; <strong className="text-amber-400">{result}</strong>
                 </p>
               )}
               {phase === 'idle' && (
-                <p className="text-[11px] tracking-[2px] text-amber-500/25">
+                <p className="text-xs tracking-[2px] text-amber-500/60">
                   {availableGames.length} TABLES LOADED
                 </p>
               )}
               {phase === 'landed' && !onPickGame && result && (
-                <p className="text-[10px] italic text-muted mt-0.5">Log in to queue this game</p>
+                <p className="text-xs italic text-muted mt-0.5">Log in to queue this game</p>
               )}
             </div>
             <span className="w-[40px]" aria-hidden="true" />
