@@ -393,6 +393,13 @@ export class TournamentService {
             witnessFlagMode,
             id
         );
+        // W147 — no longer Sanctioned: the iScored scores refused so far may land
+        // on the open cards, never on the ones that already finished.
+        if (normalizeIntegrityMode(stored?.integrity_mode) === 'sanctioned' && integrityMode !== 'sanctioned') {
+            await db.run(
+                `UPDATE games SET iscored_scores_refused = 1 WHERE tournament_id = ? AND status IN ('COMPLETED', 'ARCHIVED')`, id,
+            );
+        }
         // E16 (v2.226.0) — omitted = unchanged; '' / null clears the overrides.
         if (data.discord_announce_routes !== undefined) {
             await db.run(

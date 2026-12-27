@@ -572,7 +572,7 @@ export default function Reports() {
                 </div>
               </div>
               <div>
-                <label className="text-xs text-faint block mb-1">Their existing scores in rooms, and their comments. Scores on the Global Scoreboard stay there.</label>
+                <label className="text-xs text-faint block mb-1">Their existing scores in rooms, and their comments. Whichever you pick, their scores are off the Global Scoreboard until the ban ends.</label>
                 <div className="space-y-1.5">
                   <label className="flex items-start gap-2 text-sm cursor-pointer">
                     <input
@@ -610,7 +610,7 @@ export default function Reports() {
                     />
                     <span>
                       <span className="text-primary">Leave visible</span>
-                      <span className="block text-xs text-faint">No change — their existing scores and comments stay up.</span>
+                      <span className="block text-xs text-faint">No change — their existing scores in rooms and their comments stay up.</span>
                     </span>
                   </label>
                 </div>
@@ -1023,8 +1023,8 @@ export default function Reports() {
           >
             <h3 className="font-display text-lg font-bold text-primary mb-2">Ban this player?</h3>
             <p className="text-muted mb-4 text-sm">
-              Bans the player and deletes the reported score. Their other scores and comments in rooms are hidden until
-              the ban ends. Leave duration blank for a permanent ban.
+              Bans the player and deletes the reported score. Their other scores, on the Global Scoreboard and in rooms,
+              and their comments are hidden until the ban ends. Leave duration blank for a permanent ban.
             </p>
             <label className="block text-xs text-faint mb-1">Duration (days, optional)</label>
             <input
@@ -1131,8 +1131,8 @@ export default function Reports() {
           >
             <h3 className="font-display text-lg font-bold text-primary mb-2">Ban this identity?</h3>
             <p className="text-muted mb-4 text-sm">
-              Blocks future logins for this identity (and any linked identity), and hides their scores in rooms and
-              their comments until the ban ends. Leave duration blank for a permanent ban.
+              Blocks future logins for this identity (and any linked identity), and hides their scores, on the
+              Global Scoreboard and in rooms, and their comments until the ban ends. Leave duration blank for a permanent ban.
             </p>
             <label className="block text-xs text-faint mb-1">Duration (days, optional)</label>
             <input

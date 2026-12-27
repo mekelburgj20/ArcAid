@@ -17,6 +17,7 @@ import {
     competitionRanks,
     type BoardNarrowing,
 } from '../utils/globalBoardSlice.js';
+import { globalBanStamp, notBannedSql } from '../utils/globalBans.js';
 
 /**
  * The card category expression, for queries that alias `global_scores` as `gs`.
@@ -265,20 +266,23 @@ interface CachedGlobalRow {
 // v2 -> v3 (v2.155.0): `source` added to CachedGlobalRow. A v2 blob is treated
 // as a miss and recomputed, which is exactly what the version exists for.
 // v3 -> v4 (v2.157.0): `player_key` added, same reasoning.
-const GLOBAL_CACHE_ENVELOPE_VERSION = 4;
+// v4 -> v5 (B51): `bans` added.
+const GLOBAL_CACHE_ENVELOPE_VERSION = 5;
 
 interface GlobalCacheEnvelope {
     v: number;
+    /** `globalBanStamp` when the rows were ranked: under other bans the board is another one. */
+    bans: string;
     rows: CachedGlobalRow[];
 }
 
-/** Parse a cached blob, returning null when it predates the S24.1 shape. */
-function parseGlobalCacheEnvelope(raw: string): CachedGlobalRow[] | null {
+/** Parse a cached blob, returning null when it predates the S24.1 shape or was ranked under other bans. */
+function parseGlobalCacheEnvelope(raw: string, bans: string): CachedGlobalRow[] | null {
     try {
         const parsed = JSON.parse(raw);
         if (!parsed || Array.isArray(parsed)) return null; // pre-S24.1 bare array
         const envelope = parsed as GlobalCacheEnvelope;
-        if (envelope.v !== GLOBAL_CACHE_ENVELOPE_VERSION || !Array.isArray(envelope.rows)) return null;
+        if (envelope.v !== GLOBAL_CACHE_ENVELOPE_VERSION || !Array.isArray(envelope.rows) || envelope.bans !== bans) return null;
         return envelope.rows;
     } catch {
         return null;
@@ -328,14 +332,18 @@ export class GlobalLeaderboardService {
      * only scores that originated in that room are included (origin_game_room_id).
      */
     static async recalculate(globalGameId: string, scope: string = 'global'): Promise<GlobalRankedEntry[]> {
+        const bans = await globalBanStamp();
         const rankings = await GlobalLeaderboardService.rankedRows(globalGameId, scope);
 
-        const db = await getDatabase();
-        const envelope: GlobalCacheEnvelope = { v: GLOBAL_CACHE_ENVELOPE_VERSION, rows: rankings };
-        await db.run(
-            `INSERT OR REPLACE INTO global_leaderboard_cache (global_game_id, scope, rankings, generated_at) VALUES (?, ?, ?, ?)`,
-            globalGameId, scope, JSON.stringify(envelope), new Date().toISOString()
-        );
+        // A ban that began or ended in between: whose rows these are is not known, so they are not kept.
+        if (await globalBanStamp() === bans) {
+            const db = await getDatabase();
+            const envelope: GlobalCacheEnvelope = { v: GLOBAL_CACHE_ENVELOPE_VERSION, bans, rows: rankings };
+            await db.run(
+                `INSERT OR REPLACE INTO global_leaderboard_cache (global_game_id, scope, rankings, generated_at) VALUES (?, ?, ?, ?)`,
+                globalGameId, scope, JSON.stringify(envelope), new Date().toISOString()
+            );
+        }
 
         logInfo(`Global leaderboard recalculated for ${globalGameId} (${scope}): ${rankings.length} entries`);
         return GlobalLeaderboardService.hydrate(rankings);
@@ -437,6 +445,7 @@ export class GlobalLeaderboardService {
                     WHERE global_game_id = ?
                       AND deleted_at IS NULL
                       AND orphaned_at IS NULL
+                      AND ${notBannedSql('global_scores')}
                       ${excludeFilter}
                       ${roomFilter}
                       ${categoryFilter}
@@ -485,7 +494,7 @@ export class GlobalLeaderboardService {
             'SELECT rankings FROM global_leaderboard_cache WHERE global_game_id = ? AND scope = ?',
             globalGameId, scope
         );
-        const rows = cached ? parseGlobalCacheEnvelope(cached.rankings) : null;
+        const rows = cached ? parseGlobalCacheEnvelope(cached.rankings, await globalBanStamp()) : null;
         // A pre-S24.1 blob (bare array, names baked in) reads as `null` and
         // falls through to one recalculate that rewrites it in the new shape.
         if (rows) return GlobalLeaderboardService.hydrate(rows);
@@ -605,6 +614,7 @@ export class GlobalLeaderboardService {
                 WHERE global_game_id = ?
                   AND deleted_at IS NULL
                   AND orphaned_at IS NULL
+                  AND ${notBannedSql('global_scores')}
                   ${excludeFilter}
                   ${roomFilter}
                   ${slice.clause}
@@ -699,6 +709,7 @@ export class GlobalLeaderboardService {
             WHERE gs.global_game_id = ?
               AND gs.deleted_at IS NULL
               AND gs.orphaned_at IS NULL
+              AND ${notBannedSql('gs')}
               ${excludeFilter}
               ${roomFilter}
               ${slice.clause}
@@ -730,6 +741,7 @@ export class GlobalLeaderboardService {
                   AND deleted_at IS NULL
                   AND orphaned_at IS NULL
                   AND exclude_from_global = 0
+                  AND ${notBannedSql('global_scores')}
             ) gs
             GROUP BY 1, ${playerPartitionExpr('gs')}
         `, globalGameId);
@@ -837,7 +849,7 @@ export class GlobalLeaderboardService {
         const scope = options.scope || 'global';
         const isGlobal = scope === 'global';
 
-        const joinConditions: string[] = ['gs.global_game_id = gg.id', 'gs.deleted_at IS NULL'];
+        const joinConditions: string[] = ['gs.global_game_id = gg.id', 'gs.deleted_at IS NULL', notBannedSql('gs')];
         const joinParams: any[] = [];
         if (isGlobal) {
             joinConditions.push('gs.exclude_from_global = 0');
@@ -1131,6 +1143,7 @@ export class GlobalLeaderboardService {
             WHERE gs.global_game_id IN (${placeholders})
               AND gs.deleted_at IS NULL
               AND gs.orphaned_at IS NULL
+              AND ${notBannedSql('gs')}
               ${excludeFilter}
               ${roomFilter}
               ${categoryFilter}
@@ -1532,6 +1545,7 @@ export class GlobalLeaderboardService {
                     WHERE gs.global_game_id IN (${placeholders})
                       AND gs.deleted_at IS NULL
                       AND gs.orphaned_at IS NULL
+                      AND ${notBannedSql('gs')}
                       ${excludeFilter}
                       ${roomFilter}
                       ${slice.clause}
@@ -1619,6 +1633,7 @@ export class GlobalLeaderboardService {
                 FROM global_scores gs
                 WHERE gs.deleted_at IS NULL
                   AND gs.orphaned_at IS NULL
+                  AND ${notBannedSql('gs')}
                   AND gs.origin_game_room_id IS NULL
                   -- Direct submits CAN set excludeFromGlobal (global.ts direct
                   -- photo-submit path) — those rows never reach the public
@@ -1689,6 +1704,7 @@ export class GlobalLeaderboardService {
             FROM global_scores gs
             WHERE gs.deleted_at IS NULL
               AND gs.orphaned_at IS NULL
+              AND ${notBannedSql('gs')}
               AND gs.origin_game_room_id IS NULL
               AND COALESCE(
                     gs.submitted_by_user_id,
@@ -1789,6 +1805,7 @@ export class GlobalLeaderboardService {
                 WHERE gs.global_game_id IN (${placeholders})
                   AND gs.deleted_at IS NULL
                   AND gs.orphaned_at IS NULL
+                  AND ${notBannedSql('gs')}
                   ${excludeFilter}
                   ${roomFilter}
                   ${slice.clause}

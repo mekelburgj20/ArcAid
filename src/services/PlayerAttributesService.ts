@@ -1,6 +1,7 @@
 import type { Database } from 'sqlite';
 import { getDatabase } from '../database/database.js';
 import { boardGroupSlice, boardGroupsOf, isBirthDecade, isCountry, isStateOf, type BoardGroup, type BoardGroupSlice } from '../utils/boardGroups.js';
+import { BANNED_IDS_SQL } from '../utils/globalBans.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
 
 /**
@@ -200,9 +201,10 @@ export class PlayerAttributesService {
     static async boardsInUse(now: Date = new Date()): Promise<BoardGroupSlice[]> {
         const db = await getDatabase();
         const rows = await db.all<Array<Pick<AttributesRow, 'country' | 'state' | 'birth_decade'>>>(
-            `SELECT DISTINCT country, NULL AS state, NULL AS birth_decade FROM player_attributes WHERE show_country = 1 AND country IS NOT NULL
-             UNION SELECT DISTINCT country, state, NULL FROM player_attributes WHERE show_state = 1 AND state IS NOT NULL
-             UNION SELECT DISTINCT NULL, NULL, birth_decade FROM player_attributes WHERE show_decade = 1 AND birth_decade IS NOT NULL`,
+            `WITH shown AS (SELECT * FROM player_attributes WHERE user_id NOT IN (${BANNED_IDS_SQL}))
+             SELECT DISTINCT country, NULL AS state, NULL AS birth_decade FROM shown WHERE show_country = 1 AND country IS NOT NULL
+             UNION SELECT DISTINCT country, state, NULL FROM shown WHERE show_state = 1 AND state IS NOT NULL
+             UNION SELECT DISTINCT NULL, NULL, birth_decade FROM shown WHERE show_decade = 1 AND birth_decade IS NOT NULL`,
         );
         // A state's row names its country too, whose own board may have nobody on it: take the row's last fact.
         return [...new Set(rows.map(r => boardGroupSlice(boardGroupsOf(r, now).at(-1)!)))];

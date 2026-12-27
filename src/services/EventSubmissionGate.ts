@@ -372,7 +372,8 @@ export const SANCTIONED_TYPED_REFUSED_MESSAGE =
  * once it knows the target tournament: the three web routes, the OAuth draft
  * commit, the Throwdown submit and Discord `/submit-score`; `SubmitTargetsService`
  * and `GET /api/submit/platforms` ask it to say so before a score is typed.
- * The Witness / AtGames ingest never calls it.
+ * The Witness / AtGames ingest never calls it. The iScored sync does (W147, owner
+ * 2026-12-26): both readers skip such a game, with no tombstone.
  *
  * Refused means nothing is written (no board row, no Global copy), as the other
  * typed-score gates do. `tournamentId` null (a pinned or free-play board) passes.

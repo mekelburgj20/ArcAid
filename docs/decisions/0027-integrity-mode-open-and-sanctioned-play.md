@@ -78,6 +78,10 @@ in which a tournament can genuinely require a named table and stock conditions.
    with neither Witness nor Castcade cannot post to a Sanctioned tournament. Open play is unchanged, the
    Witness / AtGames ingest is unchanged, and room boards still never filter or re-rank.
 
+   **Amended 2026-12-26 (owner, W147):** scores typed on a linked iScored board are refused too. The sync
+   skips them with no tombstone and asks again every time, so they land if the tournament stops being
+   Sanctioned while the card is open. A card that finished while Sanctioned keeps its result.
+
 5. **Matching prefers the VPS game id.** `vps_game` → `global_games.vps_id` → that catalogue row's names
    (and any `games.global_game_id` pointing at it) are tried before the device's own names; the name match
    remains the fallback so every pre-0.2.4 companion and every cabinet keeps working.

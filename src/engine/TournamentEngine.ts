@@ -41,6 +41,7 @@ import { rankAutoPick } from '../utils/autoPickRanking.js';
 import { AutoPickSignalService } from '../services/AutoPickSignalService.js';
 import { DiscordScorePostService } from '../services/DiscordScorePostService.js';
 import { PlayTableService } from '../services/PlayTableService.js';
+import { checkSanctionedTypedSubmission } from '../services/EventSubmissionGate.js';
 
 /**
  * Who/what asked for an activation, threaded from every `activateGame` caller
@@ -120,6 +121,8 @@ export function usedExceptionDetail(row: { cooldown_override_granted_at?: string
 
 /** v2.167.0 — game ids whose skipped final sync was already logged (once per game per process). */
 const finalSyncAttemptLimitLogged = new Set<string>();
+/** W147: the same, for a Sanctioned tournament. */
+const finalSyncSanctionedLogged = new Set<string>();
 
 export class TournamentEngine {
     private static instance: TournamentEngine;
@@ -881,6 +884,15 @@ export class TournamentEngine {
                 if (!finalSyncAttemptLimitLogged.has(row.id)) {
                     finalSyncAttemptLimitLogged.add(row.id);
                     logInfo(`finalSyncScoresForGame(${row.name}): skipping iScored final sync: limited-attempts tournament`);
+                }
+                return 0;
+            }
+            // W147 (owner 2026-12-26) — nor a Sanctioned one: a score on the
+            // iScored board was typed. Same rule as ScoreSyncPoller, no tombstone.
+            if (!(await checkSanctionedTypedSubmission(row.tournament_id)).ok) {
+                if (!finalSyncSanctionedLogged.has(row.id)) {
+                    finalSyncSanctionedLogged.add(row.id);
+                    logInfo(`finalSyncScoresForGame(${row.name}): skipping iScored final sync: Sanctioned tournament`);
                 }
                 return 0;
             }
@@ -1669,8 +1681,11 @@ export class TournamentEngine {
         }
 
         // Fallback to iScored only when local DB is empty (pure iScored-driven
-        // legacy room that never saw a web/Discord submission).
-        if (!winnerIscoredName && client && activeGame.iscoredId) {
+        // legacy room that never saw a web/Discord submission). Never in a
+        // Sanctioned tournament: its iScored scores are refused (W147), so an
+        // empty board has no winner.
+        if (!winnerIscoredName && client && activeGame.iscoredId
+            && (await checkSanctionedTypedSubmission(tournamentId)).ok) {
             const useApi = process.env.ISCORED_API_ENABLED !== 'false';
             if (useApi) {
                 try {
