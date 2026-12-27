@@ -113,6 +113,22 @@ export function isHomebrewRow(
 }
 
 /**
+ * Whether a row names a maker, for the original-work guard in the dedup walk.
+ * A maker the Steam import filled in (`fillDigitalMaker`) does not count: that
+ * row is the digital table itself, not a machine, and AtGames often adds the
+ * same table before its store says whose it is. Counting it would make that
+ * AtGames table a second game.
+ */
+function claimsMaker(row: { manufacturer?: string | null; field_sources?: string | null }): boolean {
+    if (!(row.manufacturer || '').trim()) return false;
+    try {
+        return (JSON.parse(row.field_sources || '{}') as Record<string, unknown> | null)?.manufacturer !== 'steam-pinball';
+    } catch {
+        return true;
+    }
+}
+
+/**
  * Translates a `source=...` admin filter into a SQL WHERE clause + params.
  * Mutates the passed arrays. The clause matches the row-level evidence
  * approach the FE display now uses (deriveSources): a row counts as "in
@@ -203,8 +219,9 @@ export interface GlobalGame {
     /** AtGames game id, from their public catalogue feed. Joins the step-1
      *  external-id set below. Partial-UNIQUE indexed; migration 148. */
     atgames_id: number | null;
-    /** Publishing studio on the AtGames Legends platform ('Zen Studios',
-     *  'Magic Pixel', 'FarSight Studios', 'AtGames Originals'). Distinct from
+    /** Publishing studio of the digital table ('Zen Studios', 'Magic Pixel',
+     *  'FarSight Studios', 'AtGames Originals'), from the AtGames store or, for
+     *  Zaccaria Pinball, Steam (`fillDigitalMaker`). Distinct from
      *  `manufacturer` — FarSight publishes Gottlieb machines, Magic Pixel
      *  publishes Zaccaria, Zen publishes Williams. Migration 148. */
     studio: string | null;
@@ -874,13 +891,13 @@ export class GlobalGameService {
         // 2024), a VPX community table — the same mis-attachment one row over.
         // 'Original' is a real answer to "who made this"; blank is not.
         if (input.original_work) {
-            const dropped = nameMatches.filter(g => (g.manufacturer || '').trim() !== '');
+            const dropped = nameMatches.filter(claimsMaker);
             if (dropped.length > 0) {
                 logInfo(
                     `dedup: "${input.name}" is an original work — refusing ${dropped.length} ` +
                     `candidate(s) that claim a maker (${dropped.map(g => `"${g.name}" (${g.manufacturer})`).join(', ')})`
                 );
-                nameMatches = nameMatches.filter(g => (g.manufacturer || '').trim() === '');
+                nameMatches = nameMatches.filter(g => !claimsMaker(g));
             }
         }
 
@@ -905,7 +922,7 @@ export class GlobalGameService {
         if (!existing && nameMatches.length === 0) {
             const aliasMatches = (await this.findByAlias(lookupName))
                 .filter(g => g.type === inputType)
-                .filter(g => !input.original_work || (g.manufacturer || '').trim() === '')
+                .filter(g => !input.original_work || !claimsMaker(g))
                 .filter(g => !input.commercial_release || !isHomebrewRow(g));
             if (aliasMatches.length > 0) {
                 logInfo(
@@ -1459,6 +1476,39 @@ export class GlobalGameService {
                 `(name, type, manufacturer, year) row — left unset, merge the pair manually.`,
             );
             return false;
+        }
+    }
+
+    /**
+     * Fills the maker and studio of a digital table whose store says who made
+     * it (Steam's Zaccaria Pinball: Zaccaria, Magic Pixel), each only where the
+     * row has none. Out of the upsert input for `fillMissingManufacturer`'s
+     * reason.
+     *
+     * Leaves alone a row another studio publishes. The maker is also skipped on
+     * a row with a VPS, OPDB or IPDB identity: that is somebody's real machine,
+     * and its maker is for those sources to say.
+     */
+    static async fillDigitalMaker(
+        id: string,
+        credit: { manufacturer: string; studio: string },
+        sourceLabel: string,
+    ): Promise<void> {
+        const db = await getDatabase();
+        const row = await db.get<{ studio: string | null; vps_id: string | null; opdb_id: string | null; ipdb_url: string | null }>(
+            'SELECT studio, vps_id, opdb_id, ipdb_url FROM global_games WHERE id = ?', id,
+        );
+        if (!row) return;
+        const studio = (row.studio || '').trim();
+        if (studio && studio !== credit.studio) return;
+        if (!studio) {
+            await db.run(
+                `UPDATE global_games SET studio = ? WHERE id = ? AND (studio IS NULL OR TRIM(studio) = '')`,
+                credit.studio, id,
+            );
+        }
+        if (!row.vps_id && !row.opdb_id && !row.ipdb_url) {
+            await this.fillMissingManufacturer(id, credit.manufacturer, sourceLabel);
         }
     }
 
