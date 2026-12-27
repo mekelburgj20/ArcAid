@@ -4375,6 +4375,12 @@ async function doInitDatabase(): Promise<Database> {
                 await db.exec('ALTER TABLE season_polls ADD COLUMN result_position INTEGER');
             }
         } },
+        // C23.9: the last 201 README-era Wizard rows, each merged into its VPS game
+        // (the owner approved the list on 2026-12-27).
+        { name: '278_merge_old_wizard_rows', repair: async (db) => {
+            const { mergeOldWizardRows } = await import('./migrations/mergeOldWizardRows.js');
+            await mergeOldWizardRows(db);
+        } },
     ];
 
     const recordSql = 'INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)';
