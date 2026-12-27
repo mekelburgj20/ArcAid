@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import Switch from '../components/parts/Switch';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, AlertTriangle, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { api, getToken, getTokenDiscordId, getTokenRole } from '../lib/api';
@@ -1260,18 +1261,7 @@ export default function Settings() {
           const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
           return (
             <SettingSwitchRow key={key} label={label} help={description}>
-              <button
-                onClick={() => handleChange(key, isOn ? 'false' : 'true')}
-                className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer border-none ${
-                  isOn ? 'bg-neon-cyan' : 'bg-raised border border-border'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${
-                    isOn ? 'translate-x-6' : ''
-                  }`}
-                />
-              </button>
+              <Switch checked={isOn} onChange={on => handleChange(key, String(on))} label={label} />
             </SettingSwitchRow>
           );
         })}
@@ -1302,19 +1292,12 @@ export default function Settings() {
                 {!approvalSelected && ' (Only applies when Room visibility is set to "Approval required".)'}
               </>}
             >
-              <button
-                onClick={() => handleChange(AUTO_APPROVE_GUILD_KEY, autoApproveOn ? 'false' : 'true')}
+              <Switch
+                checked={autoApproveOn && approvalSelected}
+                onChange={on => handleChange(AUTO_APPROVE_GUILD_KEY, String(on))}
+                label={AUTO_APPROVE_GUILD_META.label}
                 disabled={!approvalSelected}
-                className={`relative w-12 h-6 rounded-full transition-colors border-none ${
-                  approvalSelected ? 'cursor-pointer' : 'cursor-not-allowed'
-                } ${autoApproveOn && approvalSelected ? 'bg-neon-cyan' : 'bg-raised border border-border'}`}
-              >
-                <span
-                  className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${
-                    autoApproveOn && approvalSelected ? 'translate-x-6' : ''
-                  }`}
-                />
-              </button>
+              />
             </SettingSwitchRow>
           );
         })()}
@@ -1346,18 +1329,11 @@ export default function Settings() {
           const remindersOn = settings[DISCORD_REMINDERS_KEY] !== 'false';
           return (
             <SettingSwitchRow label={DISCORD_REMINDERS_META.label} help={DISCORD_REMINDERS_META.description}>
-              <button
-                onClick={() => handleChange(DISCORD_REMINDERS_KEY, remindersOn ? 'false' : 'true')}
-                className={`relative w-12 h-6 rounded-full transition-colors border-none cursor-pointer ${
-                  remindersOn ? 'bg-neon-cyan' : 'bg-raised border border-border'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${
-                    remindersOn ? 'translate-x-6' : ''
-                  }`}
-                />
-              </button>
+              <Switch
+                checked={remindersOn}
+                onChange={on => handleChange(DISCORD_REMINDERS_KEY, String(on))}
+                label={DISCORD_REMINDERS_META.label}
+              />
             </SettingSwitchRow>
           );
         })()}
@@ -1631,14 +1607,7 @@ export default function Settings() {
                     const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
                     return (
                       <SettingSwitchRow key={key} label={label} help={description}>
-                        <button
-                          onClick={() => handleChange(key, isOn ? 'false' : 'true')}
-                          className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer border-none ${
-                            isOn ? 'bg-neon-cyan' : 'bg-raised border border-border'
-                          }`}
-                        >
-                          <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${isOn ? 'translate-x-6' : ''}`} />
-                        </button>
+                        <Switch checked={isOn} onChange={on => handleChange(key, String(on))} label={label} />
                       </SettingSwitchRow>
                     );
                   })}
@@ -1679,14 +1648,7 @@ export default function Settings() {
                     const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
                     return (
                       <SettingSwitchRow key={key} label={label} help={description}>
-                        <button
-                          onClick={() => handleChange(key, isOn ? 'false' : 'true')}
-                          className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer border-none ${
-                            isOn ? 'bg-neon-cyan' : 'bg-raised border border-border'
-                          }`}
-                        >
-                          <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${isOn ? 'translate-x-6' : ''}`} />
-                        </button>
+                        <Switch checked={isOn} onChange={on => handleChange(key, String(on))} label={label} />
                       </SettingSwitchRow>
                     );
                   })}
@@ -1700,14 +1662,7 @@ export default function Settings() {
                     const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
                     return (
                       <SettingSwitchRow key={key} label={label} help={description}>
-                        <button
-                          onClick={() => handleChange(key, isOn ? 'false' : 'true')}
-                          className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer border-none ${
-                            isOn ? 'bg-neon-cyan' : 'bg-raised border border-border'
-                          }`}
-                        >
-                          <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${isOn ? 'translate-x-6' : ''}`} />
-                        </button>
+                        <Switch checked={isOn} onChange={on => handleChange(key, String(on))} label={label} />
                       </SettingSwitchRow>
                     );
                   })}

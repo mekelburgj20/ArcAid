@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import Switch from '../components/parts/Switch';
 import { api } from '../lib/api';
 import { useToast } from '../components/Toast';
 import NeonCard from '../components/NeonCard';
@@ -428,18 +429,7 @@ export default function GameRoomManager() {
             </div>
             <div className="flex items-center gap-3">
               <label className="text-xs text-faint">Listed on Arcaid</label>
-              <button
-                onClick={() => setFormIsPublic(!formIsPublic)}
-                className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer border-none ${
-                  formIsPublic ? 'bg-neon-cyan' : 'bg-raised border border-border'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${
-                    formIsPublic ? 'translate-x-6' : ''
-                  }`}
-                />
-              </button>
+              <Switch checked={formIsPublic} onChange={setFormIsPublic} label="Listed on Arcaid" />
             </div>
             <div className="flex gap-2 pt-2">
               <NeonButton onClick={editTarget ? handleEdit : handleCreate} disabled={saving || !formName.trim() || !formSlug.trim()}>

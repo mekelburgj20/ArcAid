@@ -20,9 +20,8 @@ import DevicePreviewFrame from '../components/DevicePreviewFrame';
 import ScoreboardSurface from '../components/scoreboard/ScoreboardSurface';
 import DisplaySettingsPanel from '../components/scoreboard/DisplaySettingsPanel';
 import CardStyleEditor from '../components/scoreboard/CardStyleEditor';
-import FixedHScrollbar from '../components/scoreboard/FixedHScrollbar';
+import StripScrollbar, { type ReportHScroll } from '../components/scoreboard/StripScrollbar';
 import { useCardReorder, type CardDragHandleProps } from '../components/scoreboard/useCardReorder';
-import type { HScrollMetrics } from '../components/HorizontalScrollNav';
 import { displaySettingChanged } from '../lib/displaySettings';
 import { tournamentCardTitleLink, tournamentCardTitleClick } from '../components/scoreboard/tournamentCardTitle';
 import { tournamentChipLink } from '../components/scoreboard/tournamentChip';
@@ -163,7 +162,8 @@ export default function Leaderboard() {
   const [cardOrder, setCardOrder] = useState<{ active: boolean; savedAt: string | null }>({ active: false, savedAt: null });
   const [confirmResetOrder, setConfirmResetOrder] = useState(false);
   /** Geometry of the card strip's scroller, reported by HorizontalScrollNav. */
-  const [hscrollMetrics, setHscrollMetrics] = useState<HScrollMetrics | null>(null);
+  // Never page state: it changes on every scroll step (see StripScrollbar).
+  const reportHscroll = useRef<ReportHScroll | null>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
 
   // Unmount guard for the three loaders — they're fired from the mount effect
@@ -279,21 +279,14 @@ export default function Leaderboard() {
   /**
    * The horizontal-scroll layout can disappear (an admin switches to grid or
    * vertical) without `HorizontalScrollNav` saying so — it simply unmounts and
-   * stops reporting. Drop the stale geometry whenever a layout-bearing config
-   * value changes; if the strip is still mounted its ResizeObserver re-reports
+   * stops reporting. Drop the stale geometry (the scrollbar's `key`) whenever a
+   * layout-bearing config value changes; if the strip is still mounted its ResizeObserver re-reports
    * within the same frame.
    */
   const layoutKey = [
     config.SCOREBOARD_STYLE, config.SCOREBOARD_LAYOUT,
     draftConfig?.SCOREBOARD_STYLE, draftConfig?.SCOREBOARD_LAYOUT,
   ].join('|');
-  const [lastLayoutKey, setLastLayoutKey] = useState(layoutKey);
-  if (layoutKey !== lastLayoutKey) {
-    // React's documented "adjust state during render" pattern — an effect here
-    // would be a cascading render (and the lint rule says so).
-    setLastLayoutKey(layoutKey);
-    setHscrollMetrics(null);
-  }
 
   /**
    * v2.118.0 — drag-to-reposition. The payload is the FULL server order with
@@ -763,7 +756,7 @@ export default function Leaderboard() {
            its clicks. Replaced here (and ONLY here) by the fixed bottom
            scrollbar below; the public page and kiosk keep their arrows. */
         hscrollArrows={false}
-        onHscrollMetrics={setHscrollMetrics}
+        onHscrollMetrics={m => reportHscroll.current?.(m)}
         renderUnderCard={lb => (
           <AdminControlsStrip
             lb={lb}
@@ -812,8 +805,9 @@ export default function Leaderboard() {
           only as wide as the surface column, so it never runs under the rail.
           Hidden while the mobile sheet is up — the sheet owns the bottom of
           the screen, and a phone scrolls the strip by swiping it anyway. */}
-      <FixedHScrollbar
-        metrics={hscrollMetrics}
+      <StripScrollbar
+        key={layoutKey}
+        reportRef={reportHscroll}
         hidden={displayPanelOpen && !isWideViewport}
         onScrollTo={left => {
           const el = surfaceRef.current?.querySelector('.scoreboard-hscroll-nobar') as HTMLElement | null;

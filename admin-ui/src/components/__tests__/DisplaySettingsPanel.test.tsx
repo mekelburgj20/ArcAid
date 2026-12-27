@@ -97,13 +97,13 @@ describe('DisplaySettingsPanel — relocated control groups', () => {
   it('a toggle reports its own key, default-resolved', () => {
     // SCOREBOARD_CARD_BG_FILL defaults ON, so the first click turns it off.
     const { onChange } = renderPanel();
-    fireEvent.click(within(rowFor('Card Background Fill')).getByRole('button'));
+    fireEvent.click(within(rowFor('Card Background Fill')).getByRole('switch'));
     expect(onChange).toHaveBeenCalledWith('SCOREBOARD_CARD_BG_FILL', 'false');
   });
 
   it('an off-default toggle reports true on first click', () => {
     const { onChange } = renderPanel();
-    fireEvent.click(within(rowFor('Hide Empty Games')).getByRole('button'));
+    fireEvent.click(within(rowFor('Hide Empty Games')).getByRole('switch'));
     expect(onChange).toHaveBeenCalledWith('SCOREBOARD_HIDE_EMPTY', 'true');
   });
 

@@ -315,7 +315,7 @@ describe('CalloutsCard', () => {
     renderCard();
     await waitFor(() => expect(screen.getAllByTestId('callout-row').length).toBe(2));
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Disable chat response' })[0]);
+    fireEvent.click(screen.getAllByRole('switch', { name: /^Chat response to / })[0]);
 
     await waitFor(() => expect(lastCall(fetchMock, 'PATCH')).toBeDefined());
     const [url, init] = lastCall(fetchMock, 'PATCH')!;

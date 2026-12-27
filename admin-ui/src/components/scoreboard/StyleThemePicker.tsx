@@ -1,4 +1,5 @@
 import { Layout, Sparkles, Type, Joystick, ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react';
+import Switch from '../parts/Switch';
 import { useState } from 'react';
 import type { ScoreboardStyle } from '../../lib/scoreboardThemes';
 import { SHOWCASE_THEMES, DEFAULT_SHOWCASE_THEME } from '../../lib/scoreboardThemes';
@@ -191,16 +192,11 @@ export default function StyleThemePicker({ settings, onChange }: StyleThemePicke
               <p className="text-sm font-medium text-primary">Show countdown timer</p>
               <p className="text-xs text-muted">Display time remaining until next rotation</p>
             </div>
-            <button
-              onClick={() => onChange('SCOREBOARD_SHOW_TIMER', settings.SCOREBOARD_SHOW_TIMER === 'false' ? 'true' : 'false')}
-              className={`relative w-12 h-6 rounded-full transition-colors cursor-pointer border-none ${
-                settings.SCOREBOARD_SHOW_TIMER !== 'false' ? 'bg-neon-cyan' : 'bg-raised border border-border'
-              }`}
-            >
-              <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${
-                settings.SCOREBOARD_SHOW_TIMER !== 'false' ? 'translate-x-6' : ''
-              }`} />
-            </button>
+            <Switch
+              checked={settings.SCOREBOARD_SHOW_TIMER !== 'false'}
+              onChange={on => onChange('SCOREBOARD_SHOW_TIMER', String(on))}
+              label="Show countdown timer"
+            />
           </div>
 
           {/* Layout (grid/scroll/vertical) */}

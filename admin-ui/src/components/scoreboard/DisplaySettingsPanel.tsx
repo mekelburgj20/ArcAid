@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import Switch from '../parts/Switch';
 import { Smartphone } from 'lucide-react';
 import { api } from '../../lib/api';
 import NeonButton from '../NeonButton';
@@ -174,14 +175,7 @@ export default function DisplaySettingsPanel({
                 <p className="text-sm font-medium text-primary">{label}</p>
                 <p className="text-xs text-muted">{description}</p>
               </div>
-              <button
-                onClick={() => onChange(key, isOn ? 'false' : 'true')}
-                className={`relative w-12 h-6 shrink-0 rounded-full transition-colors cursor-pointer border-none ${
-                  isOn ? 'bg-neon-cyan' : 'bg-raised border border-border'
-                }`}
-              >
-                <span className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${isOn ? 'translate-x-6' : ''}`} />
-              </button>
+              <Switch checked={isOn} onChange={on => onChange(key, String(on))} label={label} />
             </div>
           );
         })}
@@ -282,12 +276,11 @@ export default function DisplaySettingsPanel({
             <p className="text-sm font-medium text-primary">Mobile Vertical Scroll</p>
             <p className="text-xs text-muted">When on, cards stack vertically on mobile. When off, mobile uses the same layout as desktop.</p>
           </div>
-          <button
-            onClick={() => onChange('SCOREBOARD_MOBILE_VERTICAL', settings.SCOREBOARD_MOBILE_VERTICAL === 'false' ? 'true' : 'false')}
-            className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${settings.SCOREBOARD_MOBILE_VERTICAL === 'false' ? 'bg-raised' : 'bg-neon-cyan'}`}
-          >
-            <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${settings.SCOREBOARD_MOBILE_VERTICAL === 'false' ? 'translate-x-1' : 'translate-x-6'}`} />
-          </button>
+          <Switch
+            checked={settings.SCOREBOARD_MOBILE_VERTICAL !== 'false'}
+            onChange={on => onChange('SCOREBOARD_MOBILE_VERTICAL', String(on))}
+            label="Mobile Vertical Scroll"
+          />
         </div>
 
         {/* Mobile Density (S21: shrink is now opt-in; 1.0 = full size default) */}
@@ -418,15 +411,11 @@ export default function DisplaySettingsPanel({
                   <p className="text-sm text-primary">Show on Leaderboard</p>
                   <p className="text-xs text-faint">Toggle off to hide the logo on the leaderboard while keeping it for Mystery Award.</p>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={settings.SCOREBOARD_LOGO_ENABLED !== 'false'}
-                  onClick={() => onChange('SCOREBOARD_LOGO_ENABLED', settings.SCOREBOARD_LOGO_ENABLED === 'false' ? 'true' : 'false')}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${settings.SCOREBOARD_LOGO_ENABLED === 'false' ? 'bg-border' : 'bg-neon-cyan/60'}`}
-                >
-                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${settings.SCOREBOARD_LOGO_ENABLED === 'false' ? 'translate-x-1' : 'translate-x-6'}`} />
-                </button>
+                <Switch
+                  checked={settings.SCOREBOARD_LOGO_ENABLED !== 'false'}
+                  onChange={on => onChange('SCOREBOARD_LOGO_ENABLED', String(on))}
+                  label="Show logo on Leaderboard"
+                />
               </div>
             )}
             {logoUrl && (

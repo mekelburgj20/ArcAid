@@ -247,6 +247,9 @@ export default function HorizontalScrollNav({
     const onMove = (e: MouseEvent) => {
       const s = dragRef.current;
       if (!s || !scrollRef.current) return;
+      // The button came up where no mouseup reached us (outside the window, or a
+      // native drag): end the drag, or the strip follows a mouse nobody is pressing.
+      if (e.buttons === 0) { onUp(); return; }
       const delta = e.clientX - s.startX;
       if (!s.engaged && Math.abs(delta) > dragThresholdPx) {
         s.engaged = true;
@@ -260,10 +263,11 @@ export default function HorizontalScrollNav({
     };
     const onUp = () => {
       const s = dragRef.current;
+      if (!s) return;
       dragRef.current = null;
       doc.body.style.cursor = '';
       doc.body.style.userSelect = '';
-      if (s?.engaged) {
+      if (s.engaged) {
         // Suppress the upcoming click event that would otherwise fire from
         // the mousedown→mouseup pair on a card title (which would open the
         // QuickView modal even though the user was dragging).
@@ -343,11 +347,19 @@ export default function HorizontalScrollNav({
         ref={scrollRef}
         className={`overflow-x-auto scoreboard-hscroll-nobar ${className}`}
         onMouseDown={handleScrollMouseDown}
-        style={{ cursor: 'grab' }}
+        // A press on a card's link or picture would start the browser's own drag of
+        // it, which swallows every mousemove and the mouseup: the strip froze, then
+        // jumped to the mouse after the release.
+        onDragStart={(e) => e.preventDefault()}
+        // `will-change` keeps the strip on its own layer, so a scroll step moves it
+        // instead of repainting it (it has no opaque background of its own).
+        style={{ cursor: 'grab', willChange: 'scroll-position' }}
         tabIndex={0}
         role="region"
         aria-label={ariaLabel}
-        onFocus={() => setFocusWithin(true)}
+        // Keyboard focus only: a mouse press focuses the strip too, and would leave
+        // both arrows up, over the cards, where the next press runs the strip away.
+        onFocus={(e) => { if (e.target.matches(':focus-visible')) setFocusWithin(true); }}
         onBlur={(e) => {
           // Native focus-within semantics: only clear when focus leaves the
           // whole region, not when it moves between children inside it.

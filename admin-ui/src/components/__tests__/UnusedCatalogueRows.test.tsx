@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import UnusedCatalogueRows from '../UnusedCatalogueRows';
+import { loadRealDialog } from '../../test/dialogTestUtils';
 import type { HealthRow } from '../../lib/catalogueHealth';
 
 /** C23.6 — tick rows nothing uses, confirm by name, delete, read what happened to each. */
@@ -17,6 +18,7 @@ const ITEMS = [row('a', 'Alpha', { manufacturer: 'Bally', year: 1980 }), row('b'
 const box = (name: RegExp) => screen.getByRole('checkbox', { name });
 
 describe('UnusedCatalogueRows', () => {
+  beforeAll(async () => { await loadRealDialog(); });
   beforeEach(() => { post.mockReset(); });
 
   it('starts with nothing ticked and nothing to delete', () => {

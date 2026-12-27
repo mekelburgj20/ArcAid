@@ -142,7 +142,7 @@ describe('Leaderboard — room display rail', () => {
     expect(cardProps().cardBgFill).toBe(true);
 
     await openPanel();
-    fireEvent.click(within(rowFor('Card Background Fill')).getByRole('button'));
+    fireEvent.click(within(rowFor('Card Background Fill')).getByRole('switch'));
 
     await waitFor(() => expect(cardProps().cardBgFill).toBe(false));
     expect(lastSavePayload(fetchMock)).toBeNull();
@@ -154,7 +154,7 @@ describe('Leaderboard — room display rail', () => {
     await screen.findByTestId('card');
     await openPanel();
 
-    fireEvent.click(within(rowFor('Hide Empty Games')).getByRole('button'));
+    fireEvent.click(within(rowFor('Hide Empty Games')).getByRole('switch'));
     const bar = await screen.findByTestId('display-settings-savebar');
     expect(bar).toHaveTextContent('1 unsaved change');
 
@@ -172,7 +172,7 @@ describe('Leaderboard — room display rail', () => {
     await screen.findByTestId('card');
     await openPanel();
 
-    fireEvent.click(within(rowFor('Card Background Fill')).getByRole('button'));
+    fireEvent.click(within(rowFor('Card Background Fill')).getByRole('switch'));
     await waitFor(() => expect(cardProps().cardBgFill).toBe(false));
 
     const bar = await screen.findByTestId('display-settings-savebar');
@@ -188,7 +188,7 @@ describe('Leaderboard — room display rail', () => {
     await screen.findByTestId('card');
     await openPanel();
 
-    const control = within(rowFor('Hide Empty Games')).getByRole('button');
+    const control = within(rowFor('Hide Empty Games')).getByRole('switch');
     fireEvent.click(control);
     expect(await screen.findByTestId('display-settings-savebar')).toBeInTheDocument();
     fireEvent.click(control);
@@ -202,7 +202,7 @@ describe('Leaderboard — room display rail', () => {
     await screen.findByTestId('card');
     await openPanel();
 
-    fireEvent.click(within(rowFor('Hide Empty Games')).getByRole('button'));
+    fireEvent.click(within(rowFor('Hide Empty Games')).getByRole('switch'));
     await screen.findByTestId('display-settings-savebar');
 
     fireEvent.click(screen.getByRole('button', { name: 'Close display settings' }));
@@ -237,7 +237,7 @@ describe('Leaderboard — room display rail', () => {
     renderLeaderboard();
     await screen.findByTestId('card');
     await openPanel();
-    fireEvent.click(within(rowFor('Hide Empty Games')).getByRole('button'));
+    fireEvent.click(within(rowFor('Hide Empty Games')).getByRole('switch'));
     await screen.findByTestId('display-settings-savebar');
 
     const before = fetchMock.mock.calls.filter(c => String(c[0]).includes('/scoreboard-config')).length;
