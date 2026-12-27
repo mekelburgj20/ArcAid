@@ -1,6 +1,7 @@
 import { logInfo, logError, logWarn, logDebug } from '../utils/logger.js';
 import { IScoredApiClient } from './IScoredApiClient.js';
 import { iscoredLocksOnComplete } from '../utils/iscoredCreds.js';
+import { checkSanctionedTypedSubmission } from '../services/EventSubmissionGate.js';
 import { IScoredNotificationGate } from './IScoredNotificationGate.js';
 import { getDatabase } from '../database/database.js';
 import { normalizeSubmitterUserId } from '../services/SubmissionContextService.js';
@@ -69,6 +70,8 @@ export class ScoreSyncPoller {
     private consecutiveErrors = 0;
     /** v2.167.0 — game ids already WARNed about as attempt-limited (once per game per process). */
     private static attemptLimitWarned = new Set<string>();
+    /** W147 — game ids already logged as Sanctioned (once per game per process). */
+    private static sanctionedLogged = new Set<string>();
     private _lastPollSucceeded = false;
     private _pollCount = 0;
     private _lastPollAt: number | null = null;
@@ -388,7 +391,8 @@ export class ScoreSyncPoller {
             // v2.167.0 (ADR 0029): `t.max_attempts` rides along so the poll
             // loop can skip a tournament that limits attempts.
             `SELECT g.id, g.tournament_id, g.name, g.status, t.game_room_id,
-                    t.iscored_default_platform AS platform, t.max_attempts
+                    t.iscored_default_platform AS platform, t.max_attempts,
+                    g.iscored_scores_refused
              FROM games g
              JOIN tournaments t ON t.id = g.tournament_id
              WHERE g.iscored_id = ? AND t.game_room_id IN (${placeholders})
@@ -459,6 +463,23 @@ export class ScoreSyncPoller {
                 }
                 continue;
             }
+
+            // W147 (owner 2026-12-26) — a score on the iScored board was typed,
+            // and a Sanctioned tournament takes no typed score. The whole game is
+            // skipped, with no tombstone: asked again on every sync, so the scores
+            // land if the tournament stops being Sanctioned while the card is open.
+            // Arcaid's own Witness scores echoed back by iScored are skipped with
+            // them: the ingest already wrote those rows, and nothing here removes one.
+            if (!(await checkSanctionedTypedSubmission(localGame.tournament_id)).ok) {
+                if (!ScoreSyncPoller.sanctionedLogged.has(localGame.id)) {
+                    ScoreSyncPoller.sanctionedLogged.add(localGame.id);
+                    logInfo(`ScoreSyncPoller[${creds.gameroomName}]: not taking iScored scores for "${localGame.name}" (game ${localGame.id}): its tournament is Sanctioned`);
+                }
+                continue;
+            }
+            // A card that finished while Sanctioned keeps its result: opening the
+            // tournament afterwards must not pour refused scores into it.
+            if (localGame.status !== 'ACTIVE' && localGame.iscored_scores_refused) continue;
 
             const existingRows = await db.all(
                 'SELECT id, score, discord_user_id FROM submissions WHERE game_id = ?',

@@ -4353,6 +4353,15 @@ async function doInitDatabase(): Promise<Database> {
             const { copySharedTips } = await import('./migrations/sharedTips.js');
             await copySharedTips(db);
         } },
+        // W147: a card that finished while its tournament was Sanctioned. The iScored
+        // sync refused its typed scores and must go on refusing them after the
+        // tournament is opened (275 is B53's repair).
+        { name: '276_games_iscored_scores_refused', handler: async (db) => {
+            const cols = await db.all<Array<{ name: string }>>('PRAGMA table_info(games)');
+            if (!cols.some(c => c.name === 'iscored_scores_refused')) {
+                await db.exec('ALTER TABLE games ADD COLUMN iscored_scores_refused INTEGER NOT NULL DEFAULT 0');
+            }
+        } },
     ];
 
     const recordSql = 'INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)';
