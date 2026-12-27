@@ -78,8 +78,10 @@ export class RoomActiveTablesService {
         const [summaries, art] = await Promise.all([
             // Rounds among these are read from their round board inside.
             LeaderboardService.getRunSummaries(pickedCards.map(card => card.gameId)),
-            GameArtService.artForNames(pickedCards.map(card => card.gameName)),
+            GameArtService.artForGames(pickedCards.map(card => ({ name: card.gameName, gameId: card.gameId }))),
         ]);
+
+        const artOf = new Map(pickedCards.map((card, i) => [card.gameId, art[i] ?? null]));
 
         ids.forEach((roomId, i) => {
             out.set(roomId, picked[i]!.map(card => {
@@ -87,7 +89,7 @@ export class RoomActiveTablesService {
                 return {
                     gameId: card.gameId,
                     name: card.displayName || card.gameName,
-                    imageUrl: art.get(GameArtService.key(card.gameName)) ?? null,
+                    imageUrl: artOf.get(card.gameId) ?? null,
                     leaderName: leader ? (leader.display_name || leader.iscored_username || null) : null,
                     topScore: leader ? leader.score : null,
                 };

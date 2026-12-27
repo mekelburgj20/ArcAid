@@ -14,12 +14,12 @@ import { GameArtService } from '../services/GameArtService.js';
  * Avatars come from the one profile chain, resolved at read.
  */
 
-async function catalogue(id: string, name: string, imgs: { local?: string; wheel?: string; remote?: string; status?: string }) {
+async function catalogue(id: string, name: string, imgs: { local?: string; wheel?: string; remote?: string; status?: string; maker?: string }) {
     const db = await getDatabase();
     await db.run(
-        `INSERT INTO global_games (id, name, type, local_image_path, wheel_image_path, image_url, status)
-         VALUES (?, ?, 'pinball', ?, ?, ?, ?)`,
-        id, name, imgs.local ?? null, imgs.wheel ?? null, imgs.remote ?? null, imgs.status ?? 'approved',
+        `INSERT INTO global_games (id, name, type, local_image_path, wheel_image_path, image_url, status, manufacturer)
+         VALUES (?, ?, 'pinball', ?, ?, ?, ?, ?)`,
+        id, name, imgs.local ?? null, imgs.wheel ?? null, imgs.remote ?? null, imgs.status ?? 'approved', imgs.maker ?? null,
     );
 }
 
@@ -266,5 +266,71 @@ describe('results pages carry art and avatars', () => {
             avatarUrl: 'https://lh3.example/cy.png',
             gameArt: { godzilla: '/api/catalogue-images/godzilla.png' },
         });
+    });
+});
+
+describe('GameArtService.artForGames — two machines share a name (C23.4.6)', () => {
+    let roomId: string;
+    let tournamentId: string;
+    let linked: string;
+    const DE = '/api/catalogue-images/data-east.png';
+    const STERN = '/api/catalogue-images/stern.png';
+
+    beforeEach(async () => {
+        await setupTestDb();
+        // By name alone the first row, Data East's, always wins.
+        await catalogue('gg-a', 'Turtles', { local: 'data/catalogue-images/data-east.png', maker: 'Data East' });
+        await catalogue('gg-b', 'Turtles', { local: 'data/catalogue-images/stern.png', maker: 'Stern' });
+        roomId = await createTestRoom('turtles', 'Turtles Room');
+        tournamentId = await createTestTournament(roomId);
+        linked = await createTestGame(tournamentId, { name: 'Turtles' });
+        await (await getDatabase()).run(
+            `UPDATE games SET global_game_id = 'gg-b', game_room_id = ? WHERE id = ?`, roomId, linked);
+    });
+
+    it("answers in order, by the game's own link, and by name only without one", async () => {
+        await catalogue('gg-c', 'Funhouse', { remote: 'https://cdn.example/funhouse.jpg' });
+        const unlinked = await createTestGame(tournamentId, { name: 'Funhouse' });
+
+        expect(await GameArtService.artForNames(['Turtles'])).toEqual(new Map([['turtles', DE]]));
+        expect(await GameArtService.artForGames([
+            { name: 'Turtles', gameId: linked },
+            { name: 'Funhouse', gameId: unlinked },
+            { name: 'Turtles', globalGameId: 'gg-a' },
+            { name: 'Turtles', gameId: 'deleted-game', globalGameId: 'gg-b' },
+            { name: null },
+        ])).toEqual([STERN, 'https://cdn.example/funhouse.jpg', DE, STERN, null]);
+    });
+
+    it('a linked game with no picture shows none; a link to an unapproved row falls back to the name', async () => {
+        await catalogue('gg-bare', 'Turtles', { maker: 'AtGames' });
+        await catalogue('gg-pending', 'Turtles', { local: 'data/catalogue-images/p.png', status: 'pending', maker: 'Unknown' });
+        expect(await GameArtService.artForGames([
+            { name: 'Turtles', globalGameId: 'gg-bare' },
+            { name: 'Turtles', globalGameId: 'gg-pending' },
+        ])).toEqual([null, DE]);
+    });
+
+    it('the tournament page, the live runs list and the room list wear the linked machine', async () => {
+        await score({ roomId, tournamentId, game: 'Turtles', user: 'Al', score: 5, at: new Date().toISOString() });
+        const { TournamentScoresService } = await import('../services/TournamentScoresService.js');
+        const { RunRecapService } = await import('../services/RunRecapService.js');
+        const { RoomActiveTablesService } = await import('../services/RoomActiveTablesService.js');
+
+        expect((await TournamentScoresService.getTournamentScores(roomId, tournamentId))!.boards[0]!.image_url).toBe(STERN);
+        expect((await RunRecapService.listLiveRuns(roomId, tournamentId))!.runs[0]!.image_url).toBe(STERN);
+        expect((await RoomActiveTablesService.forRooms([roomId])).get(roomId)![0]!.imageUrl).toBe(STERN);
+    });
+
+    it("the required-table list never guesses: an unlinked game of a shared name has no catalogue game", async () => {
+        const tied = await createTestGame(tournamentId, { name: 'Turtles', status: 'COMPLETED' });
+        await catalogue('gg-c', 'Funhouse', {});
+        const only = await createTestGame(tournamentId, { name: ' Funhouse', status: 'COMPLETED' });
+        const { WitnessEvidenceService } = await import('../services/WitnessEvidenceService.js');
+
+        const byId = new Map((await WitnessEvidenceService.getIntegrity(tournamentId))!.games.map(g => [g.gameId, g.globalGameId]));
+        expect(byId.get(linked)).toBe('gg-b');
+        expect(byId.get(tied)).toBeNull();
+        expect(byId.get(only)).toBe('gg-c');
     });
 });

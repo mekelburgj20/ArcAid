@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.338.3] - 2026-12-27 - Tables that share a name show their own picture
+
+### Fixed
+- When two tables share a name (Data East's and Stern's Teenage Mutant Ninja Turtles, for example), these places could show the other table's picture. They now show the one the room is really playing: tournament score pages, History, Stats, run recaps, the room list, the dashboard's event card, the cabinet's head screens, and the picture in a shared link.
+- The list of tables a Sanctioned tournament can require no longer offers another machine's tables when the game's name is shared and nobody has said which one it is.
+
 ## [2.338.2] - 2026-12-27 - Dragging the score cards follows the mouse
 
 ### Fixed

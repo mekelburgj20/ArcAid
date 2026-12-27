@@ -5,6 +5,7 @@ import { roomTimezonesFor, resolveTimezone } from '../utils/roomTimezone.js';
 import { normalizeImageUrl } from './LeaderboardService.js';
 import { EventService, type EventState, type EventRoundRow } from './EventService.js';
 import { EventResultService } from './EventResultService.js';
+import { GameArtService } from './GameArtService.js';
 import { onlyRowOfItsNameSql } from '../utils/catalogueNameSql.js';
 
 interface ActiveTournamentInfo {
@@ -90,14 +91,7 @@ async function buildEventRow(
                 leaderScore = top.score;
             }
         }
-        const img = await db.get<{ url: string | null }>(
-            `SELECT COALESCE(gg.local_image_path, gg.wheel_image_path, gg.image_url) AS url
-               FROM global_games gg
-              WHERE LOWER(gg.name) = LOWER(?) AND gg.status = 'approved'
-              LIMIT 1`,
-            shown.name,
-        );
-        imageUrl = img?.url ?? null;
+        imageUrl = (await GameArtService.artForGames([{ name: shown.name, gameId: shown.id }]))[0] ?? null;
     }
 
     const playerRow = await db.get<{ count: number }>(

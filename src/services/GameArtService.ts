@@ -153,6 +153,48 @@ export class GameArtService {
         return out;
     }
 
+    /**
+     * Art for games the caller can point at (C23.4.6), one answer per game in
+     * the order given: the game's catalogue link (`globalGameId`, else the
+     * `gameId` row's), and its name only when it has none. Two machines may
+     * share a name, so by name a card could wear the other one's picture. A
+     * linked game whose row has no art answers null, as its score card does.
+     */
+    static async artForGames(
+        games: ReadonlyArray<{ name: string | null | undefined; gameId?: string | null; globalGameId?: string | null }>,
+    ): Promise<Array<string | null>> {
+        const db = await getDatabase();
+        const CHUNK = 500;
+        const linkOf = new Map<string, string>(); // games.id -> global_games.id
+        const gameIds = [...new Set(games.flatMap(g => (!g.globalGameId && g.gameId ? [g.gameId] : [])))];
+        for (let i = 0; i < gameIds.length; i += CHUNK) {
+            const chunk = gameIds.slice(i, i + CHUNK);
+            const rows = await db.all<Array<{ id: string; link: string }>>(
+                `SELECT id, global_game_id AS link FROM games
+                  WHERE global_game_id IS NOT NULL AND id IN (${chunk.map(() => '?').join(',')})`,
+                ...chunk,
+            );
+            for (const r of rows) linkOf.set(r.id, r.link);
+        }
+        const links = games.map(g => g.globalGameId || (g.gameId ? linkOf.get(g.gameId) : undefined));
+        const byLink = new Map<string, string | null>(); // approved rows only
+        const wanted = [...new Set(links.filter((l): l is string => !!l))];
+        for (let i = 0; i < wanted.length; i += CHUNK) {
+            const chunk = wanted.slice(i, i + CHUNK);
+            const rows = await db.all<Array<{ id: string; img: string | null }>>(
+                `SELECT id, COALESCE(local_image_path, wheel_image_path, image_url) AS img
+                   FROM global_games WHERE status = 'approved' AND id IN (${chunk.map(() => '?').join(',')})`,
+                ...chunk,
+            );
+            for (const r of rows) byLink.set(r.id, normalizeImageUrl(r.img));
+        }
+        const isLinked = (i: number) => !!links[i] && byLink.has(links[i]!);
+        const byName = await GameArtService.artForNames(games.filter((_, i) => !isLinked(i)).map(g => g.name));
+        return games.map((g, i) => (isLinked(i)
+            ? byLink.get(links[i]!) ?? null
+            : byName.get(GameArtService.key(g.name ?? '')) ?? null));
+    }
+
     /** Same as `artForNames`, as a plain object for a JSON response. */
     static async artRecord(names: ReadonlyArray<string | null | undefined>): Promise<Record<string, string>> {
         return Object.fromEntries(await GameArtService.artForNames(names));

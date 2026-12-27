@@ -160,14 +160,15 @@ async function build(roomId: string): Promise<RoomStatsCore> {
     const all = [...groups.values()];
     const nameOf = (g: TableGroup) => g.rows[g.rows.length - 1]!.name; // the newest run's
     const [art, labels] = await Promise.all([
-        GameArtService.artForNames(all.map(nameOf)),
+        GameArtService.artForGames(all.map(g => ({ name: nameOf(g), globalGameId: g.globalGameId }))),
         disambiguationsFor(all.flatMap(g => (g.globalGameId ? [{ id: g.globalGameId, name: nameOf(g) }] : []))),
     ]);
+    const artOf = new Map(all.map((g, i) => [g.key, art[i] ?? null]));
     const describe = (g: TableGroup): RoomTable => ({
         key: g.key,
         name: nameOf(g),
         disambiguation: labels.get(g.key) || null,
-        image_url: art.get(GameArtService.key(nameOf(g))) ?? null,
+        image_url: artOf.get(g.key) ?? null,
     });
     const lastRun = (g: TableGroup) => g.rows.reduce<string | null>((at, r) => latest(at, r.ended ?? r.started), null);
     const byName = (a: RoomTable, b: RoomTable) => a.name.localeCompare(b.name);
