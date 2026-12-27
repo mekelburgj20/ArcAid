@@ -4,7 +4,7 @@ import type { RankedEntry } from '../ScoreboardComponents';
 import { PlayerAvatar } from '../ScoreboardComponents';
 import { playerName } from '../../lib/playerName';
 import PlayerNameLink from '../PlayerNameLink';
-import FitRowName from './FitRowName';
+import RowNameAndScore from './RowNameAndScore';
 import RowToggle from './RowToggle';
 import { ARCADE_RANK_TINTS } from './arcadeNeon';
 import type { ScoreHistoryEntry } from './useScoreExpand';
@@ -45,7 +45,7 @@ import { formatScore, parseServerDate } from '../../lib/format';
  * Room-card behaviour the Global original has no equivalent for is carried
  * here too: the verified badge, the inline score-history expand (`+`/`-` with
  * the history panel dropping directly under the row), and `PlayerNameLink` on
- * the username. Names use `FitRowName` (scale-to-fit), never `truncate` — the
+ * the username. Names use `RowNameAndScore` (shrink, then wrap), never `truncate` — the
  * no-ellipsis doctrine applies to player names as much as to game titles.
  */
 
@@ -144,23 +144,28 @@ function PodiumRow({
         avatarUrl={entry.avatar_url}
         size={26}
       />
-      <FitRowName origin="left" className={`sb-art-text min-w-0 flex-1 sb-row-name text-[16px] ${isViewer ? 'font-bold' : 'font-medium'}`}>
-        <PlayerNameLink
-          slug={slug}
-          entry={entry}
-          onClick={e => e.stopPropagation()}
-          className="text-primary no-underline transition-colors hover:text-neon-cyan"
-        />
-      </FitRowName>
-      {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
-      <WitnessFlagMark witness={entry.witness} size={13} />
-      {entry.verified && <VerifiedMark size={13} />}
-      <span
-        className={`sb-art-text shrink-0 sb-row-score font-mono text-[16px] font-bold tabular-nums ${rank === 1 ? 'text-neon-amber' : isViewer ? 'text-neon-cyan' : 'text-primary'}`}
-        title={abbreviated.endsWith('T') ? entry.score.toLocaleString() : undefined}
+      <RowNameAndScore
+        gapClassName="gap-2"
+        nameClassName={`sb-art-text sb-row-name text-[16px] ${isViewer ? 'font-bold' : 'font-medium'}`}
+        name={(
+          <PlayerNameLink
+            slug={slug}
+            entry={entry}
+            onClick={e => e.stopPropagation()}
+            className="text-primary no-underline transition-colors hover:text-neon-cyan"
+          />
+        )}
       >
-        {abbreviated}
-      </span>
+        {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
+        <WitnessFlagMark witness={entry.witness} size={13} />
+        {entry.verified && <VerifiedMark size={13} />}
+        <span
+          className={`sb-art-text shrink-0 sb-row-score font-mono text-[16px] font-bold tabular-nums ${rank === 1 ? 'text-neon-amber' : isViewer ? 'text-neon-cyan' : 'text-primary'}`}
+          title={abbreviated.endsWith('T') ? entry.score.toLocaleString() : undefined}
+        >
+          {abbreviated}
+        </span>
+      </RowNameAndScore>
       <RowToggle
         canExpand={canExpand}
         isExpanded={isExpanded}
