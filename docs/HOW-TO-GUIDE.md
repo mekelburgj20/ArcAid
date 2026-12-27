@@ -104,7 +104,7 @@ If you share the iScored board with another group, turn off **Allow Arcaid to de
 
 | Setting | What It Does |
 |---------|-------------|
-| **Game Eligibility Cooldown (days)** | After a game finishes, how many days before it can be picked again. Prevents the same games from repeating too frequently |
+| **Game Eligibility Cooldown (days)** | After a game finishes, how many days before it can be picked again. Prevents the same games from repeating too frequently. Only that exact game waits: Pro, Premium, LE, Deluxe and Remake each count as their own game |
 | **Winner Pick Window (minutes)** | How long the winner of a tournament round has to pick the next game before the pick passes to the runner-up |
 | **Runner-up Pick Window (minutes)** | How long the runner-up has to pick if the winner didn't. After this expires, the system auto-selects a game |
 | **Bot Timezone** | Default timezone for all schedules (e.g., `America/Chicago`, `America/New_York`). Can be overridden per tournament |
@@ -253,7 +253,7 @@ If your room has multiple platforms, you can scope tournaments to specific ones:
 
 ### Games in Cooldown
 
-A player can queue a game that is in cooldown. It waits on hold at the front of their queue while their other picks play, and plays at their first turn after the cooldown ends.
+A player can queue a game that is in cooldown. It waits on hold at the front of their queue while their other picks play, and plays at their first turn after the cooldown ends. Only the exact game waits: after Godzilla (Premium) has run, Godzilla (Pro) can still be picked.
 
 With **Cooldown exceptions** on, they can also ask you to allow it once:
 

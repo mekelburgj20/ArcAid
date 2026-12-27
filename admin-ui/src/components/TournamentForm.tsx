@@ -916,7 +916,7 @@ export default function TournamentFormFields({ state, set, platforms, roomId, lo
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-3">
             <div>
               <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-                Cooldown Days <InfoTip text="How many days before a game can be picked again for this tournament." />
+                Cooldown Days <InfoTip text="How many days before a game can be picked again for this tournament. Only that exact game waits: Pro, Premium, LE, Deluxe and Remake each count as their own game." />
               </label>
               <NumberStepper value={pollOn ? 0 : state.eligibilityDays} onChange={v => set('eligibilityDays', v)} min={pollOn ? 0 : 1} disabled={pollOn} ariaLabel="Cooldown Days" />
               {pollOn && <p className="text-xs text-faint mt-1">Fixed at 0 while Pick by poll is on.</p>}

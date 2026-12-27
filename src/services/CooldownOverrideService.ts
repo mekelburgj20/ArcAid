@@ -3,6 +3,7 @@ import { EmbedBuilder } from 'discord.js';
 import { getDatabase } from '../database/database.js';
 import { TournamentEngine } from '../engine/TournamentEngine.js';
 import { cooldownDaysRemaining } from './PickQueueService.js';
+import { lastRunOfGame } from './GameCooldownService.js';
 import { NotificationService } from './NotificationService.js';
 import { ActivityLogService } from './ActivityLogService.js';
 import { AuditService } from './AuditService.js';
@@ -162,12 +163,12 @@ export class CooldownOverrideService {
     /** An admin said no since the table was last played here: that answer holds for this whole cooldown. */
     private static async deniedThisCooldown(p: PickRow, userId: string): Promise<boolean> {
         const db = await getDatabase();
+        const lastRun = await lastRunOfGame(p.tournament_id, p.name, p.global_game_id);
         return !!(await db.get(
             `SELECT 1 FROM cooldown_override_requests
               WHERE tournament_id = ? AND requester_user_id = ? AND status = 'denied' AND LOWER(game_name) = LOWER(?)
-                AND resolved_at >= COALESCE((SELECT MAX(start_date) FROM games
-                     WHERE tournament_id = ? AND LOWER(name) = LOWER(?) AND status != 'QUEUED'), '')`,
-            p.tournament_id, userId, p.name, p.tournament_id, p.name,
+                AND resolved_at >= ?`,
+            p.tournament_id, userId, p.name, lastRun?.start_date ?? '',
         ));
     }
 

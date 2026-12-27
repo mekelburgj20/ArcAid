@@ -1,5 +1,6 @@
 import { getDatabase } from '../database/database.js';
 import { TournamentEngine } from '../engine/TournamentEngine.js';
+import { lastRunOfGame } from './GameCooldownService.js';
 import { catalogueTypeMatchesTournamentMode } from '../utils/tournamentMode.js';
 import {
     parsePlatformsList, parseTournamentRules, firstQualifyingVariant, type QualificationVariant,
@@ -223,16 +224,7 @@ export async function cooldownDaysRemaining(
         const t = await db.get('SELECT eligibility_days FROM tournaments WHERE id = ?', tournamentId);
         eligibilityDays = t?.eligibility_days ?? 120;
     }
-    // A51.2: with a catalogue id, a FINISHED run linked to ANOTHER game of
-    // the same name is not this game's cooldown (`isGameEligible`'s rule; an
-    // unlinked run and a live run still count).
-    const lastPlayed = await db.get(
-        `SELECT start_date FROM games
-         WHERE tournament_id = ? AND name = ? COLLATE NOCASE AND status != 'QUEUED'
-           AND NOT (? IS NOT NULL AND global_game_id IS NOT NULL AND global_game_id != ? AND status != 'ACTIVE')
-         ORDER BY start_date DESC LIMIT 1`,
-        tournamentId, gameName, opts.globalGameId ?? null, opts.globalGameId ?? null,
-    );
+    const lastPlayed = await lastRunOfGame(tournamentId, gameName, opts.globalGameId);
     // No prior run at all → the full window is the honest answer for the
     // rejection copy, and the caller only asks when eligibility already failed.
     if (!lastPlayed?.start_date) return eligibilityDays as number;

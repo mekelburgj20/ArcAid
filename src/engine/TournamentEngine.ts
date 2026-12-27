@@ -39,6 +39,7 @@ import { rememberCatalogueEntry, type PickedCatalogueGame } from '../services/Ca
 import { RotationAuditService, type RotationSource } from '../services/RotationAuditService.js';
 import { rankAutoPick } from '../utils/autoPickRanking.js';
 import { AutoPickSignalService } from '../services/AutoPickSignalService.js';
+import { cooldownSince, lastRunOfGame, withoutGamesInCooldown } from '../services/GameCooldownService.js';
 import { DiscordScorePostService } from '../services/DiscordScorePostService.js';
 import { PlayTableService } from '../services/PlayTableService.js';
 import { checkSanctionedTypedSubmission } from '../services/EventSubmissionGate.js';
@@ -1110,32 +1111,10 @@ export class TournamentEngine {
             lookbackDays = tournament?.eligibility_days ?? 120;
         }
 
-        const lookbackDate = new Date();
-        lookbackDate.setDate(lookbackDate.getDate() - lookbackDays);
-        const lookbackString = lookbackDate.toISOString();
+        // Which runs count is `runCountsForGame` (A8): the exact game only.
+        const recent = await lastRunOfGame(tournamentId, gameName, opts?.globalGameId, cooldownSince(lookbackDays));
 
-        // A51.2 (v2.307.0): with the catalogue game known, a FINISHED run of
-        // the SAME name linked to a DIFFERENT game is not its cooldown (two
-        // VPS games named "Big Trouble in Little China" are two games).
-        // Everything else still counts: an unlinked run (nothing says which
-        // game it was), a variant-name run ("Twilight Zone (VPW)"), and a LIVE
-        // run of any game of the name, which the name-keyed active-twin guard
-        // blocks anyway.
-        const globalGameId = opts?.globalGameId ?? null;
-        const row = await db.get<{ count: number }>(
-            `SELECT COUNT(*) as count FROM games
-             WHERE tournament_id = ?
-             AND (name = ? OR name LIKE ? || ' %')
-             AND start_date >= ?
-             AND status != 'QUEUED'
-             AND NOT (? IS NOT NULL AND global_game_id IS NOT NULL AND global_game_id != ?
-                      AND status != 'ACTIVE' AND LOWER(TRIM(name)) = LOWER(TRIM(?)))`,
-            tournamentId, gameName, gameName, lookbackString, globalGameId, globalGameId, gameName
-        );
-
-        const count = row?.count ?? 0;
-
-        if (count > 0) {
+        if (recent) {
             if (!opts?.quiet) logInfo(`Game '${gameName}' is NOT eligible (played within last ${lookbackDays} days).`);
             return false;
         }
@@ -2884,15 +2863,7 @@ export class TournamentEngine {
         });
 
         // Filter by cooldown
-        const lookbackDate = new Date();
-        lookbackDate.setDate(lookbackDate.getDate() - eligibilityDays);
-        const recentlyPlayed = await db.all(
-            `SELECT DISTINCT name FROM games
-             WHERE tournament_id = ? AND start_date >= ? AND status != 'QUEUED'`,
-            tournamentId, lookbackDate.toISOString()
-        );
-        const recentlyPlayedSet = new Set(recentlyPlayed.map((r: any) => r.name.toLowerCase()));
-        const finalEligible = eligible.filter((g: any) => !recentlyPlayedSet.has(g.name.toLowerCase()));
+        const finalEligible = await withoutGamesInCooldown(tournamentId, eligibilityDays, eligible);
 
         // v2.219.0 (ADR 0036) — rank instead of a dart throw. Null only when
         // every eligible name is already ACTIVE here (Tier 0 empty).

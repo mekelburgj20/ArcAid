@@ -24,6 +24,7 @@ import { RotationAuditService, type RotationSource } from '../services/RotationA
 import { queueSourceForPlace, usedExceptionDetail } from './TournamentEngine.js';
 import { rankAutoPick } from '../utils/autoPickRanking.js';
 import { AutoPickSignalService } from '../services/AutoPickSignalService.js';
+import { withoutGamesInCooldown } from '../services/GameCooldownService.js';
 import { NEUTRAL_PLAYER_LABEL, resolveUserLabels } from '../services/PlayerProfileResolver.js';
 import { DiscordScorePostService } from '../services/DiscordScorePostService.js';
 import { PlayTableService } from '../services/PlayTableService.js';
@@ -801,17 +802,7 @@ export class TimeoutManager {
             });
 
             // Filter by eligibility — batch query instead of per-game check
-            const lookbackDate = new Date();
-            lookbackDate.setDate(lookbackDate.getDate() - eligibilityDays);
-            const recentlyPlayed = await db.all(
-                `SELECT DISTINCT name FROM games
-                 WHERE tournament_id = ? AND start_date >= ? AND status != 'QUEUED'`,
-                game.tournamentId, lookbackDate.toISOString()
-            );
-            const recentlyPlayedSet = new Set(recentlyPlayed.map((r: any) => r.name.toLowerCase()));
-            const eligible = modeAndPlatformMatches.filter(
-                g => !recentlyPlayedSet.has(g.name.toLowerCase())
-            );
+            const eligible = await withoutGamesInCooldown(game.tournamentId, eligibilityDays, modeAndPlatformMatches);
 
             // v2.219.0 (ADR 0036) — rank instead of a dart throw. Null only
             // when every eligible name is already ACTIVE here (Tier 0 empty).
