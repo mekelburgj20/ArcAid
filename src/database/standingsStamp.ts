@@ -18,6 +18,9 @@ import type { Database } from 'sqlite';
  * a read can land in the middle of a transaction that is then rolled back; a
  * counter would come back to a number the cache had already been stored under.
  *
+ * A site-wide ban (B51) is the one change with no trigger here: one that runs out
+ * writes nothing. The cache keeps `globalBanStamp` beside this stamp instead.
+ *
  * Installed on every boot after the migrations, not once by a migration: a
  * table rebuild (create, copy, drop, rename) drops the table's triggers with it.
  * The boot also changes the stamp, so a release that changes the formula, the

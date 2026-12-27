@@ -4,6 +4,7 @@ import { CARD_CATEGORY_ORDER } from '../utils/scoreProvenance.js';
 import { isMachineReportedScore } from '../utils/scoreCorrectionPolicy.js';
 import { evaluateSanctioned, integrityEvidenceOf, normalizeSanctionedRules, standardWords, type Verdict } from '../utils/sanctionedRules.js';
 import { competitionRanks } from '../utils/globalBoardSlice.js';
+import { globalBanStamp, notBannedSql } from '../utils/globalBans.js';
 import { arcaidPoints, standingPlaces, POINTS_BEST_TABLES, type TablePoints } from '../utils/arcaidPoints.js';
 import { CARD_CATEGORY_EXPR, cardId, playerPartitionExpr } from './GlobalLeaderboardService.js';
 import { normalizeSubmitterUserId } from './SubmissionContextService.js';
@@ -139,7 +140,8 @@ type Judge = (row: Pick<ScoreRow, 'id' | 'source' | 'device'>) => string[] | nul
 
 /** What the Global Scoreboard ranks: `s` = global_scores, `gg` = its global_games row. */
 export const ON_GLOBAL_SQL = `s.deleted_at IS NULL AND s.orphaned_at IS NULL AND s.exclude_from_global = 0
-                        AND gg.status = 'approved' AND gg.global_leaderboard = 1`;
+                        AND gg.status = 'approved' AND gg.global_leaderboard = 1
+                        AND ${notBannedSql('s')}`;
 
 const NO_EVIDENCE_REASON = 'the settings check did not come with this score (Castcade 0.2.5 and newer send it)';
 
@@ -325,10 +327,12 @@ export class GlobalStandingsService {
         const db = await getDatabase();
         const windowKey = query.window ? `${query.window.from}..${query.window.to}` : 'all';
         const category = query.category ?? EVERY_CATEGORY;
+        // B51: a list is good for the bans it was computed under, and a ban can run out with no write.
+        const bans = await globalBanStamp();
         const cached = await db.get<{ players: string }>(
-            `SELECT c.players FROM global_standings_cache c JOIN global_standings_stamp s ON s.stamp = c.stamp
+            `SELECT c.players FROM global_standings_cache c JOIN global_standings_stamp s ON c.stamp = s.stamp || ?
               WHERE c.window_key = ? AND c.view = ? AND c.category = ?`,
-            windowKey, query.view, category,
+            bans, windowKey, query.view, category,
         );
         if (cached) {
             return (JSON.parse(cached.players) as Array<[string, number, number]>)
@@ -337,10 +341,10 @@ export class GlobalStandingsService {
 
         // Read BEFORE the scores: a write during the compute leaves this stamp behind.
         const stamp = (await db.get<{ stamp: string }>('SELECT stamp FROM global_standings_stamp'))?.stamp ?? '';
-        const job = `${stamp}|${windowKey}|${query.view}`;
+        const job = `${stamp}|${bans}|${windowKey}|${query.view}`;
         let run = GlobalStandingsService.inFlight.get(job);
         if (!run) {
-            run = GlobalStandingsService.compute(query.window, query.view, windowKey, stamp)
+            run = GlobalStandingsService.compute(query.window, query.view, windowKey, stamp, bans)
                 .finally(() => { GlobalStandingsService.inFlight.delete(job); });
             GlobalStandingsService.inFlight.set(job, run);
         }
@@ -349,11 +353,12 @@ export class GlobalStandingsService {
 
     /** Every category of one (window, view), from one read of the scores. */
     private static async compute(
-        window: StandingsQuery['window'], view: StandingsView, windowKey: string, stamp: string,
+        window: StandingsQuery['window'], view: StandingsView, windowKey: string, stamp: string, bans: string,
     ): Promise<Map<string, RankedPlayer[]>> {
         const started = Date.now();
         const db = await getDatabase();
         const rows = await GlobalStandingsService.loadScores(window, null);
+        const sameBans = await globalBanStamp() === bans;
         const judge = view === 'witness' ? await GlobalStandingsService.witnessJudge(null) : null;
         const canonical = new Map((await db.all<Array<{ provider_user_id: string; canonical_user_id: string }>>(
             'SELECT provider_user_id, canonical_user_id FROM user_identity_links',
@@ -388,11 +393,11 @@ export class GlobalStandingsService {
             list.sort((a, b) => b.points - a.points || (a.id < b.id ? -1 : 1));
             out.set(category, list);
             // Stored only while the stamp still holds, so what a delete just dropped never comes back.
-            await db.run(
+            if (sameBans) await db.run(
                 `INSERT OR REPLACE INTO global_standings_cache (window_key, view, category, players, stamp, generated_at)
-                 SELECT ?, ?, ?, ?, stamp, ? FROM global_standings_stamp WHERE stamp = ?`,
+                 SELECT ?, ?, ?, ?, stamp || ?, ? FROM global_standings_stamp WHERE stamp = ?`,
                 windowKey, view, category, JSON.stringify(list.map(p => [p.id, p.points, p.tables])),
-                new Date().toISOString(), stamp,
+                bans, new Date().toISOString(), stamp,
             );
         }
         logInfo(`Global standings computed (${windowKey}, ${view}): ${out.get(EVERY_CATEGORY)!.length} players, ${rows.length} scores, ${Date.now() - started} ms`);

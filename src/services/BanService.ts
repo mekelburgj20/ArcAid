@@ -1,5 +1,6 @@
 import { getDatabase } from '../database/database.js';
 import { IdentityLinkService } from './IdentityLinkService.js';
+import { BAN_IN_FORCE_SQL } from '../utils/globalBans.js';
 
 /**
  * S22 Phase 2 (v2.44.0) — ban enforcement at token issuance.
@@ -29,8 +30,7 @@ import { IdentityLinkService } from './IdentityLinkService.js';
  * bites inside every room, and a room ban only bites in ITS room (decision
  * 5 — a room ban must never block global surfaces or other rooms).
  */
-/** SQL: this `user_bans` row bites now. Both sides go through `datetime()`: the raw strings do not compare. */
-export const BAN_IN_FORCE_SQL = `lifted_at IS NULL AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))`;
+export { BAN_IN_FORCE_SQL };
 
 export interface BanCheckResult {
     banned: boolean;

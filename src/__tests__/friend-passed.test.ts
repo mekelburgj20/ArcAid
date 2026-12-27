@@ -126,6 +126,13 @@ describe('the daily digest', () => {
         expect(notify).toHaveBeenCalledTimes(1);
     });
 
+    it('names nobody banned from the whole site (B51)', async () => {
+        await score(PETE, 6_200_000, EVENING);
+        await (await getDatabase()).run(`INSERT INTO user_bans (id, discord_user_id, banned_by) VALUES ('b', ?, 'admin')`, PETE);
+        await sweep(NOON);
+        expect(notify).not.toHaveBeenCalled();
+    });
+
     it('is news again when I took the lead back and was passed again', async () => {
         await score(PETE, 6_000_000, EVENING);
         await sweep(NOON);

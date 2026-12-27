@@ -42,6 +42,7 @@ import { distinctLinks, parseLinks } from '../../utils/catalogueLinks.js';
 import { GlobalCommentService } from '../../services/GlobalCommentService.js';
 import { ScoreRankService, type SubmitRankResult } from '../../services/ScoreRankService.js';
 import { emitScoreNewGlobal, getIO } from '../websocket.js';
+import { globalBanStamp, notBannedSql } from '../../utils/globalBans.js';
 import { getDatabase } from '../../database/database.js';
 import { getVersionInfo } from '../../utils/version.js';
 import { AuditService } from '../../services/AuditService.js';
@@ -3928,6 +3929,7 @@ router.get('/global/recent-scores', async (req, res) => {
             WHERE gs.deleted_at IS NULL
               AND gs.orphaned_at IS NULL
               AND gs.exclude_from_global = 0
+              AND ${notBannedSql('gs')}
             GROUP BY gs.id
             ORDER BY gs.submitted_at DESC
             LIMIT ?
@@ -4015,7 +4017,7 @@ async function reconcileScoreboardCacheDb(): Promise<void> {
  * board (B32.5) never is: a player who turns the switch off is gone from the
  * next read, not from the one after the entry runs out.
  */
-function scoreboardCacheKey(req: { query: Record<string, any> }, viewerId: string | null): string | null {
+async function scoreboardCacheKey(req: { query: Record<string, any> }, viewerId: string | null): Promise<string | null> {
     if (viewerId) return null;
     const search = (req.query.search as string) || '';
     if (search.trim()) return null;
@@ -4034,6 +4036,8 @@ function scoreboardCacheKey(req: { query: Record<string, any> }, viewerId: strin
         // The window's dates, not its name: an entry written in the last seconds
         // of a month must not answer for the next one.
         window ? `${window.from}..${window.to}` : '',
+        // Nor may an entry outlive the bans it was read under (B51).
+        await globalBanStamp(),
     ].join('|');
 }
 
@@ -4155,7 +4159,7 @@ router.get('/global/scoreboard', boardScopeGate, optionalDiscordUser, async (req
     try {
         const viewerId = req.user?.discordId ?? null;
         // v2.74.0 (S24.7) — anonymous-only TTL cache, checked before any work.
-        const cacheKey = scoreboardCacheKey(req, viewerId);
+        const cacheKey = await scoreboardCacheKey(req, viewerId);
         if (cacheKey) {
             await reconcileScoreboardCacheDb();
             const hit = readScoreboardCache(cacheKey);

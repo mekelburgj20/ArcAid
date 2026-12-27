@@ -1,6 +1,7 @@
 ---
 paths:
   - "src/utils/globalBoardSlice.ts"
+  - "src/utils/globalBans.ts"
   - "src/utils/arcaidPoints.ts"
   - "src/services/GlobalStandingsService.ts"
   - "src/database/standingsStamp.ts"
@@ -52,6 +53,8 @@ The design is `docs/global-standings-plan.md` (ADR 0044). Names and the fan-out 
 - **A narrowed board uses competition ranks; the default one uses positions.** Ties share a `rank`, so a narrowed payload also carries `position` (neighbours) and `my_position`: find a LINE by position, print the rank. `planRows` does both (`rank` = line, `place` = what is printed).
 - **Never `global_leaderboard_cache`, read or written, for a narrowed board.** The anonymous response cache is keyed on the window's DATES (so a new month never serves the last one's board), and a friends read never goes near it.
 - Ids go to SQL as one JSON parameter (`json_each(?)`), never a list of `?`.
+
+- **A site-wide ban hides the player's Global scores while it is in force (B51, owner 2026-12-26; a room ban never does).** Every public reader of `global_scores` adds `notBannedSql(alias)` (`utils/globalBans.ts`; part of `ON_GLOBAL_SQL`), so counts, ranks and Arcaid Points leave them out. Nothing is deleted. A cache of a board keeps `globalBanStamp()` and compares it on every read: a ban that runs out writes nothing.
 
 ## Friends
 - **`friendships` holds ids as they were when Follow was pressed** (a snowflake or `google:<sub>`), and linking accounts does not re-key it. Go through `FriendsService`, which resolves both sides; never read the table with a bare `user_id = ?`. `getFriendCircle` is the slice: the viewer and whoever they follow, as every id each may carry on a row.

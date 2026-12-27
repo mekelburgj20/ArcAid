@@ -1,6 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { utcMs } from '../utils/activityPresentation.js';
 import { boardOwnerExpr } from '../utils/globalBoardSlice.js';
+import { notBannedSql } from '../utils/globalBans.js';
 import { friendsBoardUrl, globalBoardUrl } from '../utils/publicLinks.js';
 import { serverTimezone } from '../utils/roomTimezone.js';
 import { abbrevScore, escapeMd } from '../utils/runRecapText.js';
@@ -88,7 +89,7 @@ const BOARD_ROWS = `
       FROM global_scores gs
       JOIN global_games gg ON gg.id = gs.global_game_id AND gg.status = 'approved' AND gg.global_leaderboard = 1
       LEFT JOIN user_identity_links l ON l.provider_user_id = ${boardOwnerExpr('gs')}
-     WHERE gs.exclude_from_global = 0 AND gs.orphaned_at IS NULL`;
+     WHERE gs.exclude_from_global = 0 AND gs.orphaned_at IS NULL AND ${notBannedSql('gs')}`;
 
 /** A bare date sorts before both shapes a stored time has (`boardWindowBounds`); the exact test is in `passOn`. */
 const dateOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);

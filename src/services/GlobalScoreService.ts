@@ -582,7 +582,8 @@ export class GlobalScoreService {
                 source: opts.source,
             });
 
-            if (fanOut) {
+            // B51: a banned player's score is stored, on no board and announced to nobody.
+            if (fanOut && !(await BanService.isIdentityBanned(opts.canonicalUserId)).banned) {
                 const { emitScoreNewGlobal } = await import('../api/websocket.js');
                 emitScoreNewGlobal({
                     globalGameId: fanOut.globalGameId,

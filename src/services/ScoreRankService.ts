@@ -1,6 +1,7 @@
 import { getDatabase } from '../database/database.js';
 import { playerKeySql } from '../utils/playerKeySql.js';
 import { logError } from '../utils/logger.js';
+import { notBannedSql } from '../utils/globalBans.js';
 import { gameRunWindowByIdSql } from '../utils/gameRunWindow.js';
 import { roomCardRowsSql } from './RoomScoresService.js';
 
@@ -329,6 +330,7 @@ export class ScoreRankService {
                       AND deleted_at IS NULL
                       AND orphaned_at IS NULL
                       AND exclude_from_global = 0
+                      AND ${notBannedSql('global_scores')}
                     GROUP BY player_key
                 )
                 SELECT
