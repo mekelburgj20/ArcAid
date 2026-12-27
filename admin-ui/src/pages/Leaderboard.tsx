@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Lock, Trash2, Pencil, StickyNote, ExternalLink, SlidersHorizontal, X, GripHorizontal, ListOrdered } from 'lucide-react';
 import { api } from '../lib/api';
+import { useConfirm } from '../hooks/useConfirm';
 import { useDepsChanged } from '../hooks/useDepsChanged';
 import { getPortal } from '../lib/portal';
 import { normalizeThemeId } from '../lib/themeIds';
@@ -161,6 +162,7 @@ export default function Leaderboard() {
    */
   const [cardOrder, setCardOrder] = useState<{ active: boolean; savedAt: string | null }>({ active: false, savedAt: null });
   const [confirmResetOrder, setConfirmResetOrder] = useState(false);
+  const [ask, confirmDialog] = useConfirm();
   /** Geometry of the card strip's scroller, reported by HorizontalScrollNav. */
   // Never page state: it changes on every scroll step (see StripScrollbar).
   const reportHscroll = useRef<ReportHScroll | null>(null);
@@ -530,8 +532,10 @@ export default function Leaderboard() {
     setDisplayPanelOpen(true);
   };
 
-  const closeDisplayPanel = () => {
-    if (isDisplayDirty && !window.confirm('You have unsaved display changes. Close without saving?')) return;
+  const closeDisplayPanel = async () => {
+    if (isDisplayDirty && !await ask({
+      title: 'Close without saving?', message: 'You have unsaved display changes.', confirmLabel: 'Close without saving', tone: 'pink',
+    })) return;
     setDraftConfig(null);
     setDisplayPanelOpen(false);
   };
@@ -575,13 +579,15 @@ export default function Leaderboard() {
 
   /** Build trap #4 — "Apply" on a style profile writes server-side at once, so
    *  a dirty draft would silently overwrite it on the next Save. */
-  const handleBeforeProfileApply = () => {
+  const handleBeforeProfileApply = async () => {
     // v2.119.0 (C2) — the same hazard for the per-card session: a profile
     // apply rewrites room settings server-side, and a stale card overlay
     // sitting on top of the refreshed board is a preview that lies.
     const cardDirty = !!cardEdit?.touched;
     if (!isDisplayDirty && !cardDirty) return true;
-    if (!window.confirm('Discard unsaved changes and apply this profile?')) return false;
+    if (!await ask({
+      title: 'Apply this profile?', message: 'Your unsaved changes are discarded.', confirmLabel: 'Discard and apply', tone: 'pink',
+    })) return false;
     setDraftConfig(null);
     if (cardDirty) closeCardEdit();
     return true;
@@ -683,6 +689,7 @@ export default function Leaderboard() {
 
   return (
     <div>
+      {confirmDialog}
       {/* flex-wrap: with the Display settings button added, the unwrapped row
           overflows a 390px viewport and drags the whole document sideways. */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-6">

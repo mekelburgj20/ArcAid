@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { useConfirm } from '../hooks/useConfirm';
 import NeonCard from './NeonCard';
 import NeonButton from './NeonButton';
 import { ArrowRight, Check, GitMerge, RefreshCw, Search } from 'lucide-react';
@@ -97,6 +98,7 @@ export default function ReviewQueueCard() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [ask, confirmDialog] = useConfirm();
 
   useEffect(() => {
     let live = true;
@@ -128,7 +130,11 @@ export default function ReviewQueueCard() {
   };
 
   const merge = async (item: ReviewItem, target: Candidate) => {
-    if (!confirm(`Merge "${item.name}" into "${target.name}"? Its scores, ratings and room links move to "${target.name}", and its name becomes a search alias. This cannot be undone.`)) return;
+    if (!await ask({
+      title: `Merge "${item.name}" into "${target.name}"?`,
+      message: `Its scores, ratings and room links move to "${target.name}", and its name becomes a search alias. This cannot be undone.`,
+      confirmLabel: 'Merge',
+    })) return;
     setBusy(item.id);
     setError(null);
     try {
@@ -144,6 +150,7 @@ export default function ReviewQueueCard() {
 
   return (
     <NeonCard glowColor="cyan" className="mb-6" title="New games to review">
+      {confirmDialog}
       <p className="text-sm text-muted mb-3">
         Pinball tables an import (Steam, AtGames, the Wizard, FX) could not match to a game already in the catalogue,
         and video or arcade games a room admin added by hand. Players can use them already. Keep one if it really is

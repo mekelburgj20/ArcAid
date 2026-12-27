@@ -6,6 +6,7 @@ import GamePickerModal from '../components/GamePickerModal';
 import ImageCropper from '../components/ImageCropper';
 import { useToast } from '../components/Toast';
 import { api } from '../lib/api';
+import { useConfirm } from '../hooks/useConfirm';
 import { useDepsChanged } from '../hooks/useDepsChanged';
 import { resizeImageToMaxBox } from '../lib/imageResize';
 import { RoomContext } from '../contexts/RoomContext';
@@ -38,6 +39,7 @@ export default function StyleCatalogue() {
   const [showUpload, setShowUpload] = useState(false);
   const [importing, setImporting] = useState(false);
   const [applyTarget, setApplyTarget] = useState<Style | null>(null);
+  const [ask, confirmDialog] = useConfirm();
 
   // The read sets state only in its promise callbacks (X8.2).
   const readStyles = useCallback((q: string, off: number) => api.get<{ styles: Style[]; total: number }>(
@@ -87,7 +89,7 @@ export default function StyleCatalogue() {
   };
 
   const handleDelete = async (style: Style) => {
-    if (!confirm(`Delete style "${style.name}" by ${style.author}?`)) return;
+    if (!await ask({ title: `Delete style "${style.name}" by ${style.author}?`, message: 'It leaves the style catalogue for every room.', confirmLabel: 'Delete' })) return;
     try {
       await api.delete(`/admin/styles/${encodeURIComponent(style.id)}`);
       toast('Style deleted', 'success');
@@ -106,6 +108,7 @@ export default function StyleCatalogue() {
 
   return (
     <div className="space-y-6">
+      {confirmDialog}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="font-pixel text-xl text-neon-cyan">Style Catalogue</h1>
