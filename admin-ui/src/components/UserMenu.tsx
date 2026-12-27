@@ -154,7 +154,7 @@ export default function UserMenu({ user, hasAdminToken, slug, roomMembership, on
             className="w-6 h-6 rounded-full border border-border"
           />
         ) : (
-          <div className="w-6 h-6 rounded-full bg-neon-cyan/20 border border-border flex items-center justify-center text-[10px] font-bold text-neon-cyan">
+          <div className="w-6 h-6 rounded-full bg-neon-cyan/20 border border-border flex items-center justify-center text-xs font-bold text-neon-cyan">
             {user.username.charAt(0).toUpperCase()}
           </div>
         )}
@@ -172,7 +172,7 @@ export default function UserMenu({ user, hasAdminToken, slug, roomMembership, on
           {/* Identity header */}
           <div className="px-3 py-2 border-b border-border/50">
             <p className="text-xs text-primary font-medium truncate">{user.username}</p>
-            <p className="text-[10px] text-faint">Logged in with {isGoogleIdentity ? 'Google' : 'Discord'}</p>
+            <p className="text-xs text-faint">Logged in with {isGoogleIdentity ? 'Google' : 'Discord'}</p>
           </div>
 
           {/* Items — tabIndex=-1 per WAI-ARIA menu pattern; navigation is via

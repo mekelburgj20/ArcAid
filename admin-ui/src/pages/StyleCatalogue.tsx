@@ -524,12 +524,12 @@ function UploadModal({ uploadPath, onClose, onUploaded }: { uploadPath: string; 
             )}
           </div>
 
-          <p className="text-[11px] text-faint">At least one image is required. Upload both, or just a background or game identifier.</p>
+          <p className="text-xs text-faint">At least one image is required. Upload both, or just a background or game identifier.</p>
 
           {/* Game identifier image */}
           <div>
             <label className="text-xs text-muted block mb-1">Game Identifier Image (max 30 MB)</label>
-            <p className="text-[11px] text-faint mb-1">Identifies the game on cards — appears as wheel icon, compact thumbnail, sidebar art, or banner overlay depending on card layout.</p>
+            <p className="text-xs text-faint mb-1">Identifies the game on cards — appears as wheel icon, compact thumbnail, sidebar art, or banner overlay depending on card layout.</p>
             {/* Shape selector */}
             <div className="flex items-center gap-2 mb-2">
               <span className="text-xs text-muted">Shape:</span>

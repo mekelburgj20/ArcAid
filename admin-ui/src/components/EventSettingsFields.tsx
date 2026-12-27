@@ -240,7 +240,7 @@ function GameNameInput({ roomId, value, gameId, onChange, onChooseGame, invalid 
                             >
                                 <span className="text-primary min-w-0 break-words">{h.name}</span>
                                 {h.platforms.includes('atgames_native') && (
-                                    <span className="ml-auto shrink-0 text-[10px] px-1.5 py-0.5 rounded border border-neon-cyan/40 text-neon-cyan">AtGames</span>
+                                    <span className="ml-auto shrink-0 text-xs px-1.5 py-0.5 rounded border border-neon-cyan/40 text-neon-cyan">AtGames</span>
                                 )}
                             </button>
                         </li>

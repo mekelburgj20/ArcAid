@@ -1059,12 +1059,12 @@ export default function Tournaments() {
             </p>
             {deleteBlockers.length > 0 && (
               <div className="mb-4">
-                <p className="text-[10px] uppercase tracking-wider text-muted mb-1">This tournament still has live games:</p>
+                <p className="text-xs uppercase tracking-wider text-muted mb-1">This tournament still has live games:</p>
                 <ul className="text-xs text-muted list-disc ml-5 mb-2 space-y-1">
                   {deleteBlockers.map(g => (
                     <li key={g.id}>
                       {g.name}
-                      <span className={`ml-1 text-[10px] px-1.5 py-0.5 rounded ${g.status === 'ACTIVE' ? 'bg-neon-green/15 text-neon-green' : 'bg-neon-amber/15 text-neon-amber'}`}>{g.status}</span>
+                      <span className={`ml-1 text-xs px-1.5 py-0.5 rounded ${g.status === 'ACTIVE' ? 'bg-neon-green/15 text-neon-green' : 'bg-neon-amber/15 text-neon-amber'}`}>{g.status}</span>
                     </li>
                   ))}
                 </ul>

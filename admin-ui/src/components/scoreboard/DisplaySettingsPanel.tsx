@@ -214,7 +214,7 @@ export default function DisplaySettingsPanel({
               value={settings[key] ?? defaultVal}
               placeholder={placeholder}
               onChange={e => onChange(key, e.target.value)}
-              className={`text-sm text-center rounded border border-border bg-raised px-2 py-1 text-primary ${placeholder ? 'w-44 placeholder:text-[11px]' : 'w-20'}`}
+              className={`text-sm text-center rounded border border-border bg-raised px-2 py-1 text-primary ${placeholder ? 'w-44 placeholder:text-xs' : 'w-20'}`}
             />
           </div>
         ))}

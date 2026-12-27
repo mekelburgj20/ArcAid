@@ -385,7 +385,7 @@ function SortHeader({ label, sortKey, currentKey, currentDir, onSort }: {
       className="flex items-center gap-1 text-xs font-display font-bold uppercase tracking-wider text-muted hover:text-primary transition-colors cursor-pointer"
     >
       {label}
-      <span className={`text-[10px] ${active ? 'text-neon-cyan' : 'text-faint'}`}>
+      <span className={`text-xs ${active ? 'text-neon-cyan' : 'text-faint'}`}>
         {active ? (currentDir === 'asc' ? '▲' : '▼') : '▲▼'}
       </span>
     </button>
@@ -1329,11 +1329,11 @@ export default function GameLibrary() {
               className={`${inputClass} max-w-sm`}
               title="Substring match across name, manufacturer, year, designers, themes, table authors, aliases, platforms, and room tags. Use a year range like 2001-2020."
             />
-            <p className="text-[11px] text-faint mt-1">
+            <p className="text-xs text-faint mt-1">
               Searches name, manufacturer, year, designers, themes, table authors, aliases, platforms, and room tags. Year range: <code className="px-1 py-px rounded bg-raised text-muted">2001-2020</code>.
             </p>
             {(parsedSearch.minYear !== null || parsedSearch.text !== search.trim()) && (
-              <p className="text-[11px] text-neon-cyan mt-1">
+              <p className="text-xs text-neon-cyan mt-1">
                 {parsedSearch.minYear !== null && (
                   <span>Year {parsedSearch.minYear}–{parsedSearch.maxYear}</span>
                 )}

@@ -1351,7 +1351,7 @@ export default function AccountSettings() {
                           <span className="text-sm text-muted truncate">{linkLabel('Google account', l.created_at)}</span>
                           {unlinkTarget === l.provider_user_id ? (
                             <span className="flex items-center gap-2 shrink-0">
-                              <span className="text-[11px] text-muted hidden sm:inline">
+                              <span className="text-xs text-muted hidden sm:inline">
                                 Google login becomes separate.
                               </span>
                               <Button variant="danger" size="xs" onClick={confirmUnlink} disabled={unlinking}>
@@ -1584,7 +1584,7 @@ export default function AccountSettings() {
                           {/* Cabinet vs PC — the one visible trace of
                               `device_type` (the wire value stays 'desktop').
                               Same chip style as the alert channel tags below. */}
-                          <span className="px-1.5 py-px rounded text-[10px] border border-border text-faint ml-2">
+                          <span className="px-1.5 py-px rounded text-xs border border-border text-faint ml-2">
                             {d.deviceType === 'desktop' ? 'PC' : 'Cabinet'}
                           </span>
                           <span className="font-mono text-xs text-muted ml-2">{d.atgamesUniqueId.slice(0, 8)}…</span>
@@ -1783,9 +1783,9 @@ export default function AccountSettings() {
                             <span className="block text-sm text-primary">
                               {label}
                               <span className="ml-2 inline-flex gap-1 align-middle">
-                                <span className="px-1.5 py-px rounded text-[10px] border border-border text-faint">DM</span>
+                                <span className="px-1.5 py-px rounded text-xs border border-border text-faint">DM</span>
                                 {pushable && (
-                                  <span className="px-1.5 py-px rounded text-[10px] border border-border text-faint">Push</span>
+                                  <span className="px-1.5 py-px rounded text-xs border border-border text-faint">Push</span>
                                 )}
                               </span>
                             </span>

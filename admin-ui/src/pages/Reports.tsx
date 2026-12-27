@@ -918,7 +918,7 @@ export default function Reports() {
                         </span>
                         {/* S23.6 scope chip — a score report is now either
                             against the Global Scoreboard or against one room. */}
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded font-normal ${
+                        <span className={`text-xs px-1.5 py-0.5 rounded font-normal ${
                           r.score_source === 'room_history'
                             ? 'bg-neon-purple/10 text-neon-purple'
                             : 'bg-neon-cyan/10 text-neon-cyan'
