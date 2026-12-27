@@ -3,6 +3,8 @@ import { useParams, useSearchParams, Link } from 'react-router-dom';
 import { Flame, Trophy, Target, Medal, UserPlus, GitCompare, Flag } from 'lucide-react';
 import ShareButton from '../components/ShareButton';
 import FollowButton from '../components/FollowButton';
+import Button, { ButtonLink } from '../components/parts/Button';
+import { buttonClasses } from '../components/parts/buttonClasses';
 import StarRating from '../components/StarRating';
 import { RatingEngineChip } from '../components/RatedByList';
 import ReportContentModal from '../components/ReportContentModal';
@@ -208,50 +210,50 @@ export default function PlayerDetail() {
         </div>
 
         {/* WP2 — S14 social loops: Follow + Compare */}
-        <div className="flex items-center gap-2 mt-3">
+        <div className="flex flex-wrap items-center gap-2 mt-3">
           <FollowButton userId={stats.discordUserId} name={headerName} size="sm" />
           {showDisabledFollow && (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               disabled
               title="This player hasn't linked Discord yet"
               aria-label="Follow — unavailable, this player hasn't linked Discord yet"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border text-xs font-medium text-faint cursor-not-allowed opacity-60"
             >
               <UserPlus size={14} />
               Follow
-            </button>
+            </Button>
           )}
-          <Link
-            to={compareHref}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border text-xs font-medium text-muted hover:text-primary hover:border-neon-cyan/40 no-underline transition-colors"
-          >
+          <ButtonLink to={compareHref} variant="secondary" size="sm">
             <GitCompare size={14} />
             Compare
-          </Link>
+          </ButtonLink>
           {/* S16 — Web Share (clipboard fallback). Compare's muted treatment so
               Follow stays the row's single cyan primary action. */}
           <ShareButton
             title={`${headerName} · Arcaid`}
             text={`Check out ${headerName}'s scores and stats on Arcaid!`}
             path={`/${slug}/players/${encodeURIComponent(id || '')}`}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border text-xs font-medium text-muted hover:text-primary hover:border-neon-cyan/40 transition-colors cursor-pointer"
+            className={buttonClasses('secondary', 'sm')}
           />
           {discordUser && (
-            <button
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => setShowReportName(true)}
               title="Report this name"
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-border text-xs font-medium text-muted hover:text-neon-magenta hover:border-neon-magenta/40 transition-colors cursor-pointer bg-transparent"
+              aria-label="Report this name"
+              className="pointer-coarse:min-w-11"
             >
               <Flag size={14} />
-            </button>
+            </Button>
           )}
         </div>
 
         {/* (c) Admin hint — visible only to room/super admins, and only when
             this player has no Discord identity to link Follow/merge tools to. */}
         {isRoomAdminHere && isPlayerUnlinked && (
-          <p className="text-faint text-[11px] mt-2">
+          <p className="text-faint text-xs mt-2">
             Admin: link this player's alias through the identity claims queue or the identity merge tool.
           </p>
         )}
@@ -295,7 +297,7 @@ export default function PlayerDetail() {
               <p className="font-display font-bold text-2xl text-neon-blue">
                 {stats.participationStreak.currentWeeks}
               </p>
-              <p className="text-faint text-[10px] mt-0.5">best {stats.participationStreak.bestWeeks}</p>
+              <p className="text-faint text-xs mt-0.5">best {stats.participationStreak.bestWeeks}</p>
             </div>
           )}
         </div>
@@ -403,7 +405,7 @@ export default function PlayerDetail() {
                     >
                       {r.name}
                     </Link>
-                    <span className="px-1.5 py-0.5 rounded border border-neon-cyan/30 text-neon-cyan text-[10px] uppercase tracking-wider">Global</span>
+                    <span className="px-1.5 py-0.5 rounded border border-neon-cyan/30 text-neon-cyan text-xs uppercase tracking-wider">Global</span>
                     {r.platform && <RatingEngineChip platform={r.platform} />}
                   </div>
                   <span className="flex-shrink-0" aria-label={`${r.rating} star${r.rating === 1 ? '' : 's'}`}>
@@ -459,7 +461,7 @@ export default function PlayerDetail() {
         {roomId && slug && id && <PlayerRunsList roomId={roomId} slug={slug} identifier={id} />}
 
         {/* Personal Bests */}
-        <PersonalBestsSection personalBests={stats.personalBests} slug={slug} gameArt={stats.gameArt} />
+        <PersonalBestsSection personalBests={stats.personalBests} slug={slug} gameArt={stats.gameArt} wrapTitles />
       </main>
     </div>
   );

@@ -1238,7 +1238,7 @@ export default function GameDetail() {
               title={`${stats?.gameName || name} · Arcaid`}
               text={`Check out the leaderboard for ${stats?.gameName || name}${roomName ? ` at ${roomName}` : ''} on Arcaid!`}
               path={`/${slug}/games/${encodeURIComponent(name || '')}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-white/25 bg-white/10 text-white/80 hover:bg-white/20 text-xs font-medium transition-colors cursor-pointer shrink-0"
+              className="part-focus inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded border border-white/25 bg-white/10 text-white/80 hover:bg-white/20 pressed:translate-y-px pressed:bg-white/15 pressed:border-white/50 pointer-coarse:min-h-11 text-xs font-medium transition-colors cursor-pointer shrink-0"
             />
           </div>
           {leaderboard && (

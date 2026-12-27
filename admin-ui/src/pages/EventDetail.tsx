@@ -8,6 +8,7 @@ import { eventPagePath } from '../lib/tournamentLinks';
 import EventRoundCard from '../components/event/EventRoundCard';
 import type { EventRoundBoard } from '../components/event/eventRound';
 import ShareButton from '../components/ShareButton';
+import { buttonClasses } from '../components/parts/buttonClasses';
 import EventLobbyRoster, { type LobbyEntry } from '../components/EventLobbyRoster';
 import { useOptionalRoom } from '../contexts/RoomContext';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
@@ -436,7 +437,7 @@ export default function EventDetail({ throwdownCode }: EventDetailProps = {}) {
                             ? `Beat me on ${event.name} — Arcaid Throwdown`
                             : `${event.name} on Arcaid`}
                         path={isThrowdown ? `/throwdown/${throwdownCode}` : eventPath}
-                        className="shrink-0"
+                        className={`${buttonClasses('secondary', 'sm')} shrink-0`}
                         showLabel={false}
                     />
                 </div>
