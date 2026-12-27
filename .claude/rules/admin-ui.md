@@ -14,7 +14,7 @@ Loads when you touch any front-end file under `admin-ui/`. Cross-cutting invaria
 
 ## Structure and routing
 - **Admin UI (`admin-ui/src/`)** is React 19 + Vite (ESM). All HTTP goes through `lib/api.ts` (relative `/api/` paths — never hardcode localhost).
-- **Three layouts:** `SuperAdminLayout` (`/admin/*`), `RoomAdminLayout` (`/:slug/admin/*`), `PublicLayout` (`/:slug/*`). Plus standalone global pages (`/scoreboard`, `/games/:id`, `/friends`).
+- **Three layouts:** `SuperAdminLayout` (`/admin/*`), `RoomAdminLayout` (`/:slug/admin/*`), `PublicLayout` (`/:slug/*`). Plus standalone global pages (`/scoreboard`, `/games/:id`, `/friends`). Below `lg` (1024 px) the room nav's items take a full-width row of their own under the logo row (on a phone, above the room switcher), an equal share each, labels never cut (12 px on a phone; six fit at 360 px); the legal footer is 12 px with 44 px links on touch (G22).
 - `/cabinet-frame` (v2.290.0, ADR 0046): `cabinet-frames.md`.
 - **There is NO public `/catalogue` route.** `GlobalCatalogue` is a super-admin tool under `/admin/catalogue`; public catalogue browsing happens on `/scoreboard`.
 - **Contexts.** Room-scoped pages get `roomId/roomSlug/roomName` from `RoomContext`. Public pages get viewer auth from `ViewerAuthContext` (auto-refreshes player tokens within 5min of expiry).

@@ -10,6 +10,12 @@ import { usePartSkin } from './parts/skin';
  *
  * A14.2 - with `to`, the badge is a link to the game page's ratings (callers
  * pass the game page href plus `#ratings`). Without it, a plain span.
+ *
+ * G22: on a touch screen the link answers taps in a 44 px tall box (`.rating-hit`
+ * in index.css; the badge itself is about 55 x 16, and its look does not change).
+ * The box reaches 4 px up and the rest down, so it never covers the game name
+ * just above it on a Picks row; under a list row it leans up into its own row,
+ * which goes to the same game, rather than down over the next row.
  */
 export default function RatingBadge({
   avg,
@@ -42,7 +48,7 @@ export default function RatingBadge({
         to={to}
         data-testid="rating-badge"
         title={`${title} - see the ratings`}
-        className={`group no-underline ${base}`}
+        className={`group no-underline rating-hit ${base}`}
       >
         {body}
       </Link>

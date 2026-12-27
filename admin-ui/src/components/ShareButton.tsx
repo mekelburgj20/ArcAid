@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Share2, Check, X } from 'lucide-react';
+import { buttonClasses } from './parts/buttonClasses';
 
 /**
  * S16 — Web Share button with clipboard fallback.
@@ -24,9 +25,8 @@ interface ShareButtonProps {
     showLabel?: boolean;
 }
 
-const DEFAULT_CLASS =
-    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded border text-xs font-medium transition-colors cursor-pointer ' +
-    'border-lead/40 bg-lead/10 ink-lead hover:bg-lead/20';
+// The shared primary button, small (G22): its press state and its 44 px touch height come with it.
+const DEFAULT_CLASS = buttonClasses('primary', 'sm');
 
 function legacyCopy(value: string): boolean {
     try {

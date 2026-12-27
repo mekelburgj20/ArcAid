@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.335.4] - 2026-12-25 - Whole menu labels on a phone, and buttons that press
+
+### Fixed
+- **Room menu, shared buttons and rating links on a phone (G22).** In a room on a phone or tablet the six menu items (Lobby, Scores, Picks, Stats, Players, Global) get a row of their own, so every label is whole and at least 12 pixels: no more "Playe", and nothing scrolled out of sight. The top of the page is 40 pixels taller for it. Every shared button moves down a pixel and its colour deepens while you hold it, and on a touch screen is at least 44 px tall. The small rating link on Picks rows and table lists answers a tap across a thumb-sized area without covering the game name above it. The Privacy, Terms and Report room links, the light/dark switch, Display settings, the account button and the Join room pill are easier to tap too. With a mouse on a wide screen the menu looks as it did, apart from slightly larger footer and Join room text.
+
 ## [2.335.3] - 2026-12-25 - The room Scoreboard is easier to read and tap
 
 ### Fixed

@@ -42,6 +42,9 @@ interface PublicLayoutProps {
   gameRoomName?: string;
 }
 
+/** A footer link on a touch screen (G22): a 44 px target, the text centred in it. */
+const FOOTER_TOUCH = 'pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:justify-center pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+
 export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
   const { slug } = useParams<{ slug: string }>();
   const location = useLocation();
@@ -397,7 +400,7 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
             for the status-bar/notch safe area without shrinking below the
             existing py-3 baseline on non-notched devices. */}
         <div
-          className="max-w-5xl xl:max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center gap-2 sm:gap-3"
+          className="max-w-5xl xl:max-w-6xl 2xl:max-w-7xl mx-auto px-4 sm:px-6 py-3 max-lg:pb-1 flex flex-wrap lg:flex-nowrap items-center gap-x-2 gap-y-1 sm:gap-x-3"
           style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
         >
           {/* v2.45.5 mobile nav layout: three hard-separated regions so the
@@ -406,12 +409,17 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
               (2) nav items live in their own scrollable middle region
               (left-aligned on phones so overflow stays reachable — flexbox
               can't scroll into start-side overflow under justify-end),
-              (3) auth stays pinned at the right. G26: the room name is the
+              (3) auth stays pinned at the right. G22: below lg the row
+              wraps and the nav items take a full-width row of their own
+              (`max-lg:order-last basis-full`, each item an equal share), so
+              all six labels are whole: 12 px on a 360 px phone, and no
+              longer scrolled out of sight on a tablet; lg+ (where the six
+              fit, 1024 px) is the one row it always was. G26: the room name is the
               room switcher (components/RoomSwitcher.tsx), one line, its
               width capped in CSS (`.room-switch--inline`) so the six nav
               items still fit at 1024 px; the full name is its title. */}
           <div className="flex items-center gap-1.5 sm:gap-3 flex-shrink-0">
-            <Link to="/" className="no-underline flex-shrink-0" aria-label="All game rooms" title="All game rooms">
+            <Link to="/" className="no-underline flex-shrink-0 flex items-center pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label="All game rooms" title="All game rooms">
               <img src="/arcaid-logo-wide-v2.png" alt="Arcaid" className="h-6 sm:h-9 w-auto flex-shrink-0" />
             </Link>
             {/* The inline switcher is sm+ only — phones get it in the
@@ -432,7 +440,7 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
                 type="button"
                 onClick={handleJoinRoom}
                 data-testid="nav-join-room"
-                className="flex-shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-full text-[11px] font-medium border border-neon-cyan/50 bg-neon-cyan/10 text-neon-cyan hover:bg-neon-cyan/20 transition-colors cursor-pointer touch-manipulation"
+                className="relative flex-shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium border border-neon-cyan/50 bg-neon-cyan/10 text-neon-cyan hover:bg-neon-cyan/20 transition-colors cursor-pointer touch-manipulation pointer-coarse:before:absolute pointer-coarse:before:inset-x-0 pointer-coarse:before:top-1/2 pointer-coarse:before:h-11 pointer-coarse:before:-translate-y-1/2"
               >
                 <UserPlus size={12} />
                 Join room
@@ -443,7 +451,7 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
               switcher), the items give up padding, never their icons —
               `[&>svg]:shrink-0` and the badge wrapper's `shrink-0` keep the
               icons at 16 px (a flex item's svg otherwise shrinks first). */}
-          <div className="flex-1 min-w-0 flex items-center justify-start sm:justify-end gap-0.5 sm:gap-1 overflow-x-auto" data-tour="nav">
+          <div className="flex-1 min-w-0 max-lg:order-last max-lg:basis-full flex items-center justify-start sm:justify-end gap-0.5 sm:gap-1 overflow-x-auto" data-tour="nav">
             {navItems.map(item => {
               const isActive = item.section != null && item.section === activeNavSection;
               return (
@@ -454,7 +462,7 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
                 aria-current={isActive ? 'page' : undefined}
                 data-tour={item.tour}
                 className={
-                  `flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 min-h-11 min-w-11 px-1.5 sm:px-3 py-1 sm:py-2 rounded transition-colors no-underline [&>svg]:shrink-0 ${
+                  `flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-2 min-h-11 min-w-11 max-lg:flex-1 px-0.5 sm:px-2 lg:px-3 py-1 sm:py-2 rounded transition-colors no-underline [&>svg]:shrink-0 ${
                     isActive ? 'ink-lead bg-lead/10' : 'text-muted hover:ink-lead'
                   }`
                 }
@@ -491,13 +499,14 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
                 ) : item.icon}
                 {/* s20: label now always visible — small stacked caption on mobile
                     (was icon-only, unlabeled for screen readers relying on visible
-                    text), inline row label unchanged on sm+. */}
-                <span className="text-[10px] sm:text-sm leading-none">{item.label}</span>
+                    text), inline row label unchanged on sm+. G22: 12 px, never
+                    cut (below lg their own row gives every item an equal share). */}
+                <span className="text-xs sm:text-sm leading-none whitespace-nowrap">{item.label}</span>
               </Link>
               );
             })}
           </div>
-          <div className="flex items-center flex-shrink-0 gap-1 sm:gap-2">
+          <div className="ml-auto flex items-center flex-shrink-0 gap-1 sm:gap-2">
             {/* v2.130.0 — the site-wide light/dark switch, in the room nav for
                 the same reason it is on the global pages: "every page" needs
                 the affordance. The 3-way form lives one click deeper, in the
@@ -525,7 +534,7 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
                 onGoogleLogin={() => slug && loginWithGoogle(slug, location.pathname + location.search)}
                 label="Login"
                 className="ml-1 sm:ml-2"
-                buttonClassName="min-h-11 sm:min-h-0"
+                buttonClassName="min-h-11 min-w-11 justify-center sm:min-h-0 sm:min-w-0 pointer-coarse:min-h-11"
                 nudgeTitle={portal?.discord_enabled !== false ? 'Sign in with Discord to get DM notifications and tournament picks.' : undefined}
               />
             )}
@@ -642,21 +651,21 @@ export default function PublicLayout({ gameRoomName }: PublicLayoutProps) {
 
       {/* Slim legal footer — flex-shrink-0 so it sits below the scroll region.
           s21: owns the safe-area bottom inset under viewport-fit=cover (was on
-          the fixed ticker). */}
+          the fixed ticker). G22: 12 px; on a touch screen each link is a 44 px
+          target and gives up the footer's own padding, so it grows by less. */}
       <footer
-        className="flex-shrink-0 border-t border-border py-1.5 px-4 flex items-center justify-center gap-3 text-[10px] text-faint z-40"
-        style={{ paddingBottom: 'max(0.375rem, env(safe-area-inset-bottom))' }}
+        className="flex-shrink-0 border-t border-border pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] pointer-coarse:pt-0 pointer-coarse:pb-[env(safe-area-inset-bottom)] px-4 flex items-center justify-center gap-3 text-xs text-faint z-40"
       >
-        <Link to="/privacy" className="hover:text-neon-cyan transition-colors no-underline">Privacy</Link>
+        <Link to="/privacy" className={`hover:text-neon-cyan transition-colors no-underline ${FOOTER_TOUCH}`}>Privacy</Link>
         <span aria-hidden="true">·</span>
-        <Link to="/terms" className="hover:text-neon-cyan transition-colors no-underline">Terms</Link>
+        <Link to="/terms" className={`hover:text-neon-cyan transition-colors no-underline ${FOOTER_TOUCH}`}>Terms</Link>
         {/* S22 Phase 1 (v2.43.0) — discreet, signed-in-only report affordance. */}
         {discordUser && resolvedRoomId && (
           <>
             <span aria-hidden="true">·</span>
             <button
               onClick={() => setShowReportRoom(true)}
-              className="hover:text-neon-magenta transition-colors bg-transparent border-0 p-0 cursor-pointer text-[10px] text-faint"
+              className={`hover:text-neon-magenta transition-colors bg-transparent border-0 p-0 cursor-pointer text-xs text-faint ${FOOTER_TOUCH}`}
             >
               Report room
             </button>
