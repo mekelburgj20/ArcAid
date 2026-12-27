@@ -62,6 +62,13 @@ export interface RoomGameLinkResult {
   ratings: number;
 }
 
+/** The answer of `POST /api/admin/catalogue/health/delete-unused` (C23.6), row by row. */
+export interface DeleteUnusedResult {
+  deleted: Array<{ id: string; name: string }>;
+  skipped: Array<{ id: string; name: string | null; reason: string }>;
+  failed: Array<{ id: string; name: string | null; reason: string }>;
+}
+
 export interface HealthReport {
   checkedAt: string;
   approvedRows: number;
@@ -99,7 +106,7 @@ export const CHECK_TEXT: Record<HealthCheckKey, { label: string; about: string }
   },
   no_id_unused: {
     label: 'No source id, nothing uses it',
-    about: 'No source vouches for the row (no id, Wizard folder or Steam table names it) and no score, room game, rating, My Tables entry or pin holds it. Video and arcade games typed in by hand are left out: none has a source.',
+    about: 'No source vouches for the row (no id, Wizard folder or Steam table names it) and nothing holds it: no score, room game, rating, comment, My Tables entry, pin, poll, room style, table file or ROM link. Open this to tick rows and delete them. Video and arcade games typed in by hand are left out: none has a source.',
   },
   no_id_used: {
     label: 'No source id, in use',

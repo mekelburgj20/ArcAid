@@ -6,7 +6,8 @@
  * people (everyone on a shared device, a tournament's runner). A private play
  * there would be one missing filter away from being shown. Nothing but this
  * service reads `witness_private_plays`, every read names the player, and
- * holding a play writes no activity row and no log line.
+ * holding a play writes no activity row and no log line. The one read across
+ * players is `heldCatalogueIds` (C23.6), which answers catalogue ids alone.
  *
  * **Posting is the ingest, not a copy of it.** `payload` is the whole
  * `VpxScoreInput` the device sent (minus its target), so a play posted later is
@@ -151,6 +152,35 @@ export class WitnessPrivatePlayService {
             out.push(play);
         }
         return [...out, ...held.slice(h)].slice(0, limit);
+    }
+
+    /**
+     * C23.6 - the catalogue games the plays still held could be posted to, so a
+     * delete keeps them. Ids only: never whose play, its score or how many.
+     */
+    static async heldCatalogueIds(): Promise<string[]> {
+        const db = await getDatabase();
+        const rows = await db.all<Array<{ table_name: string; payload: string }>>(
+            `SELECT table_name, payload FROM witness_private_plays WHERE status <> 'done' AND created_ts > ?`, oldestKept(),
+        );
+        if (rows.length === 0) return [];
+        const { VpxScoreIngestService } = await import('./VpxScoreIngestService.js');
+        return VpxScoreIngestService.catalogueIdsNamedBy(rows.map(r => {
+            try {
+                return (JSON.parse(r.payload) as Payload).input;
+            } catch {
+                return { tableName: r.table_name };
+            }
+        }));
+    }
+
+    /**
+     * The SQL condition "no play was held since `epochSec`": a caller that
+     * read `heldCatalogueIds` at that second puts it in its DELETE, so a play
+     * held in between stops it.
+     */
+    static noneHeldSinceSql(epochSec: number): string {
+        return `NOT EXISTS (SELECT 1 FROM witness_private_plays WHERE status <> 'done' AND created_ts >= ${Math.floor(epochSec)})`;
     }
 
     private static async payloadOf(userId: string, id: number): Promise<Payload> {

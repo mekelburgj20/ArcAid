@@ -1,10 +1,10 @@
 import { getDatabase } from '../database/database.js';
 import { normalizeGameName } from '../utils/catalogueUtils.js';
-import { MANUAL_SOURCE } from '../utils/catalogueSource.js';
 import { frontFormOf } from '../utils/sortFormName.js';
 import { isReadmeEraWizardRow, isUnstampedWizardRow } from '../utils/wizardLegacy.js';
 import { OpsAlertService } from './OpsAlertService.js';
 import { CatalogueRecordService } from './CatalogueRecordService.js';
+import { catalogueUses, noSourceVouches } from './CatalogueUnusedService.js';
 import { REVIEW_STALE_DAYS } from './CatalogueReviewService.js';
 import { disambiguationsFor } from './CatalogueDisambiguation.js';
 import type { RoomGameRef } from './RoomGameLinkService.js';
@@ -123,10 +123,6 @@ const toHealthRow = (r: CatalogueRow): HealthRow => ({
     atgames_id: r.atgames_id, ra_id: r.ra_id, ipdb_url: r.ipdb_url,
 });
 
-const hasSourceId = (r: CatalogueRow): boolean =>
-    ID_COLUMNS.some(c => r[c] !== null && r[c] !== undefined && String(r[c]).trim() !== '')
-    || !!(r.ipdb_url && r.ipdb_url.trim());
-
 /**
  * The REPORT's duplicate key: the same game spelled two ways. Flagging only,
  * never stored and never used to match an import (ADR 0053: names do not
@@ -178,7 +174,8 @@ export class CatalogueHealthService {
         const rows = await db.all<CatalogueRow[]>(
             `SELECT ${ROW_COLUMNS} FROM global_games WHERE status = 'approved'`,
         );
-        const used = await CatalogueHealthService.usedIds();
+        const uses = await catalogueUses(db);
+        const used = (r: CatalogueRow) => uses(r).length > 0;
         // C23.3.2: a source record vouches for a row too (a Wizard folder, a Steam table).
         const recorded = await CatalogueRecordService.recordedGameIds(db);
 
@@ -213,11 +210,11 @@ export class CatalogueHealthService {
         checks.push(check('old_wizard_rows_hidden', true, single(rows.filter(r => isUnstampedWizardRow(r)))));
 
         // 5. No id from any source: nothing vouches for the row. Split by
-        //    whether anything uses it (C23.6 decides what happens to those).
+        //    whether anything uses it; the owner deletes from the first list
+        //    (C23.6, `CatalogueUnusedService`, which owns both tests).
         //    C20.2.1: a video or arcade game a room added by hand has no source
         //    by nature (that is why it was typed in); the review queue covers it.
-        const noId = rows.filter(r => !hasSourceId(r) && !recorded.has(r.id)
-            && !(r.imported_from === MANUAL_SOURCE && r.type !== 'pinball'));
+        const noId = rows.filter(r => noSourceVouches(r, recorded));
         checks.push(check('no_id_unused', true, single(noId.filter(r => !used(r)))));
         checks.push(check('no_id_used', true, single(noId.filter(r => used(r)))));
 
@@ -299,36 +296,6 @@ export class CatalogueHealthService {
             platforms: parsePlatformsList(facts.get(r.id)?.platforms || '[]'),
             told_apart_by: apart.get(r.id) ?? null,
         }]));
-    }
-
-    /**
-     * Whether anything holds a row: any table keyed on its id (the ones
-     * `GlobalGameService.merge` moves, less the source facts `global_game_roms`
-     * / `global_game_tables` and the reports in `game_feedback`), or a room
-     * game or score under its exact name (room rows are name-keyed).
-     */
-    private static async usedIds(): Promise<(r: CatalogueRow) => boolean> {
-        const db = await getDatabase();
-        const ids = new Set<string>();
-        const idTables = [
-            'global_scores', 'games', 'game_room_game_library', 'global_game_ratings',
-            'global_game_comments', 'room_game_tags', 'player_tables', 'global_game_pins',
-        ];
-        for (const table of idTables) {
-            const res = await db.all<Array<{ id: string }>>(
-                `SELECT DISTINCT global_game_id AS id FROM ${table} WHERE global_game_id IS NOT NULL`,
-            );
-            for (const r of res) ids.add(r.id);
-        }
-        const names = new Set<string>();
-        for (const sql of [
-            'SELECT DISTINCT LOWER(name) AS n FROM games',
-            'SELECT DISTINCT LOWER(game_name) AS n FROM score_history WHERE game_name IS NOT NULL',
-        ]) {
-            const res = await db.all<Array<{ n: string | null }>>(sql);
-            for (const r of res) if (r.n) names.add(r.n);
-        }
-        return (r: CatalogueRow) => ids.has(r.id) || names.has(r.name.toLowerCase());
     }
 
     static countsOf(report: HealthReport): Partial<Record<HealthCheckKey, number>> {

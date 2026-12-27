@@ -86,6 +86,10 @@ catalogue (approved rows only) and LU's manifest:
    increase alerts the operator. **What happens to rows that nothing vouches for is decided once this
    report lists them** (owner, 2026-12-02); until then the 2026-11-21 ruling stands: README-era rows are
    merged, never deleted.
+   **Amended 2026-12-26 (owner, C23.6): the owner reviews, then deletes.** The report's list of rows
+   nothing vouches for and nothing uses has a tick box per row; a super admin deletes the ticked ones, each
+   tested again as it goes, README-era rows included. Nothing is deleted without a tick, and a row in use
+   is still merged.
 
 ### Order of work
 
