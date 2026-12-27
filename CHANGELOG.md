@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.339.1] - 2026-12-27 - Imported tables say who made them (C26)
+
+### Fixed
+- **Steam:** Zaccaria Pinball tables get Zaccaria as maker and Magic Pixel as studio wherever those are blank. The next nightly sync fills the 84 already in the catalogue. A maker already there, another studio's table, a real machine and a field a super admin edited are left alone.
+- **AtGames:** a store pack titled only "<table> Pack" with no contents list names its table, so 1776 American Revolution gets AtGames Originals as its studio.
+- A maker filled in from Steam does not stop AtGames' copy of the same table from landing on that game; without this it would have been added a second time.
+- The studio label on Global Catalogue says "Published on AtGames Legends by" only for a table AtGames has.
+
 ## [2.339.0] - 2026-12-27 - Arcaid asks which game you mean, and uses VPS names
 
 ### Added

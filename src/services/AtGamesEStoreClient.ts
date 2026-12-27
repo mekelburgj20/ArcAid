@@ -271,6 +271,25 @@ function parseSingleTableTitle(title: string): string | null {
     return cleaned.length > 0 ? cleaned : null;
 }
 
+/**
+ * Recovers the table name from a pack titled just "<table> Pack (For …)", the
+ * form "1776 American Revolution Pack" shipped under (2026-12-22) with neither
+ * a "Tables included" list nor the word Single. Only asked of a product that
+ * lists no tables. Null for the multi-table shapes: "… Pinball Pack", a
+ * numbered pack, and Mini / Universal / Bundle packs, whose title is not a
+ * table. A title that names no table does no harm: it is looked up by exact
+ * name and nothing carries it.
+ */
+export function parseBarePackTitle(title: string): string | null {
+    const m = title.replace(/<[^>]+>/g, ' ').replace(/\s*\(.*$/, '').trim().match(/^(.+?)\s+Pack$/i);
+    if (!m) return null;
+    const name = m[1]!
+        .replace(/^(Zaccaria|Gottlieb|Taito)\s+(?!Pinball\b)/i, '')
+        .trim();
+    if (/\b(Pinball|Table|Tables|Mini|Single|Premium|Universal|Bundle|Volume|Legends)$/i.test(name)) return null;
+    return name || null;
+}
+
 function manufacturerFromPackTitle(title: string): string | null {
     for (const { pattern, manufacturer } of LICENSED_MANUFACTURERS) {
         if (pattern.test(title)) return manufacturer;
@@ -338,7 +357,7 @@ export class AtGamesEStoreClient {
                 const manufacturer = manufacturerFromPackTitle(product.title);
                 const listed = parseTableList(product.body_html || '');
                 const names = listed ?? (() => {
-                    const single = parseSingleTableTitle(product.title);
+                    const single = parseSingleTableTitle(product.title) ?? parseBarePackTitle(product.title);
                     return single ? [single] : [];
                 })();
 

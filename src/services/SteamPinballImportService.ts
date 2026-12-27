@@ -40,6 +40,12 @@ interface SteamProduct {
      * engine (ADR 0019) — the fold only yields the informational `vr`.
      */
     extraFeatures?: string[];
+    /**
+     * Who made this product's tables, for a product where that is one answer.
+     * Filled only where the row says nothing (`fillDigitalMaker`), never sent
+     * in the upsert input, where it would change which row a table lands on.
+     */
+    credit?: { manufacturer: string; studio: string };
 }
 
 export const STEAM_PINBALL_PRODUCTS: SteamProduct[] = [
@@ -47,7 +53,8 @@ export const STEAM_PINBALL_PRODUCTS: SteamProduct[] = [
     { appId: 2328760, platformId: 'pinball_fx',             label: 'Pinball FX' },             // current Pinball FX (2023)
     { appId: 547590,  platformId: 'pinball_fx_classic_vr',  label: 'Pinball FX Classic VR' },  // formerly Pinball FX 2 VR
     { appId: 2337640, platformId: 'pinball_fx_midnight',    label: 'Pinball FX Midnight' },    // formerly Pinball M
-    { appId: 444930,  platformId: 'zaccaria',               label: 'Zaccaria Pinball', zaccariaVrTwin: true },
+    { appId: 444930,  platformId: 'zaccaria',               label: 'Zaccaria Pinball', zaccariaVrTwin: true,
+      credit: { manufacturer: 'Zaccaria', studio: 'Magic Pixel' } },
     { appId: 1530770, platformId: 'star_wars_pinball_vr',   label: 'Star Wars Pinball VR' },   // tables built-in
     // v2.195.0: Pinball FX VR (the 2025 Quest product) reached Steam on
     // 2026-10-14 (Steam Frame), which gave it a DLC list the anonymous
@@ -571,6 +578,9 @@ export class SteamPinballImportService {
         };
 
         const result = await GlobalGameService.upsert(input);
+        if (product.credit) {
+            await GlobalGameService.fillDigitalMaker(result.id, product.credit, 'steam-pinball');
+        }
         return result.action === 'inserted' ? 'imported'
              : result.action === 'updated'  ? 'updated'
              : 'skipped';
