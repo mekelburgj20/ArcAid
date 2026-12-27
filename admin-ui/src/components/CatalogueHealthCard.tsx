@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import NeonCard from './NeonCard';
 import NeonButton from './NeonButton';
 import RoomGameLinkChooser from './RoomGameLinkChooser';
+import UnusedCatalogueRows from './UnusedCatalogueRows';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
 import { CHECK_TEXT, type HealthCheckKey, type HealthReport, type HealthRow } from '../lib/catalogueHealth';
 
@@ -13,8 +14,9 @@ import { CHECK_TEXT, type HealthCheckKey, type HealthReport, type HealthRow } fr
  * game, anchored on a source id", with how many rows it holds now and how that
  * compares with the last nightly snapshot. The nightly pass (after the catalogue
  * syncs) stores the counts and alerts the operator when one of them rose.
- * Read-only, but for the room games of a shared name (C23.4.3): there a person
- * says which catalogue game each one is (`RoomGameLinkChooser`).
+ * Read-only, but for two lists: the room games of a shared name (C23.4.3), where
+ * a person says which catalogue game each one is (`RoomGameLinkChooser`), and the
+ * rows nothing uses (C23.6), which can be ticked and deleted (`UnusedCatalogueRows`).
  */
 
 function makerYear(r: { manufacturer: string | null; year: number | null }): string {
@@ -132,7 +134,10 @@ export default function CatalogueHealthCard() {
                     {c.key === 'room_games_tied' && (
                       <RoomGameLinkChooser tied={c.items} linked={c.linked ?? []} onChanged={load} />
                     )}
-                    {c.key !== 'room_games_tied' && <ul className="space-y-1.5">
+                    {c.key === 'no_id_unused' && (
+                      <UnusedCatalogueRows items={c.items.flatMap(i => i.rows)} onChanged={load} />
+                    )}
+                    {c.key !== 'room_games_tied' && c.key !== 'no_id_unused' && <ul className="space-y-1.5">
                       {c.items.map((item, i) => (
                         <li key={item.label ?? item.rows[0]?.id ?? i} className="text-sm">
                           {item.label && item.rows.length > 1 && (

@@ -1614,6 +1614,28 @@ router.get('/catalogue/health', async (_req, res) => {
     }
 });
 
+// C23.6: delete the ticked rows of "No source id, nothing uses it". Each row is
+// tested again as it goes, and leaves its own audit entry (the whole row).
+router.post('/catalogue/health/delete-unused', async (req, res) => {
+    try {
+        const { CatalogueUnusedService, CatalogueUnusedError } = await import('../../services/CatalogueUnusedService.js');
+        try {
+            const result = await CatalogueUnusedService.deleteUnused(req.body?.ids, {
+                actor: req.user!.discordId || req.user!.username || req.user!.localAdminId || 'admin',
+                ip: (req.ip || req.socket?.remoteAddress || 'unknown') as string,
+                correlationId: req.correlationId || '',
+            });
+            res.json(result);
+        } catch (err) {
+            if (err instanceof CatalogueUnusedError) return res.status(400).json({ error: err.message });
+            throw err;
+        }
+    } catch (error) {
+        logError('API Error (POST /api/admin/catalogue/health/delete-unused):', error);
+        res.status(500).json({ error: 'Internal Server Error' });
+    }
+});
+
 // C23.4.3 (ADR 0053 decision 5): say which catalogue game a room's game is, when
 // its name is held by two or more, or change a wrong link (`from` names the one
 // it has). The choices are the report's own rows. Rules in RoomGameLinkService.

@@ -2328,8 +2328,8 @@ select option {
    ScoreList / MinimalCard / legacy GameCard) also render on the Room Scores
    and Global tabs OUTSIDE the surface, where a surface-local rule never
    mounts (owner field report: fonts unchanged on Room Scores). Overflow is
-   handled in code, not here: every sb-row-name renders through <FitRowName>
-   (scale-to-fit, no wrap, no ellipsis). Desktop sizing untouched. */
+   handled in code, not here: an sb-row-name renders through <FitRowName>
+   (scale-to-fit, one line) or, on Minimal and Arcade, <RowNameAndScore> (G49). Desktop sizing untouched. */
 @media (max-width: 640px) {
   .sb-row-name  { font-size: 15px !important; }
   .sb-row-score { font-size: 16px !important; }

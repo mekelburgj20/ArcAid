@@ -7,7 +7,7 @@ import { getTitleStyleClass } from '../../lib/scoreboardHelpers';
 import { useMaintenanceCountdown } from '../../hooks/useMaintenanceCountdown';
 import { playerName } from '../../lib/playerName';
 import PlayerNameLink from '../PlayerNameLink';
-import FitRowName from './FitRowName';
+import RowNameAndScore from './RowNameAndScore';
 import GameInfoPopup from './GameInfoPopup';
 import ArcadePodium from './ArcadePodium';
 import { arcadeNeonKey } from './arcadeNeon';
@@ -164,23 +164,28 @@ function ArcadeRow({ entry, slug, isViewer, canExpand, isExpanded, onToggle, onO
         avatarUrl={entry.avatar_url}
         size={26}
       />
-      <FitRowName origin="left" className={`sb-art-text min-w-0 flex-1 sb-row-name text-[16px] ${isViewer ? 'font-bold' : 'font-medium'}`}>
-        <PlayerNameLink
-          slug={slug}
-          entry={entry}
-          onClick={e => e.stopPropagation()}
-          className="text-primary no-underline transition-colors hover:text-neon-cyan"
-        />
-      </FitRowName>
-      {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
-      <WitnessFlagMark witness={entry.witness} size={13} />
-      {entry.verified && <VerifiedMark size={13} />}
-      <span
-        className={`sb-art-text shrink-0 sb-row-score font-mono text-[16px] font-bold tabular-nums ${isViewer ? 'text-neon-cyan' : 'text-primary'}`}
-        title={abbreviated.endsWith('T') ? entry.score.toLocaleString() : undefined}
+      <RowNameAndScore
+        gapClassName="gap-2"
+        nameClassName={`sb-art-text sb-row-name text-[16px] ${isViewer ? 'font-bold' : 'font-medium'}`}
+        name={(
+          <PlayerNameLink
+            slug={slug}
+            entry={entry}
+            onClick={e => e.stopPropagation()}
+            className="text-primary no-underline transition-colors hover:text-neon-cyan"
+          />
+        )}
       >
-        {abbreviated}
-      </span>
+        {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
+        <WitnessFlagMark witness={entry.witness} size={13} />
+        {entry.verified && <VerifiedMark size={13} />}
+        <span
+          className={`sb-art-text shrink-0 sb-row-score font-mono text-[16px] font-bold tabular-nums ${isViewer ? 'text-neon-cyan' : 'text-primary'}`}
+          title={abbreviated.endsWith('T') ? entry.score.toLocaleString() : undefined}
+        >
+          {abbreviated}
+        </span>
+      </RowNameAndScore>
       <RowToggle
         canExpand={canExpand}
         isExpanded={isExpanded}

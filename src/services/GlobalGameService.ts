@@ -2251,8 +2251,13 @@ export class GlobalGameService {
 
     /**
      * Deletes a game from the catalogue (hard delete).
+     *
+     * `onlyIf` (C23.6): a SQL condition on the `global_games` row, tested by
+     * the DELETE itself; when it does not hold nothing is touched and the
+     * answer is false. `beforeCommit` runs in the same transaction, only when
+     * the row went; if it throws, the row stays.
      */
-    static async delete(id: string): Promise<boolean> {
+    static async delete(id: string, opts: { onlyIf?: string; beforeCommit?: () => Promise<void> } = {}): Promise<boolean> {
         const db = await getDatabase();
         // FK enforcement (S3): global_game_ratings/comments cascade, but
         // global_scores.global_game_id is NOT NULL + NO ACTION (can't unlink) and
@@ -2261,6 +2266,11 @@ export class GlobalGameService {
         // scores. One transaction.
         await db.exec('BEGIN');
         try {
+            let gone = false;
+            if (opts.onlyIf) {
+                gone = ((await db.run(`DELETE FROM global_games WHERE id = ? AND (${opts.onlyIf})`, id)).changes ?? 0) > 0;
+                if (!gone) { await db.exec('COMMIT'); return false; }
+            }
             await db.run('DELETE FROM global_scores WHERE global_game_id = ?', id);
             await db.run('DELETE FROM global_leaderboard_cache WHERE global_game_id = ?', id);
             // v2.193.0 (W12) - no FK; the ROM map would otherwise keep naming a gone game.
@@ -2277,8 +2287,10 @@ export class GlobalGameService {
                 'UPDATE game_ratings SET moved_to = NULL, replaced_rating = NULL, replaced_at = NULL WHERE moved_to = ?', id,
             );
             const result = await db.run('DELETE FROM global_games WHERE id = ?', id);
+            gone = gone || (result.changes ?? 0) > 0;
+            if (gone) await opts.beforeCommit?.();
             await db.exec('COMMIT');
-            return (result.changes ?? 0) > 0;
+            return gone;
         } catch (err) {
             await db.exec('ROLLBACK');
             throw err;

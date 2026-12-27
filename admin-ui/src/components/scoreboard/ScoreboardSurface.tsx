@@ -714,7 +714,8 @@ export default function ScoreboardSurface({
              sb-row-name call site now renders through <FitRowName>, which
              scales an overlong name down to fit ONE line (owner revision
              2026-08-13 — wrapping made row heights uneven; ellipsis is
-             banned by doctrine). Names that fit are untouched.
+             banned by doctrine), or on Minimal and Arcade <RowNameAndScore>
+             (G49: 12px at the smallest, then a second line). Names that fit are untouched.
 
              v2.104.1: the .sb-row-name/.sb-row-score font rules MOVED to
              index.css — this style block only mounts with ScoreboardSurface

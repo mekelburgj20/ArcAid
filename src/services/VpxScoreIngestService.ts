@@ -591,6 +591,24 @@ export class VpxScoreIngestService {
         return underscoreKeys(foldedTableName(input.tableName, input.rom));
     }
 
+    /**
+     * C23.6 - the approved catalogue rows any of these plays could land on by
+     * name, by the ingest's own keys. Wider than a landing on purpose: a tie is
+     * every row in it. Its one caller must not delete a game a play still needs.
+     */
+    static async catalogueIdsNamedBy(inputs: ReadonlyArray<Pick<VpxScoreInput, 'tableName' | 'rom' | 'slug'>>): Promise<string[]> {
+        const keys = new Set<string>();
+        for (const input of inputs) {
+            const play = input as VpxScoreInput;
+            for (const key of VpxScoreIngestService.deviceKeys(play)) keys.add(key);
+            for (const key of VpxScoreIngestService.foldedKeys(play)) keys.add(key);
+        }
+        if (keys.size === 0) return [];
+        const db = await getDatabase();
+        const rows = await db.all<Array<{ id: string; name: string }>>(`SELECT id, name FROM global_games WHERE status = 'approved'`);
+        return rows.filter(row => [...nameKeys([row.name])].some(key => keys.has(key))).map(row => row.id);
+    }
+
     /** Was this exact play deleted by its owner? (ADR 0024 — the ONE predicate.) */
     private static async isSuppressedPlay(
         input: VpxScoreInput, score: number, names: string[], playedAt: string,

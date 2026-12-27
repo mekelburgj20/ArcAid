@@ -22,6 +22,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 - **A55:** an unlinked AtGames player's name is plain text until they link their account, because the link could open another player of the same name.
 - **Rankings:** an unlinked AtGames player is no longer added to a room player of the same name. Cached rankings are worked out once more after the update, so totals can change where two such players shared a name, finished seasons included. Linking or unlinking an AtGames account now always refreshes them.
 
+## v2.338.0
+
+**Owner rulings: readable long names on desktop cards, and deleting unused catalogue rows after a review (G49, C23.6)**
+
+- **G49:** on desktop Minimal and Arcade cards a player name is never drawn under 12 px. It shrinks to 12 px, then takes two lines broken at spaces; where that does not fit, the score moves under the name. Phones, Banner and Showcase are unchanged.
+- **C23.6:** Global Catalogue -> Catalogue health -> "No source id, nothing uses it" has a tick box per row and a Delete button. Nothing is ticked at first, and the confirm lists the names. The server tests each row again as it goes, skips one that is in use, and keeps the whole deleted row in the audit log.
+- The list and the delete share one "in use" test, which now also counts community scores, room ratings and tips, polls, achievements, table files, ROM links, problem reports, other spellings of the name, and plays a player holds privately.
+
 ## [2.335.4] - 2026-12-25 - Whole menu labels on a phone, and buttons that press
 
 ### Fixed

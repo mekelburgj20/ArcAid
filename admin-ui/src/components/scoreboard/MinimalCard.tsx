@@ -7,7 +7,7 @@ import { getTitleStyleClass } from '../../lib/scoreboardHelpers';
 import { useMaintenanceCountdown } from '../../hooks/useMaintenanceCountdown';
 import { playerName } from '../../lib/playerName';
 import PlayerNameLink from '../PlayerNameLink';
-import FitRowName from './FitRowName';
+import RowNameAndScore from './RowNameAndScore';
 import GameInfoPopup from './GameInfoPopup';
 import { useScoreExpand } from './useScoreExpand';
 import { qrEdgeMetrics, DEFAULT_QR_OFFSET_PX } from '../../lib/scoreboardConfig';
@@ -248,23 +248,28 @@ export default function MinimalCard({
                     />
                     {/* v2.13.16: PlayerNameLink opens quick-view modal on
                         click; modifier-click falls through to full page. */}
-                    <FitRowName origin="left" className="sb-art-text flex-1 text-sm sb-row-name min-w-0">
-                      <PlayerNameLink
-                        slug={slug}
-                        entry={entry}
-                        onClick={e => e.stopPropagation()}
-                        className="text-muted no-underline hover:text-neon-cyan transition-colors"
-                      />
-                    </FitRowName>
-                    {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
-                    <WitnessFlagMark witness={entry.witness} size={13} />
-                    {entry.verified && <VerifiedMark size={13} />}
-                    <span
-                      className={`sb-art-text text-sm sb-row-score font-bold tabular-nums whitespace-nowrap ${isViewerRow ? 'text-neon-cyan' : 'text-primary'}`}
-                      title={formatScore(entry.score).endsWith('T') ? entry.score.toLocaleString() : undefined}
+                    <RowNameAndScore
+                      gapClassName="gap-2.5"
+                      nameClassName="sb-art-text text-sm sb-row-name"
+                      name={(
+                        <PlayerNameLink
+                          slug={slug}
+                          entry={entry}
+                          onClick={e => e.stopPropagation()}
+                          className="text-muted no-underline hover:text-neon-cyan transition-colors"
+                        />
+                      )}
                     >
-                      {formatScore(entry.score)}
-                    </span>
+                      {/* v2.190.0 (W22): a witness-flagged score (event round, flag mode). */}
+                      <WitnessFlagMark witness={entry.witness} size={13} />
+                      {entry.verified && <VerifiedMark size={13} />}
+                      <span
+                        className={`sb-art-text text-sm sb-row-score font-bold tabular-nums whitespace-nowrap ${isViewerRow ? 'text-neon-cyan' : 'text-primary'}`}
+                        title={formatScore(entry.score).endsWith('T') ? entry.score.toLocaleString() : undefined}
+                      >
+                        {formatScore(entry.score)}
+                      </span>
+                    </RowNameAndScore>
                     <RowToggle
                       canExpand={canExpand}
                       isExpanded={isExpanded}
