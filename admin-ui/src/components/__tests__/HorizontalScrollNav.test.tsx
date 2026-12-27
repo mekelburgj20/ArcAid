@@ -187,6 +187,24 @@ describe('HorizontalScrollNav', () => {
       expect(onOpen).toHaveBeenCalledOnce();
     });
 
+    it('never restyles the page to stop a text selection; blocks it instead, except after a double click', () => {
+      const { scroller } = strip();
+      const selects = () => {
+        const e = new Event('selectstart', { bubbles: true, cancelable: true });
+        scroller.dispatchEvent(e);
+        return !e.defaultPrevented;
+      };
+      expect(selects()).toBe(true);
+      fireEvent.mouseDown(scroller, { button: 0, buttons: 1, clientX: 400, detail: 1 });
+      expect(selects()).toBe(false);
+      fireEvent.mouseMove(document, { buttons: 1, clientX: 300 });
+      expect(document.body.style.userSelect).toBe('');
+      fireEvent.mouseUp(document);
+      expect(selects()).toBe(true);
+      fireEvent.mouseDown(scroller, { button: 0, buttons: 1, clientX: 400, detail: 2 });
+      expect(selects()).toBe(true);
+    });
+
     it('ends when the button came up unseen: a move with no button never scrolls', () => {
       const { scroller } = strip();
       fireEvent.mouseDown(scroller, { button: 0, buttons: 1, clientX: 400 });
