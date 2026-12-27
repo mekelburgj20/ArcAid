@@ -262,7 +262,6 @@ export default function PublicStats() {
             label="Hottest game"
             value={overview?.hottestGame?.name ?? '—'}
             sub={overview?.hottestGame ? `${overview.hottestGame.submissions} submission${overview.hottestGame.submissions === 1 ? '' : 's'}` : null}
-            truncate
           />
           <OverviewCard
             icon={<Clock size={14} className="text-neon-amber" />}
@@ -273,7 +272,6 @@ export default function PublicStats() {
             sub={overview?.latestSubmission
               ? `${nameOrPlayer(overview.latestSubmission.display_name || overview.latestSubmission.iscored_username, '')} · ${formatRelative(overview.latestSubmission.created_at)}`
               : null}
-            truncate
           />
         </div>
       </div>
@@ -344,7 +342,7 @@ export default function PublicStats() {
       {view !== 'room' && (
       <div className="px-4 sm:px-6 lg:px-10 pb-4 flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[10px] uppercase tracking-wider text-faint mr-1">Type</span>
+          <span className="text-xs uppercase tracking-wider text-faint mr-1">Type</span>
           <button
             onClick={() => setTypeFilter('')}
             className={`px-2.5 py-1 rounded-full text-xs border transition-colors cursor-pointer ${
@@ -366,7 +364,7 @@ export default function PublicStats() {
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[10px] uppercase tracking-wider text-faint mr-1">Period</span>
+          <span className="text-xs uppercase tracking-wider text-faint mr-1">Period</span>
           {STATS_RANGE_PRESETS.map(p => (
             <button
               key={p.value}
@@ -379,7 +377,7 @@ export default function PublicStats() {
             </button>
           ))}
           <label className="flex items-center gap-1.5 ml-1">
-            <span className="text-[10px] uppercase tracking-wider text-faint">or week</span>
+            <span className="text-xs uppercase tracking-wider text-faint">or week</span>
             <input
               type="week"
               value={weekFilter}
@@ -415,7 +413,7 @@ export default function PublicStats() {
             <p className="text-muted text-center py-12">No players found.</p>
           ) : (
             <div className="bg-surface border border-border rounded-lg overflow-hidden">
-              <div className="hidden sm:grid grid-cols-[40px_1fr_80px_80px_70px_70px_60px] gap-2 px-4 py-2 border-b border-border/50 text-[10px] text-faint uppercase tracking-wider">
+              <div className="hidden sm:grid grid-cols-[40px_1fr_80px_80px_70px_70px_60px] gap-2 px-4 py-2 border-b border-border/50 text-xs text-faint uppercase tracking-wider">
                 <span className="text-center">#</span>
                 <span>Player</span>
                 <span className="text-center">Games</span>
@@ -486,7 +484,7 @@ export default function PublicStats() {
             <p className="text-muted text-center py-12">No game activity yet.</p>
           ) : (
             <div className="bg-surface border border-border rounded-lg overflow-hidden">
-              <div className="hidden sm:grid grid-cols-[40px_1fr_90px_90px_100px_90px] gap-2 px-4 py-2 border-b border-border/50 text-[10px] text-faint uppercase tracking-wider">
+              <div className="hidden sm:grid grid-cols-[40px_1fr_90px_90px_100px_90px] gap-2 px-4 py-2 border-b border-border/50 text-xs text-faint uppercase tracking-wider">
                 <span className="text-center">#</span>
                 <span>Game</span>
                 <span className="text-center">Submissions</span>
@@ -503,7 +501,7 @@ export default function PublicStats() {
                   <span className="text-faint font-display font-bold text-center">{i + 1}</span>
                   <span className="flex items-center gap-3 min-w-0">
                     <GameArt src={g.image_url} name={g.name} size={72} mobileSize={48} />
-                    <span className="font-medium text-base text-primary group-hover:text-neon-cyan transition-colors truncate">{g.name}</span>
+                    <span className="font-medium text-base text-primary group-hover:text-neon-cyan transition-colors break-words min-w-0">{g.name}</span>
                   </span>
                   <span className="hidden sm:block text-center text-sm text-muted">{g.submissions}</span>
                   <span className="hidden sm:block text-center text-sm text-muted">{g.players}</span>
@@ -530,24 +528,22 @@ function OverviewCard({
   label,
   value,
   sub,
-  truncate,
 }: {
   icon: React.ReactNode;
   label: string;
   value: string;
   sub: string | null;
-  truncate?: boolean;
 }) {
   return (
     <div className="bg-surface border border-border rounded-lg p-3">
-      <div className="flex items-center gap-1.5 text-[10px] text-faint uppercase tracking-wider">
+      <div className="flex items-center gap-1.5 text-xs text-faint uppercase tracking-wider">
         {icon}
         <span>{label}</span>
       </div>
-      <p className={`font-display text-sm text-primary mt-1 ${truncate ? 'truncate' : ''}`} title={truncate ? value : undefined}>
+      <p className="font-display text-sm text-primary mt-1 break-words">
         {value}
       </p>
-      {sub && <p className="text-[10px] text-muted mt-0.5 truncate">{sub}</p>}
+      {sub && <p className="text-xs text-muted mt-0.5 break-words">{sub}</p>}
     </div>
   );
 }

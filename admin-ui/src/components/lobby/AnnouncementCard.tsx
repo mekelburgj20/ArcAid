@@ -58,7 +58,7 @@ export default function AnnouncementCard({ announcement }: { announcement: Annou
         <div className="flex items-start justify-between gap-2">
           <h3 className="text-sm font-semibold text-primary leading-tight">{a.title}</h3>
           {countdown && (
-            <span className="text-[10px] text-neon-amber bg-neon-amber/10 px-1.5 py-0.5 rounded flex-shrink-0 font-mono">
+            <span className="text-xs text-neon-amber bg-neon-amber/10 px-1.5 py-0.5 rounded flex-shrink-0 font-mono">
               {countdown}
             </span>
           )}

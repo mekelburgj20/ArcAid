@@ -204,7 +204,7 @@ export default function ComparePlayers() {
               <p className="text-muted text-center py-8 text-sm">No shared games yet.</p>
             ) : (
               <div className="bg-surface border border-border rounded-lg overflow-hidden">
-                <div className="hidden sm:grid grid-cols-[1fr_120px_120px_90px] gap-2 px-4 py-2 border-b border-border/50 text-[10px] text-faint uppercase tracking-wider">
+                <div className="hidden sm:grid grid-cols-[1fr_120px_120px_90px] gap-2 px-4 py-2 border-b border-border/50 text-xs text-faint uppercase tracking-wider">
                   <span>Game</span>
                   <span className="text-right truncate" title={result.a.displayName}>{result.a.displayName}</span>
                   <span className="text-right truncate" title={result.b.displayName}>{result.b.displayName}</span>
@@ -263,7 +263,7 @@ function PlayerSlot({
 }) {
   return (
     <div className="bg-surface border border-border rounded-lg p-3">
-      <p className="text-[10px] text-faint uppercase tracking-wider mb-2">{label}</p>
+      <p className="text-xs text-faint uppercase tracking-wider mb-2">{label}</p>
       {picked ? (
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-medium text-primary truncate">{resolvedName || 'Loading…'}</span>

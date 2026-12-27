@@ -286,7 +286,7 @@ export default function Rankings() {
                 }`}
               >
                 <div className="font-semibold text-sm mb-0.5">{opt.label}</div>
-                <div className="text-[10px] opacity-70 leading-snug">{opt.description}</div>
+                <div className="text-xs opacity-70 leading-snug">{opt.description}</div>
               </button>
             );
           })}

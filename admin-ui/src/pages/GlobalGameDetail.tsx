@@ -1010,7 +1010,7 @@ export default function GlobalGameDetail() {
                                 />
                               )}
                               <div>
-                                <p className="text-faint text-[10px] uppercase tracking-wider mb-1">
+                                <p className="text-faint text-xs uppercase tracking-wider mb-1">
                                   {HISTORY_LABEL[view.window]} · {playerScores.length}
                                 </p>
                                 <ul className="divide-y divide-border/30">

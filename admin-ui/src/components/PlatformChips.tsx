@@ -34,15 +34,12 @@ import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
 export default function PlatformChips({
   platforms: raw,
   roomTags,
-  dense = false,
   uniformStyle = false,
   emptyFallback = <span className="text-faint text-sm">None</span>,
 }: {
   /** Already-parsed platform tokens — the caller owns column parsing. */
   platforms: string[];
   roomTags?: string[];
-  /** `text-[10px]` chips for dense list rows (default is the `text-xs` admin size). */
-  dense?: boolean;
   /** Render room tags as one family with the platform chips, deduped by label. */
   uniformStyle?: boolean;
   /** What to render when the game has neither platforms nor tags. Pass `null` to render nothing. */
@@ -65,19 +62,18 @@ export default function PlatformChips({
     : rawTags;
 
   if (list.length === 0 && tags.length === 0) return <>{emptyFallback}</>;
-  const size = dense ? 'text-[10px]' : 'text-xs';
   const tagClass = uniformStyle
     ? 'bg-neon-cyan/10 text-neon-cyan border-neon-cyan/30'
     : 'bg-neon-amber/10 text-neon-amber border-neon-amber/40';
   return (
     <div className="flex gap-1 flex-wrap">
       {list.map((p, i) => (
-        <span key={`p-${p}`} className={`${size} px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan border border-neon-cyan/30`}>{platformLabels[i]}</span>
+        <span key={`p-${p}`} className={`text-xs px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan border border-neon-cyan/30`}>{platformLabels[i]}</span>
       ))}
       {tags.map(t => (
         <span
           key={`t-${t}`}
-          className={`${size} px-1.5 py-0.5 rounded border ${tagClass}`}
+          className={`text-xs px-1.5 py-0.5 rounded border ${tagClass}`}
           title={uniformStyle ? undefined : 'Room-only tag'}
         >
           {uniformStyle ? getLegacyPlatformLabel(t) : getPlatformDisplay(t)}

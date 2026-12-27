@@ -121,7 +121,7 @@ function TablesView({ slug, boards }: { slug: string | undefined; boards: Board[
                 </Link>
                 <span className="flex flex-wrap items-baseline gap-x-2 text-xs text-faint">
                   {board.slot_count > 1 && (
-                    <span className="whitespace-nowrap text-[10px] uppercase tracking-wider text-neon-cyan">
+                    <span className="whitespace-nowrap text-xs uppercase tracking-wider text-neon-cyan">
                       Featured {board.slot_count}×
                     </span>
                   )}
@@ -255,7 +255,7 @@ export default function TournamentDetail() {
             </h1>
             <TournamentTypeBadge type={tournament.type} />
             {tournament.is_active && (
-              <span className="inline-flex items-center gap-1 font-mono text-[10px] text-neon-magenta" role="status">
+              <span className="inline-flex items-center gap-1 font-mono text-xs text-neon-magenta" role="status">
                 {/* `.pulse` is already nulled under prefers-reduced-motion by
                     index.css's global guard — no extra media query needed. */}
                 <Circle className="pulse h-2 w-2 shrink-0 fill-current" strokeWidth={0} aria-hidden="true" data-testid="live-dot" />

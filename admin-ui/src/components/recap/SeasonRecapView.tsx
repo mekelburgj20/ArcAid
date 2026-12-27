@@ -100,7 +100,7 @@ export default function SeasonRecapView({ roomId, slug, tournamentId }: { roomId
           <div className="overflow-x-auto">
             <table className="w-full text-sm" data-testid="season-standings">
               <thead>
-                <tr className="text-[10px] text-faint uppercase tracking-wider text-left">
+                <tr className="text-xs text-faint uppercase tracking-wider text-left">
                   <th className="py-2 pr-3 font-normal">Player</th>
                   <th className="py-2 px-2 font-normal text-center">Runs</th>
                   <th className="py-2 px-2 font-normal text-center">Won</th>

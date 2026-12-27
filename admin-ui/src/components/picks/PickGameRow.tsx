@@ -137,7 +137,7 @@ function NameChips({ game, slug, owned }: { game: GameAvailabilityEntry; slug: s
   const owners = game.owner_count ?? 0;
   return (
     <div className="flex gap-1 flex-wrap items-center">
-      <PlatformChips platforms={game.platforms ?? []} roomTags={game.room_tags} dense uniformStyle emptyFallback={null} />
+      <PlatformChips platforms={game.platforms ?? []} roomTags={game.room_tags} uniformStyle emptyFallback={null} />
       {/* A name two games share opens one room page: the badge of either goes to that game's own page. */}
       <RatingBadge
         avg={game.avg_rating}

@@ -1476,7 +1476,7 @@ export default function SubmissionSheet({
                                         <button
                                             type="button"
                                             onClick={() => setCommentState('open')}
-                                            className="text-[11px] text-neon-cyan hover:underline flex-shrink-0 cursor-pointer"
+                                            className="text-xs text-neon-cyan hover:underline flex-shrink-0 cursor-pointer"
                                         >
                                             Add a comment
                                         </button>
@@ -1499,7 +1499,7 @@ export default function SubmissionSheet({
                                             className="w-full px-2.5 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-xs leading-relaxed focus:outline-none focus:border-neon-cyan transition-colors resize-none"
                                         />
                                         <div className="flex items-center justify-between gap-2">
-                                            <span className="text-[11px] text-faint flex-shrink-0">
+                                            <span className="text-xs text-faint flex-shrink-0">
                                                 {commentText.length}/{COMMENT_MAX_LENGTH}
                                             </span>
                                             <div className="flex items-center gap-2">
@@ -1507,7 +1507,7 @@ export default function SubmissionSheet({
                                                     type="button"
                                                     onClick={() => { setCommentState('closed'); setCommentError(null); }}
                                                     disabled={commentPosting}
-                                                    className="text-[11px] text-muted hover:text-primary transition-colors cursor-pointer"
+                                                    className="text-xs text-muted hover:text-primary transition-colors cursor-pointer"
                                                 >
                                                     Cancel
                                                 </button>
@@ -1515,7 +1515,7 @@ export default function SubmissionSheet({
                                                     type="button"
                                                     onClick={postComment}
                                                     disabled={commentPosting || !commentText.trim()}
-                                                    className="px-2.5 py-1 rounded border border-neon-cyan/40 text-neon-cyan text-[11px] hover:bg-neon-cyan/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                                    className="px-2.5 py-1 rounded border border-neon-cyan/40 text-neon-cyan text-xs hover:bg-neon-cyan/10 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                                                 >
                                                     {commentPosting ? 'Posting…' : 'Post comment'}
                                                 </button>
@@ -1646,7 +1646,7 @@ export default function SubmissionSheet({
                                 <LogIn size={16} /> Log in with Google
                             </button>
                             {discordEnabled && (
-                                <p className="text-[11px] text-faint text-center">
+                                <p className="text-xs text-faint text-center">
                                     Sign in with Discord to get DM notifications and tournament picks.
                                 </p>
                             )}
@@ -1714,7 +1714,7 @@ export default function SubmissionSheet({
                                         {playerName || discordUser?.username || 'you'}
                                     </span>
                                 </div>
-                                <p className="text-[11px] text-faint mt-1">
+                                <p className="text-xs text-faint mt-1">
                                     Not you?{' '}
                                     <Link
                                         to="/account/settings"

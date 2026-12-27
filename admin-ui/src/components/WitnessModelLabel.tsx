@@ -9,7 +9,7 @@ export default function WitnessModelLabel({ model, modelName, className = '' }: 
 }) {
   const parts = [modelName, model].filter((p): p is string => typeof p === 'string' && p.trim() !== '');
   return (
-    <span data-testid="witness-model-label" className={`inline-block text-[10px] text-faint break-words ${className}`}>
+    <span data-testid="witness-model-label" className={`inline-block text-xs text-faint break-words ${className}`}>
       {parts.length > 0 ? parts.join(' \u00b7 ') : 'model unknown'}
     </span>
   );
