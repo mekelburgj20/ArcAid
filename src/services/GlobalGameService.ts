@@ -1,5 +1,6 @@
 import { withFormerName } from '../utils/catalogueNameSql.js';
 import crypto from 'crypto';
+import type { Database } from 'sqlite';
 import { getDatabase } from '../database/database.js';
 import { normalizeGameName, trimCatalogueName } from '../utils/catalogueUtils.js';
 import { catalogueMatchTokens } from '../utils/platformRules.js';
@@ -1971,9 +1972,12 @@ export class GlobalGameService {
      * Object-array merges (table_download_urls, tutorial_urls, rules_urls)
      * dedup by what they point at, so re-running the merge is idempotent and you don't
      * accumulate duplicate links.
+     *
+     * `handle`: a migration passes its own connection. `getDatabase()` waits for
+     * the migrations to finish, so asking for it from inside one never returns.
      */
-    static async merge(targetId: string, sourceId: string): Promise<{ scoresMoved: number }> {
-        const db = await getDatabase();
+    static async merge(targetId: string, sourceId: string, handle?: Database): Promise<{ scoresMoved: number }> {
+        const db = handle ?? await getDatabase();
         let scoresMoved = 0;
 
         await db.exec('BEGIN TRANSACTION');

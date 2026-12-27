@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.339.2] - 2026-12-27 - The last old Wizard entries join their VPS games (C23.9)
+
+### Changed
+- **The 201 leftover Wizard entries are now part of the games they are on the Virtual Pinball Spreadsheet.** The old Wizard list added its own copy of many tables ("Medusa - JP", "Skate Ball", "Lion King"), so one game could be in the catalogue twice, with its scores split. Scores, ratings, comments, My Tables and room games moved with them, and modded versions share the main game's board. Each was matched by its download page, the Wizard's own record or its author and version, and the owner approved the list. A record of every merged entry is kept.
+
 ## [2.339.1] - 2026-12-27 - Imported tables say who made them (C26)
 
 ### Fixed

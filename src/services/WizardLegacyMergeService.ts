@@ -1,3 +1,4 @@
+import type { Database } from 'sqlite';
 import { getDatabase } from '../database/database.js';
 import { GlobalGameService, isVirtualOnlyManufacturer } from './GlobalGameService.js';
 import { normalizeGameName } from '../utils/catalogueUtils.js';
@@ -331,9 +332,10 @@ export class WizardLegacyMergeService {
      * `GlobalGameService.merge` transaction per pair, so one failure leaves
      * the others merged. The whole batch is refused before anything runs when
      * a pair is malformed: an old row named twice, or a survivor that is
-     * itself being merged away in the same batch.
+     * itself being merged away in the same batch. `handle`: see
+     * `GlobalGameService.merge`.
      */
-    static async merge(pairs: Array<{ sourceId: string; targetId: string }>): Promise<OldWizardMergeResult> {
+    static async merge(pairs: Array<{ sourceId: string; targetId: string }>, handle?: Database): Promise<OldWizardMergeResult> {
         if (!Array.isArray(pairs) || pairs.length === 0) throw new OldWizardMergeError('Pick at least one row to merge');
         if (pairs.length > MAX_PAIRS_PER_MERGE) throw new OldWizardMergeError(`At most ${MAX_PAIRS_PER_MERGE} rows per merge`);
         const sources = new Set<string>();
@@ -349,7 +351,7 @@ export class WizardLegacyMergeService {
             throw new OldWizardMergeError('A survivor is itself being merged away in this batch');
         }
 
-        const db = await getDatabase();
+        const db = handle ?? await getDatabase();
         const result: OldWizardMergeResult = { merged: [], failed: [] };
         for (const { sourceId, targetId } of pairs) {
             try {
@@ -361,7 +363,7 @@ export class WizardLegacyMergeService {
                 if (target.status !== 'approved') throw new Error('The survivor is not approved');
                 if (isReadmeEraWizardRow(target)) throw new Error('The survivor is itself an old README Wizard row');
                 if (target.type !== source.type) throw new Error(`The survivor is a ${target.type} game, the old row a ${source.type} one`);
-                const { scoresMoved } = await GlobalGameService.merge(targetId, sourceId);
+                const { scoresMoved } = await GlobalGameService.merge(targetId, sourceId, db);
                 result.merged.push({ sourceId, targetId, scoresMoved });
             } catch (err) {
                 const error = err instanceof Error ? err.message : String(err);
