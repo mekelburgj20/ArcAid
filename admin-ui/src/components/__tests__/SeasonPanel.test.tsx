@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { answerConfirm } from '../../test/dialogTestUtils';
 import SeasonPanel, { type SeasonPoll, type SeasonQueue } from '../SeasonPanel';
 import type { Tournament } from '../../lib/tournamentFormPayload';
 
@@ -99,7 +100,6 @@ beforeEach(() => {
   });
   apiMock.post.mockResolvedValue({ success: true });
   apiMock.put.mockResolvedValue({ success: true });
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
 });
 
 afterEach(() => {
@@ -292,6 +292,7 @@ describe('SeasonPanel', () => {
     renderPanel();
     await screen.findByTestId('season-progress');
     fireEvent.click(within(await screen.findByTestId('poll-p-open')).getByRole('button', { name: 'Close now' }));
+    await answerConfirm(/^Close the week \d+ poll now\?$/, 'Close poll');
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith(`${BASE}/polls/p-open/close`, {}));
 
     // Week 8 is the first draft after an open poll: it can move down, not up.

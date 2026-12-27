@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
+import { answerConfirm } from '../../test/dialogTestUtils';
 import { MemoryRouter } from 'react-router-dom';
 import Settings from '../Settings';
 import { RoomContext } from '../../contexts/RoomContext';
@@ -156,7 +157,6 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
     });
 
     it('toggling off marks the page dirty and saves ROOM_LISTED=false (not dangerous — no confirm)', async () => {
-      const confirmSpy = vi.spyOn(window, 'confirm');
       const fetchMock = stubFetch({});
       renderSettings();
       await waitForLoaded();
@@ -172,7 +172,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       await waitFor(() => expect(lastSavePayload(fetchMock)).not.toBeNull());
       expect(lastSavePayload(fetchMock)!.ROOM_LISTED).toBe('false');
       // ROOM_LISTED is not in DANGEROUS_KEYS — saving it never prompts.
-      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     it('toggling off then back on reads as clean (default-resolved dirty diff)', async () => {
@@ -210,7 +210,6 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
     });
 
     it('flipping open -> approval shows the dedicated consequences confirm, and saves on accept', async () => {
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
       const fetchMock = stubFetch({});
       renderSettings();
       await waitForLoaded();
@@ -220,15 +219,14 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
 
       fireEvent.click(screen.getByRole('button', { name: /Save All Changes/ }));
 
-      expect(confirmSpy).toHaveBeenCalledWith(
-        'Switching to "Approval required" will make this room invisible to non-members (no scores, leaderboards, or other content) until a room admin approves their request. Save this change?',
-      );
+      expect(await screen.findByText('Switching to "Approval required" will make this room invisible to non-members (no scores, leaderboards, or other content) until a room admin approves their request.')).toBeInTheDocument();
+      expect(lastSavePayload(fetchMock)).toBeNull();
+      await answerConfirm('Save this change?', 'Save');
       await waitFor(() => expect(lastSavePayload(fetchMock)).not.toBeNull());
       expect(lastSavePayload(fetchMock)!.JOIN_POLICY).toBe('approval');
     });
 
     it('cancelling the confirm leaves the change unsaved', async () => {
-      vi.spyOn(window, 'confirm').mockReturnValue(false);
       const fetchMock = stubFetch({});
       renderSettings();
       await waitForLoaded();
@@ -237,6 +235,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       fireEvent.change(select, { target: { value: 'approval' } });
       fireEvent.click(screen.getByRole('button', { name: /Save All Changes/ }));
 
+      await answerConfirm('Save this change?', 'Cancel');
       // Give any (incorrect) save a tick to fire, then assert it didn't.
       await new Promise(r => setTimeout(r, 0));
       expect(lastSavePayload(fetchMock)).toBeNull();
@@ -306,7 +305,6 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
     });
 
     it('is enabled once JOIN_POLICY is "approval", and clicking it saves without a confirm (only JOIN_POLICY is dangerous)', async () => {
-      const confirmSpy = vi.spyOn(window, 'confirm');
       const fetchMock = stubFetch({ JOIN_POLICY: 'approval' });
       renderSettings();
       await waitForLoaded();
@@ -322,7 +320,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       await waitFor(() => expect(lastSavePayload(fetchMock)).not.toBeNull());
       expect(lastSavePayload(fetchMock)!.AUTO_APPROVE_GUILD_MEMBERS).toBe('true');
       // JOIN_POLICY itself didn't change from baseline ('approval' -> 'approval').
-      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     it('live-updates enablement off the unsaved JOIN_POLICY select value, not the saved baseline', async () => {
@@ -371,7 +369,6 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
     });
 
     it('flipping ISCORED_ENABLED on is a DANGEROUS_KEYS change and prompts before saving', async () => {
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
       const fetchMock = stubFetch({ ISCORED_ENABLED: 'false' });
       renderSettings();
       await waitForLoaded();
@@ -380,9 +377,8 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       fireEvent.click(button);
       fireEvent.click(screen.getByRole('button', { name: /Save All Changes/ }));
 
-      expect(confirmSpy).toHaveBeenCalledWith(
-        "You're changing: iScored Integration. This affects how players access this room. Save these changes?",
-      );
+      expect(await screen.findByText("You're changing: iScored Integration. This affects how players access this room.")).toBeInTheDocument();
+      await answerConfirm('Save these changes?', 'Save');
       await waitFor(() => expect(lastSavePayload(fetchMock)).not.toBeNull());
       expect(lastSavePayload(fetchMock)!.ISCORED_ENABLED).toBe('true');
     });
@@ -485,7 +481,6 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
     });
 
     it("turning it off saves ISCORED_ALLOW_DELETE='false' with no confirm() prompt", async () => {
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
       const fetchMock = stubFetch({ ISCORED_ENABLED: 'true' });
       renderSettings();
       await waitForLoaded();
@@ -497,7 +492,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       expect(lastSavePayload(fetchMock)!.ISCORED_ALLOW_DELETE).toBe('false');
       // Deliberately NOT a DANGEROUS_KEYS member: turning deletes OFF is the
       // safe direction and the generic confirm copy would misdescribe it.
-      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
     it("reads 'false' as off", async () => {

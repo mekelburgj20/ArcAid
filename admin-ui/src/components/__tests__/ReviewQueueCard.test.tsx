@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
+import { answerConfirm } from '../../test/dialogTestUtils';
 import ReviewQueueCard from '../ReviewQueueCard';
 
 /**
@@ -38,7 +39,6 @@ describe('ReviewQueueCard', () => {
     mockedGet.mockReset();
     mockedPost.mockReset();
     mockedGet.mockResolvedValue(ITEMS);
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
   afterEach(() => { vi.restoreAllMocks(); });
 
@@ -75,6 +75,7 @@ describe('ReviewQueueCard', () => {
     expect(await screen.findByText('Kept "Red Show Retro" as a new game.')).toBeInTheDocument();
 
     fireEvent.click(within(screen.getByTestId('review-loco-retro')).getByRole('button', { name: /Merge into Locomotion/ }));
+    await answerConfirm('Merge "Locomotion Retro Edition" into "Locomotion"?', 'Merge');
     await waitFor(() => expect(mockedPost).toHaveBeenCalledWith('/admin/catalogue/review/merge', { pairs: [{ sourceId: 'loco-retro', targetId: 'loco' }] }));
     expect(await screen.findByText('Merged "Locomotion Retro Edition" into "Locomotion".')).toBeInTheDocument();
   });

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { answerConfirm } from '../../test/dialogTestUtils';
 
 const get = vi.fn();
 const patch = vi.fn();
@@ -109,13 +110,11 @@ describe('SuperAdminWitnessReleases', () => {
   });
 
   it('moving to Everyone confirms, then PATCHes the channel', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<SuperAdminWitnessReleases />);
     const sel = await screen.findByLabelText('Channel for 1.1.0');
     fireEvent.change(sel, { target: { value: 'stable' } });
+    await answerConfirm('Offer 1.1.0 to every cabinet with automatic updates on?', 'Offer to everyone');
     await waitFor(() => expect(patch).toHaveBeenCalledWith('/admin/witness/releases/1.1.0/0', { channel: 'stable' }));
-    expect(confirm).toHaveBeenCalledWith('Offer 1.1.0 to every cabinet with automatic updates on?');
-    confirm.mockRestore();
   });
 
   it('W134: builds of one version are separate rows, highest first, and each change names its build', async () => {
@@ -126,7 +125,6 @@ describe('SuperAdminWitnessReleases', () => {
         devicesByVersion: [{ version: '1.4.0', build: 9, count: 1 }, { version: '1.3.0', build: null, count: 4 }],
       })
       : before(path));
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<SuperAdminWitnessReleases />);
     const sel = await screen.findByLabelText('Channel for 1.4.0 build 10');
     const versions = screen.getAllByRole('row').slice(1, 4).map(r => r.querySelector('td')!.textContent);
@@ -134,22 +132,20 @@ describe('SuperAdminWitnessReleases', () => {
     expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual(expect.arrayContaining(['1.4.0 build 9: 1', '1.3.0: 4']));
 
     fireEvent.change(sel, { target: { value: 'stable' } });
+    expect(await screen.findByText('No other build of 1.4.0 can be released after this.')).toBeTruthy();
+    await answerConfirm('Offer 1.4.0 build 10 to every cabinet with automatic updates on?', 'Offer to everyone');
     await waitFor(() => expect(patch).toHaveBeenCalledWith('/admin/witness/releases/1.4.0/10', { channel: 'stable' }));
-    expect(confirm).toHaveBeenLastCalledWith(
-      'Offer 1.4.0 build 10 to every cabinet with automatic updates on? No other build of 1.4.0 can be released after this.',
-    );
     fireEvent.click(screen.getByRole('button', { name: 'Delete 1.4.0 build 9' }));
+    await answerConfirm('Delete release 1.4.0 build 9?', 'Delete');
     await waitFor(() => expect(del).toHaveBeenCalledWith('/admin/witness/releases/1.4.0/9'));
-    confirm.mockRestore();
   });
 
   it('W134: a refused channel change says why', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     patch.mockRejectedValue(new Error('Build 2 of 1.4.0 has been on Test builds; only that build or a higher one can go to everyone'));
     render(<SuperAdminWitnessReleases />);
     fireEvent.change(await screen.findByLabelText('Channel for 1.1.0'), { target: { value: 'stable' } });
+    await answerConfirm('Offer 1.1.0 to every cabinet with automatic updates on?', 'Offer to everyone');
     expect(await screen.findByText(/only that build or a higher one can go to everyone/)).toBeTruthy();
-    confirm.mockRestore();
   });
 
   it('W134: the upload sends the file and both signature lines, and asks for no version', async () => {
@@ -221,22 +217,19 @@ describe('SuperAdminWitnessReleases', () => {
     it('removes a track after confirming', async () => {
       musicTracks = [track('a'.repeat(32), 'dusky-cruise.mp3')];
       del.mockImplementation(async () => { musicTracks = []; return { success: true }; });
-      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
       render(<SuperAdminWitnessReleases />);
       fireEvent.click(await screen.findByRole('button', { name: 'Remove dusky-cruise.mp3' }));
+      await answerConfirm('Remove the track dusky-cruise.mp3?', 'Remove');
       await screen.findByText('No tracks uploaded yet.');
-      expect(confirm).toHaveBeenCalled();
       expect(del).toHaveBeenCalledWith(`/admin/witness/music/${'a'.repeat(32)}`);
-      confirm.mockRestore();
     });
 
     it('does not remove when the confirm is declined', async () => {
       musicTracks = [track('a'.repeat(32), 'dusky-cruise.mp3')];
-      const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
       render(<SuperAdminWitnessReleases />);
       fireEvent.click(await screen.findByRole('button', { name: 'Remove dusky-cruise.mp3' }));
+      await answerConfirm('Remove the track dusky-cruise.mp3?', 'Cancel');
       expect(del).not.toHaveBeenCalled();
-      confirm.mockRestore();
     });
   });
 });

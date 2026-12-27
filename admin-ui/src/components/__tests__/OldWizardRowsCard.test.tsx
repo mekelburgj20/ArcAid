@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { answerConfirm } from '../../test/dialogTestUtils';
 import OldWizardRowsCard, { type OldWizardRowPlan } from '../OldWizardRowsCard';
 
 /**
@@ -76,7 +77,6 @@ describe('OldWizardRowsCard', () => {
     mockedGet.mockReset();
     mockedPost.mockReset();
     routeGets();
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
   afterEach(() => vi.restoreAllMocks());
 
@@ -102,6 +102,7 @@ describe('OldWizardRowsCard', () => {
     expect(screen.getByRole('checkbox', { name: 'Merge Godzilla' })).toBeChecked();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Merge Metropolis' }));
     fireEvent.click(screen.getByRole('button', { name: /merge 3 ticked/i }));
+    await answerConfirm('Merge 3 old Wizard rows into the games shown?', 'Merge');
 
     await waitFor(() => expect(mockedPost).toHaveBeenCalledTimes(1));
     expect(mockedPost).toHaveBeenCalledWith('/admin/catalogue/old-wizard-rows/merge', {
@@ -141,9 +142,9 @@ describe('OldWizardRowsCard', () => {
   });
 
   it('does nothing when the owner cancels the confirmation', async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
     await loadCard();
     fireEvent.click(screen.getByRole('button', { name: /merge 1 ticked/i }));
+    await answerConfirm('Merge 1 old Wizard row into the games shown?', 'Cancel');
     expect(mockedPost).not.toHaveBeenCalled();
   });
 
@@ -151,6 +152,7 @@ describe('OldWizardRowsCard', () => {
     mockedPost.mockResolvedValue({ merged: [{ sourceId: 'old-getaway', targetId: 'vps-getaway', scoresMoved: 3 }], failed: [{ sourceId: 'x', targetId: 'y', error: 'The survivor is not approved' }] });
     await loadCard();
     fireEvent.click(screen.getByRole('button', { name: /merge 1 ticked/i }));
+    await answerConfirm('Merge 1 old Wizard row into the games shown?', 'Merge');
     expect(await screen.findByText('The survivor is not approved')).toBeInTheDocument();
     expect(screen.getByText(/Merged 1 row, 1 refused/)).toBeInTheDocument();
   });
