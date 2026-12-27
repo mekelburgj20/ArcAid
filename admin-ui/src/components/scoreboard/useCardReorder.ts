@@ -144,12 +144,11 @@ export function useCardReorder({ order, names, disabled, onReorder }: UseCardReo
       state.slot.style.zIndex = '';
       state.slot.style.cursor = '';
     }
-    state.handle.ownerDocument.body.style.userSelect = '';
     dragRef.current = null;
     setDraggingId(null);
   };
 
-  // A drag interrupted by an unmount must not leave the body unselectable.
+  // A drag interrupted by an unmount must not leave its edge scroll running.
   useEffect(() => () => { if (dragRef.current) cleanup(dragRef.current); }, []);
 
   const getHandleProps = (id: string, label?: string) => ({
@@ -158,7 +157,9 @@ export function useCardReorder({ order, names, disabled, onReorder }: UseCardReo
     'aria-label': `Drag to reorder ${label ?? nameOf(id)}`,
     'aria-disabled': disabled || undefined,
     disabled: !!disabled,
-    style: { touchAction: 'none' as const, cursor: disabled ? 'not-allowed' : 'grab' },
+    // `userSelect` here, never on the body: there it restyles the whole page,
+    // which froze Firefox for about a second (see HorizontalScrollNav).
+    style: { touchAction: 'none' as const, userSelect: 'none' as const, cursor: disabled ? 'not-allowed' : 'grab' },
     /**
      * A mouse press fires pointerdown AND mousedown, and it is the MOUSEDOWN
      * that `HorizontalScrollNav.handleScrollMouseDown` listens for (it only
@@ -197,7 +198,6 @@ export function useCardReorder({ order, names, disabled, onReorder }: UseCardReo
         slot.style.zIndex = '20';
         slot.style.cursor = 'grabbing';
       }
-      handle.ownerDocument.body.style.userSelect = 'none';
     },
     onPointerMove: (e: ReactPointerEvent) => {
       const state = dragRef.current;

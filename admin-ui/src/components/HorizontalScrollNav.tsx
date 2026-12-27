@@ -107,7 +107,7 @@ export default function HorizontalScrollNav({
   const holdTimeoutRef = useRef<number | null>(null);
 
   // Drag-to-scroll state.
-  const dragRef = useRef<{ startX: number; startScrollLeft: number; engaged: boolean } | null>(null);
+  const dragRef = useRef<{ startX: number; startScrollLeft: number; engaged: boolean; clicks: number } | null>(null);
 
   const stopHold = () => {
     if (holdTimeoutRef.current != null) {
@@ -254,7 +254,6 @@ export default function HorizontalScrollNav({
       if (!s.engaged && Math.abs(delta) > dragThresholdPx) {
         s.engaged = true;
         doc.body.style.cursor = 'grabbing';
-        doc.body.style.userSelect = 'none';
       }
       if (s.engaged) {
         scrollRef.current.scrollLeft = s.startScrollLeft - delta;
@@ -266,7 +265,6 @@ export default function HorizontalScrollNav({
       if (!s) return;
       dragRef.current = null;
       doc.body.style.cursor = '';
-      doc.body.style.userSelect = '';
       if (s.engaged) {
         // Suppress the upcoming click event that would otherwise fire from
         // the mousedown→mouseup pair on a card title (which would open the
@@ -285,11 +283,19 @@ export default function HorizontalScrollNav({
         }, 100);
       }
     };
+    // Keeps a drag from selecting text. Never by `user-select` on the body: turning
+    // it on and off restyles the whole page, and Firefox froze for about a second at
+    // the start of every drag. A double click still selects a word.
+    const onSelectStart = (e: Event) => {
+      if (dragRef.current?.clicks === 1) e.preventDefault();
+    };
     doc.addEventListener('mousemove', onMove);
     doc.addEventListener('mouseup', onUp);
+    doc.addEventListener('selectstart', onSelectStart);
     return () => {
       doc.removeEventListener('mousemove', onMove);
       doc.removeEventListener('mouseup', onUp);
+      doc.removeEventListener('selectstart', onSelectStart);
     };
   }, [dragThresholdPx]);
 
@@ -305,6 +311,7 @@ export default function HorizontalScrollNav({
       startX: e.clientX,
       startScrollLeft: scrollRef.current.scrollLeft,
       engaged: false,
+      clicks: Math.max(1, e.detail),
     };
   };
 

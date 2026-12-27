@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.338.4] - 2026-12-27 - Dragging the score cards no longer freezes Firefox
+
+### Fixed
+- In Firefox, the score cards froze for about a second at the start of every drag, then jumped to catch up with the mouse. They now follow it from the start. Moving a card by its handle on the admin Leaderboard had the same fault and is fixed too.
+
 ## [2.338.3] - 2026-12-27 - Tables that share a name show their own picture
 
 ### Fixed
