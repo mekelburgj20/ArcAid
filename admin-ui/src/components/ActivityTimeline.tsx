@@ -314,7 +314,7 @@ function ActivityItem({ row, showRoom }: { row: ActivityRow; showRoom: boolean }
             ? <ChevronDown size={14} className="text-faint flex-shrink-0" aria-hidden="true" />
             : <ChevronRight size={14} className="text-faint flex-shrink-0" aria-hidden="true" />}
           <span className="text-xs text-faint whitespace-nowrap sm:min-w-[6.5rem]">{formatActivityTime(row.created_at, row.tz)}</span>
-          <span className={`text-[10px] font-bold uppercase tracking-wider whitespace-nowrap px-2 py-0.5 rounded border ${cat?.color ?? 'text-muted border-border bg-raised'}`}>
+          <span className={`text-xs font-bold uppercase tracking-wider whitespace-nowrap px-2 py-0.5 rounded border ${cat?.color ?? 'text-muted border-border bg-raised'}`}>
             {cat?.label ?? row.category}
           </span>
         </span>

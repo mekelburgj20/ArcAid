@@ -118,7 +118,7 @@ export default function SigningKeysCard() {
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span className="text-sm text-primary">{SOURCE_LABEL[k.source] ?? k.source}</span>
                   <span
-                    className={`text-[11px] px-1.5 py-0.5 rounded ${k.active ? 'bg-neon-green/10 text-neon-green' : 'bg-deep text-faint'}`}
+                    className={`text-xs px-1.5 py-0.5 rounded ${k.active ? 'bg-neon-green/10 text-neon-green' : 'bg-deep text-faint'}`}
                     data-testid={`signing-key-state-${k.id}`}
                   >
                     {k.active ? 'Active' : k.validUntil ? 'Retired' : 'Not active yet'}
@@ -135,7 +135,7 @@ export default function SigningKeysCard() {
                 )}
               </div>
               <p className="font-mono text-xs text-muted break-all mt-1">{k.publicKey}</p>
-              <p className="text-[11px] text-faint mt-1">
+              <p className="text-xs text-faint mt-1">
                 From {when(k.validFrom)}
                 {k.validUntil ? ` until ${when(k.validUntil)}` : ''}
                 {k.note ? ` - ${k.note}` : ''}

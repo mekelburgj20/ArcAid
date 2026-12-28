@@ -376,7 +376,7 @@ export default function Identity() {
                                         {' · '}
                                         "{a.anonymousNickname ?? '?'}" → <span className="text-neon-cyan">@{a.targetUsername ?? a.targetDiscordUserId}</span>
                                         {a.reversedAt && (
-                                            <span className="ml-2 px-1.5 py-0.5 rounded bg-neon-amber/10 text-neon-amber text-[10px] uppercase tracking-wider">Reversed</span>
+                                            <span className="ml-2 px-1.5 py-0.5 rounded bg-neon-amber/10 text-neon-amber text-xs uppercase tracking-wider">Reversed</span>
                                         )}
                                     </p>
                                     <p className="text-muted mt-0.5 break-words">
@@ -393,7 +393,7 @@ export default function Identity() {
                                         <Undo2 size={12} /> Reverse…
                                     </button>
                                 ) : (
-                                    <span className="inline-flex items-center justify-center sm:justify-start gap-1 text-[10px] text-muted">
+                                    <span className="inline-flex items-center justify-center sm:justify-start gap-1 text-xs text-muted">
                                         <Lock size={12} /> reversed {a.reversedAt ? new Date(a.reversedAt).toLocaleDateString() : ''}
                                     </span>
                                 )}

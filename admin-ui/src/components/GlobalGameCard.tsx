@@ -184,7 +184,7 @@ export function CategoryChip({ category, prospective = false }: {
       data-testid="category-chip"
       data-category={category as string}
       data-prospective={prospective ? 'true' : undefined}
-      className="rounded-[4px] border px-2 py-[3px] text-[10px] font-semibold uppercase tracking-[0.5px]"
+      className="rounded-[4px] border px-2 py-[3px] text-xs font-semibold uppercase tracking-[0.5px]"
       style={{
         background: 'var(--sb-pill-bg)',
         borderColor: isUnspecified
@@ -208,7 +208,7 @@ export function CategoryChip({ category, prospective = false }: {
 /** Dashed rule with a centred ellipsis — the "…and then, you" separator. */
 function BreakLine() {
   return (
-    <div className="mx-2 mt-1 border-t border-dashed border-border pt-1 text-center text-[9px] leading-none text-faint">
+    <div className="mx-2 mt-1 border-t border-dashed border-border pt-1 text-center text-xs leading-none text-faint">
       · · ·
     </div>
   );
@@ -287,13 +287,13 @@ export function LeaderboardRow({ entry, rank, isYou = false, isNext = false, vie
         <span className={`min-w-0 truncate text-[16px] ${isYou ? 'font-bold' : 'font-medium'}`}>
           {name}
           {isYou && (
-            <span className="ml-1.5 rounded-[3px] px-1 py-px align-middle text-[10px] font-bold uppercase tracking-[0.5px] text-neon-cyan"
+            <span className="ml-1.5 rounded-[3px] px-1 py-px align-middle text-xs font-bold uppercase tracking-[0.5px] text-neon-cyan"
               style={{ background: 'var(--sb-row-you-bg)' }}>
               You
             </span>
           )}
           {isNext && !isYou && (
-            <span className="ml-1.5 rounded-[3px] px-1 py-px align-middle text-[10px] font-bold uppercase tracking-[0.5px] text-neon-amber"
+            <span className="ml-1.5 rounded-[3px] px-1 py-px align-middle text-xs font-bold uppercase tracking-[0.5px] text-neon-amber"
               style={{ background: 'var(--sb-row-next-bg)' }}>
               Next
             </span>
@@ -547,7 +547,7 @@ export default function GlobalGameCard({ game, onSubmit, onTogglePin, badge, den
               {displayName}
             </h3>
             <div
-              className="mt-1 text-[11px]"
+              className="mt-1 text-xs"
               style={{ color: 'var(--sb-art-meta-strong)', textShadow: 'var(--sb-art-title-shadow)' }}
             >
               {game.manufacturer || 'Unknown'}{game.year ? ` · ${game.year}` : ''}
@@ -606,10 +606,10 @@ export default function GlobalGameCard({ game, onSubmit, onTogglePin, badge, den
               get on the board, rather than a list you're absent from. */}
           {prompt && (
             <div className="mt-1 rounded-md border border-dashed border-neon-cyan/35 px-2 py-1.5 text-center">
-              <div className="text-[11px] font-bold uppercase tracking-[0.5px] text-neon-cyan">
+              <div className="text-xs font-bold uppercase tracking-[0.5px] text-neon-cyan">
                 No score yet
               </div>
-              <div className="text-[11px] text-muted">
+              <div className="text-xs text-muted">
                 #{prompt.rank} needs {formatScore(prompt.score)} to qualify
               </div>
             </div>

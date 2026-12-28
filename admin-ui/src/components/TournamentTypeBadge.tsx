@@ -13,7 +13,7 @@ import { TOURNAMENT_TYPE_COLORS } from '../lib/tournamentTypeColors';
 export function TournamentTypeBadge({ type }: { type: string }) {
   const colors = TOURNAMENT_TYPE_COLORS[type.toUpperCase()] || 'bg-border/30 text-muted border-border';
   return (
-    <span className={`inline-flex flex-shrink-0 whitespace-nowrap items-center px-2 py-0.5 rounded text-[10px] font-display font-bold uppercase tracking-wider border ${colors}`}>
+    <span className={`inline-flex flex-shrink-0 whitespace-nowrap items-center px-2 py-0.5 rounded text-xs font-display font-bold uppercase tracking-wider border ${colors}`}>
       {type}
     </span>
   );

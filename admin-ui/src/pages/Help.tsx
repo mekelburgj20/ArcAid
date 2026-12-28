@@ -267,7 +267,7 @@ export default function Help() {
                   >
                     <span>{s.label}</span>
                     {q && (sectionHits[s.id] || 0) > 0 && (
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-neon-cyan/15 text-neon-cyan">{sectionHits[s.id]}</span>
+                      <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-neon-cyan/15 text-neon-cyan">{sectionHits[s.id]}</span>
                     )}
                   </button>
                 </li>
@@ -294,7 +294,7 @@ export default function Help() {
                 >
                   <span>{s.label}</span>
                   {q && (sectionHits[s.id] || 0) > 0 && (
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-neon-cyan/15 text-neon-cyan">{sectionHits[s.id]}</span>
+                    <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-neon-cyan/15 text-neon-cyan">{sectionHits[s.id]}</span>
                   )}
                 </button>
               </li>

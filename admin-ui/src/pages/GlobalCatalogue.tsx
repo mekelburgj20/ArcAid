@@ -936,7 +936,7 @@ export default function GlobalCatalogue() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-medium text-primary">{item.live_name ?? item.game_name}</span>
                         {removed && (
-                          <span className="px-1.5 py-0.5 text-[10px] uppercase rounded bg-surface border border-border text-faint">
+                          <span className="px-1.5 py-0.5 text-xs uppercase rounded bg-surface border border-border text-faint">
                             game removed
                           </span>
                         )}
@@ -947,7 +947,7 @@ export default function GlobalCatalogue() {
                         <span
                           data-testid="feedback-field-badge"
                           data-field={item.field}
-                          className={`px-1.5 py-0.5 text-[10px] uppercase rounded border ${
+                          className={`px-1.5 py-0.5 text-xs uppercase rounded border ${
                             item.field === 'not_score_eligible'
                               ? 'bg-yellow-900/30 border-yellow-500/40 text-yellow-300'
                               : 'bg-neon-cyan/10 border-neon-cyan/30 text-neon-cyan'
@@ -956,7 +956,7 @@ export default function GlobalCatalogue() {
                           {FEEDBACK_FIELD_LABELS[item.field] || item.field}
                         </span>
                         <span
-                          className="px-1.5 py-0.5 text-[10px] uppercase rounded bg-surface border border-border text-muted"
+                          className="px-1.5 py-0.5 text-xs uppercase rounded bg-surface border border-border text-muted"
                           title="Which source last wrote this field (unknown for rows untouched since v2.25.0)"
                         >
                           {src === 'manual' ? 'Source: manual (ours)' : src ? `Source: ${SOURCE_LABELS[src] || src}` : 'Source: unknown'}
@@ -1007,7 +1007,7 @@ export default function GlobalCatalogue() {
 
                     {item.resolved_at ? (
                       <div className="text-xs text-muted text-right shrink-0">
-                        <span className={`px-2 py-0.5 rounded border text-[10px] uppercase ${
+                        <span className={`px-2 py-0.5 rounded border text-xs uppercase ${
                           item.resolution === 'fixed' ? 'border-neon-green/40 text-neon-green'
                           : item.resolution === 'upstream' ? 'border-neon-cyan/40 text-neon-cyan'
                           : 'border-border text-muted'
@@ -1235,7 +1235,7 @@ function GameRow({
             Gottlieb machine published by FarSight shows both. */}
         {game.studio && (
           <span
-            className="text-[10px] px-1.5 py-0.5 rounded bg-neon-magenta/10 text-neon-magenta hidden md:inline whitespace-nowrap"
+            className="text-xs px-1.5 py-0.5 rounded bg-neon-magenta/10 text-neon-magenta hidden md:inline whitespace-nowrap"
             title={game.atgames_id ? `Published on AtGames Legends by ${game.studio}` : `Published by ${game.studio}`}
           >
             {game.studio}
@@ -1244,7 +1244,7 @@ function GameRow({
         {platforms.length > 0 && (
           <div className="hidden lg:flex gap-1 flex-wrap min-w-0">
             {platforms.map(p => (
-              <span key={p} className="text-[10px] px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan whitespace-nowrap">
+              <span key={p} className="text-xs px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan whitespace-nowrap">
                 {p}
               </span>
             ))}
@@ -1267,7 +1267,7 @@ function GameRow({
             only evidence. Never shown to players. */}
         {eligibilityHint && (
           <span
-            className="text-[10px] px-1.5 py-0.5 rounded bg-yellow-900/30 text-yellow-300 whitespace-nowrap hidden xl:inline"
+            className="text-xs px-1.5 py-0.5 rounded bg-yellow-900/30 text-yellow-300 whitespace-nowrap hidden xl:inline"
             title={eligibilityHint}
             data-testid="catalogue-eligibility-hint"
           >
@@ -1423,7 +1423,7 @@ function SharedGroupCard({
               <NeonButton
                 variant="secondary"
                 onClick={() => onMergeRow(group, row.id)}
-                className="text-[11px] py-0.5 px-2 ml-auto flex items-center gap-1"
+                className="text-xs py-0.5 px-2 ml-auto flex items-center gap-1"
               >
                 <GitMerge size={11} /> Merge via tool
               </NeonButton>

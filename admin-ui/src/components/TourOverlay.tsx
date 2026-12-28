@@ -208,7 +208,7 @@ export default function TourOverlay({ steps, playerToken, onClose }: TourOverlay
           transform: placeAbove ? 'translateY(-100%)' : undefined,
         }}
       >
-        <p className="text-[10px] text-neon-cyan font-medium mb-1">
+        <p className="text-xs text-neon-cyan font-medium mb-1">
           Step {stepIndex + 1} of {visibleSteps.length}
         </p>
         <h3 className="font-display text-sm font-bold text-primary mb-1">{step.title}</h3>
@@ -223,7 +223,7 @@ export default function TourOverlay({ steps, playerToken, onClose }: TourOverlay
           ))}
         </div>
 
-        <label className="flex items-center gap-1.5 text-[11px] text-faint mb-3 cursor-pointer">
+        <label className="flex items-center gap-1.5 text-xs text-faint mb-3 cursor-pointer">
           <input
             type="checkbox"
             checked={dontShowAgain}

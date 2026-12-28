@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.339.3] - 2026-12-27 - Admin and Global pages: easier-to-read small text
+
+### Changed
+- **Small text on the admin pages and the Global Scoreboard is now at least 12 px (G22).** Badges, hints, table details and card buttons were 8 to 11 px. This covers room admin (Leaderboard and its display settings, Game States, Lobby, Library, Tournaments, Members), the super-admin pages, the Global Scoreboard cards and search, the Mystery Award labels and account settings. The pick count on the room menu stays small by owner choice, and the glyph in the help circle is unchanged.
+- **Full names in two more places.** Game names in the Global search and announcement titles in Lobby settings wrap onto a second line instead of being cut off.
+
 ## [2.339.2] - 2026-12-27 - The last old Wizard entries join their VPS games (C23.9)
 
 ### Changed

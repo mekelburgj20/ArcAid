@@ -137,7 +137,7 @@ export default function GlobalHeroCard({ game, onSubmit, onTogglePin, className 
       */}
       <div
         data-testid="hero-ribbon"
-        className="pointer-events-none absolute -top-[11px] left-5 z-[4] inline-flex items-center gap-1.5 rounded-[4px] px-2.5 py-[4px] font-mono text-[10px] font-extrabold uppercase leading-none tracking-[1.2px] shadow-md"
+        className="pointer-events-none absolute -top-[11px] left-5 z-[4] inline-flex items-center gap-1.5 rounded-[4px] px-2.5 py-[4px] font-mono text-xs font-extrabold uppercase leading-none tracking-[1.2px] shadow-md"
         style={{ background: 'var(--sb-hero-ribbon-bg)', color: 'var(--sb-hero-ribbon-fg)' }}
       >
         <Trophy className="h-3 w-3" aria-hidden="true" />
@@ -169,12 +169,12 @@ export default function GlobalHeroCard({ game, onSubmit, onTogglePin, className 
               competing with the eyebrow beside it. */}
           {game.is_hot && (
             <div className="pointer-events-none absolute left-2 top-2 flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 rounded-[3px] bg-neon-magenta px-2.5 py-[3px] text-[9px] font-extrabold uppercase tracking-[1px] text-white">
+              <span className="inline-flex items-center gap-1 rounded-[3px] bg-neon-magenta px-2.5 py-[3px] text-xs font-extrabold uppercase tracking-[1px] text-white">
                 <Flame className="h-2.5 w-2.5" aria-hidden="true" />
                 Hot
               </span>
               <span
-                className="rounded-[3px] px-2 py-[3px] text-[9px] font-semibold"
+                className="rounded-[3px] px-2 py-[3px] text-xs font-semibold"
                 style={{ background: 'var(--sb-art-btn-bg)', color: 'var(--sb-art-title)' }}
               >
                 +{game.weekly_score_count.toLocaleString()} {game.weekly_score_count === 1 ? 'score' : 'scores'} this week
@@ -195,7 +195,7 @@ export default function GlobalHeroCard({ game, onSubmit, onTogglePin, className 
             content-height and the property is inert, so it is scoped up. */}
         <div className="flex min-w-0 flex-1 flex-col gap-3 p-3 pt-2.5 sm:justify-between sm:p-4 sm:pb-5">
           <div className="min-w-0">
-            <div className="font-mono text-[10px] uppercase tracking-[1px] text-neon-cyan">{eyebrow}</div>
+            <div className="font-mono text-xs uppercase tracking-[1px] text-neon-cyan">{eyebrow}</div>
             <h2 className="mt-1 font-display text-[26px] font-extrabold leading-[1.05] [text-wrap:balance] sm:text-[32px] lg:text-[38px]">
               <Link to={detailHref} className="text-primary no-underline">
                 {displayName}
@@ -224,7 +224,7 @@ export default function GlobalHeroCard({ game, onSubmit, onTogglePin, className 
               />
               <div className="min-w-0 flex-1">
                 <div
-                  className="flex items-center gap-1 text-[9px] font-bold uppercase tracking-[1px]"
+                  className="flex items-center gap-1 text-xs font-bold uppercase tracking-[1px]"
                   style={{ color: 'var(--sb-hero-gold)' }}
                 >
                   <Crown className="h-[11px] w-[11px]" aria-hidden="true" />
@@ -234,7 +234,7 @@ export default function GlobalHeroCard({ game, onSubmit, onTogglePin, className 
                   {championName}
                 </div>
                 {delta != null && delta > 0 && (
-                  <div className="truncate text-[10px] text-muted">
+                  <div className="truncate text-xs text-muted">
                     +{formatScore(delta)} over #2
                   </div>
                 )}

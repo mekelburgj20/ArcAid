@@ -102,7 +102,7 @@ export default function AlsoCountPanel({ roomId, offer, token }: {
                             </label>
                         ))}
                     </div>
-                    <p className="text-[11px] text-muted leading-snug">
+                    <p className="text-xs text-muted leading-snug">
                         It stays one play: it shows once on the Global Scoreboard and in your history.
                     </p>
                     {error && <p className="text-xs ink-danger">{error}</p>}

@@ -127,7 +127,7 @@ export default function SyntheticCardPreview({
         />
         {children}
       </div>
-      <p className="mt-2 text-[10px] text-faint text-center">
+      <p className="mt-2 text-xs text-faint text-center">
         Sample players — the art, style and theme are this room’s real settings.
       </p>
     </div>
