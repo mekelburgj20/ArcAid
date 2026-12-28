@@ -2588,6 +2588,9 @@ select option {
   letter-spacing: .32em; text-transform: uppercase; color: var(--part-ink); margin-bottom: calc(26 * var(--part-u));
 }
 
+/* A field's own label right under the panel's needs air, or the two read as one title. */
+.part-label:has(+ .part-field), .part-label:has(+ * > .part-field:first-child) { margin-bottom: calc(50 * var(--part-u)); }
+
 /* The jump list beside the groups (.aw-settings, .aw-jump): a row of chips on
    a phone or a laptop, a column that stays in view on a wide screen. */
 .part-jumplayout { display: flex; flex-direction: column; gap: calc(110 * var(--part-u)); }
@@ -2595,7 +2598,7 @@ select option {
 .part-jump { display: flex; flex-wrap: wrap; gap: calc(26 * var(--part-u)); }
 @media (min-width: 1280px) {
   .part-jumplayout { display: grid; grid-template-columns: 15rem minmax(0, 1fr); column-gap: calc(110 * var(--part-u)); align-items: start; }
-  .part-jump { flex-direction: column; flex-wrap: nowrap; position: sticky; top: calc(80 * var(--part-u)); }
+  .part-jump { flex-direction: column; flex-wrap: nowrap; position: sticky; top: var(--page-top, calc(80 * var(--part-u))); }
 }
 .part-jump__item {
   display: inline-flex; align-items: center; gap: calc(26 * var(--part-u));
@@ -2609,6 +2612,7 @@ select option {
   content: ""; flex: none; width: calc(24 * var(--part-u)); height: calc(24 * var(--part-u)); border-radius: 50%;
   background: var(--part-tone); box-shadow: 0 0 10px light-dark(transparent, var(--part-tone));
 }
+@media (pointer: coarse) { .part-jump__item { min-height: 44px; } }
 .part-jump__item:hover, .part-jump__item:focus-visible { color: var(--color-primary); border-color: var(--part-tone); }
 /* The kit's chip drops the outline; here the focus ring stays visible. */
 .part-jump__item:focus-visible { outline: 2px solid var(--part-tone); outline-offset: 2px; }
@@ -2654,7 +2658,7 @@ select option {
 .part-skel__bar { --part-glint: light-dark(rgb(255 255 255 / .8), rgb(234 246 255 / .11)); }
 /* The halo, on the parts only (Button, tabs, rows, the clear button, a field's well).
    Written here, not in a custom property, so it takes the island's cyan. */
-:is(.part-focus, .part-tab, .part-field__clear):focus-visible,
+:is(.part-focus, .part-tab, .part-field__clear, .part-field__action):focus-visible,
 .part-row:has(.part-row__name:focus-visible) {
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--color-neon-cyan) 14%, transparent),
               0 0 16px 3px light-dark(color-mix(in srgb, var(--color-neon-cyan) 12%, transparent), color-mix(in srgb, var(--color-neon-cyan) 30%, transparent));
@@ -2663,6 +2667,7 @@ select option {
 /* Fields (parts/Field.tsx): the recessed well. */
 .part-field { --part-danger-ink: color-mix(in oklab, var(--color-neon-coral) 80%, var(--color-primary)); position: relative; min-width: 0; }
 .part-field__label {
+  overflow-wrap: anywhere;
   display: block; margin: 0 0 8px; font-size: 12.5px; line-height: 1.3; font-weight: 600;
   letter-spacing: .2em; text-transform: uppercase; color: var(--color-muted); transition: color .15s;
 }
@@ -2694,6 +2699,11 @@ textarea.part-field__input, .part-field textarea.part-field__input:focus { displ
   background: none; color: var(--color-muted); cursor: pointer; transition: color .15s;
 }
 .part-field__clear:hover { color: var(--color-primary); }
+.part-field__action {
+  flex: none; align-self: stretch; padding: 0 12px; border: 0; background: transparent; cursor: pointer;
+  font-size: 13px; font-weight: 600; color: var(--color-muted);
+}
+.part-field__action:hover { color: var(--color-primary); }
 .part-field__clear svg { width: 18px; height: 18px; }
 .part-field__hint { margin: 7px 0 0; font-size: 13px; line-height: 1.45; font-weight: 500; color: var(--color-muted); }
 .part-field__err { display: flex; gap: 7px; align-items: flex-start; margin: 8px 0 0; font-size: 13px; line-height: 1.45; font-weight: 600; color: var(--part-danger-ink); }

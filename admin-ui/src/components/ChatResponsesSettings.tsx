@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Switch from './parts/Switch';
+import { TextInput } from './parts/Field';
+import { SettingSwitchRow } from './SettingRow';
 import { api } from '../lib/api';
 import { useDepsChanged } from '../hooks/useDepsChanged';
 import { InfoTip } from './Tooltip';
@@ -333,26 +335,23 @@ export default function ChatResponsesSettings({ roomId, settings, onSaveNow, has
   const nameFor = (id: string) => channels.find(c => c.id === id)?.name ?? id;
 
   return (
-    <div className="pt-3 mt-3 border-t border-border/30 space-y-4" data-testid="chat-responses-settings">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-primary">Arcaid Chat Responses</p>
-          <p className="text-xs text-muted">
-            When on, the bot replies to ordinary chat in this room&rsquo;s Discord server &mdash;
-            answering questions like &ldquo;how long left?&rdquo; and &ldquo;who&rsquo;s
-            winning?&rdquo;, and calling out table names. The list of triggers and replies is global
-            and maintained by the super admin; you choose which kinds you want below, and which
-            individual responses inside each kind.
-          </p>
-        </div>
+    <div className="space-y-5" data-testid="chat-responses-settings">
+      <SettingSwitchRow
+        label="Arcaid Chat Responses"
+        help={<>
+          The bot replies to ordinary chat in this room&rsquo;s Discord server: it answers questions
+          like &ldquo;how long left?&rdquo; and &ldquo;who&rsquo;s winning?&rdquo; and calls out table
+          names. Arcaid keeps the list; you choose the kinds, and the responses inside each.
+        </>}
+      >
         <Switch checked={enabled} onChange={toggleMaster} label="Arcaid Chat Responses" />
-      </div>
+      </SettingSwitchRow>
 
       {/* Sub-toggles stay VISIBLE but inert while the master is off: hiding
           them would make the room's stored choices invisible and reset-looking
           the moment someone toggles the feature off and on again. */}
       <div className={enabled ? '' : 'opacity-50 pointer-events-none'} aria-disabled={!enabled}>
-        <p className="text-xs font-display uppercase tracking-wider text-neon-cyan/70 mb-2">
+        <p className="text-sm font-semibold text-primary mb-2">
           What the bot may reply to
         </p>
         <div className="space-y-2">
@@ -467,7 +466,7 @@ export default function ChatResponsesSettings({ roomId, settings, onSaveNow, has
         {optionsError && <p className="text-xs text-neon-coral mt-2">{optionsError}</p>}
 
         <div className="mt-4">
-          <p className="text-xs font-display uppercase tracking-wider text-neon-cyan/70 mb-1 flex items-center">
+          <p className="text-sm font-semibold text-primary mb-1 flex items-center">
             Allowed channels
             <InfoTip text="Leave empty to let the bot reply anywhere it can read. Pick one or more channels to confine it to those." />
           </p>
@@ -542,26 +541,20 @@ export default function ChatResponsesSettings({ roomId, settings, onSaveNow, has
           </div>
         </div>
 
-        {/* Stacks below ~640px: the 16rem label plus an input is wider than a
-            390px viewport, which squeezed the number field to a sliver. */}
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 mt-4">
-          <label className="w-full sm:w-64 shrink-0 text-sm font-mono text-muted flex items-center" htmlFor="chat-responses-cooldown">
-            Cooldown (seconds)
-            <InfoTip text="How long the bot waits between fun replies in the same channel. Helpful answers ignore this — a question always gets an answer." />
-          </label>
-          <input
-            id="chat-responses-cooldown"
-            type="number"
-            min={0}
-            max={3600}
-            placeholder={String(DEFAULT_COOLDOWN_SEC)}
-            value={cooldownDraft ?? cooldown}
-            onChange={e => onCooldownInput(e.target.value)}
-            onBlur={e => commitCooldown(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitCooldown((e.target as HTMLInputElement).value); } }}
-            className={`${inputClass} flex-1 min-h-[44px]`}
-          />
-        </div>
+        <TextInput
+          id="chat-responses-cooldown"
+          label="Cooldown (seconds)"
+          hint="How long the bot waits between fun replies in the same channel. Helpful answers ignore it: a question always gets an answer."
+          type="number"
+          min={0}
+          max={3600}
+          placeholder={String(DEFAULT_COOLDOWN_SEC)}
+          value={cooldownDraft ?? cooldown}
+          onChange={e => onCooldownInput(e.target.value)}
+          onBlur={e => commitCooldown(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commitCooldown((e.target as HTMLInputElement).value); } }}
+          className="mt-5 max-w-md"
+        />
       </div>
     </div>
   );

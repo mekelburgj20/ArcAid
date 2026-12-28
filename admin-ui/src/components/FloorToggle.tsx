@@ -11,15 +11,17 @@
  *     Display settings panel (G34a) draws its own switch for the same setter.
  *
  * Each page keeps the switch it already uses for its other on/off settings,
- * so `look` picks that page's control: `settings` is the room Settings pill
- * (also used on Global Settings, whose own on/off settings are selects),
+ * so `look` picks that page's control: `settings` is the shared `Switch` in a
+ * `SettingSwitchRow` (Room Settings and Global Settings),
  * `sheet` the Display settings sheet's, and `account` the Arcaid-look switch
- * of Account Settings' notification list. The whole row is the label, so a
- * tap anywhere on it flips the switch; the button is a keyboard-operable
+ * of Account Settings' notification list. In the last two the whole row is the
+ * label, so a tap anywhere on it flips the switch; the button is a keyboard-operable
  * `role="switch"` named "Carpet floor".
  */
 import { useId } from 'react';
 import { useTheme } from './themeContext';
+import Switch from './parts/Switch';
+import { SettingSwitchRow } from './SettingRow';
 
 export type FloorToggleLook = 'settings' | 'sheet' | 'account';
 
@@ -37,18 +39,7 @@ interface LookClasses {
   knobStyle?: React.CSSProperties;
 }
 
-const LOOKS: Record<FloorToggleLook, LookClasses> = {
-  // pages/Settings.tsx, the Integrations toggles.
-  settings: {
-    row: 'flex items-center justify-between gap-4 cursor-pointer',
-    text: 'min-w-0',
-    label: 'block text-sm font-medium text-primary',
-    help: 'block text-xs text-muted',
-    track: on => `relative shrink-0 w-12 h-6 rounded-full transition-colors cursor-pointer border-none ${
-      on ? 'bg-neon-cyan' : 'bg-raised border border-border'
-    }`,
-    knob: on => `absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-primary transition-transform ${on ? 'translate-x-6' : ''}`,
-  },
+const LOOKS: Record<Exclude<FloorToggleLook, 'settings'>, LookClasses> = {
   // The pre-G34a Display settings sheet's switch. The live panel
   // (components/displaySettings/) draws its own; ThemeFloor's tests still use this.
   sheet: {
@@ -90,11 +81,19 @@ export function FloorToggle({ checked, onChange, scope, look, highContrast = fal
   const id = useId();
   const labelId = `${id}-label`;
   const helpId = `${id}-help`;
-  const classes = LOOKS[look];
   const help = scope === 'room'
     ? ROOM_HELP
     : highContrast ? `${VIEWER_HELP} ${HIGH_CONTRAST_HELP}` : VIEWER_HELP;
 
+  if (look === 'settings') {
+    return (
+      <SettingSwitchRow label="Carpet floor" help={<span id={helpId}>{help}</span>} className={className} testId={`floor-toggle-${scope}`}>
+        <Switch checked={checked} onChange={onChange} label="Carpet floor" aria-describedby={helpId} />
+      </SettingSwitchRow>
+    );
+  }
+
+  const classes = LOOKS[look];
   return (
     <label className={`${classes.row} ${className}`.trim()} data-testid={`floor-toggle-${scope}`}>
       <span className={classes.text}>

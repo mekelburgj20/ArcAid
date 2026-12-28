@@ -391,7 +391,7 @@ export default function Help() {
           <SubHeading>Option B: Discord OAuth</SubHeading>
           <p className="text-primary text-sm mb-3">
             Click <strong>Login with Discord</strong> to authenticate with your Discord account.
-            This works if your Discord user has been added as a room admin in Settings &rarr; Users.
+            This works if your Discord user has been added as a room admin in Settings &rarr; Room &rarr; Admins.
           </p>
 
           <Tip>
@@ -441,24 +441,25 @@ export default function Help() {
         <SectionHeading id="settings">3. Settings</SectionHeading>
         <p className="text-muted text-sm mb-4">
           Navigate to <strong className="text-primary">Settings</strong> in the sidebar to configure your game room.
-          Settings are grouped into cards. As you edit, an <strong className="text-primary">"N unsaved changes"</strong> indicator
+          Settings are in groups: Room, Look, Discord and Score sources. The buttons at the top (at the side on a wide screen)
+          jump to a group. As you edit, an <strong className="text-primary">"N unsaved changes"</strong> indicator
           appears and <strong className="text-primary">Save All Changes</strong> stays disabled until something actually changes;
-          Arcaid also warns you before you navigate away with unsaved edits. Access-affecting toggles (login required, iScored,
+          Arcaid also warns you before you navigate away with unsaved edits. Changes that affect who can get in or where scores go (room visibility, iScored,
           Discord, global scoreboard) ask for confirmation on save.
         </p>
 
-        {/* Game Room */}
-        <NeonCard title="Game Room" className="mb-4">
+        {/* Room */}
+        <NeonCard title="Room" className="mb-4">
           <p className="text-muted text-sm mb-3">
-            Your room's <strong>Name</strong> and <strong>Slug</strong> are shown here <strong>read-only</strong> &mdash; they're set
+            Your room's <strong>Name</strong> and <strong>Address</strong> are shown here <strong>read-only</strong> &mdash; they're set
             by the super-admin when your room is created. To rename a room or change its URL, contact your server admin.
           </p>
           <div className={tableWrapClass}>
             <table className={tableClass}>
               <thead><tr><Th className="w-1/3">Field</Th><Th>What It Is</Th></tr></thead>
               <tbody>
-                <tr><Td><strong>Game Room Name</strong></Td><Td>Display name shown on the public landing page and all public pages</Td></tr>
-                <tr><Td><strong>Game Room Slug</strong></Td><Td>URL identifier (e.g., <Code>my_room</Code> makes your scoreboard available at <Code>/my_room/</Code>)</Td></tr>
+                <tr><Td><strong>Name</strong></Td><Td>Display name shown on the public landing page and all public pages</Td></tr>
+                <tr><Td><strong>Address</strong></Td><Td>The room's part of the link (e.g., <Code>my_room</Code> makes your scoreboard available at <Code>/my_room/</Code>)</Td></tr>
               </tbody>
             </table>
           </div>
@@ -492,7 +493,7 @@ export default function Help() {
               <thead><tr><Th className="w-1/3">Setting</Th><Th>What It Does</Th></tr></thead>
               <tbody>
                 <tr><Td><strong>iScored Username</strong></Td><Td>Login email/username for your room's iScored.info account</Td></tr>
-                <tr><Td><strong>iScored Password</strong></Td><Td>Password for the iScored account (masked by default, click the eye icon to reveal)</Td></tr>
+                <tr><Td><strong>iScored Password</strong></Td><Td>Password for the iScored account (hidden; Show reveals it while you type, and a saved one is never shown again)</Td></tr>
                 <tr><Td><strong>iScored Public URL</strong></Td><Td>The public leaderboard URL used for score scraping (e.g., <Code>https://iscored.info/your_account</Code>)</Td></tr>
               </tbody>
             </table>
@@ -506,20 +507,20 @@ export default function Help() {
           </p>
         </NeonCard>
 
-        {/* Integrations */}
-        <NeonCard title="Integrations" className="mb-4">
+        {/* The on/off switches */}
+        <NeonCard title="Switches" className="mb-4">
           <p className="text-muted text-sm mb-3">
-            Feature toggles for this room. Changing an access-affecting one prompts for confirmation on save.
+            Each switch sits with the settings it controls. Discord and iScored show only their switches while they are off;
+            press <strong>Show Discord settings</strong> or <strong>Show iScored settings</strong> to fill them in first.
           </p>
           <div className={tableWrapClass}>
             <table className={tableClass}>
-              <thead><tr><Th className="w-1/3">Toggle</Th><Th>What It Does</Th></tr></thead>
+              <thead><tr><Th className="w-1/3">Switch</Th><Th>What It Does</Th></tr></thead>
               <tbody>
                 <tr><Td><strong>iScored Integration</strong></Td><Td>Enable/disable iScored sync + game management for this room</Td></tr>
                 <tr><Td><strong>Discord Integration</strong></Td><Td>Enable/disable the Discord bot for this room (announcements, commands, DMs)</Td></tr>
                 <tr><Td><strong>Discord @Mentions</strong></Td><Td>Whether announcements @-mention players</Td></tr>
                 <tr><Td><strong>Post Scores to Global Scoreboard</strong></Td><Td>Fan this room's scores out to the cross-room Global Scoreboard</Td></tr>
-                <tr><Td><strong>Require Login for Score Submissions</strong></Td><Td>Force Discord login before anyone can submit a score</Td></tr>
               </tbody>
             </table>
           </div>
@@ -1215,12 +1216,12 @@ export default function Help() {
           <ul className="space-y-0.5">
             <CheckItem>Log in with provided credentials</CheckItem>
             <CheckItem><strong>Settings &rarr; Discord</strong>: Enter Guild ID and announcement channel, then press <strong>Add the bot to Discord</strong> (setting the Guild ID alone does not add the bot)</CheckItem>
-            <CheckItem><strong>Settings &rarr; iScored</strong>: Enter iScored credentials and public URL (if you use iScored)</CheckItem>
-            <CheckItem><strong>Settings &rarr; Integrations</strong>: Turn on the features your room needs</CheckItem>
-            <CheckItem><strong>Settings &rarr; Theme</strong>: Choose your preferred theme</CheckItem>
+            <CheckItem><strong>Settings &rarr; Score sources</strong>: Enter iScored credentials and public URL (if you use iScored)</CheckItem>
+            <CheckItem><strong>Settings &rarr; Room</strong>: Set the timezone and who can see and join the room</CheckItem>
+            <CheckItem><strong>Settings &rarr; Look</strong>: Choose your preferred theme</CheckItem>
             <CheckItem><strong>Game Library</strong>: Find games in the catalogue (add new ones via Add Game or CSV); tag or pin them for your room</CheckItem>
             <CheckItem><strong>Tournaments</strong>: Create your first tournament &mdash; its schedule, timezone, cooldown, pick windows, and platform rules are all set here</CheckItem>
-            <CheckItem><strong>Settings &rarr; Users</strong>: Invite additional admins if needed</CheckItem>
+            <CheckItem><strong>Settings &rarr; Room &rarr; Admins</strong>: Invite additional admins if needed</CheckItem>
             <CheckItem>Share the public scoreboard URL with your community</CheckItem>
             <CheckItem>Test: Run <Code>/ping</Code> or <Code>/list-active</Code> in Discord to verify bot connectivity</CheckItem>
           </ul>

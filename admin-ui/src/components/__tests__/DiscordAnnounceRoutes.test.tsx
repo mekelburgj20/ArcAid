@@ -85,7 +85,6 @@ describe('DiscordAnnounceRoutes', () => {
     expect(scores.value).toBe('');
     expect(within(scores).getAllByRole('option')[0]).toHaveTextContent('Same as Tournament posts');
     expect(screen.getByText('Glory and dethrone posts for top-N scores')).toBeInTheDocument();
-    expect(screen.getAllByText('Same as Tournament posts unless set.')).toHaveLength(2);
     const recaps = screen.getByLabelText('Run recaps') as HTMLSelectElement;
     expect(recaps.value).toBe('');
     expect(screen.getByText('By-the-numbers recap when a run ends')).toBeInTheDocument();

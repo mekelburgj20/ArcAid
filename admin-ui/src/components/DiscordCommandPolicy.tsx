@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import Switch from './parts/Switch';
 import { api } from '../lib/api';
@@ -133,8 +134,9 @@ function MultiPick({
   const toggle = (id: string) =>
     onChange(selected.includes(id) ? selected.filter(v => v !== id) : [...selected, id]);
   return (
-    <details className="min-w-0 flex-1" data-testid={testId}>
+    <details className="group/pick min-w-0 flex-1" data-testid={testId}>
       <summary className="cursor-pointer text-xs text-muted hover:text-primary min-h-[44px] flex items-center gap-1">
+        <ChevronRight size={14} aria-hidden="true" className="shrink-0 group-open/pick:rotate-90" />
         <span className="text-faint shrink-0">{label}:</span>
         <span className={selected.length === 0 ? 'text-faint' : 'text-neon-cyan'}>{summary}</span>
       </summary>
@@ -235,18 +237,15 @@ export default function DiscordCommandPolicy({ roomId, settings, onSaveNow }: Pr
     .join(' or ');
 
   return (
-    <div className="pt-3 mt-3 border-t border-border/30 space-y-3" data-testid="discord-command-policy">
-      <div>
-        <p className="text-sm font-medium text-primary">Slash commands</p>
-        <p className="text-xs text-muted">
-          Choose which Arcaid commands the bot answers in your server, and limit them to roles or channels. Leave a list empty to allow any.
-          Replies are private to the person who ran the command unless you turn on &ldquo;Visible to everyone&rdquo; for it,
-          or the person holds one of its &ldquo;Roles whose reply is visible to everyone&rdquo; (those roles may also use it).
-        </p>
-      </div>
+    <div className="space-y-4" data-testid="discord-command-policy">
+      <p className="text-[13px] leading-snug text-muted">
+        Choose which Arcaid commands the bot answers in your server, and limit them to roles or channels. Leave a list empty to allow any.
+        Replies are private to the person who ran the command unless you turn on &ldquo;Visible to everyone&rdquo; for it,
+        or the person holds one of its &ldquo;Roles whose reply is visible to everyone&rdquo; (those roles may also use it).
+      </p>
 
-      <div className="rounded border border-border/50 p-2">
-        <p className="text-xs font-display uppercase tracking-wider text-neon-cyan/70">Defaults for every command</p>
+      <div className="rounded bg-raised/50 px-3 py-2">
+        <p className="text-sm font-semibold text-primary">Defaults for every command</p>
         <p className="text-xs text-muted" data-testid="command-policy-defaults-caption">
           Applies to every command, player ones included. To lock admin commands only, set roles on those commands and leave this empty.
         </p>
@@ -283,7 +282,7 @@ export default function DiscordCommandPolicy({ roomId, settings, onSaveNow }: Pr
           testId="command-policy-default-public-roles"
         />
         {gatedPlayerCommands.length > 0 && (
-          <p role="alert" className="mt-1 text-xs text-neon-magenta" data-testid="command-policy-defaults-warning">
+          <p role="alert" className="mt-1 text-[13px] ink-danger" data-testid="command-policy-defaults-warning">
             Default roles are gating player commands: {gatedPlayerCommands.join(', ')}. Players without {defaultGateRoleNames} cannot use them.
           </p>
         )}
@@ -297,6 +296,7 @@ export default function DiscordCommandPolicy({ roomId, settings, onSaveNow }: Pr
         <div className="divide-y divide-border/40">
           {commands.map(cmd => {
             const rule = ruleFor(cmd.name);
+            const ownRules = !rule.ephemeral || rule.channelIds.length > 0 || rule.roleIds.length > 0 || rule.publicRoleIds.length > 0;
             return (
               <div key={cmd.name} className="py-2" data-testid={`command-policy-row-${cmd.name}`}>
                 <div className="flex items-center justify-between gap-4">
@@ -310,6 +310,14 @@ export default function DiscordCommandPolicy({ roomId, settings, onSaveNow }: Pr
                     label={`Answer /${cmd.name}`}
                   />
                 </div>
+                {/* Closed by default (G22): with every command's lists open to
+                    view, this was the longest part of the page on a phone. */}
+                <details className="group/cmd" data-testid={`command-policy-options-${cmd.name}`}>
+                <summary className="w-fit cursor-pointer min-h-[44px] flex items-center gap-1 text-xs text-muted hover:text-primary">
+                  <ChevronRight size={14} aria-hidden="true" className="shrink-0 group-open/cmd:rotate-90" />
+                  Who, where and replies:
+                  <span className={ownRules ? 'text-neon-cyan' : 'text-faint'}>{ownRules ? 'changed for this command' : 'using defaults'}</span>
+                </summary>
                 <div className={`flex flex-col sm:flex-row sm:gap-3 ${rule.enabled ? '' : 'opacity-50 pointer-events-none'}`} aria-disabled={!rule.enabled}>
                   <label className="flex items-center gap-2 text-xs text-muted cursor-pointer min-h-[44px] shrink-0">
                     <input
@@ -362,6 +370,7 @@ export default function DiscordCommandPolicy({ roomId, settings, onSaveNow }: Pr
                     </p>
                   )}
                 </div>
+                </details>
               </div>
             );
           })}

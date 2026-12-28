@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { TextInput } from './parts/Field';
 import { parseRoleIdsValue, serializeRoleIds } from '../lib/joinRoleIds';
 
 /**
@@ -58,8 +59,8 @@ export default function DiscordJoinRolePicker({
   return (
     <div className="space-y-2" data-testid="discord-join-roles">
       <div>
-        <p className="text-sm font-medium text-primary">{label}</p>
-        {caption && <p className="text-xs text-muted">{caption}</p>}
+        <p className="text-sm font-semibold text-primary">{label}</p>
+        {caption && <p className="text-[13px] leading-snug text-muted">{caption}</p>}
       </div>
       {roles === null ? (
         <p className="text-xs text-muted">Loading roles...</p>
@@ -86,15 +87,15 @@ export default function DiscordJoinRolePicker({
       ) : (
         <div className="space-y-1">
           {message && <p className="text-xs text-muted">{message}</p>}
-          <input
-            type="text"
+          <TextInput
+            id="discord-join-role-ids"
+            label="Role IDs"
             value={typed}
             placeholder="Role IDs, separated by commas"
             onChange={e => {
               setTyped(e.target.value);
               onChange(serializeRoleIds(e.target.value.split(/[\s,]+/)));
             }}
-            className="w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors"
           />
         </div>
       )}

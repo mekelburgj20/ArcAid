@@ -1,4 +1,6 @@
 import Switch from './parts/Switch';
+import { SettingSwitchRow } from './SettingRow';
+
 /**
  * Room Settings -> Discord -> **Post run recaps to Discord** (B31.5).
  *
@@ -23,21 +25,18 @@ export default function DiscordRunRecapPosts({ settings, onSaveNow }: Props) {
   };
 
   return (
-    <div className="pt-3 mt-3 border-t border-border/30" data-testid="discord-run-recaps">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-primary">Post run recaps to Discord</p>
-          <p className="text-xs text-muted">
-            When a run ends, the bot posts its Arcaid Recap to the Run recaps channel (or the
-            Tournament posts channel).
-          </p>
-          <p className="text-xs text-faint" data-testid="run-recaps-where">
-            Where they go: the Run recaps row under Announcement channels (same as Tournament posts
-            unless set); a tournament can override it in its own Announcements setting.
-          </p>
-        </div>
-        <Switch checked={enabled} onChange={toggle} label="Post run recaps to Discord" data-testid="run-recaps-toggle" />
-      </div>
-    </div>
+    <SettingSwitchRow
+      testId="discord-run-recaps"
+      label="Post run recaps to Discord"
+      help={<>
+        When a run ends, the bot posts its Arcaid Recap.{' '}
+        <span data-testid="run-recaps-where">
+          Where they go: the Run recaps row under Announcement channels (same as Tournament posts
+          unless set); a tournament can override it in its own Announcements setting.
+        </span>
+      </>}
+    >
+      <Switch checked={enabled} onChange={toggle} label="Post run recaps to Discord" data-testid="run-recaps-toggle" />
+    </SettingSwitchRow>
   );
 }

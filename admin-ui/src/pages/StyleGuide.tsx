@@ -215,6 +215,7 @@ function FieldSamples({ idPrefix }: { idPrefix: string }) {
     return (
         <div className="grid gap-5">
             <TextInput id={id('name')} label="Display name" hint="Shown on every board you play." defaultValue="Sample player" />
+            <TextInput id={id('action')} label="Stored password" type="password" defaultValue="sample" action={{ label: 'Show', onClick: () => {} }} />
             <TextInput id={id('score')} label="Score" size="score" defaultValue="12,450,330" />
             <TextArea id={id('note')} label="Note" optional placeholder="Anything the room should know" />
             <Select id={id('table')} label="Table" defaultValue="afm">

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Switch from './parts/Switch';
+import { TextInput } from './parts/Field';
+import { SettingSwitchRow } from './SettingRow';
 
 /**
  * Room Settings -> Discord -> **Post top scores to Discord** (v2.225.0, E13).
@@ -51,44 +53,36 @@ export default function DiscordScorePosts({ settings, onSaveNow }: Props) {
   };
 
   return (
-    <div className="pt-3 mt-3 border-t border-border/30 space-y-3" data-testid="discord-score-posts">
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-primary">Post top scores to Discord</p>
-          <p className="text-xs text-muted">
-            When a score lands in the top N of a game, the bot posts it to Discord (a new #1 says who
-            was dethroned).
-          </p>
-          <p className="text-xs text-faint" data-testid="score-posts-where">
+    <div className="space-y-4" data-testid="discord-score-posts">
+      <SettingSwitchRow
+        label="Post top scores to Discord"
+        help={<>
+          When a score lands in the top N of a game, the bot posts it to Discord (a new #1 says who
+          was dethroned).{' '}
+          <span data-testid="score-posts-where">
             Where they go: the Top-score posts row under Announcement channels (same as Tournament posts
             unless set); a tournament can override it in its own Announcements setting.
-          </p>
-        </div>
-        <Switch checked={enabled} onChange={toggle} label="Post top scores to Discord" data-testid="score-posts-toggle" />
-      </div>
-
-      <div
-        className={`flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 ${enabled ? '' : 'opacity-50 pointer-events-none'}`}
-        aria-disabled={!enabled}
+          </span>
+        </>}
       >
-        <label className="w-full sm:w-64 shrink-0 text-sm font-mono text-muted" htmlFor="score-posts-top-n">
-          Top N
-        </label>
-        <input
-          id="score-posts-top-n"
-          data-testid="score-posts-top-n"
-          type="number"
-          min={MIN_TOP_N}
-          max={MAX_TOP_N}
-          placeholder={String(DEFAULT_TOP_N)}
-          value={draft ?? stored}
-          disabled={!enabled}
-          onChange={e => setDraft(e.target.value)}
-          onBlur={e => commit(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit((e.target as HTMLInputElement).value); } }}
-          className="min-h-[44px] w-full sm:w-32 rounded border border-border bg-raised px-2 text-sm text-primary"
-        />
-      </div>
+        <Switch checked={enabled} onChange={toggle} label="Post top scores to Discord" data-testid="score-posts-toggle" />
+      </SettingSwitchRow>
+
+      <TextInput
+        id="score-posts-top-n"
+        data-testid="score-posts-top-n"
+        label="Top N"
+        type="number"
+        min={MIN_TOP_N}
+        max={MAX_TOP_N}
+        placeholder={String(DEFAULT_TOP_N)}
+        value={draft ?? stored}
+        disabled={!enabled}
+        onChange={e => setDraft(e.target.value)}
+        onBlur={e => commit(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); commit((e.target as HTMLInputElement).value); } }}
+        className="max-w-40"
+      />
     </div>
   );
 }
