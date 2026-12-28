@@ -58,8 +58,11 @@ describe('Tournaments page — AtGames join code', () => {
     await screen.findAllByText('Cabinet Night');
     expect(screen.queryByText('Also create it on AtGames')).toBeNull();
 
-    const createCard = screen.getByText('Create New Tournament').closest('div')!.parentElement!;
+    const createCard = screen.getByRole('region', { name: 'New tournament' });
     fireEvent.click(within(createCard).getAllByRole('button', { name: 'Event' })[0]!);
     expect(screen.getByText('Also create it on AtGames')).toBeTruthy();
+    const onAtGames = screen.getByRole('switch', { name: 'Also create it on AtGames' });
+    fireEvent.click(onAtGames);
+    expect(onAtGames).toBeChecked();
   });
 });

@@ -64,7 +64,7 @@ beforeEach(() => {
 });
 
 describe('Tournaments page — finished events (W33)', () => {
-  it('lists a finished event under "Finished", not "Active Tournaments", and says it takes no scores', async () => {
+  it('lists a finished event under "Finished", not "Running", and says it takes no scores', async () => {
     render(<Tournaments />);
     await screen.findAllByText('Daily Grind');
 
@@ -73,6 +73,8 @@ describe('Tournaments page — finished events (W33)', () => {
     expect(within(finishedCard).getByText(/not accepting scores/)).toBeTruthy();
     expect(within(finishedCard).queryByText('Daily Grind')).toBeNull();
 
+    // The running tournament is in the other group.
+    expect(within(screen.getByRole('region', { name: 'Running' })).getByText('Daily Grind')).toBeTruthy();
     // Exactly one place names the event: the Finished section.
     expect(screen.getAllByText('TWR Tournament #1')).toHaveLength(1);
   });
@@ -80,7 +82,7 @@ describe('Tournaments page — finished events (W33)', () => {
   it('locks the format in the edit form', async () => {
     render(<Tournaments />);
     await screen.findAllByText('Daily Grind');
-    const grind = screen.getAllByText('Daily Grind')[0]!.closest('tr')!;
+    const grind = screen.getAllByText('Daily Grind')[0]!.closest('li')!;
     fireEvent.click(within(grind).getByRole('button', { name: 'Edit' }));
 
     const eventBtn = screen.getAllByRole('button', { name: 'Event' }).find(b => (b as HTMLButtonElement).disabled);

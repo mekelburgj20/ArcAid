@@ -774,8 +774,8 @@ export default function Help() {
 
           <SubHeading>Tournament List</SubHeading>
           <p className="text-muted text-sm mb-2">
-            The table below the creation form shows each tournament with its name, tag badge, mode, position, slots, schedule,
-            and &mdash; from the health data &mdash; its <strong>Last run</strong> (OK / Skipped / Error + when) and <strong>Next fire</strong> time.
+            The <strong className="text-primary">Running</strong> group shows each tournament with its name, tag badge, mode, schedule, slots and position,
+            plus its <strong>Last run</strong> (OK / Skipped / Error + when) and <strong>Next run</strong> time. Events that have ended are under <strong className="text-primary">Finished</strong>.
           </p>
           <ul className="list-disc list-inside text-sm text-primary space-y-1 mb-4">
             <li><strong>Pause / Resume</strong> &mdash; Temporarily stop a tournament rotating (it shows a dimmed "Paused" badge); Resume restarts it</li>
@@ -787,7 +787,7 @@ export default function Help() {
 
           <SubHeading>Active Games</SubHeading>
           <p className="text-muted text-sm mb-2">
-            Below the tournament list, the <strong className="text-primary">Active Games</strong> section shows all
+            In the Games group, <strong className="text-primary">Active games</strong> shows all
             currently running games with their tournament, start date, and iScored link status.
           </p>
           <p className="text-muted text-sm mb-2">Each active game has these actions:</p>
@@ -806,7 +806,7 @@ export default function Help() {
             <li><strong>DB Only</strong> &mdash; Only updates Arcaid's database (does not touch iScored)</li>
           </ul>
           <p className="text-muted text-sm">
-            A <strong className="text-primary">Retained Completed Games</strong> section lists finished games still shown on the public
+            <strong className="text-primary">Finished games still showing</strong> lists finished games that are still on the public
             leaderboard (per your Retain-Last-N cleanup rule), each with its own Delete.
           </p>
         </NeonCard>

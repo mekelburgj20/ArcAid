@@ -1,17 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { api, getToken } from '../lib/api';
 import { useRoom } from '../contexts/RoomContext';
 import { useConfirm } from '../hooks/useConfirm';
 import { useToast } from '../components/Toast';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
 import { Dialog } from '../components/parts/Dialog';
 import Button from '../components/parts/Button';
 import { TextInput } from '../components/parts/Field';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel, { PanelGroup } from '../components/parts/Panel';
+import { SkeletonRows } from '../components/parts/Skeleton';
+import Switch from '../components/parts/Switch';
+import type { JumpItem } from '../components/parts/JumpList';
+import { SettingSwitchRow } from '../components/SettingRow';
 import TournamentBadge from '../components/TournamentBadge';
-import DataTable from '../components/DataTable';
-import LoadingState from '../components/LoadingState';
 import CardStyleEditorSheet from '../components/scoreboard/CardStyleEditorSheet';
 import TournamentFormFields from '../components/TournamentForm';
 import { useTournamentForm, getPlatformRuleConflicts, defaultFormStateFor } from '../components/tournamentFormState';
@@ -19,7 +22,7 @@ import { useRoomTimezone } from '../hooks/useRoomTimezone';
 import { toPayload, tournamentToFormState, lockedRoundNumbers, isSeasonTournament, isPollTournament, type Tournament } from '../lib/tournamentFormPayload';
 import { getSeasonErrors } from '../lib/seasonForm';
 import { getPollErrors } from '../lib/pollForm';
-import { deriveEventState, eventStateLabel, eventShapeLabel, currentOrNextRound, formatRelative, roundTableNames } from '../lib/eventDisplay';
+import { deriveEventState, eventStateLabel, eventRoundCount, currentOrNextRound, formatRelative, roundTableNames } from '../lib/eventDisplay';
 import { hasRoundErrors } from '../lib/eventTime';
 import EventRoundsPanel from '../components/EventRoundsPanel';
 import SeasonPanel from '../components/SeasonPanel';
@@ -103,6 +106,42 @@ interface RetainedCompletedGame {
 /** Minimal shape used by the Delete dialog — both ActiveGame and
  *  RetainedCompletedGame are structurally compatible. */
 type DeletableGame = { id: string; name: string; tournament_name: string };
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+/** "3 rounds", or "1 round, 2 tables" when a round holds more than one. */
+function roundsInWords(t: Tournament): string {
+  const rounds = eventRoundCount(t);
+  const tables = t.rounds?.length ?? 0;
+  return tables > rounds ? `${count(rounds, 'round')}, ${count(tables, 'table')}` : count(rounds, 'round');
+}
+
+const hasStarted = (iso: string) => Date.now() >= Date.parse(iso);
+
+const CHIP = 'rounded border px-2 py-0.5 text-xs whitespace-nowrap';
+
+/** One labelled fact in a row's second line. */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return <span className="min-w-0 wrap-anywhere">{label}: <span className="text-primary">{children}</span></span>;
+}
+
+/** A tournament or a game (G22): the name and its marks, the facts, the buttons. Everything wraps, so a phone never scrolls sideways. */
+function Row({ name, marks, facts, actions }: { name: string; marks?: ReactNode; facts: ReactNode; actions: ReactNode }) {
+  return (
+    <li className="flex min-w-0 flex-col gap-3 rounded bg-raised/60 px-3 py-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm font-semibold text-primary wrap-anywhere">{name}</span>
+          {marks}
+        </div>
+        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-muted">{facts}</div>
+      </div>
+      <div role="group" aria-label={`Actions for ${name}`} className="flex flex-wrap gap-2 2xl:shrink-0 2xl:flex-nowrap">{actions}</div>
+    </li>
+  );
+}
+
+const ROWS = 'm-0 grid list-none gap-2 p-0';
 
 export default function Tournaments() {
   const room = useRoom();
@@ -355,11 +394,11 @@ export default function Tournaments() {
         );
         if (check.status === 'busy' && check.tournament) {
           const until = check.tournament.end ? ` until ${new Date(check.tournament.end).toLocaleString()}` : '';
-          toast(`This room's AtGames account already runs "${check.tournament.name}"${until}, and AtGames allows one at a time. Untick "Also create it on AtGames" to save without it, or wait until it ends.`, 'error');
+          toast(`This room's AtGames account already runs "${check.tournament.name}"${until}, and AtGames allows one at a time. Turn off "Also create it on AtGames" to save without it, or wait until it ends.`, 'error');
           return;
         }
         if (check.status === 'no_account') {
-          toast('This room has no AtGames account yet. Add it under Settings → AtGames, or untick "Also create it on AtGames".', 'error');
+          toast('This room has no AtGames account yet. Add it under Settings → AtGames, or turn off "Also create it on AtGames".', 'error');
           return;
         }
       } catch { /* the create itself reports any refusal */ }
@@ -493,336 +532,314 @@ export default function Tournaments() {
     }
   };
 
-  if (loading) return <LoadingState message="Loading tournaments..." />;
+  const sub = 'Everything this room runs: rotations, events and the games on the board.';
+  if (loading) {
+    return (
+      <PageShell width="admin">
+        <PageTitle title="Tournaments" sub={sub} />
+        <div className="mt-6"><SkeletonRows count={5} label="Loading tournaments" /></div>
+      </PageShell>
+    );
+  }
 
   // W33: a finished event takes no scores, so it is listed apart from the live ones.
   const finishedTournaments = tournaments.filter(t => !!t.event_finished_at);
   const liveTournaments = tournaments.filter(t => !t.event_finished_at);
 
-  return (
-    <div>
-      <h1 className="font-display text-2xl font-bold mb-6">Tournaments</h1>
+  const askDelete = (t: Tournament) => { setDeleteTarget(t); setDeleteBlockers([]); setAutoDeactivate(false); };
+  const askDeleteGame = (g: DeletableGame) => { setDeleteGameTarget(g); setDeleteGameConfirm(''); };
+  const openStyle = async (g: ActiveGame) => {
+    try {
+      const libStyle = await api.get<{ catalogueStyleId: string | null }>(`/rooms/${room.roomId}/game_library/${encodeURIComponent(g.name)}/style`);
+      setLibraryHasDefault(!!libStyle.catalogueStyleId);
+    } catch { setLibraryHasDefault(false); }
+    setStyleTarget(g);
+  };
 
-      {/* Tournament List */}
-      <NeonCard className="mb-6">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-muted">Active Tournaments</h3>
-          <NeonButton variant="ghost" onClick={handleReorderLineup} disabled={reordering} className="text-xs px-3 py-1">
-            {reordering ? 'Reordering...' : 'Sync iScored Lineup'}
-          </NeonButton>
-        </div>
-        <DataTable<Tournament>
-          columns={[
-            { key: 'name', header: 'Name', render: t => {
-              const state = deriveEventState(t);
-              const chip = state ? eventStateLabel(state, t) : null;
-              const tone = chip?.tone === 'live' ? 'bg-neon-magenta/15 text-neon-magenta border-neon-magenta/40'
-                : chip?.tone === 'soon' ? 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/40'
-                : chip?.tone === 'done' ? 'bg-border/30 text-muted border-border'
-                : 'bg-neon-amber/15 text-neon-amber border-neon-amber/40';
-              return (
-                <span>
-                  <span className={t.is_active === 0 && !chip ? 'font-medium opacity-50' : 'font-medium'}>{t.name}</span>
-                  {/* An event is `is_active = 0` once it FINISHES, which is not
-                      the same thing as an admin pausing it. Showing "Paused"
-                      there would read as a mistake the admin needs to fix. */}
-                  {t.is_active === 0 && !chip && (
-                    <span className="ml-2 text-xs px-2 py-0.5 rounded bg-border/30 text-muted border border-border opacity-60">Paused</span>
-                  )}
-                  {chip && (
-                    <span className={`ml-2 text-xs px-2 py-0.5 rounded border ${tone}`}>{chip.text}</span>
-                  )}
-                  {t.format === 'event' && t.atgames_invite_code && (
-                    <button
-                      type="button" onClick={() => copyText(t.atgames_invite_code!)}
-                      title="AtGames join code — players type it on their cabinet. Click to copy."
-                      className="ml-2 text-xs px-2 py-0.5 rounded border bg-neon-cyan/10 text-neon-cyan border-neon-cyan/40 hover:bg-neon-cyan/20 whitespace-nowrap"
-                    >AtGames code <span className="font-mono font-bold">{t.atgames_invite_code}</span></button>
-                  )}
-                  {t.season && t.season.table_count != null && (
-                    <span className="ml-2 text-xs px-2 py-0.5 rounded border bg-neon-purple/15 text-neon-purple border-neon-purple/40 whitespace-nowrap">
-                      {t.season.finished
-                        ? 'Season finished'
-                        : `Season ${Math.min((t.season.tables_done ?? 0) + 1, t.season.table_count)}/${t.season.table_count}${t.season.paused ? ' · paused' : ''}`}
-                    </span>
-                  )}
-                  {t.season && t.season.table_count == null && t.season.poll_picks && (
-                    <span className="ml-2 text-xs px-2 py-0.5 rounded border bg-neon-purple/15 text-neon-purple border-neon-purple/40 whitespace-nowrap">Poll</span>
-                  )}
-                </span>
-              );
-            }},
-            { key: 'type', header: 'Tag', render: t => <TournamentBadge type={t.type} /> },
-            { key: 'mode', header: 'Mode', render: t => (
-              <span className={`text-xs px-2 py-0.5 rounded ${t.mode === 'pinball' ? 'bg-neon-amber/15 text-neon-amber' : 'bg-neon-cyan/15 text-neon-cyan'}`}>
-                {t.mode === 'pinball' ? 'Pinball' : 'Video Game'}
+  const jump: JumpItem[] = [
+    { id: 'tournaments-running', title: 'Running', tone: 'cyan' },
+    ...(finishedTournaments.length > 0 ? [{ id: 'tournaments-finished', title: 'Finished', tone: 'ice' } as JumpItem] : []),
+    { id: 'tournaments-games', title: 'Games', tone: 'pink' },
+    { id: 'tournaments-new', title: 'New tournament', tone: 'violet' },
+  ];
+
+  const liveRow = (t: Tournament) => {
+    const isEvent = t.format === 'event';
+    const state = deriveEventState(t);
+    const chip = state ? eventStateLabel(state, t) : null;
+    const tone = chip?.tone === 'live' ? 'bg-neon-magenta/15 text-neon-magenta border-neon-magenta/40'
+      : chip?.tone === 'soon' ? 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/40'
+      : chip?.tone === 'done' ? 'bg-border/30 text-muted border-border'
+      : 'bg-neon-amber/15 text-neon-amber border-neon-amber/40';
+    const round = isEvent ? currentOrNextRound(t) : null;
+    const roundLive = !!round && hasStarted(round.scheduled_start_at);
+    const info = runInfo[t.id];
+    const outcome = info?.lastRun?.outcome;
+    let tz: string | undefined;
+    try { tz = JSON.parse(t.cadence)?.timezone; } catch { /* fall back to browser-local */ }
+    return (
+      <Row
+        key={t.id}
+        name={t.name}
+        marks={(
+          <>
+            <TournamentBadge type={t.type} />
+            {/* An event is `is_active = 0` once it FINISHES, which is not
+                the same thing as an admin pausing it. Showing "Paused"
+                there would read as a mistake the admin needs to fix. */}
+            {t.is_active === 0 && !chip && <span className={`${CHIP} bg-border/30 text-muted border-border`}>Paused</span>}
+            {chip && <span className={`${CHIP} ${tone}`}>{chip.text}</span>}
+            {t.season && t.season.table_count != null && (
+              <span className={`${CHIP} bg-neon-purple/15 text-neon-purple border-neon-purple/40`}>
+                {t.season.finished
+                  ? 'Season finished'
+                  : `Season ${Math.min((t.season.tables_done ?? 0) + 1, t.season.table_count)}/${t.season.table_count}${t.season.paused ? ' · paused' : ''}`}
               </span>
-            )},
-            { key: 'display_order', header: 'Pos', render: t => (
-              <span className="text-sm text-muted font-mono">{t.display_order ?? 0}</span>
-            )},
-            { key: 'max_active_games', header: 'Slots', render: t => (
-              <span className="text-sm text-muted font-mono">
-                {t.format === 'event' ? eventShapeLabel(t) : (t.max_active_games ?? 1)}
-              </span>
-            )},
-            { key: 'cadence', header: 'Schedule', render: t => {
-              if (t.format !== 'event') {
-                return <span className="text-sm text-neon-amber">{formatCadenceDisplay(t.cadence)}</span>;
-              }
-              // An event has no cron to display — `formatCadenceDisplay` would
-              // render an empty or nonsense schedule. Show the round that
-              // matters instead.
-              const round = currentOrNextRound(t);
-              if (!round) return <span className="text-xs text-muted">All rounds done</span>;
-              const live = Date.now() >= Date.parse(round.scheduled_start_at);
-              return (
-                <span className="text-sm text-neon-amber" title={roundTableNames(t, round.round_no)}>
-                  R{round.round_no} {live ? 'ends' : 'starts'}{' '}
-                  {formatRelative(live ? round.scheduled_end_at : round.scheduled_start_at)}
-                </span>
-              );
-            }},
-            { key: 'lastRun', header: 'Last run', render: t => {
-              // Rotation maintenance never runs an event (W33); an old row from
-              // before that fix would read as a daily "Skipped".
-              if (t.format === 'event') return <span className="text-faint text-xs">—</span>;
-              const info = runInfo[t.id];
-              if (!info?.lastRun) return <span className="text-faint text-xs">—</span>;
-              const o = info.lastRun.outcome;
-              const color = o === 'error' ? 'text-neon-coral' : o === 'skipped' ? 'text-muted' : 'text-neon-green';
-              const label = o === 'error' ? 'Error' : o === 'skipped' ? 'Skipped' : 'OK';
-              return (
-                <span className={`text-xs ${color}`} title={info.lastRun.summary || undefined}>
-                  {label} · {formatRunAgo(info.lastRun.finishedAt)}
-                </span>
-              );
-            }},
-            { key: 'nextFire', header: 'Next fire', render: t => {
-              // Events do not fire maintenance at all — their clock is the
-              // per-minute EventScheduler, already shown in the Schedule column.
-              if (t.format === 'event') return <span className="text-faint text-xs">—</span>;
-              if (t.is_active === 0) return <span className="text-faint text-xs">paused</span>;
-              const info = runInfo[t.id];
-              if (!info?.nextFireAt) return <span className="text-faint text-xs">—</span>;
-              let tz: string | undefined;
-              try { tz = JSON.parse(t.cadence)?.timezone; } catch { /* fall back to browser-local */ }
-              return <span className="text-xs text-muted">{formatNextFire(info.nextFireAt, tz)}</span>;
-            }},
-            { key: 'actions', header: '', render: t => (
-              <div className="flex gap-2 justify-end">
-                {/* Pause/Resume drives the maintenance cron, which an event does
-                    not have — and resuming a FINISHED event would unfreeze its
-                    result. Events get Rounds instead. */}
-                {t.format === 'event' ? (
-                  <NeonButton variant="ghost" onClick={() => setRoundsTarget(t)} className="text-xs px-2 py-1">Rounds</NeonButton>
-                ) : (
-                  <NeonButton variant="ghost" onClick={() => handlePauseToggle(t)} disabled={pausingId === t.id} className="text-xs px-2 py-1">
-                    {pausingId === t.id ? '...' : (t.is_active === 0 ? 'Resume' : 'Pause')}
-                  </NeonButton>
-                )}
-                {(isSeasonTournament(t) || isPollTournament(t)) && (
-                  <NeonButton variant="ghost" onClick={() => setSeasonTarget(t)} className="text-xs px-2 py-1">{isSeasonTournament(t) ? 'Season' : 'Polls'}</NeonButton>
-                )}
-                <NeonButton variant="ghost" onClick={() => setIntegrityTarget(t)} className="text-xs px-2 py-1"
-                  title={t.integrity_mode === 'sanctioned' ? 'Sanctioned play — required tables and evidence' : 'Open play — required tables and evidence'}>
-                  Integrity
-                </NeonButton>
-                {t.entry_mode === 'invited' && (
-                  <NeonButton variant="ghost" onClick={() => setRosterTarget(t)} className="text-xs px-2 py-1"
-                    title="Invite-only — the roster, invite link and requests to join">
-                    Roster
-                  </NeonButton>
-                )}
-                <NeonButton variant="ghost" onClick={() => openEdit(t)} className="text-xs px-2 py-1">Edit</NeonButton>
-                <NeonButton variant="danger" onClick={() => { setDeleteTarget(t); setDeleteBlockers([]); setAutoDeactivate(false); }} className="text-xs px-2 py-1">Delete</NeonButton>
-              </div>
-            ), className: 'text-right' },
-          ]}
-          data={liveTournaments}
-          keyExtractor={t => t.id}
-          emptyMessage={finishedTournaments.length > 0 ? 'No active tournaments.' : 'No tournaments configured yet.'}
-        />
-      </NeonCard>
-
-      {/* W33: a FINISHED event is not an active tournament. It takes no scores
-          (the open-card rule, src/utils/openCard.ts), so listing it beside the
-          live ones read as "still running". */}
-      {finishedTournaments.length > 0 && (
-        <NeonCard className="mb-6 opacity-75">
-          <section aria-labelledby="finished-tournaments-heading">
-          <h3 id="finished-tournaments-heading" className="font-display text-sm font-bold uppercase tracking-wider text-muted mb-4">Finished</h3>
-          <DataTable<Tournament>
-            columns={[
-              { key: 'name', header: 'Name', render: t => <span className="font-medium text-muted">{t.name}</span> },
-              { key: 'type', header: 'Tag', render: t => <TournamentBadge type={t.type} /> },
-              { key: 'rounds', header: 'Rounds', render: t => (
-                <span className="text-sm text-muted font-mono">{eventShapeLabel(t)}</span>
-              )},
-              { key: 'ended', header: 'Status', render: t => {
-                let tz = roomTz;
-                try { tz = JSON.parse(t.cadence)?.timezone || roomTz; } catch { /* room zone */ }
-                return (
-                  <span className="text-xs text-muted">
-                    Ended {formatInZone(t.event_finished_at, tz)} — not accepting scores
-                  </span>
-                );
-              }},
-              { key: 'actions', header: '', render: t => (
-                <div className="flex gap-2 justify-end">
-                  <NeonButton variant="ghost" onClick={() => setRoundsTarget(t)} className="text-xs px-2 py-1">Rounds</NeonButton>
-                  <NeonButton variant="ghost" onClick={() => setIntegrityTarget(t)} className="text-xs px-2 py-1">Integrity</NeonButton>
-                  <NeonButton variant="danger" onClick={() => { setDeleteTarget(t); setDeleteBlockers([]); setAutoDeactivate(false); }} className="text-xs px-2 py-1">Delete</NeonButton>
-                </div>
-              ), className: 'text-right' },
-            ]}
-            data={finishedTournaments}
-            keyExtractor={t => t.id}
-            emptyMessage=""
-          />
-          </section>
-        </NeonCard>
-      )}
-
-      {/* Active Games */}
-      <NeonCard title="Active Games" className="mb-6">
-        <DataTable<ActiveGame>
-          columns={[
-            { key: 'name', header: 'Game', render: g => (
-              <div>
-                <span className="font-medium">{g.display_name || g.name}</span>
-                {g.display_name && <span className="text-xs text-faint ml-1">({g.name})</span>}
-              </div>
-            )},
-            { key: 'tournament_name', header: 'Tournament', render: g => (
-              <div className="flex items-center gap-2">
-                <TournamentBadge type={g.tournament_type} />
-                <span className="text-muted">{g.tournament_name}</span>
-              </div>
-            )},
-            { key: 'start_date', header: 'Started', render: g => (
-              <span className="text-sm text-muted">{g.start_date ? new Date(g.start_date).toLocaleString() : '—'}</span>
-            )},
-            { key: 'iscored_id', header: 'iScored', render: g => (
-              <span className={`text-xs ${g.iscored_id ? 'text-neon-green' : 'text-faint'}`}>{g.iscored_id ? 'Linked' : 'No'}</span>
-            )},
-            { key: 'style', header: 'Style', render: g => (
-              <span className={`text-xs ${g.catalogue_style_id ? 'text-neon-green' : 'text-faint'}`}>
-                {g.catalogue_style_id ? 'Set' : 'None'}
-              </span>
-            )},
-            { key: 'actions', header: '', render: g => (
-              <div className="flex justify-end gap-1">
-                <NeonButton variant="ghost" onClick={() => {
-                  setDisplayNameTarget(g);
-                  setDisplayNameInput(g.display_name || '');
-                }} className="text-xs px-2 py-1">Edit</NeonButton>
-                <NeonButton variant="secondary" onClick={async () => {
-                  try {
-                    const libStyle = await api.get<{ catalogueStyleId: string | null }>(`/rooms/${room.roomId}/game_library/${encodeURIComponent(g.name)}/style`);
-                    setLibraryHasDefault(!!libStyle.catalogueStyleId);
-                  } catch { setLibraryHasDefault(false); }
-                  setStyleTarget(g);
-                }} className="text-xs px-2 py-1">Style</NeonButton>
-                <NeonButton variant="danger" onClick={() => setDeactivateTarget(g)} className="text-xs px-2 py-1">Deactivate</NeonButton>
-                <NeonButton variant="danger" onClick={() => { setDeleteGameTarget(g); setDeleteGameConfirm(''); }} className="text-xs px-2 py-1">Delete</NeonButton>
-              </div>
-            ), className: 'text-right' },
-          ]}
-          data={activeGames}
-          keyExtractor={g => g.id}
-          emptyMessage="No active games."
-        />
-      </NeonCard>
-
-      {/* Retained Completed Games — sit on the public leaderboard until the
-          tournament's cleanup_rule fires (mode='scheduled' or 'retain' count>0).
-          Surfaces them so admins can Delete one before the scheduled cleanup. */}
-      <NeonCard title="Retained Completed Games" className="mb-6">
-        <p className="text-xs text-muted mb-3">
-          Completed games still visible on the public leaderboard. They'll be removed automatically by the tournament's scheduled cleanup; use Delete to remove one now (e.g. an end-of-round game with no scores you'd rather not display).
-        </p>
-        <DataTable<RetainedCompletedGame>
-          columns={[
-            { key: 'name', header: 'Game', render: g => (
-              <div>
-                <span className="font-medium">{g.display_name || g.name}</span>
-                {g.display_name && <span className="text-xs text-faint ml-1">({g.name})</span>}
-              </div>
-            )},
-            { key: 'tournament_name', header: 'Tournament', render: g => (
-              <div className="flex items-center gap-2">
-                <TournamentBadge type={g.tournament_type} />
-                <span className="text-muted">{g.tournament_name}</span>
-              </div>
-            )},
-            { key: 'end_date', header: 'Ended', render: g => (
-              <span className="text-sm text-muted">{g.end_date ? new Date(g.end_date).toLocaleString() : '—'}</span>
-            )},
-            { key: 'iscored_id', header: 'iScored', render: g => (
-              <span className={`text-xs ${g.iscored_id ? 'text-neon-green' : 'text-faint'}`}>{g.iscored_id ? 'Linked (locked)' : 'Cleared'}</span>
-            )},
-            { key: 'actions', header: '', render: g => (
-              <div className="flex justify-end gap-1">
-                <NeonButton variant="danger" onClick={() => { setDeleteGameTarget(g); setDeleteGameConfirm(''); }} className="text-xs px-2 py-1">Delete</NeonButton>
-              </div>
-            ), className: 'text-right' },
-          ]}
-          data={retainedCompleted}
-          keyExtractor={g => g.id}
-          emptyMessage="No retained completed games on the public leaderboard."
-        />
-      </NeonCard>
-
-      {/* Create Form */}
-      <NeonCard glowColor="cyan" title="Create New Tournament">
-        <TournamentFormFields
-          state={createForm.state}
-          set={createForm.set}
-          platforms={platforms}
-          roomId={room.roomId}
-          roomTimezone={roomTz}
-        />
-        {createForm.state.format === 'event' && (
-          <label className="flex items-start gap-2 mb-4 text-sm cursor-pointer">
-            <input
-              type="checkbox" className="mt-1"
-              checked={createOnAtGames && createForm.state.maxAttempts == null}
-              disabled={createForm.state.maxAttempts != null}
-              onChange={e => setCreateOnAtGames(e.target.checked)}
-            />
-            <span>
-              <span className="text-primary">Also create it on AtGames</span>
-              <span className="block text-xs text-faint">
-                {createForm.state.maxAttempts != null
-                  ? 'Not available with limited attempts — AtGames cannot report game starts, so its scores are refused on a limited event.'
-                  : "Creates the AtGames private tournament when you save, from these rounds' tables and times, and shows the join code players type on their cabinet. Uses this room's AtGames account (Settings → Integrations); every table needs an AtGames match."}
-              </span>
-            </span>
-          </label>
+            )}
+            {t.season && t.season.table_count == null && t.season.poll_picks && (
+              <span className={`${CHIP} bg-neon-purple/15 text-neon-purple border-neon-purple/40`}>Poll</span>
+            )}
+            {isEvent && t.atgames_invite_code && (
+              <Button
+                variant="secondary" size="xs" onClick={() => copyText(t.atgames_invite_code!)}
+                title="AtGames join code: players type it on their cabinet. Press to copy."
+              >AtGames code <span className="font-mono font-bold">{t.atgames_invite_code}</span></Button>
+            )}
+          </>
         )}
-        <NeonButton
-          onClick={handleCreate}
-          disabled={
-            !createForm.state.name.trim()
-            || !createForm.state.tag.trim()
-            || getPlatformRuleConflicts(createForm.state.platformRules).length > 0
-            // A misconfigured round can only be rejected server-side, so gate
-            // here rather than letting the admin discover it on save.
-            || (createForm.state.format === 'event' && hasRoundErrors(createForm.state.event))
-            || (createForm.state.format === 'rotation' && (getSeasonErrors(createForm.state.season).length > 0 || getPollErrors(createForm.state.poll, createForm.state.schedule.cron).length > 0))
-            || getIntegrityErrors(createForm.state.sanctionedRules).length > 0
-          }
-        >
-          Create Tournament
-        </NeonButton>
-      </NeonCard>
+        facts={(
+          <>
+            <span>{t.mode === 'pinball' ? 'Pinball' : 'Video Game'}</span>
+            {/* An event has no cron to display: show the round that matters instead. */}
+            {!isEvent ? <Fact label="Schedule">{formatCadenceDisplay(t.cadence)}</Fact>
+              : round ? (
+                <Fact label={`Round ${round.round_no}`}>
+                  {roundLive ? 'ends' : 'starts'} {formatRelative(roundLive ? round.scheduled_end_at : round.scheduled_start_at)}
+                  {roundTableNames(t, round.round_no) && ` (${roundTableNames(t, round.round_no)})`}
+                </Fact>
+              ) : <span>All rounds done</span>}
+            {isEvent ? <span>{roundsInWords(t)}</span> : <Fact label="Slots">{t.max_active_games ?? 1}</Fact>}
+            <Fact label="Position">{t.display_order ?? 0}</Fact>
+            {/* Rotation maintenance never runs an event (W33): its clock is the EventScheduler. */}
+            {!isEvent && info?.lastRun && (
+              <span className="min-w-0 wrap-anywhere" title={info.lastRun.summary || undefined}>
+                Last run: <span className={outcome === 'error' ? 'text-neon-coral' : outcome === 'skipped' ? 'text-primary' : 'text-neon-green'}>
+                  {outcome === 'error' ? 'Error' : outcome === 'skipped' ? 'Skipped' : 'OK'} · {formatRunAgo(info.lastRun.finishedAt)}
+                </span>
+              </span>
+            )}
+            {!isEvent && t.is_active !== 0 && info?.nextFireAt && <Fact label="Next run">{formatNextFire(info.nextFireAt, tz)}</Fact>}
+          </>
+        )}
+        actions={(
+          <>
+            {/* Pause/Resume drives the maintenance cron, which an event does
+                not have — and resuming a FINISHED event would unfreeze its
+                result. Events get Rounds instead. */}
+            {isEvent ? (
+              <Button variant="secondary" size="sm" onClick={() => setRoundsTarget(t)}>Rounds</Button>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={() => handlePauseToggle(t)} disabled={pausingId === t.id}>
+                {pausingId === t.id ? '...' : (t.is_active === 0 ? 'Resume' : 'Pause')}
+              </Button>
+            )}
+            {(isSeasonTournament(t) || isPollTournament(t)) && (
+              <Button variant="secondary" size="sm" onClick={() => setSeasonTarget(t)}>{isSeasonTournament(t) ? 'Season' : 'Polls'}</Button>
+            )}
+            <Button variant="secondary" size="sm" onClick={() => setIntegrityTarget(t)}
+              title={t.integrity_mode === 'sanctioned' ? 'Sanctioned play: required tables and evidence' : 'Open play: required tables and evidence'}>
+              Integrity
+            </Button>
+            {t.entry_mode === 'invited' && (
+              <Button variant="secondary" size="sm" onClick={() => setRosterTarget(t)}
+                title="Invite-only: the roster, invite link and requests to join">
+                Roster
+              </Button>
+            )}
+            <Button variant="secondary" size="sm" onClick={() => openEdit(t)}>Edit</Button>
+            <Button variant="danger" size="sm" onClick={() => askDelete(t)}>Delete</Button>
+          </>
+        )}
+      />
+    );
+  };
 
-      <div className="flex justify-end mt-4 mb-6">
-        <NeonButton variant="ghost" onClick={handleReloadScheduler} disabled={reloadingScheduler} className="text-xs">
-          {reloadingScheduler ? 'Refreshing...' : 'Refresh Schedules'}
-        </NeonButton>
-      </div>
+  const finishedRow = (t: Tournament) => {
+    let tz = roomTz;
+    try { tz = JSON.parse(t.cadence)?.timezone || roomTz; } catch { /* room zone */ }
+    return (
+      <Row
+        key={t.id}
+        name={t.name}
+        marks={<TournamentBadge type={t.type} />}
+        facts={(
+          <>
+            <span>Ended {formatInZone(t.event_finished_at, tz)}, not accepting scores</span>
+            <span>{roundsInWords(t)}</span>
+          </>
+        )}
+        actions={(
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setRoundsTarget(t)}>Rounds</Button>
+            <Button variant="secondary" size="sm" onClick={() => setIntegrityTarget(t)}>Integrity</Button>
+            <Button variant="danger" size="sm" onClick={() => askDelete(t)}>Delete</Button>
+          </>
+        )}
+      />
+    );
+  };
+
+  return (
+    <PageShell width="admin">
+      <PageTitle
+        title="Tournaments"
+        sub={sub}
+        actions={(
+          <span className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={handleReorderLineup} disabled={reordering}>
+              {reordering ? 'Reordering...' : 'Sync iScored Lineup'}
+            </Button>
+            <Button variant="secondary" size="sm" onClick={handleReloadScheduler} disabled={reloadingScheduler}>
+              {reloadingScheduler ? 'Refreshing...' : 'Refresh Schedules'}
+            </Button>
+          </span>
+        )}
+      />
+
+      <PageShell width="admin" jump={jump} className="mt-6">
+        <PanelGroup id="tournaments-running" tone="cyan" title="Running" sub="Rotations and events that take scores, or will.">
+          <Panel wide title={`Tournaments (${liveTournaments.length})`}>
+            {liveTournaments.length === 0 ? (
+              <p className="text-sm text-muted">
+                {finishedTournaments.length > 0 ? 'Nothing is running.' : 'No tournaments yet.'} Set one up under New tournament.
+              </p>
+            ) : <ul className={ROWS}>{liveTournaments.map(liveRow)}</ul>}
+          </Panel>
+        </PanelGroup>
+
+        {/* W33: a FINISHED event is not an active tournament. It takes no scores
+            (the open-card rule, src/utils/openCard.ts), so listing it beside the
+            live ones read as "still running". */}
+        {finishedTournaments.length > 0 && (
+          <PanelGroup id="tournaments-finished" tone="ice" title="Finished" sub="Events that have ended.">
+            <Panel wide title={`Events (${finishedTournaments.length})`}>
+              <ul className={ROWS}>{finishedTournaments.map(finishedRow)}</ul>
+            </Panel>
+          </PanelGroup>
+        )}
+
+        <PanelGroup id="tournaments-games" tone="pink" title="Games" sub="What players see on the scoreboard.">
+          <Panel wide title={`Active games (${activeGames.length})`}>
+            {activeGames.length === 0 ? (
+              <p className="text-sm text-muted">No game is active. A tournament puts one here when its next round starts.</p>
+            ) : (
+              <ul className={ROWS}>
+                {activeGames.map(g => (
+                  <Row
+                    key={g.id}
+                    name={g.display_name || g.name}
+                    marks={<TournamentBadge type={g.tournament_type} />}
+                    facts={(
+                      <>
+                        <span className="wrap-anywhere">{g.tournament_name}</span>
+                        {g.display_name && <Fact label="Library name">{g.name}</Fact>}
+                        {g.start_date && <Fact label="Started">{new Date(g.start_date).toLocaleString()}</Fact>}
+                        <Fact label="iScored">{g.iscored_id ? 'Linked' : 'No'}</Fact>
+                        <Fact label="Style">{g.catalogue_style_id ? 'Set' : 'None'}</Fact>
+                      </>
+                    )}
+                    actions={(
+                      <>
+                        <Button variant="secondary" size="sm" onClick={() => {
+                          setDisplayNameTarget(g);
+                          setDisplayNameInput(g.display_name || '');
+                        }}>Edit</Button>
+                        <Button variant="secondary" size="sm" onClick={() => void openStyle(g)}>Style</Button>
+                        <Button variant="danger" size="sm" onClick={() => setDeactivateTarget(g)}>Deactivate</Button>
+                        <Button variant="danger" size="sm" onClick={() => askDeleteGame(g)}>Delete</Button>
+                      </>
+                    )}
+                  />
+                ))}
+              </ul>
+            )}
+          </Panel>
+
+          {/* Retained completed games sit on the public leaderboard until the
+              tournament's cleanup_rule fires (mode='scheduled' or 'retain' count>0).
+              Surfaces them so admins can Delete one before the scheduled cleanup. */}
+          <Panel wide title={`Finished games still showing (${retainedCompleted.length})`}>
+            <p className="mb-4 text-sm text-muted">
+              They leave the scoreboard at the tournament's next cleanup. Delete one to take it off now.
+            </p>
+            {retainedCompleted.length === 0 ? (
+              <p className="text-sm text-muted">No finished games are on the scoreboard.</p>
+            ) : (
+              <ul className={ROWS}>
+                {retainedCompleted.map(g => (
+                  <Row
+                    key={g.id}
+                    name={g.display_name || g.name}
+                    marks={<TournamentBadge type={g.tournament_type} />}
+                    facts={(
+                      <>
+                        <span className="wrap-anywhere">{g.tournament_name}</span>
+                        {g.display_name && <Fact label="Library name">{g.name}</Fact>}
+                        {g.end_date && <Fact label="Ended">{new Date(g.end_date).toLocaleString()}</Fact>}
+                        <Fact label="iScored">{g.iscored_id ? 'Linked (locked)' : 'Cleared'}</Fact>
+                      </>
+                    )}
+                    actions={<Button variant="danger" size="sm" onClick={() => askDeleteGame(g)}>Delete</Button>}
+                  />
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </PanelGroup>
+
+        <PanelGroup id="tournaments-new" tone="violet" title="New tournament" sub="A rotation that keeps going, or an event with set rounds.">
+          <Panel wide title="Create a tournament">
+            <TournamentFormFields
+              state={createForm.state}
+              set={createForm.set}
+              platforms={platforms}
+              roomId={room.roomId}
+              roomTimezone={roomTz}
+            />
+            {createForm.state.format === 'event' && (
+              <SettingSwitchRow
+                className="mb-5"
+                label="Also create it on AtGames"
+                help={createForm.state.maxAttempts != null
+                  ? 'Not available with limited attempts: AtGames cannot report game starts, so its scores are refused on a limited event.'
+                  : "Saving also creates the AtGames private tournament and shows the join code players type on their cabinet. It uses this room's AtGames account (Room Settings), and every table needs an AtGames match."}
+              >
+                <Switch
+                  label="Also create it on AtGames"
+                  checked={createOnAtGames && createForm.state.maxAttempts == null}
+                  disabled={createForm.state.maxAttempts != null}
+                  onChange={setCreateOnAtGames}
+                />
+              </SettingSwitchRow>
+            )}
+            <Button
+              onClick={handleCreate}
+              disabled={
+                !createForm.state.name.trim()
+                || !createForm.state.tag.trim()
+                || getPlatformRuleConflicts(createForm.state.platformRules).length > 0
+                // A misconfigured round can only be rejected server-side, so gate
+                // here rather than letting the admin discover it on save.
+                || (createForm.state.format === 'event' && hasRoundErrors(createForm.state.event))
+                || (createForm.state.format === 'rotation' && (getSeasonErrors(createForm.state.season).length > 0 || getPollErrors(createForm.state.poll, createForm.state.schedule.cron).length > 0))
+                || getIntegrityErrors(createForm.state.sanctionedRules).length > 0
+              }
+            >
+              Create Tournament
+            </Button>
+          </Panel>
+        </PanelGroup>
+      </PageShell>
 
       {/* Deactivate Confirm */}
       {deactivateTarget && (
@@ -1003,7 +1020,7 @@ export default function Tournaments() {
           {atgamesCode.code && (
             <div className="text-center">
               <p className="font-mono font-bold text-4xl tracking-widest text-neon-cyan mb-4 select-all break-all">{atgamesCode.code}</p>
-              <p className="text-xs text-faint">It also stays on the tournament's row in the list below — click it to copy.</p>
+              <p className="text-[13px] text-muted">It also stays on the tournament's row on this page. Press it there to copy it.</p>
             </div>
           )}
         </Dialog>
@@ -1164,6 +1181,6 @@ export default function Tournaments() {
           )}
         </Dialog>
       )}
-    </div>
+    </PageShell>
   );
 }
