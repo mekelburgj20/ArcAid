@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/api';
+import { useConfirm } from '../hooks/useConfirm';
 import NeonCard from './NeonCard';
 import NeonButton from './NeonButton';
 import { AlertTriangle, ArrowRight, GitMerge, RefreshCw, Search } from 'lucide-react';
@@ -122,6 +123,7 @@ export default function OldWizardRowsCard() {
   const [chosen, setChosen] = useState<Record<string, OldWizardTarget>>({});
   const [filter, setFilter] = useState<Filter>('all');
   const [merging, setMerging] = useState(false);
+  const [ask, confirmDialog] = useConfirm();
   const [result, setResult] = useState<MergeResult | null>(null);
 
   const load = async () => {
@@ -166,7 +168,11 @@ export default function OldWizardRowsCard() {
 
   const runMerge = async () => {
     if (pairs.length === 0) return;
-    if (!confirm(`Merge ${pairs.length} old Wizard row${pairs.length === 1 ? '' : 's'} into the games shown? Scores, ratings, My Tables and room links move to each survivor. This cannot be undone.`)) return;
+    if (!await ask({
+      title: `Merge ${pairs.length} old Wizard row${pairs.length === 1 ? '' : 's'} into the games shown?`,
+      message: 'Scores, ratings, My Tables and room links move to each survivor. This cannot be undone.',
+      confirmLabel: 'Merge',
+    })) return;
     setMerging(true);
     setError(null);
     try {
@@ -182,6 +188,7 @@ export default function OldWizardRowsCard() {
 
   return (
     <NeonCard glowColor="amber" className="mb-6" title="Old Wizard Rows">
+      {confirmDialog}
       <p className="text-sm text-muted mb-3">
         Rows the old Wizard README import created, with no VPS id. Most are a second copy of a VPS game
         under the README's spelling. Merging moves each row's scores, ratings, My Tables entries and room links

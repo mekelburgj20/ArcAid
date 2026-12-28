@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import NeonButton from './NeonButton';
 import { LOBBY_STATUS_META, lobbyCopyFor, lobbyDeviceWord, type LobbyDeviceType, type LobbyStatus } from '../lib/lobbyStatus';
 import { api } from '../lib/api';
+import { useConfirm } from '../hooks/useConfirm';
 import { groupEventRounds, roundStatusLabel, formatRelative } from '../lib/eventDisplay';
 import { nameOrPlayer } from '../lib/nameOrId';
 import { eventPagePath } from '../lib/tournamentLinks';
@@ -105,6 +106,7 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
     const [rounds, setRounds] = useState<EventRoundRow[]>(tournament.rounds ?? []);
     const [participants, setParticipants] = useState<ParticipantRow[]>([]);
     const [busy, setBusy] = useState<string | null>(null);
+    const [ask, confirmDialog] = useConfirm();
     const [addUserId, setAddUserId] = useState('');
     const [loading, setLoading] = useState(true);
     const [atgamesId, setAtgamesId] = useState(tournament.atgames_tournament_id ?? '');
@@ -236,10 +238,12 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
     // Re-run witness verification (v2.148.0, ADR 0021). Only meaningful once an
     // event is frozen: while it is live the boards recompute on every read.
     const reverify = async () => {
-        if (!window.confirm(
-            'Re-check every score in this event against the cabinet reports that have arrived since it finished?\n\n'
-            + 'This only updates the badges and the standings — it will not re-announce the results.',
-        )) return;
+        if (!await ask({
+            title: 'Re-check every score in this event?',
+            message: 'Checks them against the cabinet reports that have arrived since it finished. This only updates the badges and the standings. It does not announce the results again.',
+            confirmLabel: 'Re-check',
+            tone: 'pink',
+        })) return;
         setBusy('reverify');
         try {
             const res = await api.post<{ standings: number; witnessFlagged: number }>(
@@ -310,6 +314,7 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
 
     return (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+            {confirmDialog}
             <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-3xl max-h-[90vh] overflow-y-auto">
                 <div className="flex items-start justify-between mb-4 gap-4">
                     <div>

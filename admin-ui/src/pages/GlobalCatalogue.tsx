@@ -1,6 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
 import { useDepsChanged } from '../hooks/useDepsChanged';
 import { api } from '../lib/api';
+import { useConfirm } from '../hooks/useConfirm';
+import { useToast } from '../components/Toast';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
 import LoadingState from '../components/LoadingState';
@@ -276,6 +278,8 @@ export default function GlobalCatalogue() {
   // The open list is read as the page opens (X8.2: was set by the effect).
   const [feedbackLoading, setFeedbackLoading] = useState(true);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
+  const [ask, confirmDialog] = useConfirm();
+  const { toast } = useToast();
   const [feedbackNotes, setFeedbackNotes] = useState<Record<string, string>>({});
   /** §5 — narrow the queue to the "not score-eligible" flags. */
   const [eligibilityOnly, setEligibilityOnly] = useState(false);
@@ -322,7 +326,7 @@ export default function GlobalCatalogue() {
       await loadFeedback(feedbackView);
     } catch (err) {
       console.error('Failed to resolve feedback:', err);
-      alert(err instanceof Error ? err.message : 'Resolve failed');
+      toast(err instanceof Error ? err.message : 'Resolve failed', 'error');
     } finally {
       setResolvingId(null);
     }
@@ -489,7 +493,7 @@ export default function GlobalCatalogue() {
   };
 
   const handleDelete = async (gameId: string) => {
-    if (!confirm('Delete this game from the global catalogue?')) return;
+    if (!await ask({ title: 'Delete this game from the global catalogue?', message: 'This cannot be undone.', confirmLabel: 'Delete' })) return;
     try {
       await api.delete(`/admin/catalogue/games/${gameId}`);
       await loadData();
@@ -546,14 +550,18 @@ export default function GlobalCatalogue() {
     }
   };
 
-  const handleStripOne = (id: string) => {
-    if (!confirm('Strip the IPDB link from this game? The entry itself is kept — only the thematic IPDB reference is removed.')) return;
+  const handleStripOne = async (id: string) => {
+    if (!await ask({
+      title: 'Strip the IPDB link from this game?', message: 'The entry itself is kept. Only the thematic IPDB reference is removed.', confirmLabel: 'Strip link',
+    })) return;
     stripIds([id]);
   };
 
-  const handleStripAll = () => {
+  const handleStripAll = async () => {
     if (!auditData || auditData.suspects.length === 0) return;
-    if (!confirm(`Strip IPDB links from all ${auditData.suspects.length} suspect(s)? This cannot be undone.`)) return;
+    if (!await ask({
+      title: `Strip IPDB links from all ${auditData.suspects.length} suspect(s)?`, message: 'This cannot be undone.', confirmLabel: 'Strip links',
+    })) return;
     stripIds(auditData.suspects.map(s => s.id));
   };
 
@@ -562,7 +570,11 @@ export default function GlobalCatalogue() {
   // (same year, normalized-manufacturer agreement, no community/digital
   // markers) and reports per-group skip reasons for the rest.
   const runBulkMerge = async (dry: boolean) => {
-    if (!dry && !confirm('Execute safe bulk-merge? Groups passing the strict heuristic (same year, compatible manufacturers) will be merged into one catalogue entry each. Run the dry-run preview first if unsure.')) return;
+    if (!dry && !await ask({
+      title: 'Run the safe bulk merge?',
+      message: 'Groups passing the strict heuristic (same year, compatible manufacturers) will be merged into one catalogue entry each. Run the dry-run preview first if unsure.',
+      confirmLabel: 'Merge',
+    })) return;
     setBulkMerging(true);
     setAuditError(null);
     try {
@@ -589,6 +601,7 @@ export default function GlobalCatalogue() {
 
   return (
     <div>
+      {confirmDialog}
       <h1 className="font-display text-2xl font-bold mb-6">Global Game Catalogue</h1>
 
       {/* Overview counts */}

@@ -4,6 +4,7 @@ import NeonButton from './NeonButton';
 import { DateTimeField } from './EventSettingsFields';
 import { parseCadence } from './tournamentFormState';
 import { api } from '../lib/api';
+import { useConfirm, type ConfirmQuestion } from '../hooks/useConfirm';
 import { nameOrPlayer } from '../lib/nameOrId';
 import { DEFAULT_TIMEZONE } from '../lib/timezone';
 import { getSocket } from '../lib/websocket';
@@ -491,6 +492,7 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState<string | null>(null);
     const [editor, setEditor] = useState<EditorState | null>(null);
+    const [ask, confirmDialog] = useConfirm();
 
     const refresh = useCallback(async () => {
         try {
@@ -540,8 +542,8 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
         }
     };
 
-    const pollAction = (poll: SeasonPoll, action: 'close' | 'cancel' | 'repost', success: string, confirmText?: string) => {
-        if (confirmText && !window.confirm(confirmText)) return;
+    const pollAction = async (poll: SeasonPoll, action: 'close' | 'cancel' | 'repost', success: string, question?: ConfirmQuestion) => {
+        if (question && !await ask(question)) return;
         void run(`${poll.id}-${action}`, () => api.post(`${base}/polls/${poll.id}/${action}`, {}), success);
     };
 
@@ -592,6 +594,7 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
 
     return (
         <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-2 sm:p-4">
+            {confirmDialog}
             <div className="bg-surface border border-border rounded-lg p-4 sm:p-6 w-full max-w-3xl max-h-[92vh] overflow-y-auto">
                 <div className="flex items-start justify-between mb-4 gap-3">
                     <div className="min-w-0">
@@ -687,7 +690,7 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
     prev: SeasonPoll | null;
     next: SeasonPoll | null;
     onEdit: () => void;
-    onAction: (poll: SeasonPoll, action: 'close' | 'cancel' | 'repost', success: string, confirmText?: string) => void;
+    onAction: (poll: SeasonPoll, action: 'close' | 'cancel' | 'repost', success: string, question?: ConfirmQuestion) => void;
     onReorder: (poll: SeasonPoll, target: SeasonPoll) => void;
     onChoose: (poll: SeasonPoll, position: number) => void;
 }) {
@@ -850,7 +853,9 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                         ><ChevronDown size={14} /></NeonButton>
                         <NeonButton
                             variant="danger" className={smallBtn} disabled={isBusy('cancel')}
-                            onClick={() => onAction(poll, 'cancel', 'Draft cancelled', `Cancel the week ${poll.slot_no} draft?`)}
+                            onClick={() => onAction(poll, 'cancel', 'Draft cancelled', {
+                                title: `Cancel the week ${poll.slot_no} draft?`, message: 'It is never posted, and nothing is queued.', confirmLabel: 'Cancel draft',
+                            })}
                         >Cancel</NeonButton>
                     </>
                 )}
@@ -859,15 +864,21 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                         <NeonButton variant="ghost" className={smallBtn} onClick={onEdit}>Change close time</NeonButton>
                         <NeonButton
                             className={smallBtn} disabled={isBusy('close')}
-                            onClick={() => onAction(poll, 'close', 'Poll closed', `Close the week ${poll.slot_no} poll now and queue its winner?`)}
+                            onClick={() => onAction(poll, 'close', 'Poll closed', {
+                                title: `Close the week ${poll.slot_no} poll now?`, message: 'Voting ends and its winner is queued.', confirmLabel: 'Close poll', tone: 'pink',
+                            })}
                         >Close now</NeonButton>
                         <NeonButton
                             variant="ghost" className={smallBtn} disabled={isBusy('repost')}
-                            onClick={() => onAction(poll, 'repost', 'Cancelled — a new draft is ready to edit', `Cancel this poll and start a new draft in its place? Votes so far are discarded.`)}
+                            onClick={() => onAction(poll, 'repost', 'Cancelled — a new draft is ready to edit', {
+                                title: `Cancel the week ${poll.slot_no} poll and start a new draft?`, message: 'Votes so far are discarded.', confirmLabel: 'Cancel and start again',
+                            })}
                         >Cancel and repost</NeonButton>
                         <NeonButton
                             variant="danger" className={smallBtn} disabled={isBusy('cancel')}
-                            onClick={() => onAction(poll, 'cancel', 'Poll cancelled', `Cancel the week ${poll.slot_no} poll? It is expired on Discord and nothing is queued.`)}
+                            onClick={() => onAction(poll, 'cancel', 'Poll cancelled', {
+                                title: `Cancel the week ${poll.slot_no} poll?`, message: 'It is expired on Discord and nothing is queued.', confirmLabel: 'Cancel poll',
+                            })}
                         >Cancel</NeonButton>
                     </>
                 )}

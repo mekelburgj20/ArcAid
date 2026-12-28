@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { answerConfirm } from '../../test/dialogTestUtils';
 import { MemoryRouter } from 'react-router-dom';
 import Leaderboard from '../Leaderboard';
 import { RoomContext } from '../../contexts/RoomContext';
@@ -196,7 +197,6 @@ describe('Leaderboard — room display rail', () => {
   });
 
   it('closing with unsaved changes confirms first, and cancelling keeps the panel open', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
     stubFetch();
     renderLeaderboard();
     await screen.findByTestId('card');
@@ -206,11 +206,11 @@ describe('Leaderboard — room display rail', () => {
     await screen.findByTestId('display-settings-savebar');
 
     fireEvent.click(screen.getByRole('button', { name: 'Close display settings' }));
-    expect(confirmSpy).toHaveBeenCalled();
+    await answerConfirm('Close without saving?', 'Cancel');
     expect(screen.getByTestId('display-settings-panel')).toBeInTheDocument();
 
-    confirmSpy.mockReturnValue(true);
-    fireEvent.click(screen.getByRole('button', { name: 'Close display settings' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close display settings' }));
+    await answerConfirm('Close without saving?', 'Close without saving');
     await waitFor(() => expect(screen.queryByTestId('display-settings-panel')).not.toBeInTheDocument());
   });
 

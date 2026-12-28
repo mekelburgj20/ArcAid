@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, getToken } from '../lib/api';
+import { useConfirm } from '../hooks/useConfirm';
 
 /**
  * Super-admin -> Witness releases and logs (W99/W100): the logs players chose
@@ -80,6 +81,7 @@ export default function SuperAdminWitnessReleases() {
   const [musicName, setMusicName] = useState('');
   const [musicBusy, setMusicBusy] = useState(false);
   const [musicInputKey, setMusicInputKey] = useState(0);
+  const [ask, confirmDialog] = useConfirm();
 
   // These reads set state in their promise callbacks, after they answer (X8.2).
   const load = useCallback(() => api.get<ReleasesResponse>('/admin/witness/releases')
@@ -137,7 +139,7 @@ export default function SuperAdminWitnessReleases() {
   };
 
   const removeMusic = async (t: MusicTrack) => {
-    if (!window.confirm(`Remove the track ${t.name}? It is removed from the server. Cabinets that already have it keep it.`)) return;
+    if (!await ask({ title: `Remove the track ${t.name}?`, message: 'It is removed from the server. Cabinets that already have it keep it.', confirmLabel: 'Remove' })) return;
     setMusicError(null);
     try {
       await api.delete(`/admin/witness/music/${encodeURIComponent(t.id)}`);
@@ -196,9 +198,12 @@ export default function SuperAdminWitnessReleases() {
 
   const changeChannel = async (r: Release, channel: Channel) => {
     if (channel === r.channel) return;
-    if (channel === 'stable' && !window.confirm(
-      `Offer ${label(r)} to every cabinet with automatic updates on?${r.build ? ` No other build of ${r.version} can be released after this.` : ''}`,
-    )) return;
+    if (channel === 'stable' && !await ask({
+      title: `Offer ${label(r)} to every cabinet with automatic updates on?`,
+      message: r.build ? `No other build of ${r.version} can be released after this.` : 'Cabinets install it on their own.',
+      confirmLabel: 'Offer to everyone',
+      tone: 'pink',
+    })) return;
     try {
       await api.patch(`/admin/witness/releases/${encodeURIComponent(r.version)}/${r.build}`, { channel });
       await load();
@@ -208,7 +213,7 @@ export default function SuperAdminWitnessReleases() {
   };
 
   const remove = async (r: Release) => {
-    if (!window.confirm(`Delete release ${label(r)}? Its file is removed from the server.`)) return;
+    if (!await ask({ title: `Delete release ${label(r)}?`, message: 'Its file is removed from the server.', confirmLabel: 'Delete' })) return;
     try {
       await api.delete(`/admin/witness/releases/${encodeURIComponent(r.version)}/${r.build}`);
       await load();
@@ -245,6 +250,7 @@ export default function SuperAdminWitnessReleases() {
 
   return (
     <div>
+      {confirmDialog}
       <h1 className="font-display text-2xl font-bold text-primary mb-2">Witness releases and logs</h1>
       <p className="text-sm text-muted mb-6">
         Logs players sent to Arcaid support, and the signed Arcaid Witness builds for AtGames cabinets and who is offered each one.

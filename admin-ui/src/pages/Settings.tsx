@@ -9,6 +9,7 @@ import { Dialog } from '../components/parts/Dialog';
 import { TextInput } from '../components/parts/Field';
 import { useRoom } from '../contexts/RoomContext';
 import { useToast } from '../components/Toast';
+import { useConfirm } from '../hooks/useConfirm';
 import { useTheme } from '../components/themeContext';
 import { normalizeThemeId, type ThemeId } from '../lib/themeIds';
 import ThemePicker from '../components/ThemePicker';
@@ -646,6 +647,7 @@ export default function Settings() {
   // Snapshot of the last-loaded/saved settings — the dirty baseline. State (not
   // a ref) so resetting it after save/load triggers a recompute of `isDirty`.
   const [baseline, setBaseline] = useState<Record<string, string>>({});
+  const [ask, confirmDialog] = useConfirm();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
@@ -855,14 +857,17 @@ export default function Settings() {
       if (dest.pathname === window.location.pathname && dest.search === window.location.search) return;
       e.preventDefault();
       e.stopPropagation();
-      if (window.confirm('You have unsaved changes. Leave this page without saving?')) {
+      void ask({
+        title: 'Leave this page without saving?', message: 'You have unsaved changes.', confirmLabel: 'Leave page', tone: 'pink',
+      }).then(leave => {
+        if (!leave) return;
         setBaseline({ ...settings });
         navigate(dest.pathname + dest.search + dest.hash);
-      }
+      });
     };
     document.addEventListener('click', handler, true);
     return () => document.removeEventListener('click', handler, true);
-  }, [isDirty, settings, navigate]);
+  }, [isDirty, settings, navigate, ask]);
 
   const handleChange = (key: string, value: string) => {
     setSettings(prev => ({ ...prev, [key]: value }));
@@ -931,9 +936,11 @@ export default function Settings() {
         && (baseline[JOIN_POLICY_KEY] ?? 'open') !== 'approval'
         && settings[JOIN_POLICY_KEY] === 'approval';
       const message = flippingToApproval
-        ? 'Switching to "Approval required" will make this room invisible to non-members (no scores, leaderboards, or other content) until a room admin approves their request. Save this change?'
-        : `You're changing: ${labels}. This affects how players access this room. Save these changes?`;
-      if (!window.confirm(message)) return;
+        ? 'Switching to "Approval required" will make this room invisible to non-members (no scores, leaderboards, or other content) until a room admin approves their request.'
+        : `You're changing: ${labels}. This affects how players access this room.`;
+      if (!await ask({
+        title: flippingToApproval ? 'Save this change?' : 'Save these changes?', message, confirmLabel: 'Save', tone: 'pink',
+      })) return;
     }
     setSaving(true);
     try {
@@ -1346,6 +1353,7 @@ export default function Settings() {
 
   return (
     <div>
+      {confirmDialog}
       <div className="sticky top-[calc(3.75rem+env(safe-area-inset-top,0px))] md:top-0 z-20 bg-deep/95 backdrop-blur-sm -mx-4 px-4 py-3 mb-4 border-b border-border/20">
         <div className="flex flex-wrap items-center justify-between gap-y-2">
           <h1 className="font-display text-2xl font-bold">Settings</h1>

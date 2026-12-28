@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Star, Save, Check, Trash2, RefreshCw, ChevronDown, ChevronRight } from 'lucide-react';
 import { api } from '../lib/api';
+import { useConfirm } from '../hooks/useConfirm';
 
 /**
  * Style-system revamp P2 — Style Profiles.
@@ -40,7 +41,7 @@ interface StyleProfilesProps {
    * profile it just applied on the next Save. Omitted = apply immediately,
    * which is the Settings-page behaviour this shipped with.
    */
-  onBeforeApply?: () => boolean;
+  onBeforeApply?: () => boolean | Promise<boolean>;
   toast: (msg: string, kind?: 'success' | 'error') => void;
 }
 
@@ -51,6 +52,7 @@ export default function StyleProfiles({ roomId, onApplied, hasUnsavedChanges, on
   const [newName, setNewName] = useState('');
   const [busy, setBusy] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
+  const [ask, confirmDialog] = useConfirm();
   const [loaded, setLoaded] = useState(false);
 
   const fetchProfiles = useCallback(
@@ -110,7 +112,7 @@ export default function StyleProfiles({ roomId, onApplied, hasUnsavedChanges, on
   const handleApply = () => run(async () => {
     const profile = profiles.find(p => p.id === selectedId);
     if (!profile) return;
-    if (onBeforeApply && !onBeforeApply()) return;
+    if (onBeforeApply && !await onBeforeApply()) return;
     try {
       const { applied } = await api.post<{ applied: string[] }>(
         `/rooms/${roomId}/admin/style-profiles/${profile.id}/apply`, {},
@@ -162,7 +164,7 @@ export default function StyleProfiles({ roomId, onApplied, hasUnsavedChanges, on
   });
 
   const handleDelete = (p: StyleProfile) => run(async () => {
-    if (!window.confirm(`Delete the style profile "${p.name}"? Rooms already using it keep their look.`)) return;
+    if (!await ask({ title: `Delete the style profile "${p.name}"?`, message: 'Rooms already using it keep their look.', confirmLabel: 'Delete' })) return;
     try {
       await api.delete(`/rooms/${roomId}/admin/style-profiles/${p.id}`);
       if (selectedId === p.id) setSelectedId('');
@@ -177,6 +179,7 @@ export default function StyleProfiles({ roomId, onApplied, hasUnsavedChanges, on
 
   return (
     <div className="pb-4 mb-4 border-b border-border/40">
+      {confirmDialog}
       <p className="text-[13px] font-display uppercase tracking-[0.18em] text-primary mb-1">Style Profiles</p>
       <p className="text-xs text-muted mb-3">
         Save this room's look under a name and apply it to your other rooms. Profiles never carry the room's
