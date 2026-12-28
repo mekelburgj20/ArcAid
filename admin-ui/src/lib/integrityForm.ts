@@ -30,9 +30,9 @@ export interface SanctionedRulesForm {
   allowNightlyBuilds: boolean;
   /** One SHA-256 (64 hex) per line of older or unversioned `unknown`-family binaries the runner has blessed. */
   blessedBuildHashes: string;
-  /** VPX `TiltSensitivity` 0–1000; higher tilts sooner; 0 = analog tilt off. */
+  /** The least VPX `TiltSensitivity` accepted (1–1000; higher tilts sooner); 0 = the rule is off. */
   minTiltSensitivity: number;
-  /** `PBWAccelGainX/Y` in percent; 150 is VPX's default. */
+  /** The most `PBWAccelGainX/Y` accepted, in percent (150 is VPX's default); 0 = the rule is off. */
   maxAccelGain: number;
   requireNudgeFilter: boolean;
 }
@@ -82,12 +82,11 @@ export function isSha256Hex(s: string): boolean {
 }
 
 /**
- * Client-side validation. Empty when the mode is Open (the rules are kept but
- * not enforced) or when every hash line is a SHA-256. The number fields are
- * clamped by their steppers so they cannot be wrong here.
+ * Client-side validation, the same in both modes: Open play flags on these rules
+ * (W124). Empty when every hash line is a SHA-256. The number fields are clamped
+ * by their steppers so they cannot be wrong here.
  */
-export function getIntegrityErrors(mode: IntegrityMode, rules: SanctionedRulesForm): string[] {
-  if (mode !== 'sanctioned') return [];
+export function getIntegrityErrors(rules: SanctionedRulesForm): string[] {
   const errors: string[] = [];
   const bad = parseHashLines(rules.blessedBuildHashes).filter(h => !isSha256Hex(h));
   if (bad.length > 0) {
@@ -129,8 +128,8 @@ export function sanctionedRulesToWire(rules: SanctionedRulesForm): SanctionedRul
 
 /**
  * The integrity block of the tournament create / update body. The rules travel
- * in BOTH modes, so a runner's tuned rule set survives a switch to Open play
- * and back; the server only enforces them while the mode is Sanctioned.
+ * in BOTH modes: Sanctioned play holds a failing score out, Open play flags it
+ * (W124), and a tuned rule set survives a switch of mode.
  */
 export function integrityPayload(mode: IntegrityMode, rules: SanctionedRulesForm): Record<string, unknown> {
   return {
@@ -186,7 +185,9 @@ export function sanctionedRulesFromRow(raw: unknown): SanctionedRulesForm {
     // The server stores 0–1000 for the gain too; the form's stepper is tighter
     // (50–400) because anything outside that is a typo, not a policy.
     minTiltSensitivity: int(o.min_tilt_sensitivity, d.minTiltSensitivity, TILT_SENSITIVITY_MIN, TILT_SENSITIVITY_MAX),
-    maxAccelGain: int(o.max_accel_gain, d.maxAccelGain, ACCEL_GAIN_MIN, ACCEL_GAIN_MAX),
+    // 0 is not a typo: it is the rule switched off (W124).
+    maxAccelGain: int(o.max_accel_gain, d.maxAccelGain, 0, ACCEL_GAIN_MAX) === 0
+      ? 0 : int(o.max_accel_gain, d.maxAccelGain, ACCEL_GAIN_MIN, ACCEL_GAIN_MAX),
     requireNudgeFilter: bool(o.require_nudge_filter, d.requireNudgeFilter),
   };
 }
@@ -201,6 +202,6 @@ export const INTEGRITY_MODE_LABEL: Record<IntegrityMode, string> = {
 };
 
 export const INTEGRITY_MODE_HELP: Record<IntegrityMode, string> = {
-  open: 'Any table of the game counts. Conditions are recorded and shown as badges, never used to hold a score out.',
+  open: 'Any table of the game counts. The rules below only flag a score, never hold it out.',
   sanctioned: 'Only scores recorded by Arcaid Witness or Castcade count, on the named table with stock physics, factory adjustments and a known build. A typed score is refused, and so is one entered on a linked iScored board, so a player without Witness or Castcade cannot post here. A Witness score that fails a rule is held out of this tournament and recorded on the player\'s Global Scoreboard instead.',
 };

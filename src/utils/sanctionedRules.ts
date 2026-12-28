@@ -10,7 +10,8 @@
  * (`GET /api/witness/score` — `vps_game`, `vps_table`, `table_sha256`, `ini`,
  * `adjustments`, `build`, later `fingerprint`), in both modes. The rules are
  * evaluated in both modes too, and the verdict is stored with the score either
- * way, so an Open-play runner can see what Sanctioned play would have said.
+ * way. The runner picks the rules in both modes (W124): Open play flags on them,
+ * Sanctioned play holds the score out.
  *
  * ## What a verdict may and may not do
  *
@@ -784,6 +785,14 @@ export function evaluateSanctioned(input: EvaluateInput): Verdict {
     }
 
     return finish(checks);
+}
+
+/**
+ * W124: false when the runner switched every rule off (or none applied), so nothing about the score
+ * was judged and a "pass" would claim a check nobody made. The `evidence` line is not a rule.
+ */
+export function anyRuleJudged(verdict: Verdict): boolean {
+    return verdict.checks.some(c => c.rule !== 'evidence' && c.status !== 'skipped');
 }
 
 function describeBuilds(b: BuildEvidence): string {

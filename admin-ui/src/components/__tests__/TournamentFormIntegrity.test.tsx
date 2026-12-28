@@ -9,8 +9,8 @@ import { defaultSanctionedRules, getIntegrityErrors } from '../../lib/integrityF
 /**
  * Integrity section (v2.166.0, ADR 0027; Castcade ADR 0005).
  *
- * Locks: Open play is the default and shows no rule fields; Sanctioned play
- * reveals them with the server's defaults; the payload always carries
+ * Locks: Open play is the default; both modes show the rules with the server's
+ * defaults, Open play as "Flag on these" (W124); the payload always carries
  * `integrity_mode` and the FULL rule set in both modes; a mistyped hash is
  * reported and gates the save (the server would silently drop it).
  */
@@ -25,7 +25,7 @@ function Harness({ initial }: { initial?: Partial<TournamentFormState> }) {
         platforms={[]}
       />
       <pre data-testid="payload">{JSON.stringify(toPayload(state))}</pre>
-      <pre data-testid="errors">{JSON.stringify(getIntegrityErrors(state.integrityMode, state.sanctionedRules))}</pre>
+      <pre data-testid="errors">{JSON.stringify(getIntegrityErrors(state.sanctionedRules))}</pre>
     </>
   );
 }
@@ -61,18 +61,22 @@ describe('TournamentForm — the midnight box (W123.2)', () => {
     // Changing the mode leaves it alone, and it is not one of the Sanctioned rules.
     fireEvent.click(screen.getByRole('button', { name: 'Sanctioned play' }));
     expect(payload()).toMatchObject({ refuse_midnight: true, integrity_mode: 'sanctioned', sanctioned_rules: DEFAULT_WIRE });
-    expect(screen.getByTestId('sanctioned-rules')).not.toContainElement(midnight());
+    expect(screen.getByTestId('integrity-rules')).not.toContainElement(midnight());
     fireEvent.click(midnight());
     expect(payload()).toMatchObject({ refuse_midnight: false, integrity_mode: 'sanctioned' });
   });
 });
 
 describe('TournamentForm — Integrity section', () => {
-  it('defaults to Open play with no rule fields and still sends the default rules', () => {
+  it('defaults to Open play with the rules shown as "Flag on these", at the server defaults (W124)', () => {
     render(<Harness />);
     expect(screen.getByRole('button', { name: 'Open play' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText(/Any table of the game counts/)).toBeInTheDocument();
-    expect(screen.queryByTestId('sanctioned-rules')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Flag on these' })).toBeInTheDocument();
+    expect(screen.getByText(/still counts, and is marked Flagged/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Require a known build')).toBeNull();
+    expect(box('Not a known build').checked).toBe(true);
+    expect(box('Nudge filter off').checked).toBe(false);
     expect(payload()).toMatchObject({ integrity_mode: 'open', sanctioned_rules: DEFAULT_WIRE });
   });
 
@@ -83,7 +87,7 @@ describe('TournamentForm — Integrity section', () => {
     expect(screen.getByText(/held out of this tournament/)).toBeInTheDocument();
     // W146 (owner 2026-12-14): the help says typed scores are refused, not merely uncounted.
     expect(screen.getByText(/A typed score is refused/)).toBeInTheDocument();
-    expect(screen.getByTestId('sanctioned-rules')).toBeInTheDocument();
+    expect(screen.getByTestId('integrity-rules')).toBeInTheDocument();
     expect(box('Require the named table').checked).toBe(true);
     expect(box('Require stock physics').checked).toBe(true);
     expect(box('Require factory adjustments').checked).toBe(true);
@@ -120,6 +124,23 @@ describe('TournamentForm — Integrity section', () => {
     expect(errors()).toEqual([]);
   });
 
+  it('Open play: each rule can be switched off, the two number rules included, and the switch is sent (W124)', () => {
+    render(<Harness />);
+    for (const label of ['Not the named table', 'Physics not stock', 'Adjustments not factory', 'Not a known build', 'Tilt sensitivity below', 'Accelerometer gain above (%)']) {
+      fireEvent.click(box(label));
+      expect(box(label).checked).toBe(false);
+    }
+    expect(screen.queryByLabelText('Minimum tilt sensitivity')).toBeNull();
+    expect(screen.queryByLabelText('Maximum accelerometer gain')).toBeNull();
+    expect(payload()).toMatchObject({ integrity_mode: 'open', sanctioned_rules: {
+      require_named_table: false, require_stock_physics: false, require_factory_adjustments: false,
+      require_known_build: false, min_tilt_sensitivity: 0, max_accel_gain: 0, require_nudge_filter: false,
+    } });
+    // Ticked again: back to the server's default.
+    fireEvent.click(box('Accelerometer gain above (%)'));
+    expect(box('Maximum accelerometer gain').value).toBe('150');
+  });
+
   it('tuned rules survive a switch to Open play and back', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Sanctioned play' }));
@@ -130,16 +151,16 @@ describe('TournamentForm — Integrity section', () => {
     expect(box('Minimum tilt sensitivity').value).toBe('500');
   });
 
-  it('reports a hash that is not 64 hex characters, only in Sanctioned play', () => {
+  it('reports a hash that is not 64 hex characters, in both modes', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Sanctioned play' }));
     expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.change(screen.getByLabelText('Blessed build hashes'), { target: { value: 'not-a-hash' } });
     expect(screen.getByRole('alert').textContent).toMatch(/not a SHA-256/);
     expect(errors()).toHaveLength(1);
-    // The same text is harmless in Open play: the rules are kept, not enforced.
+    // Open play flags on the same list (W124), so the mistake is reported there too.
     fireEvent.click(screen.getByRole('button', { name: 'Open play' }));
-    expect(errors()).toEqual([]);
+    expect(errors()).toHaveLength(1);
   });
 
   it('clamps the number rules to their ranges', () => {

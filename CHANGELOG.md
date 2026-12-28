@@ -6,6 +6,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.340.0] - 2026-12-28 - Open play: pick what flags a score (W124)
+
+### Added
+- **The tournament form shows the rules in Open play too, as "Flag on these".** A Castcade score was already flagged by these rules, but the person running the tournament could only see or change them in Sanctioned play. Each rule can now be unticked. A flagged score still counts: nothing is refused in Open play. The boxes start ticked as the rules already were, so no tournament changes until someone edits it, and a change applies to new scores only.
+- **The two number rules (tilt sensitivity, accelerometer gain) have a switch of their own,** in both modes. The gain rule could not be switched off before.
+
+### Changed
+- In Open play with every rule off, a score carries no "Conditions verified" mark, because nothing was checked.
+- A mistyped build hash is reported in Open play as well, before saving.
+- Room Admin -> Activity calls these settings "Integrity rules".
+
 ## [2.339.10] - 2026-12-28 - Admin actions are sent once
 
 ### Fixed

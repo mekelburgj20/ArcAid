@@ -111,7 +111,7 @@ export interface IntegrityChipSpec {
 
 const PASS_TITLE: Record<'open' | 'sanctioned', string> = {
   sanctioned: 'Sanctioned — Castcade measured the table, physics, machine adjustments and build for this score and every rule of this tournament passed',
-  open: 'Conditions verified — Castcade measured the table, physics, machine adjustments and build for this score and the Sanctioned rules would have passed',
+  open: 'Conditions verified — Castcade measured the conditions this score was played in, and every rule this tournament checks passed',
 };
 
 /**

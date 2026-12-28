@@ -72,6 +72,9 @@ describe('tournamentToFormState — integrity columns', () => {
     // An empty stored list is an empty list, not the default.
     expect(sanctionedRulesFromRow({ adjustments_allowed: [] }).adjustmentsAllowed).toBe('');
     expect(sanctionedRulesFromRow({ max_accel_gain: 9999 }).maxAccelGain).toBe(400);
+    // 0 is the rule switched off (W124), not a typo to clamp up to 50.
+    expect(sanctionedRulesFromRow({ max_accel_gain: 0, min_tilt_sensitivity: 0 })).toMatchObject({ maxAccelGain: 0, minTiltSensitivity: 0 });
+    expect(sanctionedRulesFromRow({ max_accel_gain: 10 }).maxAccelGain).toBe(50);
   });
 });
 
@@ -135,7 +138,7 @@ describe('toPayload — integrity block', () => {
     const saved = toPayload(loaded, { id: 't-1', is_active: true });
     expect(saved.integrity_mode).toBe('sanctioned');
     expect(saved.sanctioned_rules).toEqual(STORED);
-    expect(getIntegrityErrors(loaded.integrityMode, loaded.sanctionedRules)).toEqual([]);
+    expect(getIntegrityErrors(loaded.sanctionedRules)).toEqual([]);
   });
 
   it('an event carries the block too', () => {
