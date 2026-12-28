@@ -145,7 +145,7 @@ describe('SeasonPanel', () => {
   it('creating a draft posts candidates in nominated order', async () => {
     renderPanel();
     await screen.findByTestId('season-progress');
-    fireEvent.click(screen.getByRole('button', { name: 'New poll' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'New poll' }));
 
     const editor = screen.getByRole('region', { name: 'Poll editor' });
     // "Not yet played" filter is on by default.
@@ -170,7 +170,7 @@ describe('SeasonPanel', () => {
   it('an exact-time draft sends opens_at and closes_at together', async () => {
     renderPanel();
     await screen.findByTestId('season-progress');
-    fireEvent.click(screen.getByRole('button', { name: 'New poll' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'New poll' }));
     const editor = screen.getByRole('region', { name: 'Poll editor' });
     fireEvent.change(within(editor).getByLabelText('Poll times'), { target: { value: 'exact' } });
     const dates = editor.querySelectorAll('input[type="date"]');
