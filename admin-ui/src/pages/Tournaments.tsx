@@ -811,7 +811,7 @@ export default function Tournaments() {
             // here rather than letting the admin discover it on save.
             || (createForm.state.format === 'event' && hasRoundErrors(createForm.state.event))
             || (createForm.state.format === 'rotation' && (getSeasonErrors(createForm.state.season).length > 0 || getPollErrors(createForm.state.poll, createForm.state.schedule.cron).length > 0))
-            || getIntegrityErrors(createForm.state.integrityMode, createForm.state.sanctionedRules).length > 0
+            || getIntegrityErrors(createForm.state.sanctionedRules).length > 0
           }
         >
           Create Tournament
@@ -1073,7 +1073,7 @@ export default function Tournaments() {
                   || getPlatformRuleConflicts(editForm.state.platformRules).length > 0
                   || (editForm.state.format === 'event' && hasRoundErrors(editForm.state.event))
                   || (editForm.state.format === 'rotation' && (getSeasonErrors(editForm.state.season).length > 0 || getPollErrors(editForm.state.poll, editForm.state.schedule.cron).length > 0))
-                  || getIntegrityErrors(editForm.state.integrityMode, editForm.state.sanctionedRules).length > 0
+                  || getIntegrityErrors(editForm.state.sanctionedRules).length > 0
                 }
               >
                 {editSaving ? 'Saving...' : 'Save Changes'}

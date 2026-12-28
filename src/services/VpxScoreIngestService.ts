@@ -26,7 +26,7 @@ import { LU_SCORESERVER_SOURCE, crossCheckLuRecord, verifyLuRecord } from '../ut
  */
 export const SIGNED_RECORD_OTHER_GAME = 'signed_record_other_game';
 import {
-    evaluateSanctioned, integrityEvidenceOf, normalizeIntegrityMode, normalizeSanctionedRules,
+    anyRuleJudged, evaluateSanctioned, integrityEvidenceOf, normalizeIntegrityMode, normalizeSanctionedRules,
     type IntegrityMode, type Verdict, type WitnessEvidence,
 } from '../utils/sanctionedRules.js';
 import { MIDNIGHT_REFUSAL_TEXT, isMidnightGame, type MidnightResult } from '../utils/midnightRule.js';
@@ -1042,7 +1042,7 @@ export class VpxScoreIngestService {
         if (unsanctioned || midnightRefusal) {
             const reasons = [...(unsanctioned ? verdict.reasons : []), ...(midnightRefusal ? [midnightRefusal] : [])];
             // A verdict that refused nothing is stored as it is for a score that landed.
-            const stored = unsanctioned ? verdict : VpxScoreIngestService.badgeVerdict(input, verdict);
+            const stored = unsanctioned ? verdict : VpxScoreIngestService.badgeVerdict(input, verdict, mode);
             logInfo(
                 `VPX ingest: ${unsanctioned ? 'not sanctioned' : 'midnight game kept off the board'} — ` +
                 `${input.canonicalUserId} ${score} on "${target.name}" ` +
@@ -1083,7 +1083,7 @@ export class VpxScoreIngestService {
 
         // v2.166.2 — what the trail STORES (and the board shows) for a score
         // that LANDED. The gate above has already acted on the raw verdict.
-        const badge = VpxScoreIngestService.badgeVerdict(input, verdict);
+        const badge = VpxScoreIngestService.badgeVerdict(input, verdict, mode);
 
         if (id == null) {
             await VpxScoreIngestService.trail(input, score, playedAt, { outcome: 'duplicate', ...where, integrityMode: mode, verdict: badge });
@@ -1709,13 +1709,16 @@ export class VpxScoreIngestService {
      *   either. "No evidence" is an absence of badge, never a badge of absence
      *   — `admin-ui/src/lib/integrityBadge.ts` said so from the start; until
      *   v2.166.2 the ingest stored `flagged: no evidence` and the board drew it.
+     * - **Open play with no rule left to judge** (W124: the runner unticked them
+     *   all) gets none: "Conditions verified" would claim a check nobody made.
      * - A desktop WITH evidence keeps the verdict as before: `pass` is the
      *   Sanctioned / Conditions-verified badge, `flagged` in Open play is the
      *   badge that says what was measured.
      */
-    private static badgeVerdict(input: VpxScoreInput, verdict: Verdict): Verdict | null {
+    private static badgeVerdict(input: VpxScoreInput, verdict: Verdict, mode: IntegrityMode): Verdict | null {
         if (input.deviceType !== 'desktop') return null;
         if (!integrityEvidenceOf(input.evidence)) return null;
+        if (mode === 'open' && !anyRuleJudged(verdict)) return null;
         return verdict;
     }
 

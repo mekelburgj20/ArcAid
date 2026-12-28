@@ -208,7 +208,7 @@ export const TOURNAMENT_FIELD_LABELS: Record<string, string> = {
     runnerup_pick_window_min: 'Runner-up pick window (min)',
     allow_dynasty: 'Same winner may pick again',
     integrity_mode: 'Integrity mode',
-    sanctioned_rules: 'Sanctioned play rules',
+    sanctioned_rules: 'Integrity rules',
     refuse_midnight: 'Deny Midnight Madness',
     cooldown_overrides_enabled: 'Cooldown exceptions',
     max_attempts: 'Attempts per table',

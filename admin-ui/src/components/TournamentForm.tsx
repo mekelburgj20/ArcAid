@@ -20,7 +20,7 @@ import {
   INTEGRITY_MODE_HELP,
   INTEGRITY_MODE_LABEL,
   TILT_SENSITIVITY_MAX,
-  TILT_SENSITIVITY_MIN,
+  defaultSanctionedRules,
   getIntegrityErrors,
   type IntegrityMode,
   type SanctionedRulesForm,
@@ -582,7 +582,8 @@ function MidnightField({ value, onChange }: { value: boolean; onChange: (v: bool
 
 /**
  * Integrity section (v2.166.0, ADR 0027; Castcade ADR 0005) — Open play or
- * Sanctioned play, and the Sanctioned rule set. The rules are measured by the
+ * Sanctioned play, and the rule set, shown in BOTH modes (W124): Sanctioned play
+ * holds a failing score out, Open play only flags it. The rules are measured by the
  * Castcade companion with every score it posts and judged by the SAME pure
  * function on the server, the companion's preflight and the runner's review
  * panel; this section only edits what that function is given. Which TABLE a
@@ -598,15 +599,30 @@ function IntegritySection({ mode, rules, onModeChange, onRulesChange }: {
   const inputClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors";
   const labelClass = "block text-xs font-display uppercase tracking-wider text-muted mb-1.5";
   const patch = (p: Partial<SanctionedRulesForm>) => onRulesChange({ ...rules, ...p });
-  const errors = getIntegrityErrors(mode, rules);
+  const errors = getIntegrityErrors(rules);
+  const open = mode === 'open';
 
   const check = (key: keyof Pick<SanctionedRulesForm,
     'requireNamedTable' | 'requireStockPhysics' | 'requireFactoryAdjustments' | 'requireKnownBuild' | 'allowNightlyBuilds' | 'requireNudgeFilter'>,
-    label: string, tip: string, disabled = false) => (
+    sanctionedLabel: string, openLabel: string, tip: string, disabled = false) => {
+    const label = open ? openLabel : sanctionedLabel;
+    return (
     <label className="flex items-center gap-2 cursor-pointer">
       <input type="checkbox" checked={rules[key]} disabled={disabled} aria-label={label}
         onChange={e => patch({ [key]: e.target.checked } as Partial<SanctionedRulesForm>)}
         className="accent-neon-cyan disabled:opacity-50" />
+      <span className="text-sm text-muted">{label}</span>
+      <InfoTip text={tip} />
+    </label>
+    );
+  };
+
+  /** A number rule's own switch: off is 0 on the wire, which the server skips. */
+  const limit = (key: 'minTiltSensitivity' | 'maxAccelGain', label: string, tip: string) => (
+    <label className="flex items-center gap-2 cursor-pointer mb-1.5">
+      <input type="checkbox" checked={rules[key] > 0} aria-label={label}
+        onChange={e => patch({ [key]: e.target.checked ? defaultSanctionedRules[key] : 0 } as Partial<SanctionedRulesForm>)}
+        className="accent-neon-cyan" />
       <span className="text-sm text-muted">{label}</span>
       <InfoTip text={tip} />
     </label>
@@ -615,7 +631,7 @@ function IntegritySection({ mode, rules, onModeChange, onRulesChange }: {
   return (
     <div className="mb-4" data-testid="integrity-section">
       <label className={labelClass.replace('mb-1.5', 'mb-2')}>
-        Integrity <InfoTip text="How strictly a Castcade-reported score has to match this tournament's conditions before it lands on its board. Conditions are measured on the player's PC and sent with every score in both modes; only Sanctioned play holds a failing score out, and it refuses typed scores. Room boards never filter or re-rank on a verdict." />
+        Integrity <InfoTip text="How strictly a Castcade-reported score has to match this tournament's conditions before it lands on its board. Conditions are measured on the player's PC and sent with every score in both modes; only Sanctioned play holds a failing score out, and it refuses typed scores. In Open play a failing score counts and is marked Flagged. Room boards never filter or re-rank on a verdict." />
       </label>
       <div className="inline-flex rounded border border-border overflow-hidden">
         {(['open', 'sanctioned'] as const).map(m => (
@@ -632,40 +648,44 @@ function IntegritySection({ mode, rules, onModeChange, onRulesChange }: {
       </div>
       <p className="text-xs text-faint mt-1.5">{INTEGRITY_MODE_HELP[mode]}</p>
 
-      {mode === 'sanctioned' && (
-        <div className="mt-3 rounded border border-border/60 p-3 space-y-4" data-testid="sanctioned-rules">
+        <div className="mt-3 rounded border border-border/60 p-3 space-y-4" data-testid="integrity-rules">
+          {open && <h4 className="text-sm text-primary">Flag on these</h4>}
           <p className="text-xs text-faint">
-            Pick the required table for each game on the Integrity panel once the tournament has games. These rules apply to every game in it.
+            {open
+              ? 'A Castcade score that fits a ticked line still counts, and is marked Flagged on the board. Untick a line to stop flagging on it. Cabinet scores and typed scores are never flagged by these rules. A change applies to new scores only.'
+              : 'These rules apply to every game in the tournament.'}
+            {' '}Pick the required table for each game on the Integrity panel once the tournament has games.
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
-            {check('requireNamedTable', 'Require the named table',
+            {check('requireNamedTable', 'Require the named table', 'Not the named table',
               'The score must come from the table named for the game on the Integrity panel. With no table named for a game, this rule is skipped for it.')}
-            {check('requireStockPhysics', 'Require stock physics',
+            {check('requireStockPhysics', 'Require stock physics', 'Physics not stock',
               'No physics-set override on the table file, no flipper physics override, and no difficulty override from the in-game tweak menu.')}
-            {check('requireFactoryAdjustments', 'Require factory adjustments',
+            {check('requireFactoryAdjustments', 'Require factory adjustments', 'Adjustments not factory',
               'ROM machine adjustments at factory values; Free Play is allowed by default')}
-            {check('requireKnownBuild', 'Require a known build',
+            {check('requireKnownBuild', 'Require a known build', 'Not a known build',
               'Any VPX from 10.8.0 and any VPinMAME from 3.6.0 pass (official, Panasony, the Castcade build, self-compiled); nightlies pass when allowed; an older build, or one that reports no version, needs its SHA-256 blessed here')}
-            {check('allowNightlyBuilds', 'Allow nightly builds',
+            {check('allowNightlyBuilds', 'Allow nightly builds', 'Don\'t flag nightly builds',
               'A build Castcade names a nightly passes the known-build rule. Off = a nightly is flagged; every other VPX from 10.8.0 and VPinMAME from 3.6.0 still passes.', !rules.requireKnownBuild)}
-            {check('requireNudgeFilter', 'Require the nudge filter',
+            {check('requireNudgeFilter', 'Require the nudge filter', 'Nudge filter off',
               'VPX\'s EnableNudgeFilter must be on. Off by default: the 10.8.0 filter blocks little, and many players never touch it.')}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className={labelClass}>
-                Minimum tilt sensitivity <InfoTip text="VPX Keys/Nudge setting, 0–1000; higher tilts sooner; VPX default 400" />
-              </label>
-              <NumberStepper value={rules.minTiltSensitivity} onChange={v => patch({ minTiltSensitivity: v })}
-                min={TILT_SENSITIVITY_MIN} max={TILT_SENSITIVITY_MAX} ariaLabel="Minimum tilt sensitivity" />
-              <p className="text-xs text-faint mt-1">0 = no minimum. Only checked while the accelerometer is on.</p>
+              {limit('minTiltSensitivity', open ? 'Tilt sensitivity below' : 'Set a minimum tilt sensitivity',
+                'VPX Keys/Nudge setting, 1 to 1000; higher tilts sooner; VPX default 400. Only checked while the accelerometer is on.')}
+              {rules.minTiltSensitivity > 0 && (
+                <NumberStepper value={rules.minTiltSensitivity} onChange={v => patch({ minTiltSensitivity: v })}
+                  min={1} max={TILT_SENSITIVITY_MAX} ariaLabel="Minimum tilt sensitivity" />
+              )}
             </div>
             <div>
-              <label className={labelClass}>
-                Maximum accelerometer gain (%) <InfoTip text="VPX accelerometer gain in %, 150 is the VPX default" />
-              </label>
-              <NumberStepper value={rules.maxAccelGain} onChange={v => patch({ maxAccelGain: v })}
-                min={ACCEL_GAIN_MIN} max={ACCEL_GAIN_MAX} ariaLabel="Maximum accelerometer gain" />
+              {limit('maxAccelGain', open ? 'Accelerometer gain above (%)' : 'Set a maximum accelerometer gain (%)',
+                'VPX accelerometer gain in %; 150 is the VPX default. Only checked while the accelerometer is on.')}
+              {rules.maxAccelGain > 0 && (
+                <NumberStepper value={rules.maxAccelGain} onChange={v => patch({ maxAccelGain: v })}
+                  min={ACCEL_GAIN_MIN} max={ACCEL_GAIN_MAX} ariaLabel="Maximum accelerometer gain" />
+              )}
             </div>
           </div>
           <div>
@@ -690,7 +710,6 @@ function IntegritySection({ mode, rules, onModeChange, onRulesChange }: {
             </ul>
           )}
         </div>
-      )}
     </div>
   );
 }

@@ -180,6 +180,41 @@ describe('Integrity mode — the ingest', () => {
         expect(JSON.parse(row!.reasons)).toEqual(['tilt sensitivity 10 is below the minimum 300']);
     });
 
+    it('Open play: a rule the runner switched off flags nothing, and the others still do (W124)', async () => {
+        const { gameId } = await createRotationGame(roomId, 'Tales from the Crypt (Data East 1993)', { rules: { min_tilt_sensitivity: 0 } });
+        await designate(DESKTOP, roomId);
+        const send = (score: number, ini: Record<string, unknown>) => request(app).get('/api/witness/score')
+            .query({ device: DESKTOP, token, ...scoreQuery({ score }), ...evidence({ ini }) });
+        expect((await send(1000, { tilt_sens: 10 })).body.status).toBe('ingested');
+        expect((await send(2000, { tilt_sens: 10, accel_gain_x: 400 })).body.status).toBe('ingested');
+
+        const db = await getDatabase();
+        const rows = await db.all<Array<{ verdict: string; reasons: string }>>(
+            `SELECT verdict, reasons FROM witness_evidence WHERE game_id = ? ORDER BY id`, gameId);
+        expect(rows.map(r => r.verdict)).toEqual(['pass', 'flagged']);
+        expect(JSON.parse(rows[1]!.reasons)).toEqual([expect.stringContaining('accelerometer gain')]);
+    });
+
+    it('Open play with every rule off: the score lands with no badge, never "Conditions verified" (W124)', async () => {
+        const { tournamentId, gameId } = await createRotationGame(roomId, 'Tales from the Crypt (Data East 1993)', { rules: {
+            require_named_table: false, require_stock_physics: false, require_factory_adjustments: false,
+            require_known_build: false, min_tilt_sensitivity: 0, max_accel_gain: 0, require_nudge_filter: false,
+        } });
+        await designate(DESKTOP, roomId);
+        const res = await request(app).get('/api/witness/score')
+            .query({ device: DESKTOP, token, ...scoreQuery(), ...evidence({ ini: { tilt_sens: 10 } }) });
+        expect(res.body.status).toBe('ingested');
+
+        const db = await getDatabase();
+        expect(await db.get(`SELECT id FROM score_history WHERE game_id = ?`, gameId)).toBeTruthy();
+        const row = await db.get<{ outcome: string; verdict: string | null; ini: string }>(
+            `SELECT outcome, verdict, ini FROM witness_evidence WHERE game_id = ?`, gameId);
+        expect(row).toMatchObject({ outcome: 'ingested', verdict: null });
+        expect(JSON.parse(row!.ini)).toMatchObject({ tilt_sens: 10 });
+        const pub = await request(app).get(`/api/rooms/${roomId}/tournaments/${tournamentId}/integrity`);
+        expect(pub.body.verdicts).toEqual({});
+    });
+
     it('the room board shows a witness score at once: the ingest clears the board cache the submit routes clear', async () => {
         const { tournamentId, gameId } = await createRotationGame(roomId, 'Tales from the Crypt (Data East 1993)');
         await designate(DESKTOP, roomId);

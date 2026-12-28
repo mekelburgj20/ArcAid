@@ -1,6 +1,7 @@
 # ADR 0027 — Integrity mode: Open play and Sanctioned play, and the one place evidence gates
 
-**Status:** Accepted (2026-10-20); amended 2026-11-24 (decision 2) and 2026-12-14 (decision 4: typed scores refused, W146)
+**Status:** Accepted (2026-10-20); amended 2026-11-24 (decision 2), 2026-12-14 (decision 4: typed scores refused, W146)
+and 2026-12-28 (decision 3: the runner picks the rules in Open play too, W124)
 **Builds on:** ADR 0016 (provenance is never inferred), ADR 0017/0020/0021 (a verdict is a badge, never a
 gate), ADR 0022 (VPXS scores come from the launcher), ADR 0023 (every score reaches the Global Scoreboard).
 **Mirrors:** Castcade ADR 0005 (https://github.com/mekelburgj20/castcade/blob/main/docs/decisions/0005-open-play-and-sanctioned-play.md)
@@ -57,6 +58,12 @@ in which a tournament can genuinely require a named table and stock conditions.
    Open play the verdict is a badge for the runner and a public verdict map for the board. The evaluation
    is a pure function (`evaluateSanctioned`) so the companion's preflight (F5), the ingest and the review
    page give the same answer for the same evidence.
+
+   **Amended 2026-12-28 (owner ruling 2026-11-24, W124):** the tournament form shows the rules in Open play
+   too, as "Flag on these", so the runner picks what flags a score. Until then a score was flagged by rules
+   the runner never saw and could not switch off. Every rule has a switch in both modes (0 switches off
+   the two number rules), nothing is refused in Open play, and with every rule off a score carries no badge,
+   because nothing was judged. Verdicts already stored are not judged again.
 
 4. **The ONE gate: the auto-ingest into a tournament in Sanctioned play.** A `flagged` verdict there means
    the score is not written to that tournament's board. The device is answered `not_sanctioned` with the

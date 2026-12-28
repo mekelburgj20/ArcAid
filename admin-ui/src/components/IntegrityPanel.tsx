@@ -792,7 +792,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                     {' — '}
                     {mode === 'sanctioned'
                         ? 'typed scores are refused, and a Castcade score that fails a rule is held out of this tournament and lands on the player\'s Global Scoreboard. Change the mode and rules on Edit.'
-                        : `${refuseMidnight ? 'every score except a midnight game' : 'every score'} lands on the board; what Castcade measured is shown as a badge. Change the mode and rules on Edit.`}
+                        : `${refuseMidnight ? 'every score except a midnight game' : 'every score'} lands on the board; a Castcade score that fits a "Flag on these" line ticked on Edit is flagged there. Change the mode and rules on Edit.`}
                     {refuseMidnight && (
                         <span className="block mt-1" data-testid="integrity-refuse-midnight">
                             Midnight games are kept off this board. Change that on Edit.
@@ -811,7 +811,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                     <section className="mb-6">
                         <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">Required tables</h3>
                         <p className="text-xs text-faint mb-3">
-                            The one catalogue table each game must be played on in Sanctioned play. In Open play the choice is recorded and shown, never enforced.
+                            The one catalogue table each game must be played on in Sanctioned play. In Open play a score from another table still counts, and is flagged while the "Not the named table" rule is ticked.
                             A required ROM is optional and only matters for a game whose tables ship with more than one.
                         </p>
                         {games.length === 0 ? (
