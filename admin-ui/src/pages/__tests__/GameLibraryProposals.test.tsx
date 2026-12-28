@@ -197,3 +197,32 @@ describe('CSV import', () => {
     expect(apiMock.post).not.toHaveBeenCalled();
   });
 });
+
+describe('bulk actions (G53)', () => {
+  it.each([
+    ['Activate…', 'Bulk Activate', 'Weekly', 'Activating...', '/tournaments/t1/activate-game'],
+    ['Pin', 'Bulk Pin', 'Pin 2', 'Pinning...', '/games/pin'],
+  ])('%s sends each game once and stays open until the summary', async (opener, title, action, busy, path) => {
+    let finish!: () => void;
+    const done = new Promise<object>(resolve => { finish = () => resolve({}); });
+    apiMock.post.mockReturnValue(done);
+    await open();
+    for (const name of ['Pac-Man', 'Medieval Madness']) {
+      fireEvent.click(within(screen.getByText(name).closest('tr')!).getByRole('checkbox'));
+    }
+    const bar = screen.getByText('2 selected').parentElement!;
+    fireEvent.click(within(bar).getByRole('button', { name: opener }));
+    const box = await screen.findByRole('dialog', { name: title });
+    fireEvent.click(within(box).getByRole('button', { name: action }));
+    const running = await within(box).findByRole('button', { name: busy });
+    fireEvent.click(running);
+    fireEvent.click(within(box).getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(within(box).getByRole('button', { name: 'Close' }));
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.getByRole('dialog')).toBe(box);
+    finish();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const sent = apiMock.post.mock.calls.filter(([url]) => String(url).endsWith(path));
+    expect(sent.map(([, body]) => body.globalGameId).sort()).toEqual(['mm', 'pac']);
+  });
+});

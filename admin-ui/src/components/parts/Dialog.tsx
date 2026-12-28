@@ -356,13 +356,14 @@ export interface ConfirmDialogProps {
     confirmLabel?: string;
     /** `red` (default) for harm, `pink` for attention. */
     tone?: DialogTone;
-    /** The action is under way: its button is disabled. */
+    /** The action is under way: neither button works and nothing closes the dialog until it ends. */
     busy?: boolean;
 }
 
 /**
  * "Are you sure?": the dialog with Cancel and the action. Focus starts on
- * Cancel; Escape, a press outside and the × all cancel. On a phone the two
+ * Cancel; Escape, a press outside and the × all cancel, except while `busy`
+ * (the action is already sent, so closing would only look like a cancel). On a phone the two
  * stack full width, the action on top.
  */
 export function ConfirmDialog({ open, onCancel, onConfirm, title, message, confirmLabel = 'Confirm', tone = 'red', busy = false }: ConfirmDialogProps) {
@@ -370,7 +371,7 @@ export function ConfirmDialog({ open, onCancel, onConfirm, title, message, confi
     return (
         <Dialog
             open={open}
-            onOpenChange={next => { if (!next) onCancel(); }}
+            onOpenChange={next => { if (!next && !busy) onCancel(); }}
             tone={tone}
             label={confirmLabel}
             title={title}
@@ -378,7 +379,7 @@ export function ConfirmDialog({ open, onCancel, onConfirm, title, message, confi
             initialFocusRef={cancelRef}
             footer={(
                 <>
-                    <Button ref={cancelRef} variant="secondary" onClick={onCancel}>Cancel</Button>
+                    <Button ref={cancelRef} variant="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>
                     {/* Pink is the dialog's lead (`primary`), as on the Arcaid look; red is `danger`. */}
                     <Button variant={tone === 'red' ? 'danger' : 'primary'} onClick={onConfirm} disabled={busy} aria-busy={busy || undefined}>
                         {confirmLabel}

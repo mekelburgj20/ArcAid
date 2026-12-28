@@ -33,6 +33,17 @@ const pending = () => {
   return { promise, finish };
 };
 
+/** G53: while the action runs, a second press, Cancel, the × and Escape all do nothing. */
+const locked = async (box: HTMLElement, busyName: string) => {
+  const action = await within(box).findByRole('button', { name: busyName });
+  expect(action).toBeDisabled();
+  fireEvent.click(action);
+  press(box, 'Cancel');
+  press(box, 'Close');
+  escape(box);
+  expect(screen.getByRole('dialog')).toBe(box);
+};
+
 beforeAll(async () => { await loadRealDialog(); });
 beforeEach(() => {
   vi.resetAllMocks();
@@ -92,14 +103,17 @@ describe('Backups', () => {
   });
 
   it('restores only the ticked games of a snapshot', async () => {
-    apiMock.post.mockImplementation((_path: string, body: { dryRun: boolean }) => Promise.resolve(body.dryRun ? { plan: PLAN }
-      : { results: [{ snapshotId: 's1', newId: '7', name: 'Firepower', scoresSubmitted: 1, scoresRejected: 0, relinkedLocalGames: 1 }] }));
+    const run = pending();
+    apiMock.post.mockImplementation((_path: string, body: { dryRun: boolean }) => body.dryRun ? Promise.resolve({ plan: PLAN }) : run.promise);
+    const RESULT = { results: [{ snapshotId: 's1', newId: '7', name: 'Firepower', scoresSubmitted: 1, scoresRejected: 0, relinkedLocalGames: 1 }] };
     show(<Backups />);
     press(await rowOf('rtx'), 'Restore');
     const box = await dialog('Restore from snapshot');
     fireEvent.click(await within(box).findByRole('checkbox', { name: /Taxi/ }));
     expect(apiMock.post).toHaveBeenCalledTimes(1);
     press(box, 'Restore 1 game');
+    await locked(box, 'Restoring…');
+    run.finish(RESULT);
     expect(await within(box).findByText(/new iScored id/)).toBeTruthy();
     expect(apiMock.post.mock.calls.slice(1)).toEqual([['/admin/iscored-snapshots/rtx/snap.json/restore', { dryRun: false, gameIds: ['s1'] }]]);
     expect(within(box).queryByRole('button', { name: /Restore/ })).toBeNull();
@@ -191,7 +205,11 @@ describe('bans and suspensions', () => {
     expect(within(box).getByLabelText(/Reason/)).toHaveValue('');
     fireEvent.change(within(box).getByLabelText(/Duration in days/), { target: { value: '3' } });
     fireEvent.change(within(box).getByLabelText(/Reason/), { target: { value: 'spam' } });
+    const run = pending();
+    apiMock.post.mockReturnValue(run.promise);
     press(box, 'Ban Player');
+    await locked(box, 'Banning...');
+    run.finish({});
     await gone();
     expect(apiMock.post).toHaveBeenCalledTimes(1);
     expect(apiMock.post.mock.calls[0]![1]).toMatchObject({ durationDays: 3, reason: 'spam' });
@@ -212,7 +230,12 @@ describe('bans and suspensions', () => {
     press(await open(), 'Cancel');
     await gone();
     expect(apiMock.post).not.toHaveBeenCalled();
-    press(await open(), action);
+    const run = pending();
+    apiMock.post.mockReturnValue(run.promise);
+    const box = await open();
+    press(box, action);
+    await locked(box, tab ? 'Banning...' : 'Suspending...');
+    run.finish({});
     await gone();
     expect(apiMock.post.mock.calls).toEqual([[path, body]]);
   });
@@ -251,7 +274,11 @@ describe('bans and suspensions', () => {
     expect(apiMock.post).not.toHaveBeenCalled();
     const box = await open();
     fireEvent.change(within(box).getByLabelText(/Internal reason/), { target: { value: ' spam ' } });
+    const run = pending();
+    apiMock.post.mockReturnValue(run.promise);
     press(box, 'Suspend Room');
+    await locked(box, 'Suspending...');
+    run.finish({});
     await gone();
     expect(apiMock.post.mock.calls).toEqual([['/admin/rooms/gr/suspend', { reason: 'spam' }]]);
   });

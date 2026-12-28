@@ -463,6 +463,8 @@ export default function GameLibrary() {
   const [bulkUntagOpen, setBulkUntagOpen] = useState(false);
   const [bulkActivateOpen, setBulkActivateOpen] = useState(false);
   const [bulkPinOpen, setBulkPinOpen] = useState(false);
+  // The running bulk action: a tournament's id, 'pin', or null. Its dialog stays until the summary.
+  const [bulkRunning, setBulkRunning] = useState<string | null>(null);
 
   type GlobalGameLite = {
     id: string; name: string; manufacturer?: string | null; year?: number | null; type: string; platforms?: string;
@@ -1067,6 +1069,7 @@ export default function GameLibrary() {
     if (!room || selectedIds.size === 0) return;
     const idToName = new Map(games.filter(g => g.id).map(g => [g.id!, g.name]));
     const picked = [...selectedIds].flatMap(id => idToName.has(id) ? [{ id, name: idToName.get(id)! }] : []);
+    setBulkRunning(tournamentId);
     let ok = 0, fail = 0;
     const queue = [...picked];
     const worker = async () => {
@@ -1082,6 +1085,7 @@ export default function GameLibrary() {
     };
     await Promise.all([worker(), worker(), worker(), worker(), worker()]);
     toast(`Activated ${ok} game${ok !== 1 ? 's' : ''}${fail ? ` · ${fail} failed` : ''}`, fail ? 'error' : 'success');
+    setBulkRunning(null);
     setBulkActivateOpen(false);
     clearSelection();
   };
@@ -1092,6 +1096,7 @@ export default function GameLibrary() {
     if (!room || selectedIds.size === 0) return;
     const idToName = new Map(games.filter(g => g.id).map(g => [g.id!, g.name]));
     const picked = [...selectedIds].flatMap(id => idToName.has(id) ? [{ id, name: idToName.get(id)! }] : []);
+    setBulkRunning('pin');
     let ok = 0, fail = 0;
     const queue = [...picked];
     const worker = async () => {
@@ -1107,6 +1112,7 @@ export default function GameLibrary() {
     };
     await Promise.all([worker(), worker(), worker(), worker(), worker()]);
     toast(`Pinned ${ok} game${ok !== 1 ? 's' : ''}${fail ? ` · ${fail} failed (already pinned?)` : ''}`, fail ? 'error' : 'success');
+    setBulkRunning(null);
     setBulkPinOpen(false);
     clearSelection();
   };
@@ -1628,7 +1634,7 @@ export default function GameLibrary() {
       {bulkActivateOpen && (
         <Dialog
           open
-          onOpenChange={next => { if (!next) setBulkActivateOpen(false); }}
+          onOpenChange={next => { if (!next && bulkRunning === null) setBulkActivateOpen(false); }}
           label="Activate"
           title="Bulk Activate"
           description={(
@@ -1638,7 +1644,7 @@ export default function GameLibrary() {
               tournament platform rules will be skipped.
             </>
           )}
-          footer={<Button variant="secondary" onClick={() => setBulkActivateOpen(false)}>Cancel</Button>}
+          footer={<Button variant="secondary" onClick={() => setBulkActivateOpen(false)} disabled={bulkRunning !== null}>Cancel</Button>}
         >
           <div className="space-y-2">
             {tournaments.map(t => (
@@ -1647,8 +1653,9 @@ export default function GameLibrary() {
                 variant="secondary"
                 className="w-full"
                 onClick={() => handleBulkActivate(t.id)}
+                disabled={bulkRunning !== null}
               >
-                {t.name}
+                {bulkRunning === t.id ? 'Activating...' : t.name}
               </Button>
             ))}
             {tournaments.length === 0 && <p className="text-faint text-sm">No active tournaments.</p>}
@@ -1660,7 +1667,7 @@ export default function GameLibrary() {
       {bulkPinOpen && (
         <Dialog
           open
-          onOpenChange={next => { if (!next) setBulkPinOpen(false); }}
+          onOpenChange={next => { if (!next && bulkRunning === null) setBulkPinOpen(false); }}
           label="Pin"
           title="Bulk Pin"
           description={(
@@ -1672,8 +1679,10 @@ export default function GameLibrary() {
           )}
           footer={(
             <>
-              <Button variant="secondary" onClick={() => setBulkPinOpen(false)}>Cancel</Button>
-              <Button onClick={() => handleBulkPin(pinOnIScored)}>Pin {selectedIds.size}</Button>
+              <Button variant="secondary" onClick={() => setBulkPinOpen(false)} disabled={bulkRunning !== null}>Cancel</Button>
+              <Button onClick={() => handleBulkPin(pinOnIScored)} disabled={bulkRunning !== null} aria-busy={bulkRunning !== null || undefined}>
+                {bulkRunning !== null ? 'Pinning...' : `Pin ${selectedIds.size}`}
+              </Button>
             </>
           )}
         >
@@ -1681,6 +1690,7 @@ export default function GameLibrary() {
             <input
               type="checkbox"
               checked={pinOnIScored}
+              disabled={bulkRunning !== null}
               onChange={e => setPinOnIScored(e.target.checked)}
               className="mt-0.5 cursor-pointer accent-neon-cyan"
             />

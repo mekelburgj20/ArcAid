@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.339.10] - 2026-12-28 - Admin actions are sent once
+
+### Fixed
+- **A fast second press no longer sends an admin action twice (G53).** While a ban, a suspension, a bulk activate or bulk pin, or an iScored snapshot restore is running, its button is off and shows that it is working.
+- **A window whose action is already running cannot be closed halfway.** Before, Cancel looked like it stopped the action when it did not. This covers those windows and every "Are you sure?" question that stays open while its action runs.
+- On Reports, one action runs at a time.
+
 ## [2.339.9] - 2026-12-28 - Website package updates
 
 ### Changed
