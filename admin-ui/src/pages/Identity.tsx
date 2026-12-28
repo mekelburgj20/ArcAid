@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { UserCheck, UserPlus, Undo2, Lock, Clock, ArrowRightLeft } from 'lucide-react';
 import { useRoom } from '../contexts/RoomContext';
 import { api } from '../lib/api';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
 import LoadingState from '../components/LoadingState';
+import { Dialog } from '../components/parts/Dialog';
+import Button from '../components/parts/Button';
+import { TextInput } from '../components/parts/Field';
 import { useToast } from '../components/Toast';
 
 /**
@@ -434,57 +437,58 @@ function PreviewModal({
     onClose: () => void;
     onConfirm: () => void;
 }) {
+    // Focus starts on Cancel: the field is under the preview, and focusing it would scroll the preview away.
+    const cancelRef = useRef<HTMLButtonElement>(null);
+    let label: string;
     let title: string;
     let confirmLabel: string;
     if (state.kind === 'rename') {
+        label = 'Rename';
         title = `Rename "${state.fromUsername}" → "${state.toUsername}"`;
         confirmLabel = 'Confirm rename';
     } else if (state.kind === 'merge') {
+        label = 'Merge';
         title = `Merge "${state.preview.anonymousNickname}" → @${state.targetUserId}`;
         confirmLabel = 'Confirm merge';
     } else {
+        label = 'Reverse';
         title = `Reverse merge #${state.preview.mergeId}`;
         confirmLabel = 'Reverse merge';
     }
 
     return (
-        <div
-            role="dialog"
-            aria-modal="true"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-deep/80 backdrop-blur-sm px-4"
-            onClick={e => { if (e.target === e.currentTarget) onClose(); }}
-        >
-            <div className="bg-surface border border-border rounded-lg shadow-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto">
-                <div className="px-4 py-3 border-b border-border/30 flex items-center justify-between">
-                    <h3 className="font-display text-sm font-bold text-primary truncate">{title}</h3>
-                </div>
-                <div className="px-4 py-4 space-y-3 text-xs">
-                    {state.kind === 'rename' ? (
-                        <RenamePreviewBody state={state} />
-                    ) : (
-                        <MovePreviewBody state={state} />
-                    )}
-                    <div>
-                        <label className="block text-xs text-faint mb-1">Reason (optional)</label>
-                        <input
-                            type="text"
-                            value={reason}
-                            onChange={e => setReason(e.target.value)}
-                            placeholder="Context for the audit log"
-                            className="w-full px-2 py-1 text-xs rounded border border-border bg-raised text-primary placeholder:text-faint"
-                        />
-                    </div>
-                </div>
-                <div className="px-4 py-3 border-t border-border/30 flex items-center justify-end gap-2">
-                    <button onClick={onClose} disabled={submitting} className="px-3 py-1.5 text-xs text-muted hover:text-primary cursor-pointer">
-                        Cancel
-                    </button>
-                    <NeonButton onClick={onConfirm} disabled={submitting} className="text-xs px-3 py-1.5">
+        <Dialog
+            open
+            onOpenChange={next => { if (!next && !submitting) onClose(); }}
+            label={label}
+            title={title}
+            size="md"
+            initialFocusRef={cancelRef}
+            footer={(
+                <>
+                    <Button ref={cancelRef} variant="secondary" onClick={onClose} disabled={submitting}>Cancel</Button>
+                    <Button onClick={onConfirm} disabled={submitting} aria-busy={submitting || undefined}>
                         {submitting ? 'Working…' : confirmLabel}
-                    </NeonButton>
-                </div>
+                    </Button>
+                </>
+            )}
+        >
+            <div className="space-y-3 text-sm break-words">
+                {state.kind === 'rename' ? (
+                    <RenamePreviewBody state={state} />
+                ) : (
+                    <MovePreviewBody state={state} />
+                )}
+                <TextInput
+                    id="identity-reason"
+                    label="Reason"
+                    optional
+                    value={reason}
+                    onChange={e => setReason(e.target.value)}
+                    placeholder="Context for the audit log"
+                />
             </div>
-        </div>
+        </Dialog>
     );
 }
 

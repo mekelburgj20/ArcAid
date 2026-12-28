@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import { loadRealDialog } from '../../test/dialogTestUtils';
 
 /**
  * C20.1: the room's Game Library with arcade games and the games the room sent.
@@ -26,6 +27,8 @@ const LIBRARY = [
   game('smb', 'Super Mario Bros.', 'video_game', ['nes']),
   game('mm', 'Medieval Madness', 'pinball', ['vpx']),
 ];
+
+beforeAll(async () => { await loadRealDialog(); });
 
 let proposals: object[];
 let library: object[];
@@ -116,6 +119,34 @@ describe('Add Game', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pin without a tournament' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pin' }));
     await waitFor(() => expect(apiMock.post).toHaveBeenCalledWith('/rooms/r1/games/pin', { gameName: 'Galaga', globalGameId: 'gal', createOnIScored: true }));
+  });
+});
+
+describe('Bulk untag', () => {
+  it('cancel removes nothing; Untag asks once and cannot be closed while it runs', async () => {
+    library = LIBRARY.map(g => ({ ...g, room_tags: ['WMS'] }));
+    await open();
+    fireEvent.click(within(screen.getByText('Pac-Man').closest('tr')!).getByRole('checkbox'));
+    const openUntag = async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Untag…' }));
+      return screen.findByRole('dialog', { name: 'Bulk Untag' });
+    };
+    let dialog = await openUntag();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(apiMock.post).not.toHaveBeenCalled();
+
+    let done!: (v: object) => void;
+    apiMock.post.mockReturnValue(new Promise(r => { done = r; }));
+    dialog = await openUntag();
+    fireEvent.change(within(dialog).getByLabelText('Tag'), { target: { value: 'WMS' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Untag 1' }));
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Applying…' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('dialog', { name: 'Bulk Untag' })).toBeInTheDocument();
+    done({ removed: 1 });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(apiMock.post.mock.calls).toEqual([['/rooms/r1/games/bulk-untag', { globalGameIds: ['pac'], tag: 'WMS' }]]);
   });
 });
 

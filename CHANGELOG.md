@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.339.6] - 2026-12-28 - Admin pop-ups wear the Arcaid look
+
+### Changed
+- **The hand-built admin pop-ups are now the Arcaid dialog (G23).** This covers Tournaments, Game Library, Leaderboard, Game States, Backups, Members, Identity, Reports, Game Rooms, the roster and the iScored snapshot restore. They all close with Escape or the ×, keep the keyboard inside, and fit a phone. One that is busy deleting or saving cannot be closed halfway where its Cancel button was already off.
+- **Edit Tournament asks before it discards your changes.**
+- Names in Manage Scores wrap instead of being cut off.
+
+### Fixed
+- Closing "Reconcile iScored" while its list loads no longer lets it open again when the list arrives.
+
 ## [2.339.5] - 2026-12-28 - Server package updates
 
 ### Changed

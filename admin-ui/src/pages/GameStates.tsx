@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useRoom } from '../contexts/RoomContext';
 import { useRoomTimezone } from '../hooks/useRoomTimezone';
 import { useDepsChanged } from '../hooks/useDepsChanged';
 import { formatInZone } from '../lib/timezone';
 import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
+import { ConfirmDialog, Dialog } from '../components/parts/Dialog';
+import Button from '../components/parts/Button';
 import LoadingState from '../components/LoadingState';
 import GamesToIdentify from '../components/GamesToIdentify';
 import AdminPickOnBehalf from '../components/AdminPickOnBehalf';
@@ -181,7 +182,8 @@ export default function GameStates() {
     try {
       const plan = await api.get<ReconcilePlan>(`/rooms/${room.roomId}/admin/game-states/iscored-reconcile`);
       // Pre-select orphans (safe deletes); unmanaged stay unchecked (opt-in).
-      setReconcile({ loading: false, plan, selected: new Set(plan.orphans.map(e => e.id)), running: false });
+      // Closed while the list was loading: it stays closed.
+      setReconcile(r => (r ? { loading: false, plan, selected: new Set(plan.orphans.map(e => e.id)), running: false } : r));
     } catch (err) {
       setReconcile(null);
       showMsg((err as Error).message || 'Failed to load the iScored game list', 'error');
@@ -292,7 +294,7 @@ export default function GameStates() {
     setConfirmAction({
       title: `Delete: ${game.name}`,
       description: isActive
-        ? `⚠ "${game.name}" is currently ACTIVE. Deleting it removes the live game mid-round and orphans its scores. For a normal end-of-round, use Deactivate on the Tournaments page instead. This cannot be undone.`
+        ? `"${game.name}" is currently ACTIVE. Deleting it removes the live game mid-round and orphans its scores. For a normal end-of-round, use Deactivate on the Tournaments page instead. This cannot be undone.`
         : `This will permanently remove this game entry and all its submissions. This cannot be undone.`,
       danger: true,
       options,
@@ -752,112 +754,109 @@ function ReconcileModal({ state, onToggle, onRun, onCancel }: {
 }) {
   const { loading, plan, selected, running } = state;
   const [confirming, setConfirming] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const toDelete = plan ? [...plan.orphans, ...plan.unmanaged].filter(e => selected.has(e.id)) : [];
   const toggle = (id: string) => { setConfirming(false); onToggle(id); };
   const row = (e: ReconcileEntry, kind: 'orphan' | 'unmanaged') => (
-    <label key={e.id} className="flex items-start gap-2 py-1.5 px-2 rounded hover:bg-raised cursor-pointer text-sm">
-      <input type="checkbox" checked={selected.has(e.id)} onChange={() => toggle(e.id)} className="accent-red-400 mt-1" disabled={running} />
-      <span className="text-primary flex-1 break-words">{iscoredGameLabel(e)}</span>
+    <label key={e.id} className="flex flex-wrap items-start gap-x-2 py-1.5 px-2 rounded hover:bg-white/5 cursor-pointer text-sm">
+      <input type="checkbox" checked={selected.has(e.id)} onChange={() => toggle(e.id)} className="accent-neon-coral mt-1" disabled={running} />
+      <span className="text-primary flex-1 min-w-40 break-words">{iscoredGameLabel(e)}</span>
       {e.tags.length > 0 && <span className="text-xs text-muted shrink-0 mt-1">{e.tags.join(', ')}</span>}
-      <span className="text-xs text-faint shrink-0 mt-1">{kind === 'orphan' ? `Arcaid: ${e.localStatuses.join('/').toLowerCase()}` : 'not linked'}</span>
+      <span className="text-xs text-muted shrink-0 mt-1">{kind === 'orphan' ? `Arcaid: ${e.localStatuses.join('/').toLowerCase()}` : 'not linked'}</span>
     </label>
   );
   const candidates = plan ? plan.orphans.length + plan.unmanaged.length : 0;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-deep/80 backdrop-blur-sm" onClick={running ? undefined : onCancel}>
-      <div className="bg-surface border border-border rounded-lg shadow-2xl p-6 max-w-lg w-full mx-4 max-h-[85vh] flex flex-col" onClick={e => e.stopPropagation()}>
-        <h3 className="font-display font-bold text-primary mb-1">Reconcile iScored</h3>
-        {loading ? (
-          <p className="text-sm text-muted py-6">Checking which of your iScored games Arcaid has linked…</p>
-        ) : !plan ? (
-          <p className="text-sm text-red-400 py-6">Could not load the iScored game list.</p>
-        ) : (
-          <>
-            {candidates > 0 && (
-              <div role="alert" className="flex gap-2 rounded-md border border-red-500/50 bg-red-500/10 p-3 mb-3 text-sm text-red-400">
-                <AlertTriangle size={18} className="shrink-0 mt-0.5" />
-                <div className="space-y-1">
-                  <p className="font-bold">This deletes games from your iScored room.</p>
-                  <p>
-                    Every game on your iScored that Arcaid has not linked is listed below and can be deleted, along
-                    with every score on it. iScored has no undo.
-                  </p>
-                </div>
+    <Dialog
+      open
+      onOpenChange={next => { if (!next && !running) onCancel(); }}
+      tone="red"
+      label="iScored"
+      title="Reconcile iScored"
+      size="md"
+      initialFocusRef={cancelRef}
+      footer={(
+        <>
+          <Button ref={cancelRef} variant="secondary" onClick={onCancel} disabled={running}>Cancel</Button>
+          {plan && (
+            <Button variant="danger" onClick={() => setConfirming(true)} disabled={running || toDelete.length === 0}>
+              {`Delete ${toDelete.length} from iScored…`}
+            </Button>
+          )}
+        </>
+      )}
+    >
+      {loading ? (
+        <p className="text-sm text-muted py-4">Checking which of your iScored games Arcaid has linked…</p>
+      ) : !plan ? (
+        <p className="text-sm ink-danger py-4">Could not load the iScored game list.</p>
+      ) : (
+        <>
+          {candidates > 0 && (
+            <div role="alert" className="flex gap-2 rounded-md border border-neon-coral/50 bg-neon-coral/10 p-3 mb-3 text-sm ink-danger">
+              <AlertTriangle size={18} className="shrink-0 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-bold">This deletes games from your iScored room.</p>
+                <p>
+                  Every game on your iScored that Arcaid has not linked is listed below and can be deleted, along
+                  with every score on it. iScored has no undo.
+                </p>
+              </div>
+            </div>
+          )}
+          {plan.unmanaged.length > 0 && (
+            <div className="rounded-md border border-neon-amber/50 bg-neon-amber/10 p-3 mb-3 text-sm text-neon-amber">
+              <p className="font-bold mb-1">
+                Not linked to Arcaid: {joinGameNames(plan.unmanaged.map(iscoredGameLabel))}.
+              </p>
+              <p>
+                {plan.unmanaged.length === 1 ? 'This may be a board' : 'These may be boards'} you made on iScored
+                yourself, or a tournament you still run there. Leave {plan.unmanaged.length === 1 ? 'it' : 'them'} unticked
+                unless you are sure.
+              </p>
+            </div>
+          )}
+          <p className="text-xs text-muted mb-3">
+            {plan.keep.length + candidates} on iScored ·{' '}
+            <span className="text-neon-green">{plan.keep.length} linked (kept)</span> ·{' '}
+            <span className="ink-danger">{plan.orphans.length} finished in Arcaid</span> ·{' '}
+            <span className="text-neon-amber">{plan.unmanaged.length} not linked</span>
+          </p>
+          <div className="space-y-3">
+            {plan.orphans.length > 0 && (
+              <div>
+                <div className="text-xs uppercase tracking-wider ink-danger mb-1">Finished in Arcaid, still on iScored</div>
+                {plan.orphans.map(e => row(e, 'orphan'))}
               </div>
             )}
             {plan.unmanaged.length > 0 && (
-              <div className="rounded-md border border-neon-amber/50 bg-neon-amber/10 p-3 mb-3 text-sm text-neon-amber">
-                <p className="font-bold mb-1">
-                  Not linked to Arcaid: {joinGameNames(plan.unmanaged.map(iscoredGameLabel))}.
-                </p>
-                <p>
-                  {plan.unmanaged.length === 1 ? 'This may be a board' : 'These may be boards'} you made on iScored
-                  yourself, or a tournament you still run there. Leave {plan.unmanaged.length === 1 ? 'it' : 'them'} unticked
-                  unless you are sure.
-                </p>
+              <div>
+                <div className="text-xs uppercase tracking-wider text-neon-amber mb-1">Not linked to Arcaid (tick only if you are sure)</div>
+                {plan.unmanaged.map(e => row(e, 'unmanaged'))}
               </div>
             )}
-            <p className="text-xs text-muted mb-3">
-              {plan.keep.length + candidates} on iScored ·{' '}
-              <span className="text-neon-green">{plan.keep.length} linked (kept)</span> ·{' '}
-              <span className="text-red-400">{plan.orphans.length} finished in Arcaid</span> ·{' '}
-              <span className="text-neon-amber">{plan.unmanaged.length} not linked</span>
+            {candidates === 0 && (
+              <p className="text-sm text-neon-green py-4">Nothing to clean up — every game on your iScored is linked to Arcaid.</p>
+            )}
+          </div>
+          {candidates > 0 && (
+            <p className={`text-sm mt-3 ${toDelete.length > 0 ? 'ink-danger font-bold' : 'text-muted'}`}>
+              {deletionSentence(toDelete)}
             </p>
-            <div className="overflow-y-auto flex-1 -mx-2 px-2 space-y-3">
-              {plan.orphans.length > 0 && (
-                <div>
-                  <div className="text-xs uppercase tracking-wider text-red-400 mb-1">Finished in Arcaid, still on iScored</div>
-                  {plan.orphans.map(e => row(e, 'orphan'))}
-                </div>
-              )}
-              {plan.unmanaged.length > 0 && (
-                <div>
-                  <div className="text-xs uppercase tracking-wider text-neon-amber mb-1">Not linked to Arcaid (tick only if you are sure)</div>
-                  {plan.unmanaged.map(e => row(e, 'unmanaged'))}
-                </div>
-              )}
-              {candidates === 0 && (
-                <p className="text-sm text-neon-green py-4">Nothing to clean up — every game on your iScored is linked to Arcaid. 🎉</p>
-              )}
-            </div>
-            {candidates > 0 && (
-              <p className={`text-sm mt-3 ${toDelete.length > 0 ? 'text-red-400 font-bold' : 'text-muted'}`}>
-                {deletionSentence(toDelete)}
-              </p>
-            )}
-            {confirming && toDelete.length > 0 ? (
-              <div className="mt-3 pt-3 border-t border-border">
-                <div role="alert" className="rounded-md border border-red-500/60 bg-red-500/15 p-3 text-sm text-red-400 mb-3">
-                  Permanently delete {toDelete.length === 1 ? 'this game' : `these ${toDelete.length} games`} from
-                  iScored? {deletionSentence(toDelete)}
-                </div>
-                <div className="flex justify-end gap-2">
-                  <button onClick={() => setConfirming(false)} disabled={running} className="text-xs px-3 py-1.5 rounded border border-border text-muted hover:text-primary cursor-pointer disabled:opacity-40">Back</button>
-                  <button
-                    onClick={onRun}
-                    disabled={running}
-                    className="text-xs px-3 py-1.5 rounded border border-red-500 text-white bg-red-600 hover:bg-red-700 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                  >
-                    {running ? 'Deleting…' : `Yes, delete ${toDelete.length === 1 ? 'it' : `all ${toDelete.length}`}`}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex justify-end gap-2 mt-4 pt-3 border-t border-border">
-                <button onClick={onCancel} className="text-xs px-3 py-1.5 rounded border border-border text-muted hover:text-primary cursor-pointer">Cancel</button>
-                <button
-                  onClick={() => setConfirming(true)}
-                  disabled={toDelete.length === 0}
-                  className="text-xs px-3 py-1.5 rounded border border-red-500/40 text-red-400 bg-red-500/10 hover:bg-red-500/20 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  {`Delete ${toDelete.length} from iScored…`}
-                </button>
-              </div>
-            )}
-          </>
-        )}
-      </div>
-    </div>
+          )}
+        </>
+      )}
+      {/* The second question, inside this dialog so base-ui nests it. */}
+      <ConfirmDialog
+        open={confirming && toDelete.length > 0}
+        title={`Permanently delete ${toDelete.length === 1 ? 'this game' : `these ${toDelete.length} games`} from iScored?`}
+        message={deletionSentence(toDelete)}
+        confirmLabel={running ? 'Deleting…' : `Yes, delete ${toDelete.length === 1 ? 'it' : `all ${toDelete.length}`}`}
+        busy={running}
+        onConfirm={onRun}
+        onCancel={() => { if (!running) setConfirming(false); }}
+      />
+    </Dialog>
   );
 }
 
@@ -879,45 +878,36 @@ function ConfirmModal({ title, description, danger, options, onConfirm, onCancel
   const [optionValues, setOptionValues] = useState<Record<string, boolean>>(
     () => Object.fromEntries((options ?? []).map(o => [o.key, o.checked])),
   );
+  const cancelRef = useRef<HTMLButtonElement>(null);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-deep/80 backdrop-blur-sm" onClick={onCancel}>
-      <div className="bg-surface border border-border rounded-lg shadow-2xl p-6 max-w-md w-full mx-4" onClick={e => e.stopPropagation()}>
-        <h3 className="font-display font-bold text-primary mb-2">{title}</h3>
-        {/* whitespace-pre-line so a multi-line description (the re-create
-            explainer's bullet list) keeps its line breaks. */}
-        <p className="text-sm text-muted mb-4 whitespace-pre-line">{description}</p>
-
-        {options && options.length > 0 && (
-          <div className="space-y-2 mb-4">
-            {options.map(opt => (
-              <label key={opt.key} className="flex items-center gap-2 text-sm text-muted cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={optionValues[opt.key] ?? false}
-                  onChange={e => setOptionValues(v => ({ ...v, [opt.key]: e.target.checked }))}
-                  className="rounded border-border"
-                />
-                {opt.label}
-              </label>
-            ))}
-          </div>
-        )}
-
-        <div className="flex justify-end gap-3">
-          <button
-            onClick={onCancel}
-            className="px-4 py-2 text-sm text-muted hover:text-primary border border-border rounded transition-colors cursor-pointer"
-          >
-            Cancel
-          </button>
-          <NeonButton
-            onClick={() => onConfirm(optionValues)}
-            className={danger ? '!bg-red-500/20 !text-red-400 !border-red-500/40 hover:!bg-red-500/30' : ''}
-          >
-            Confirm
-          </NeonButton>
-        </div>
-      </div>
-    </div>
+    <Dialog
+      open
+      onOpenChange={next => { if (!next) onCancel(); }}
+      tone={danger ? 'red' : 'cyan'}
+      label="Confirm"
+      title={title}
+      // whitespace-pre-line so a multi-line description (the re-create
+      // explainer's bullet list) keeps its line breaks.
+      description={<span className="whitespace-pre-line">{description}</span>}
+      initialFocusRef={cancelRef}
+      footer={(
+        <>
+          <Button ref={cancelRef} variant="secondary" onClick={onCancel}>Cancel</Button>
+          <Button variant={danger ? 'danger' : 'primary'} onClick={() => onConfirm(optionValues)}>Confirm</Button>
+        </>
+      )}
+    >
+      {options && options.length > 0 && options.map(opt => (
+        <label key={opt.key} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm text-primary">
+          <input
+            type="checkbox"
+            checked={optionValues[opt.key] ?? false}
+            onChange={e => setOptionValues(v => ({ ...v, [opt.key]: e.target.checked }))}
+            className="h-5 w-5 shrink-0 accent-neon-cyan"
+          />
+          {opt.label}
+        </label>
+      ))}
+    </Dialog>
   );
 }
