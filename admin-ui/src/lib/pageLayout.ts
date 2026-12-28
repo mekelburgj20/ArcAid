@@ -15,5 +15,11 @@ export const RESULTS_PAGE = 'w-full max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-10
  * (`.aw-web`), for a page that is one short form or one block of text. A page
  * capped at `max-w-md` to `max-w-4xl` is what made the site "look mobile" on a
  * desktop (style guide plan, G22).
+ * `admin` is `wide` without side padding: the two admin layouts' `<main>`
+ * already pads, and padding twice cost a phone 32 px of its 390.
  */
-export const PAGE_WIDTH = { wide: RESULTS_PAGE, column: 'w-full max-w-[52rem] mx-auto px-4 sm:px-6' } as const;
+export const PAGE_WIDTH = {
+  wide: RESULTS_PAGE,
+  column: 'w-full max-w-[52rem] mx-auto px-4 sm:px-6',
+  admin: 'w-full max-w-[1600px] mx-auto',
+} as const;

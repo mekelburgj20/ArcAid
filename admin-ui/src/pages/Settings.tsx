@@ -1,12 +1,16 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Switch from '../components/parts/Switch';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, AlertTriangle, Search, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { AlertCircle, AlertTriangle, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { api, getToken, getTokenDiscordId, getTokenRole } from '../lib/api';
 import Panel, { PanelGroup } from '../components/parts/Panel';
-import Button from '../components/parts/Button';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import type { JumpItem } from '../components/parts/JumpList';
+import Button, { ButtonLink } from '../components/parts/Button';
 import { Dialog } from '../components/parts/Dialog';
-import { TextInput } from '../components/parts/Field';
+import { SearchInput, Select, TextInput } from '../components/parts/Field';
+import { SkeletonRows } from '../components/parts/Skeleton';
 import { useRoom } from '../contexts/RoomContext';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../hooks/useConfirm';
@@ -15,12 +19,8 @@ import { normalizeThemeId, type ThemeId } from '../lib/themeIds';
 import ThemePicker from '../components/ThemePicker';
 import { FloorToggle } from '../components/FloorToggle';
 import { roomFloorChoice, UI_FLOOR_KEY } from '../lib/floor';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
 import ConfirmModal from '../components/ConfirmModal';
-import LoadingState from '../components/LoadingState';
-import { InfoTip } from '../components/Tooltip';
-import { SettingChoiceRow, SettingFieldRow, SettingSwitchRow } from '../components/SettingRow';
+import { SettingSwitchRow } from '../components/SettingRow';
 import MemberAdminPicker from '../components/MemberAdminPicker';
 import ChatResponsesSettings from '../components/ChatResponsesSettings';
 import DiscordBotInvite from '../components/DiscordBotInvite';
@@ -35,16 +35,11 @@ import { DEFAULT_TIMEZONE, ROOM_TIMEZONE_KEY, zoneLabel } from '../lib/timezone'
 // v2.116.0 (C1) — the Leaderboard Display controls moved to the admin
 // Leaderboard page's display rail, where they edit against the REAL
 // scoreboard. This page still has to CLAIM their keys (see `managedKeys`), so
-// the toggle map and the title-style option lists are imported from their new
-// home rather than re-declared here.
-import {
-  SCOREBOARD_TOGGLES,
-  TITLE_STYLE_OPTIONS,
-  TITLE_SIZE_OPTIONS,
-} from '../lib/displaySettings';
+// the toggle map is imported from its new home rather than re-declared here.
+import { SCOREBOARD_TOGGLES } from '../lib/displaySettings';
 
 /**
- * Validate-credentials button for the iScored Configuration card. Hits the
+ * Validate-credentials button for the iScored panel. Hits the
  * `/iscored/validate` endpoint which performs a quick Playwright login to
  * the room's iScored account (10–20s with retry). Useful for debugging
  * "activation works but deactivation fails" scenarios where env-fallback
@@ -71,17 +66,17 @@ function IScoredCredentialsCheck() {
   };
 
   return (
-    <div className="mb-3 flex flex-wrap items-center gap-3">
-      <NeonButton variant="secondary" onClick={run} disabled={checking}>
+    <div className="flex flex-wrap items-center gap-3">
+      <Button variant="secondary" onClick={run} disabled={checking}>
         {checking ? 'Validating…' : 'Validate Credentials'}
-      </NeonButton>
+      </Button>
       {result && (
         result.ok ? (
-          <span className="text-xs text-neon-green">
+          <span className="text-[13px] text-neon-green">
             ✓ Logged in as <span className="font-mono">{result.username}</span>
           </span>
         ) : (
-          <span className="text-xs text-neon-coral">
+          <span className="text-[13px] ink-danger">
             ✗ {result.error}{result.username ? ` (tried: ${result.username})` : ''}
           </span>
         )
@@ -184,18 +179,15 @@ function GuildAdminTypeahead({
 
   return (
     <div>
-      <label className="text-xs text-faint block mb-1">Add from Discord server</label>
-      <div className="relative mb-2">
-        <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
-        <input
-          type="text"
-          placeholder="Search Discord server members…"
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          aria-label="Search Discord server members"
-          className="w-full pl-8 pr-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors"
-        />
-      </div>
+      <SearchInput
+        id="guild-admin-search"
+        label="Add from Discord server"
+        placeholder="Search Discord server members…"
+        value={query}
+        onChange={e => setQuery(e.target.value)}
+        aria-label="Search Discord server members"
+        className="mb-2"
+      />
       {results !== null && (
         visible.length > 0 ? (
           <div data-testid="guild-admin-typeahead" className="max-h-56 overflow-y-auto border border-border rounded divide-y divide-border/40">
@@ -213,7 +205,7 @@ function GuildAdminTypeahead({
                   avatarHash={m.avatarHash}
                   size={24}
                 />
-                <span className="text-sm text-primary truncate flex-1">{m.displayName}</span>
+                <span className="text-sm text-primary min-w-0 wrap-anywhere flex-1">{m.displayName}</span>
                 {addingId === m.discordUserId && <span className="text-xs text-faint flex-shrink-0">Adding…</span>}
               </button>
             ))}
@@ -291,7 +283,8 @@ const DANGEROUS_KEYS = ['ISCORED_ENABLED', 'DISCORD_ENABLED', 'GLOBAL_SCOREBOARD
 // the server-side `isDiscordEnabledForRoom`/`getIScoredCredsForRoom` checks
 // (`raw !== 'false'`). Categories gated behind an integration toggle.
 const isFlagOn = (settings: Record<string, string>, key: string): boolean => settings[key] !== 'false';
-const INTEGRATION_GATE_KEYS: Record<string, string> = {
+type Integration = 'Discord' | 'iScored' | 'AtGames';
+const INTEGRATION_GATE_KEYS: Record<Integration, string> = {
   Discord: 'DISCORD_ENABLED',
   iScored: 'ISCORED_ENABLED',
   AtGames: 'ATGAMES_ENABLED',
@@ -318,29 +311,29 @@ const LEGACY_CARD_KEYS = [
   'SCOREBOARD_SCORE_COLUMNS', 'SCOREBOARD_CARD_OPACITY',
 ];
 
-const CATEGORIES: Record<string, string[]> = {
-  // v2.116.0 (C1) — this category no longer renders controls: its card is a
-  // pointer to the Leaderboard page's display rail. The key list STAYS,
-  // because `managedKeys` is built from CATEGORIES and dropping it would
-  // surface every one of these as a raw text input in the "Other" card.
-  'Leaderboard Display': ['SCOREBOARD_LAYOUT', 'SCOREBOARD_GAME_TITLE_STYLE', 'SCOREBOARD_MAX_SCORES', 'SCOREBOARD_RANKINGS_POSITION', 'SCOREBOARD_ZOOM', 'SCOREBOARD_QR_MODE'],
-  'Kiosk': ['KIOSK_REFRESH_SECONDS', 'KIOSK_ZOOM'],
-  'Game Room': ['GAME_ROOM_NAME', 'GAME_ROOM_SLUG'],
-  'Discord': ['DISCORD_GUILD_ID', 'DISCORD_ANNOUNCEMENT_CHANNEL_ID', 'DISCORD_INVITE_URL'],
-  'iScored': ['ISCORED_USERNAME', 'ISCORED_PASSWORD', 'ISCORED_PUBLIC_URL'],
+/**
+ * The keys this page's fields edit, plus the appearance keys the Leaderboard
+ * page edits (C1, v2.116.0): `managedKeys` claims them all, or a stored value
+ * would surface as a raw text input under "Other".
+ */
+const CLAIMED_FIELD_KEYS = [
+  'SCOREBOARD_LAYOUT', 'SCOREBOARD_GAME_TITLE_STYLE', 'SCOREBOARD_MAX_SCORES', 'SCOREBOARD_RANKINGS_POSITION',
+  'SCOREBOARD_ZOOM', 'SCOREBOARD_QR_MODE',
+  'KIOSK_REFRESH_SECONDS', 'KIOSK_ZOOM',
+  ...DEAD_KEYS,
+  'DISCORD_GUILD_ID', 'DISCORD_ANNOUNCEMENT_CHANNEL_ID', 'DISCORD_INVITE_URL',
+  'ISCORED_USERNAME', 'ISCORED_PASSWORD', 'ISCORED_PUBLIC_URL',
   // P7 (v2.139.0) — the room owner's OWN AtGames account, used to read that
   // account's private tournaments. Players never supply credentials here.
-  'AtGames': ['ATGAMES_EMAIL', 'ATGAMES_PASSWORD'],
-};
+  'ATGAMES_EMAIL', 'ATGAMES_PASSWORD',
+];
 
 // Style-system revamp P0 (item 10): REQUIRE_SCORE_PHOTO is submission policy,
-// not appearance — moved out of SCOREBOARD_TOGGLES into its own card that
-// renders inside the 'Game Room' category. Label/description/behavior
-// unchanged.
+// not appearance; it renders in the Scores panel.
 const GAME_ROOM_TOGGLES: Record<string, { label: string; description: string; defaultOn?: boolean }> = {
   'REQUIRE_SCORE_PHOTO': {
     label: 'Require Photo with Score Submission',
-    description: 'When enabled, players must include a photo when submitting scores from the leaderboard.',
+    description: "Players must add a photo when they submit a score from the leaderboard.",
   },
 };
 
@@ -348,12 +341,12 @@ const GAME_ROOM_TOGGLES: Record<string, { label: string; description: string; de
 const KIOSK_TOGGLES: Record<string, { label: string; description: string; defaultOn?: boolean }> = {
   'KIOSK_ENABLED': {
     label: 'Kiosk Mode',
-    description: 'When enabled, the kiosk display page is available at /{slug}/kiosk. When disabled, the kiosk page returns a 404.',
+    description: "The full-screen page for a TV, at /{slug}/kiosk. Off: that page is not found.",
     defaultOn: true,
   },
   'KIOSK_AUTO_SCROLL': {
     label: 'Kiosk Auto-Scroll',
-    description: 'When the card row is wider than the screen (e.g. with Kiosk Zoom set for TV distance), slowly scroll it back and forth so every card gets screen time.',
+    description: "When the cards are wider than the screen, the kiosk slowly scrolls back and forth so every card gets screen time.",
     defaultOn: true,
   },
 };
@@ -367,12 +360,12 @@ const KIOSK_TOGGLES: Record<string, { label: string; description: string; defaul
 const ISCORED_TOGGLES: Record<string, { label: string; description: string; defaultOn?: boolean }> = {
   'ISCORED_ALLOW_DELETE': {
     label: 'Allow Arcaid to delete games on iScored',
-    description: "On (default): finished games are removed from iScored according to each tournament's Cleanup rule, and admins can delete games there. Off: Arcaid never deletes a game from this iScored room — cleanup archives locally only, admin deletes are refused. Locking and lineup order are unaffected. Turn this off when the iScored room is shared or not owned by Arcaid.",
+    description: "On: a finished game is removed from iScored by each tournament's Cleanup rule, and admins can delete games there. Off: Arcaid never deletes a game from iScored; it only archives its own copy. Turn it off when you share the iScored room or do not own it.",
     defaultOn: true,
   },
   'ISCORED_LOCK_ON_COMPLETE': {
     label: 'Lock finished games on iScored',
-    description: "On (default): when a round ends, its game is locked on iScored and takes no more scores there. Off: finished games stay open on iScored, so people can keep playing them there. Scores posted after the round ended are not copied to Arcaid.",
+    description: "On: when a round ends, its game takes no more scores on iScored. Off: people can keep playing it there, but scores posted after the round are not copied to Arcaid.",
     defaultOn: true,
   },
 };
@@ -381,27 +374,27 @@ const ISCORED_TOGGLES: Record<string, { label: string; description: string; defa
 const TOGGLE_SETTINGS: Record<string, { label: string; description: string; defaultOn?: boolean }> = {
   'ATGAMES_ENABLED': {
     label: 'AtGames Score Sync',
-    description: "Read scores for this room's Live Events straight off an AtGames private tournament, so players on a cabinet don't have to re-type anything. Does nothing until the AtGames email and password below are filled in. AtGames records the moment a player EXITS a table, so a score proves it landed inside the round window — never how long it was played.",
+    description: "Reads scores for this room's Live Events from an AtGames private tournament, so cabinet players do not type them in. Needs the AtGames email and password. AtGames records when a player leaves a table, so a score proves it landed inside the round, never how long it was played.",
     defaultOn: true,
   },
   'ISCORED_ENABLED': {
     label: 'iScored Integration',
-    description: 'Bridge to an external iScored board (legacy). Scores sync in by name only — they can\'t be verified, and anyone with access to your iScored board can post under any name. Synced scores appear in this room only, never on the Global Scoreboard. Toggle off to fully disconnect this room from iScored without touching credentials.',
+    description: "Copies scores from an iScored board (legacy). They arrive by name only and cannot be verified: anyone who can use your iScored board can post under any name. They stay in this room and never reach the Global Scoreboard.",
     defaultOn: true,
   },
   'DISCORD_ENABLED': {
     label: 'Discord Integration',
-    description: 'When enabled, this room sends tournament announcements and DMs to Discord. Toggle off to silence all Discord activity for this room without clearing the guild/channel config.',
+    description: "The bot posts tournament announcements and sends DMs for this room. Turning it off silences all of it and keeps your server settings.",
     defaultOn: true,
   },
   'DISCORD_MENTIONS_ENABLED': {
     label: 'Discord @Mentions',
-    description: 'When enabled, the bot @mentions users in announcements (winner picks, reminders, etc.). Disable to use display names instead.',
+    description: "The bot @mentions players in announcements (winner picks, reminders). Off uses their names instead.",
     defaultOn: true,
   },
   'GLOBAL_SCOREBOARD_ENABLED': {
     label: 'Post Scores to Global Scoreboard',
-    description: 'When enabled, scores submitted in this room are also fanned out to the Global Scoreboard at arcaid.app/scoreboard. Players can still opt out per-score.',
+    description: "Scores submitted in this room also go to the Global Scoreboard. Players can still opt out.",
     defaultOn: true,
   },
   // v2.80.0 — room-listing toggle (membership & privacy model, Phase 2).
@@ -410,7 +403,7 @@ const TOGGLE_SETTINGS: Record<string, { label: string; description: string; defa
   // governs whether the room surfaces on the landing page / room lists.
   'ROOM_LISTED': {
     label: 'Listed on Arcaid',
-    description: 'Show this room on the Arcaid landing page and room lists. Turn off to make it unlisted — reachable only by direct link.',
+    description: "Shows this room on the Arcaid landing page and in room lists. Off: people need the link.",
     defaultOn: true,
   },
   // v2.56.0 — 'ENABLE_GAME_PICK_AWARD' was removed. It ANDed with each
@@ -450,14 +443,11 @@ const LEGACY_CALLOUTS_KEYS = ['CALLOUTS_ENABLED', 'CALLOUTS_CHANNEL_ID'];
 // TOGGLE_SETTINGS/boolean diffing since it reads more naturally as a named
 // policy than an on/off).
 const JOIN_POLICY_KEY = 'JOIN_POLICY';
-const JOIN_POLICY_META = {
-  label: 'Room visibility',
-  description: 'Open: anyone can view scores/leaderboards and join instantly. Approval required: the room is invisible (no scores, leaderboards, or other content) to non-members until a room admin approves their request to join. Discord role required: anyone can view, but only people with a role you choose in your Discord server can join and submit scores.',
-};
-const JOIN_POLICY_OPTIONS: { value: string; label: string }[] = [
-  { value: 'open', label: 'Open — anyone can view and join' },
-  { value: 'approval', label: 'Approval required — invisible to non-members until approved' },
-  { value: 'discord_role', label: 'Discord role required - anyone can view, only members with a chosen Discord role can join' },
+const JOIN_POLICY_META = { label: 'Room visibility' };
+const JOIN_POLICY_OPTIONS: { value: string; label: string; help: string }[] = [
+  { value: 'open', label: 'Open', help: 'Anyone can see the scores and join at once.' },
+  { value: 'approval', label: 'Approval required', help: 'Only members can see the room. Everyone else sees no scores or leaderboards until a room admin approves their request to join.' },
+  { value: 'discord_role', label: 'Discord role required', help: 'Anyone can see the room, but only people with a role you choose in your Discord server can join and submit scores.' },
 ];
 // v2.213.0 - the Discord roles that may join a 'discord_role' room (and,
 // on an approval room with auto-approve on, the roles auto-approved).
@@ -513,130 +503,23 @@ const settingChanged = (k: string, a: Record<string, string>, b: Record<string, 
 };
 
 const SETTING_LABELS: Record<string, { label: string; description: string }> = {
-  // Game Room
-  GAME_ROOM_NAME: { label: 'Game Room Name', description: 'Display name shown on the public landing page and all public pages.' },
-  GAME_ROOM_SLUG: { label: 'Game Room Slug', description: 'URL identifier for your room (e.g. "my_room" → /my_room/). Lowercase, no spaces.' },
   // Discord
-  DISCORD_GUILD_ID: { label: 'Guild ID', description: 'Your Discord server ID. Right-click server name → Copy Server ID (requires Developer Mode).' },
-  DISCORD_ANNOUNCEMENT_CHANNEL_ID: { label: 'Default Announcement Channel ID', description: 'Default channel for tournament announcements. Used when a tournament doesn\'t have its own channel configured. Right-click channel → Copy Channel ID.' },
-  DISCORD_INVITE_URL: { label: 'Discord Invite URL', description: 'Public invite link for your Discord server. Shown on the landing page game room card.' },
+  DISCORD_GUILD_ID: { label: 'Guild ID', description: 'Your Discord server ID. Right-click the server name and choose Copy Server ID (needs Developer Mode).' },
+  DISCORD_ANNOUNCEMENT_CHANNEL_ID: { label: 'Default Announcement Channel ID', description: 'Used when a tournament has no channel of its own. Right-click the channel and choose Copy Channel ID.' },
+  DISCORD_INVITE_URL: { label: 'Discord Invite URL', description: 'Public invite link, shown on the landing page.' },
   // iScored
-  ISCORED_USERNAME: { label: 'iScored Username', description: 'Login email or username for your room\'s iScored.info account.' },
-  ISCORED_PASSWORD: { label: 'iScored Password', description: 'Password for the iScored account. Used for automated game creation and score scraping.' },
-  ISCORED_PUBLIC_URL: { label: 'iScored Public URL', description: 'Public leaderboard URL for score scraping (e.g. https://iscored.info/your_account).' },
+  ISCORED_USERNAME: { label: 'iScored Username', description: "Login email or username for your room's iScored.info account." },
+  ISCORED_PASSWORD: { label: 'iScored Password', description: 'Used to create games and read scores. Stored encrypted.' },
+  ISCORED_PUBLIC_URL: { label: 'iScored Public URL', description: 'Your public leaderboard, for example https://iscored.info/your_account.' },
   // AtGames
-  ATGAMES_EMAIL: { label: 'AtGames Email', description: "Login email for the AtGames account that OWNS the private tournaments this room reads. Yours, not a player's — nobody else has to share credentials." },
-  ATGAMES_PASSWORD: { label: 'AtGames Password', description: 'Password for that AtGames account. Stored encrypted, never shown again after saving, and only ever sent to AtGames.' },
-  // Scoreboard
-  SCOREBOARD_MAX_SCORES: { label: 'Scores Per Card', description: 'Maximum number of scores displayed per game card on the public leaderboard. Default: 5.' },
-  SCOREBOARD_ZOOM: { label: 'Zoom Level (%)', description: 'Scale the leaderboard for high-res monitors or TV displays. Range: 50-200. Default: 100.' },
-  SCOREBOARD_TITLE: { label: 'Leaderboard Title', description: 'Custom title displayed on the public leaderboard. Leave empty to use the room name.' },
-  SCOREBOARD_TITLE_STYLE: { label: 'Title Style', description: 'Visual style for the leaderboard title: default, glow, retro, or pixel.' },
-  SCOREBOARD_TITLE_SIZE: { label: 'Title Size', description: 'Font size for the leaderboard title. Default: small.' },
-  SCOREBOARD_CARD_OPACITY: { label: 'Card Transparency', description: 'Opacity of score cards and ranking cards. 100% = fully opaque (default), 0% = fully transparent.' },
-  SCOREBOARD_LAYOUT: { label: 'Layout Mode', description: 'Score card layout: scroll (horizontal scrolling, default) or grid (CSS grid with rows and columns).' },
-  SCOREBOARD_CARD_SIZE: { label: 'Card Size', description: 'Card width preset: small (240px), medium (288px, default), or large (360px).' },
-  SCOREBOARD_RANKINGS_POSITION: { label: 'Rankings Position', description: 'Where overall rankings are displayed: left (default), right, top, bottom, or hidden.' },
-  SCOREBOARD_GAME_COLUMNS: { label: 'Game Columns (Grid)', description: 'Number of game cards per row in grid mode. Auto: fills based on card size. 2-Column: exactly 2 cards per row on desktop, 1 on mobile.' },
-  SCOREBOARD_CARD_LAYOUT: { label: 'Card Layout', description: 'Controls the layout of game cards. Banner: full-width artwork header. Compact: small thumbnail with title. Wheel: image centered above card. Sidebar: image left of game title.' },
-  // v2.104.x style-system revamp P0 (item 6): relabeled to disambiguate from
-  // the modern-path SCOREBOARD_CARD_BG_FILL toggle, which rendered under the
-  // identical "Card Background Fill" label.
-  SCOREBOARD_BG_FILL: { label: 'Card Background Fill (legacy)', description: 'When enabled, the game background image fills the entire card behind the layout with glass-panel styling for readability.' },
-  SCOREBOARD_BG_SIZE: { label: 'Card Background Sizing', description: 'How game background images are sized. Cover: fills area (may crop). Contain: fits entirely (no crop). Tile: repeats the image as a pattern.' },
-  SCOREBOARD_WHEEL_SCALE: { label: 'Wheel Icon Size', description: 'Size of wheel icons in Wheel header mode. Default: 150. Only applies when Card Header Style is set to Wheel.' },
-  SCOREBOARD_SCORE_STYLE: { label: 'Score Entry Style', description: 'How score entries are styled on cards. Glass: frosted panel behind scores. Shadow/Outlined/Glow: text effects with no panel, letting background images show through.' },
-  SCOREBOARD_GLASS_OPACITY: { label: 'Glass Panel Opacity', description: 'Opacity of glass panels overlaying the background in Fill mode. 0 = transparent, 100 = fully opaque. Default: 60.' },
-  SCOREBOARD_GAME_TITLE_STYLE: { label: 'Game Title Style', description: 'Visual style for game name text on score cards. Applies when game name is shown (no identifier image).' },
-  SCOREBOARD_SCORE_COLUMNS: { label: 'Score Columns', description: 'Number of score columns within each card. 2 columns shows ranks side-by-side (e.g. 1-5 left, 6-10 right). Collapses to 1 on mobile.' },
-  SCOREBOARD_QR_MODE: { label: 'QR Codes', description: 'Show QR codes on score cards linking to mobile score submission. Disabled: no QR codes. Kiosk Only: QR on kiosk display. All: QR on both leaderboard and kiosk.' },
-  // Scoreboard Branding
-  SCOREBOARD_BG_MODE: { label: 'Background Mode', description: 'How the background image is displayed: cover (fill screen), contain (fit), repeat (tile), or center.' },
-  SCOREBOARD_BG_OPACITY: { label: 'Background Opacity', description: 'Opacity of the background image. 100% = fully visible (default), 0% = fully hidden. Lower values let the dark theme show through.' },
-  LOGO_POSITION: { label: 'Logo Position', description: 'Where the logo appears relative to the leaderboard title: left, right, above, or below.' },
-  LOGO_MAX_HEIGHT: { label: 'Logo Max Height (px)', description: 'Maximum height of the logo in pixels. Default: 64.' },
+  ATGAMES_EMAIL: { label: 'AtGames Email', description: "The account that owns the private tournaments this room reads. Yours, not a player's: nobody else has to share a login." },
+  ATGAMES_PASSWORD: { label: 'AtGames Password', description: 'Stored encrypted, never shown again after saving, and only ever sent to AtGames.' },
   // Kiosk
-  KIOSK_REFRESH_SECONDS: { label: 'Kiosk Auto-Refresh (seconds)', description: 'How often the kiosk view refreshes data. Default: 60. Set to 0 to disable auto-refresh.' },
-  KIOSK_ZOOM: { label: 'Kiosk Zoom (%)', description: 'Zoom for TV/kiosk displays. 130-150% recommended for across-the-room viewing. Leave empty to use Scoreboard Zoom.' },
+  KIOSK_REFRESH_SECONDS: { label: 'Kiosk Auto-Refresh (seconds)', description: 'How often the kiosk reloads its scores. Default 60; 0 turns it off.' },
+  KIOSK_ZOOM: { label: 'Kiosk Zoom (%)', description: '130 to 150 reads well across a room. Empty uses the Scoreboard zoom.' },
 };
 
-const SELECT_OPTIONS: Record<string, { value: string; label: string }[]> = {
-  SCOREBOARD_TITLE_STYLE: TITLE_STYLE_OPTIONS,
-  SCOREBOARD_TITLE_SIZE: TITLE_SIZE_OPTIONS,
-  SCOREBOARD_LAYOUT: [
-    { value: 'scroll', label: 'Horizontal Scroll' },
-    { value: 'vertical', label: 'Vertical Scroll' },
-    { value: 'grid', label: 'Grid' },
-  ],
-  SCOREBOARD_CARD_SIZE: [
-    { value: 'small', label: 'Small (240px)' },
-    { value: 'medium', label: 'Medium (288px)' },
-    { value: 'large', label: 'Large (360px)' },
-  ],
-  SCOREBOARD_RANKINGS_POSITION: [
-    { value: 'left', label: 'Left' },
-    { value: 'right', label: 'Right' },
-    { value: 'top', label: 'Top' },
-    { value: 'bottom', label: 'Bottom' },
-    { value: 'hidden', label: 'Hidden' },
-  ],
-  SCOREBOARD_GAME_COLUMNS: [
-    { value: 'auto', label: 'Auto (fill by card size)' },
-    { value: '2', label: '2-Column (desktop)' },
-  ],
-  SCOREBOARD_CARD_LAYOUT: [
-    { value: 'banner', label: 'Banner' },
-    { value: 'compact', label: 'Compact' },
-    { value: 'wheel', label: 'Wheel Icon' },
-    { value: 'sidebar', label: 'Sidebar (image left of title)' },
-  ],
-  SCOREBOARD_BG_FILL: [
-    { value: 'off', label: 'Off (header area only)' },
-    { value: 'fill', label: 'Fill (image fills entire card)' },
-  ],
-  SCOREBOARD_BG_SIZE: [
-    { value: 'cover', label: 'Cover (stretch to fill)' },
-    { value: 'contain', label: 'Contain (fit, no crop)' },
-    { value: 'tile', label: 'Tile (repeat pattern)' },
-  ],
-  SCOREBOARD_WHEEL_SCALE: [
-    { value: '100', label: 'Small (100%)' },
-    { value: '125', label: 'Medium (125%)' },
-    { value: '150', label: 'Large (150%) — Default' },
-    { value: '175', label: 'X-Large (175%)' },
-    { value: '200', label: 'XX-Large (200%)' },
-  ],
-  SCOREBOARD_SCORE_STYLE: [
-    { value: 'glass', label: 'Glass Panel (Default)' },
-    { value: 'shadow', label: 'Shadow (Drop Shadow)' },
-    { value: 'outlined', label: 'Outlined (Stroke)' },
-    { value: 'glow', label: 'Glow (Neon)' },
-  ],
-  SCOREBOARD_GAME_TITLE_STYLE: TITLE_STYLE_OPTIONS,
-  SCOREBOARD_SCORE_COLUMNS: [
-    { value: '1', label: '1 Column (Default)' },
-    { value: '2', label: '2 Columns (Side-by-Side)' },
-  ],
-  SCOREBOARD_QR_MODE: [
-    { value: 'disabled', label: 'Disabled' },
-    { value: 'kiosk-only', label: 'Kiosk Only' },
-    { value: 'all', label: 'All Leaderboards' },
-  ],
-  SCOREBOARD_BG_MODE: [
-    { value: 'cover', label: 'Cover (Fill Screen)' },
-    { value: 'contain', label: 'Contain (Fit)' },
-    { value: 'repeat', label: 'Repeat (Tile)' },
-    { value: 'center', label: 'Center' },
-  ],
-  LOGO_POSITION: [
-    { value: 'left', label: 'Left of Title' },
-    { value: 'right', label: 'Right of Title' },
-    { value: 'above', label: 'Above Title' },
-    { value: 'below', label: 'Below Title' },
-  ],
-};
-
-const inputClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors";
+const MASKED_PLACEHOLDER = 'Stored. Type to replace it.';
 
 export default function Settings() {
   const room = useRoom();
@@ -651,11 +534,9 @@ export default function Settings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
-  // D2 (standalone rooms, v2.32.0) — categories whose credential card is
-  // hidden by default when the matching integration is toggled off
-  // (DISCORD_ENABLED / ISCORED_ENABLED). Session-only reveal, per category.
-  const [revealedIntegrationCards, setRevealedIntegrationCards] = useState<Set<string>>(new Set());
-  const [integrationsHighlighted, setIntegrationsHighlighted] = useState(false);
+  // D2 (standalone rooms, v2.32.0) — an integration that is switched off shows
+  // only its switches; its settings are behind a button. Session-only reveal.
+  const [revealedIntegrations, setRevealedIntegrations] = useState<Set<Integration>>(new Set());
 
   // Users state
   const [localAdmins, setLocalAdmins] = useState<LocalAdmin[]>([]);
@@ -969,33 +850,21 @@ export default function Settings() {
     });
   };
 
-  // D2 (standalone rooms, v2.32.0) — reveal a hidden integration credential
-  // card for this session only, then scroll to and briefly highlight the
-  // Integrations toggles card (the actual on/off switch lives there).
-  const integrationsCardRef = useRef<HTMLDivElement>(null);
-  const revealIntegrationCard = (category: string) => {
-    setRevealedIntegrationCards(prev => new Set(prev).add(category));
-    integrationsCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    setIntegrationsHighlighted(true);
-    setTimeout(() => setIntegrationsHighlighted(false), 1800);
-  };
-  const isIntegrationCardHidden = (category: string): boolean => {
-    const gateKey = INTEGRATION_GATE_KEYS[category];
-    if (!gateKey) return false;
-    return !isFlagOn(settings, gateKey) && !revealedIntegrationCards.has(category);
-  };
+  const isIntegrationHidden = (name: Integration): boolean =>
+    !isFlagOn(settings, INTEGRATION_GATE_KEYS[name]) && !revealedIntegrations.has(name);
+
+  /** The button in place of a switched-off integration's settings. */
+  const showIntegration = (name: Integration) => (
+    <Button variant="secondary" size="sm" onClick={() => setRevealedIntegrations(prev => new Set(prev).add(name))}>
+      Show {name} settings
+    </Button>
+  );
 
   const isSensitive = (key: string) => SENSITIVE_KEYS.some(s => key.includes(s));
 
-  // Group settings by category — always show all keys (default to empty string if not in DB)
-  const categorized = Object.entries(CATEGORIES).map(([category, keys]) => ({
-    category,
-    entries: keys.map(k => [k, settings[k] ?? ''] as [string, string]),
-  }));
-
   // Keys managed elsewhere (branding card, toggles, removed sections) — exclude from "Other"
   const managedKeys = new Set([
-    ...Object.values(CATEGORIES).flat(),
+    ...CLAIMED_FIELD_KEYS,
     // Dead v1 card keys — no editor any more, but still claimed so a stored
     // value never leaks into "Other" as a raw text input. See LEGACY_CARD_KEYS.
     ...LEGACY_CARD_KEYS,
@@ -1076,10 +945,42 @@ export default function Settings() {
   ]);
   const uncategorizedKeys = Object.keys(settings).filter(k => !managedKeys.has(k));
 
-  // Users card and Integrations card are moved inside the categorized.map below
-  // (rendered after Discord and Game Room respectively) to match desired section order.
-  const usersCard = (
-    <NeonCard title="Users" className="mb-4">
+  /** One on/off setting from the maps above, staged for the Save bar. */
+  const switchRow = (key: string, { label, description, defaultOn }: { label: string; description: string; defaultOn?: boolean }) => {
+    const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
+    return (
+      <SettingSwitchRow key={key} label={label} help={description}>
+        <Switch checked={isOn} onChange={on => handleChange(key, String(on))} label={label} />
+      </SettingSwitchRow>
+    );
+  };
+
+  /** One text setting, staged for the Save bar. A stored secret arrives masked and is never shown. */
+  const textField = (key: string, props: { type?: string; min?: string; max?: string; step?: string; placeholder?: string } = {}) => {
+    const value = settings[key] ?? '';
+    const masked = isMaskedSecret(value);
+    const secret = isSensitive(key);
+    return (
+      <TextInput
+        key={key}
+        id={`setting-${key}`}
+        label={SETTING_LABELS[key]?.label ?? key}
+        hint={SETTING_LABELS[key]?.description}
+        type={masked || (secret && !revealed.has(key)) ? 'password' : 'text'}
+        autoComplete={secret || masked ? 'new-password' : 'off'}
+        value={masked ? '' : value}
+        placeholder={masked ? MASKED_PLACEHOLDER : undefined}
+        onChange={e => handleChange(key, e.target.value)}
+        action={masked
+          ? { label: 'Remove', title: 'Remove this stored secret', onClick: () => handleChange(key, '') }
+          : secret ? { label: revealed.has(key) ? 'Hide' : 'Show', onClick: () => toggleReveal(key) } : undefined}
+        {...props}
+      />
+    );
+  };
+
+  const adminsPanel = (
+    <Panel wide title="Admins">
       <p className="text-muted text-sm mb-1">
         Manage admin accounts for this game room.
       </p>
@@ -1091,34 +992,34 @@ export default function Settings() {
       </p>
 
       {/* Discord Admins */}
-      <p className="text-xs font-display uppercase tracking-wider text-neon-cyan/70 mb-2 pl-2 border-l-2 border-neon-cyan/30">Discord Admins</p>
+      <p className="text-sm font-semibold text-primary mb-1">Discord Admins</p>
       <p className="text-xs text-faint mb-3">Log in via Discord OAuth — no password needed.</p>
       {discordAdmins.length > 0 ? (
         <div className="space-y-2 mb-3">
           {discordAdmins.map(admin => {
             const resolvedName = admin.display_name || admin.username;
             return (
-            <div key={admin.discord_user_id} className="flex items-center justify-between gap-2 bg-raised border border-border rounded px-4 py-2">
+            <div key={admin.discord_user_id} className="flex items-center justify-between gap-2 bg-raised/60 rounded px-3 py-2">
               <div className="flex items-center gap-2 min-w-0">
                 <svg width="16" height="12" viewBox="0 0 71 55" fill="none" className="text-[#5865F2] flex-shrink-0">
                   <path d="M60.1045 4.8978C55.5792 2.8214 50.7265 1.2916 45.6527 0.41542C45.5603 0.39851 45.468 0.440769 45.4204 0.525289C44.7963 1.6353 44.105 3.0834 43.6209 4.2216C38.1637 3.4046 32.7345 3.4046 27.3892 4.2216C26.905 3.0581 26.1886 1.6353 25.5617 0.525289C25.5141 0.443589 25.4218 0.40133 25.3294 0.41542C20.2584 1.2888 15.4057 2.8186 10.8776 4.8978C10.8384 4.9147 10.8048 4.9429 10.7825 4.9795C1.57795 18.7309-0.943561 32.1443 0.293408 45.3914C0.299005 45.4562 0.335386 45.5182 0.385761 45.5576C6.45866 50.0174 12.3413 52.7249 18.1147 54.5195C18.2071 54.5477 18.305 54.5139 18.3638 54.4378C19.7295 52.5728 20.9469 50.6063 21.9907 48.5383C22.0523 48.4172 21.9935 48.2735 21.8676 48.2256C19.9366 47.4931 18.0979 46.6 16.3292 45.5858C16.1893 45.5041 16.1781 45.304 16.3068 45.2082C16.679 44.9293 17.0513 44.6391 17.4067 44.3461C17.471 44.2926 17.5606 44.2813 17.6362 44.3151C29.2558 49.6202 41.8354 49.6202 53.3179 44.3151C53.3935 44.2785 53.4831 44.2898 53.5502 44.3433C53.9057 44.6363 54.2779 44.9293 54.6529 45.2082C54.7816 45.304 54.7732 45.5041 54.6333 45.5858C52.8646 46.6197 51.0259 47.4931 49.0921 48.2228C48.9662 48.2707 48.9102 48.4172 48.9718 48.5383C50.038 50.6034 51.2554 52.5699 52.5959 54.435C52.6519 54.5139 52.7526 54.5477 52.845 54.5195C58.6464 52.7249 64.529 50.0174 70.6019 45.5576C70.6551 45.5182 70.6887 45.459 70.6943 45.3942C72.1747 30.0791 68.2147 16.7757 60.1968 4.9823C60.1772 4.9429 60.1437 4.9147 60.1045 4.8978ZM23.7259 37.3253C20.2276 37.3253 17.3451 34.1136 17.3451 30.1693C17.3451 26.225 20.1717 23.0133 23.7259 23.0133C27.308 23.0133 30.1626 26.2532 30.1099 30.1693C30.1099 34.1136 27.2802 37.3253 23.7259 37.3253ZM47.3178 37.3253C43.8196 37.3253 40.9371 34.1136 40.9371 30.1693C40.9371 26.225 43.7636 23.0133 47.3178 23.0133C50.9 23.0133 53.7545 26.2532 53.7018 30.1693C53.7018 34.1136 50.9 37.3253 47.3178 37.3253Z" fill="currentColor"/>
                 </svg>
                 {resolvedName ? (
                   <div className="min-w-0">
-                    <p className="text-sm text-primary truncate">{resolvedName}</p>
+                    <p className="text-sm text-primary wrap-anywhere">{resolvedName}</p>
                     <p className="text-xs text-faint font-mono truncate">{admin.discord_user_id}</p>
                   </div>
                 ) : (
                   <span className="font-mono text-sm text-primary truncate">{admin.discord_user_id}</span>
                 )}
               </div>
-              <NeonButton
-                variant="ghost"
-                className="text-xs px-2 py-1 text-neon-coral hover:text-neon-coral"
+              <Button
+                variant="danger"
+                size="xs"
                 onClick={() => handleRemoveDiscordAdmin(admin.discord_user_id)}
               >
                 Remove
-              </NeonButton>
+              </Button>
             </div>
             );
           })}
@@ -1128,7 +1029,7 @@ export default function Settings() {
       )}
 
       {showDiscordForm ? (
-        <div className="border border-border rounded p-4 space-y-4 mb-6">
+        <div className="space-y-5 mb-6">
           {/* feature/admin-users-card Task B — when the room has a linked
               Discord guild, search the whole guild (not just the room roster)
               via the admin-gated typeahead so a not-yet-a-member can be
@@ -1163,29 +1064,28 @@ export default function Settings() {
           )}
 
           <div>
-            <label className="text-xs text-faint block mb-1">Advanced: paste a username or ID</label>
-            <input
-              type="text"
+            <TextInput
+              id="new-discord-admin"
+              label="Advanced: paste a username or ID"
               placeholder="e.g. ChuckRibbits"
               value={newDiscordUser}
               onChange={e => setNewDiscordUser(e.target.value)}
               onKeyDown={e => e.key === 'Enter' && handleAddDiscordAdmin()}
-              className={inputClass}
+              hint={<>For someone who is not in the room yet. They can log in with Discord straight away. A <code>google:*</code> id promotes a member who signs in with Google.</>}
             />
-            <p className="text-xs text-faint mt-1">Username or numeric ID — use this for someone not yet a room member. They'll be able to log in via Discord immediately. Also accepts a <code>google:*</code> id to promote a Google-authed member.</p>
-            <div className="flex gap-2 mt-2">
-              <NeonButton onClick={handleAddDiscordAdmin} disabled={addingDiscord || !newDiscordUser.trim()}>
+            <div className="flex gap-2 mt-3">
+              <Button onClick={handleAddDiscordAdmin} disabled={addingDiscord || !newDiscordUser.trim()}>
                 {addingDiscord ? 'Adding...' : 'Add Discord Admin'}
-              </NeonButton>
-              <NeonButton variant="ghost" onClick={() => setShowDiscordForm(false)} disabled={addingDiscord}>
+              </Button>
+              <Button variant="secondary" onClick={() => setShowDiscordForm(false)} disabled={addingDiscord}>
                 Cancel
-              </NeonButton>
+              </Button>
             </div>
           </div>
         </div>
       ) : (
         <div className="mb-6">
-          <NeonButton onClick={() => setShowDiscordForm(true)}>Add Discord Admin</NeonButton>
+          <Button onClick={() => setShowDiscordForm(true)}>Add Discord Admin</Button>
         </div>
       )}
 
@@ -1195,22 +1095,22 @@ export default function Settings() {
           can still clean them up via the Remove affordance below. */}
       {localAdmins.length > 0 && (
         <>
-          <p className="text-xs font-display uppercase tracking-wider text-neon-cyan/70 mb-2 pl-2 border-l-2 border-neon-cyan/30">Local Admins</p>
+          <p className="text-sm font-semibold text-primary mb-1">Local Admins</p>
           <p className="text-xs text-faint mb-3">Username/password accounts for users without Discord.</p>
           <div className="space-y-2 mb-3">
             {localAdmins.map(admin => (
-              <div key={admin.id} className="flex items-center justify-between gap-2 bg-raised border border-border rounded px-4 py-2">
+              <div key={admin.id} className="flex items-center justify-between gap-2 bg-raised/60 rounded px-3 py-2">
                 <div className="min-w-0 wrap-anywhere">
                   <span className="text-sm font-medium text-primary">{admin.display_name || admin.username}</span>
                   <span className="text-xs text-faint ml-2">@{admin.username}</span>
                 </div>
-                <NeonButton
-                  variant="ghost"
-                  className="text-xs px-2 py-1 text-neon-coral hover:text-neon-coral"
+                <Button
+                  variant="danger"
+                  size="xs"
                   onClick={() => setDeleteAdminTarget(admin)}
                 >
                   Remove
-                </NeonButton>
+                </Button>
               </div>
             ))}
           </div>
@@ -1223,10 +1123,10 @@ export default function Settings() {
           retirement in a later pass once no room has any pending rows left. */}
       {pendingInvites.length > 0 && (
         <div className="mb-3">
-          <p className="text-xs font-display uppercase tracking-wider text-neon-cyan/70 mb-2 pl-2 border-l-2 border-neon-cyan/30">Pending Invites</p>
+          <p className="text-sm font-semibold text-primary mb-1">Pending Invites</p>
           <div className="space-y-2">
             {pendingInvites.map(inv => (
-              <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 bg-raised border border-neon-amber/20 rounded px-4 py-2">
+              <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 bg-raised/60 rounded px-3 py-2">
                 <div className="min-w-0">
                   <span className="text-sm text-primary">{inv.display_name}</span>
                   <span className="text-xs text-faint ml-2">
@@ -1234,502 +1134,339 @@ export default function Settings() {
                   </span>
                 </div>
                 <div className="flex gap-1">
-                  <NeonButton
-                    variant="ghost"
-                    className="text-xs px-2 py-1"
+                  <Button
+                    variant="secondary"
+                    size="xs"
                     onClick={() => copyInviteLink(inv.token)}
                   >
                     {copiedToken === inv.token ? 'Copied!' : 'Copy Link'}
-                  </NeonButton>
-                  <NeonButton
-                    variant="ghost"
-                    className="text-xs px-2 py-1 text-neon-coral hover:text-neon-coral"
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="xs"
                     onClick={() => handleCancelInvite(inv.id)}
                   >
                     Cancel
-                  </NeonButton>
+                  </Button>
                 </div>
               </div>
             ))}
           </div>
         </div>
       )}
-    </NeonCard>
+    </Panel>
   );
 
-  const integrationsCard = (
-    <div ref={integrationsCardRef}>
-      <NeonCard
-        title="Integrations"
-        className={`mb-4 transition-shadow ${integrationsHighlighted ? 'ring-2 ring-neon-cyan' : ''}`}
-      >
-      <div className="space-y-4">
-        {Object.entries(TOGGLE_SETTINGS).map(([key, { label, description, defaultOn }]) => {
-          const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
-          return (
-            <SettingSwitchRow key={key} label={label} help={description}>
-              <Switch checked={isOn} onChange={on => handleChange(key, String(on))} label={label} />
-            </SettingSwitchRow>
-          );
-        })}
-        {/* v2.39.0 — JOIN_POLICY 2-option select (approval rooms). */}
-        <SettingChoiceRow label={JOIN_POLICY_META.label} help={JOIN_POLICY_META.description}>
-          <select
-            value={settings[JOIN_POLICY_KEY] || 'open'}
-            onChange={e => handleChange(JOIN_POLICY_KEY, e.target.value)}
-            className={`${inputClass} w-auto min-w-[190px]`}
-          >
-            {JOIN_POLICY_OPTIONS.map(opt => (
-              <option key={opt.value} value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
-        </SettingChoiceRow>
-        {/* v2.80.0 — AUTO_APPROVE_GUILD_MEMBERS: only meaningful when
-            JOIN_POLICY is 'approval'. Enabled/disabled off the current
-            (unsaved) select value so flipping JOIN_POLICY live-updates it. */}
-        {(() => {
-          const approvalSelected = (settings[JOIN_POLICY_KEY] || 'open') === 'approval';
-          const autoApproveOn = settings[AUTO_APPROVE_GUILD_KEY] === 'true';
-          return (
-            <SettingSwitchRow
-              className={approvalSelected ? '' : 'opacity-50'}
-              label={AUTO_APPROVE_GUILD_META.label}
-              help={<>
-                {AUTO_APPROVE_GUILD_META.description}
-                {!approvalSelected && ' (Only applies when Room visibility is set to "Approval required".)'}
-              </>}
-            >
-              <Switch
-                checked={autoApproveOn && approvalSelected}
-                onChange={on => handleChange(AUTO_APPROVE_GUILD_KEY, String(on))}
-                label={AUTO_APPROVE_GUILD_META.label}
-                disabled={!approvalSelected}
-              />
-            </SettingSwitchRow>
-          );
-        })()}
-        {/* v2.213.0 - the Discord role list: required to join a
-            'discord_role' room; on an approval room with auto-approve on it
-            narrows who is approved instantly. */}
-        {(() => {
-          const policy = settings[JOIN_POLICY_KEY] || 'open';
-          const roleRoom = policy === 'discord_role';
-          const approvalAuto = policy === 'approval' && settings[AUTO_APPROVE_GUILD_KEY] === 'true';
-          if (!roleRoom && !approvalAuto) return null;
-          return (
-            <DiscordJoinRolePicker
-              roomId={room.roomId}
-              value={settings[JOIN_ROLE_IDS_KEY]}
-              onChange={v => handleChange(JOIN_ROLE_IDS_KEY, v)}
-              label={roleRoom ? 'Discord roles that can join' : 'Only auto-approve these roles'}
-              caption={roleRoom
-                ? 'People with any of these roles in your Discord server join instantly. Anyone the bot cannot check waits for you in Join Requests.'
-                : 'Leave empty to auto-approve every server member'}
-            />
-          );
-        })()}
-        {/* 2026-08-17 — Discord link reminders. Unlike auto-approve this is
-            unconditional: a room can have Discord configured for announcements
-            without wanting players nagged to link. Default ON, so an unset
-            room behaves as it did before the setting existed. */}
-        {(() => {
-          const remindersOn = settings[DISCORD_REMINDERS_KEY] !== 'false';
-          return (
-            <SettingSwitchRow label={DISCORD_REMINDERS_META.label} help={DISCORD_REMINDERS_META.description}>
-              <Switch
-                checked={remindersOn}
-                onChange={on => handleChange(DISCORD_REMINDERS_KEY, String(on))}
-                label={DISCORD_REMINDERS_META.label}
-              />
-            </SettingSwitchRow>
-          );
-        })()}
-      </div>
-      </NeonCard>
-    </div>
-  );
+  const policy = settings[JOIN_POLICY_KEY] || 'open';
+  const approvalSelected = policy === 'approval';
+  const autoApproveOn = settings[AUTO_APPROVE_GUILD_KEY] === 'true';
+  const roleRoom = policy === 'discord_role';
+  const linkedGuild = !!settings.DISCORD_GUILD_ID?.trim();
+  const discordHidden = isIntegrationHidden('Discord');
+  const roomTz = settings[ROOM_TIMEZONE_KEY] || DEFAULT_TIMEZONE;
 
-  if (loading) return <LoadingState message="Loading settings..." />;
+  const jump: JumpItem[] = [
+    { id: 'room-basics', title: 'Room', tone: 'cyan' },
+    { id: 'room-look', title: 'Look', tone: 'violet' },
+    { id: 'room-discord', title: 'Discord', tone: 'pink' },
+    { id: 'room-sources', title: 'Score sources', tone: 'ice' },
+    ...(uncategorizedKeys.length > 0 ? [{ id: 'room-other', title: 'Other', tone: 'ice' } as const] : []),
+    ...(canDeleteRoom ? [{ id: 'room-danger', title: 'Danger zone', tone: 'red' } as const] : []),
+  ];
+
+  if (loading) {
+    return (
+      <PageShell width="admin">
+        <PageTitle title="Settings" />
+        <div className="mt-6"><SkeletonRows count={6} label="Loading settings..." /></div>
+      </PageShell>
+    );
+  }
 
   return (
-    <div>
+    <PageShell width="admin">
       {confirmDialog}
-      <div className="sticky top-[calc(3.75rem+env(safe-area-inset-top,0px))] md:top-0 z-20 bg-deep/95 backdrop-blur-sm -mx-4 px-4 py-3 mb-4 border-b border-border/20">
-        <div className="flex flex-wrap items-center justify-between gap-y-2">
-          <h1 className="font-display text-2xl font-bold">Settings</h1>
-          <div className="flex flex-wrap items-center justify-end gap-3 ml-auto">
+      {/* The Save bar stays in view; `--page-top` below keeps the jump list and
+          a jumped-to title clear of it (the bar takes two lines on a phone while
+          something is unsaved). */}
+      <div className="sticky top-[calc(3.75rem+env(safe-area-inset-top,0px))] max-md:pointer-coarse:top-[calc(4.25rem+env(safe-area-inset-top,0px))] md:top-0 z-20 bg-deep/95 backdrop-blur-sm -mx-4 px-4 py-3 mb-6 border-b border-border/20">
+        <PageTitle
+          title="Settings"
+          actions={<>
             {isDirty && (
-              <span className="text-xs text-neon-amber whitespace-nowrap">
+              <span className="text-[13px] text-neon-amber whitespace-nowrap">
                 {dirtyKeys.length} unsaved change{dirtyKeys.length === 1 ? '' : 's'}
               </span>
             )}
-            <NeonButton onClick={handleSave} disabled={saving || !isDirty}>
+            <Button onClick={handleSave} disabled={saving || !isDirty}>
               {saving ? 'Saving...' : 'Save All Changes'}
-            </NeonButton>
-          </div>
-        </div>
+            </Button>
+          </>}
+        />
       </div>
 
-      {/* v2.132.0 — ONE room theme field.
-          The old pair was "Public Theme" + "Admin Theme", and the second was
-          never a room setting at all: it wrote the signed-in admin's OWN
-          `/me/preferences.ui_theme`, sitting in a page whose every other
-          control edits the room. That personal picker now lives where the
-          rest of a person's display choices live — the user menu's Display
-          settings (and Account settings) — and it applies to this admin's
-          view of the room's public pages too, so there is nothing left for a
-          room-scoped "admin theme" to mean. */}
-      <NeonCard title="Theme" className="mb-4">
-        <div>
-          <label className="text-xs text-faint block mb-1" htmlFor="room-default-theme">Room default theme</label>
-          <ThemePicker
-            id="room-default-theme"
-            value={normalizeThemeId(settings.UI_THEME) || publicTheme}
-            onChange={t => {
-              const newTheme = (t ?? 'dark') as ThemeId;
-              handleChange('UI_THEME', newTheme);
-              setPublicTheme(newTheme);
-            }}
-            className={inputClass}
-          />
-          <p className="text-xs text-muted mt-1">
-            What visitors see unless they pick their own theme in Display settings. Applied to the
-            public leaderboard, kiosk, and all public-facing pages.
-          </p>
-        </div>
-        {/* G29 (v2.264.0): the room's carpet floor, saved with the rest of
-            the page. `setPublicFloor` keeps the room's first-paint mirror in
-            step, like `setPublicTheme` above. */}
-        <FloorToggle
-          scope="room"
-          look="settings"
-          className="mt-4"
-          checked={roomFloorChoice(settings[UI_FLOOR_KEY]) === 'on'}
-          onChange={on => {
-            const next = on ? 'on' : 'off';
-            handleChange(UI_FLOOR_KEY, next);
-            setPublicFloor(next, room.roomSlug);
-          }}
-        />
-      </NeonCard>
+      <PageShell width="admin" jump={jump} className={`${isDirty ? '[--page-top:12rem]' : '[--page-top:9rem]'} md:[--page-top:5.5rem]`}>
+        <PanelGroup id="room-basics" tone="cyan" title="Room" sub="Its name and clock, who gets in, and who runs it.">
+          <div className="grid min-w-0 content-start gap-5">
+            <Panel title="Details">
+              <dl className="m-0 grid gap-4 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <dt className="text-[13px] text-muted">Name</dt>
+                  <dd className="m-0 text-base font-semibold text-primary wrap-anywhere">{room.roomName}</dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[13px] text-muted">Address</dt>
+                  <dd className="m-0 text-base font-mono text-primary wrap-anywhere">/{room.roomSlug}</dd>
+                </div>
+              </dl>
+              <p className="mt-2 mb-5 text-[13px] text-muted">Contact your server admin to rename this room.</p>
+              {/* Every admin schedule, poll and round time in this room seeds from
+                  this zone and is shown in it; a saved tournament keeps its own. */}
+              <Select
+                id="room-timezone"
+                label="Room timezone"
+                hint="New schedules, polls and round times use this zone. Tournaments keep the zone they were saved with."
+                value={roomTz}
+                onChange={e => handleChange(ROOM_TIMEZONE_KEY, e.target.value)}
+              >
+                {!TIMEZONES.includes(roomTz) && (
+                  <option value={roomTz}>{roomTz.replace(/_/g, ' ')} ({zoneLabel(roomTz)})</option>
+                )}
+                {TIMEZONES.map(tz => (
+                  <option key={tz} value={tz}>{tz.replace(/_/g, ' ')} ({zoneLabel(tz)})</option>
+                ))}
+              </Select>
+            </Panel>
 
-      {categorized.map(({ category, entries }) => entries.length > 0 && (
-        <Fragment key={category}>
-        {category === 'Leaderboard Display' ? (
-          /* v2.116.0 (C1) — the appearance controls moved to the Leaderboard
-             page, where they edit against this room's REAL cards and scores
-             instead of the mock-data preview that used to sit beside them.
-             Only the pointer stays here; the keys stay claimed above. */
-          <NeonCard title={category} className="mb-4">
-            <p className="text-muted text-sm mb-3">
-              Scoreboard appearance now lives on the Leaderboard page. Card style, theme,
-              fine tuning and branding are edited in a panel beside the real scoreboard,
-              so every change previews on your actual cards before you save it.
+            <Panel title="Scores">
+              <div className="space-y-5">
+                {Object.entries(GAME_ROOM_TOGGLES).map(([key, meta]) => switchRow(key, meta))}
+                {switchRow('GLOBAL_SCOREBOARD_ENABLED', TOGGLE_SETTINGS.GLOBAL_SCOREBOARD_ENABLED)}
+              </div>
+            </Panel>
+          </div>
+
+          <Panel title="Who gets in">
+            <div className="space-y-5">
+              {/* v2.39.0 — JOIN_POLICY (approval rooms). */}
+              <Select
+                id="room-join-policy"
+                label={JOIN_POLICY_META.label}
+                hint={JOIN_POLICY_OPTIONS.find(opt => opt.value === policy)?.help}
+                value={policy}
+                onChange={e => handleChange(JOIN_POLICY_KEY, e.target.value)}
+              >
+                {JOIN_POLICY_OPTIONS.map(opt => (
+                  <option key={opt.value} value={opt.value}>{opt.label}</option>
+                ))}
+              </Select>
+              {/* v2.80.0 — only meaningful when JOIN_POLICY is 'approval'; read
+                  off the current (unsaved) select value, so it follows a change. */}
+              <SettingSwitchRow
+                className={approvalSelected ? '' : 'opacity-50'}
+                label={AUTO_APPROVE_GUILD_META.label}
+                help={<>
+                  {AUTO_APPROVE_GUILD_META.description}
+                  {!approvalSelected && ' (Only applies when Room visibility is set to "Approval required".)'}
+                </>}
+              >
+                <Switch
+                  checked={autoApproveOn && approvalSelected}
+                  onChange={on => handleChange(AUTO_APPROVE_GUILD_KEY, String(on))}
+                  label={AUTO_APPROVE_GUILD_META.label}
+                  disabled={!approvalSelected}
+                />
+              </SettingSwitchRow>
+              {/* v2.213.0 - the Discord role list: required to join a
+                  'discord_role' room; on an approval room with auto-approve on
+                  it narrows who is approved instantly. */}
+              {(roleRoom || (approvalSelected && autoApproveOn)) && (
+                <DiscordJoinRolePicker
+                  roomId={room.roomId}
+                  value={settings[JOIN_ROLE_IDS_KEY]}
+                  onChange={v => handleChange(JOIN_ROLE_IDS_KEY, v)}
+                  label={roleRoom ? 'Discord roles that can join' : 'Only auto-approve these roles'}
+                  caption={roleRoom
+                    ? 'People with any of these roles in your Discord server join instantly. Anyone the bot cannot check waits for you in Join Requests.'
+                    : 'Leave empty to auto-approve every server member'}
+                />
+              )}
+              {switchRow('ROOM_LISTED', TOGGLE_SETTINGS.ROOM_LISTED)}
+            </div>
+          </Panel>
+
+          {adminsPanel}
+        </PanelGroup>
+
+        <PanelGroup id="room-look" tone="violet" title="Look" sub="What visitors see, on their own screens and on a TV.">
+          {/* v2.132.0 — ONE room theme field. An admin's own theme is theirs
+              (Display settings, Account settings), never a room setting. */}
+          <Panel title="Theme">
+            <ThemePicker
+              id="room-default-theme"
+              label="Room default theme"
+              hint="What visitors see on the leaderboard, the kiosk and every public page, unless they pick their own theme in Display settings."
+              value={normalizeThemeId(settings.UI_THEME) || publicTheme}
+              onChange={t => {
+                const newTheme = (t ?? 'dark') as ThemeId;
+                handleChange('UI_THEME', newTheme);
+                setPublicTheme(newTheme);
+              }}
+            />
+            {/* G29 (v2.264.0): the room's carpet floor, saved with the rest of
+                the page. `setPublicFloor` keeps the room's first-paint mirror in
+                step, like `setPublicTheme` above. */}
+            <FloorToggle
+              scope="room"
+              look="settings"
+              className="mt-5"
+              checked={roomFloorChoice(settings[UI_FLOOR_KEY]) === 'on'}
+              onChange={on => {
+                const next = on ? 'on' : 'off';
+                handleChange(UI_FLOOR_KEY, next);
+                setPublicFloor(next, room.roomSlug);
+              }}
+            />
+          </Panel>
+
+          {/* v2.116.0 (C1) — the appearance controls live on the Leaderboard
+              page, where they edit against this room's REAL cards and scores.
+              Only the pointer stays here; the keys stay claimed above. */}
+          <Panel title="Scoreboard cards">
+            <p className="text-sm text-muted mb-4">
+              Card style, card theme, fine tuning and branding are on the Leaderboard page, in a panel
+              beside the real scoreboard, so you see each change on your own cards before you save it.
             </p>
-            <Link
-              to={`/${room.roomSlug}/admin/leaderboard`}
-              className="inline-flex items-center gap-1.5 text-sm text-neon-cyan hover:underline no-underline"
-            >
+            <ButtonLink to={`/${room.roomSlug}/admin/leaderboard`} variant="secondary">
               <SlidersHorizontal size={14} />
               Configure display settings
-            </Link>
-          </NeonCard>
-        ) : isIntegrationCardHidden(category) ? (
-          /* D2 (standalone rooms, v2.32.0) — quiet affordance in place of a
-             credential card whose integration toggle is off. Not airtight:
-             a reveal, not a wall. The Integrations toggles card (below) is
-             the real on/off switch and always renders. */
-          <div className="mb-4 px-1">
-            <button
-              onClick={() => revealIntegrationCard(category)}
-              className="text-xs text-faint hover:text-muted underline decoration-dotted cursor-pointer bg-transparent border-none p-0"
-            >
-              Integrations disabled for this room — Enable integrations…
-            </button>
-          </div>
-        ) : (
-          /* ── All other categories ── */
-          <NeonCard title={category} className="mb-4">
-            {category === 'Discord' && (
-              <div className="mb-3 px-3 py-2 rounded border border-neon-cyan/20 bg-neon-cyan/5 text-xs text-muted">
-                Per-room Discord config. To silence Discord activity for this room, toggle <strong>Discord Integration</strong> off in Integrations. Changing the guild here is safe; add the bot to the new server with the link below. Avoid swapping guilds mid-tournament — per-tournament channel IDs still reference the old guild.
+            </ButtonLink>
+          </Panel>
+
+          <Panel wide title="Kiosk">
+            <div className="grid gap-x-10 gap-y-5 lg:grid-cols-2">
+              {Object.entries(KIOSK_TOGGLES).map(([key, meta]) => switchRow(key, meta))}
+              {textField('KIOSK_REFRESH_SECONDS')}
+              {textField('KIOSK_ZOOM', { type: 'number', min: '50', max: '300', step: '5', placeholder: '(uses Scoreboard Zoom)' })}
+            </div>
+          </Panel>
+        </PanelGroup>
+
+        <PanelGroup id="room-discord" tone="pink" title="Discord" sub="Your server, what the bot posts there, and what it answers.">
+          <Panel title="Connection" wide={discordHidden}>
+            <div className="space-y-5">
+              {switchRow('DISCORD_ENABLED', TOGGLE_SETTINGS.DISCORD_ENABLED)}
+              {switchRow('DISCORD_MENTIONS_ENABLED', TOGGLE_SETTINGS.DISCORD_MENTIONS_ENABLED)}
+              {/* 2026-08-17 — default ON, so an unset room behaves as it did
+                  before the setting existed. */}
+              {switchRow(DISCORD_REMINDERS_KEY, { ...DISCORD_REMINDERS_META, defaultOn: true })}
+              {discordHidden && showIntegration('Discord')}
+            </div>
+          </Panel>
+
+          {!discordHidden && (
+            <Panel title="Your server">
+              <div className="space-y-5">
+                {textField('DISCORD_GUILD_ID')}
+                <DiscordBotInvite roomId={room.roomId} guildId={settings.DISCORD_GUILD_ID ?? ''} />
+                {textField('DISCORD_ANNOUNCEMENT_CHANNEL_ID')}
+                {textField('DISCORD_INVITE_URL')}
+                <p className="text-[13px] leading-snug text-muted">
+                  You can move to another server: change the Guild ID, then add the bot there. Wait until no
+                  tournament is running, because each tournament&rsquo;s own channels still point at the old server.
+                </p>
               </div>
-            )}
-            {category === 'Discord' && (
-              <DiscordBotInvite roomId={room.roomId} guildId={settings.DISCORD_GUILD_ID ?? ''} />
-            )}
-            {category === 'iScored' && (
-              <>
-                <div className="mb-3 px-3 py-2 rounded border border-neon-cyan/20 bg-neon-cyan/5 text-xs text-muted">
-                  Legacy external bridge — not required to run a room. Per-room iScored account. All three fields must be set together to override the server default — partial config is treated as disabled. The password is encrypted at rest. Synced scores are name-only (unverifiable) and stay local to this room; they never reach the Global Scoreboard. To disconnect this room from iScored entirely, toggle <strong>iScored Integration</strong> off in Integrations. Avoid swapping accounts mid-tournament — existing games still reference the old iScored IDs.
-                </div>
-                <IScoredCredentialsCheck />
-              </>
-            )}
-            <div className="space-y-3">
-              {entries.map(([key, value]) => {
-                const meta = SETTING_LABELS[key];
-                return (
-                  <div key={key}>
-                    <SettingFieldRow label={<>
-                      {meta?.label || key}
-                      {meta?.description && <InfoTip text={meta.description} />}
-                    </>}>
-                      {DEAD_KEYS.has(key) ? (
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm text-muted font-mono px-3 py-2 bg-surface border border-border/50 rounded wrap-anywhere">
-                            {(key === 'GAME_ROOM_NAME' ? room.roomName : room.roomSlug) || value || '—'}
-                          </p>
-                          <p className="text-xs text-faint mt-1">Contact your server admin to rename this room.</p>
-                        </div>
-                      ) : key === 'KIOSK_ZOOM' ? (
-                        <input
-                          type="number"
-                          min="50"
-                          max="300"
-                          step="5"
-                          placeholder="(uses Scoreboard Zoom)"
-                          value={value}
-                          onChange={e => handleChange(key, e.target.value)}
-                          className={`${inputClass} flex-1 min-w-0`}
-                        />
-                      ) : SELECT_OPTIONS[key] ? (
-                        <select
-                          value={value || SELECT_OPTIONS[key][0].value}
-                          onChange={e => handleChange(key, e.target.value)}
-                          className={`${inputClass} flex-1 min-w-0`}
-                        >
-                          {SELECT_OPTIONS[key].map(opt => (
-                            <option key={opt.value} value={opt.value}>{opt.label}</option>
-                          ))}
-                        </select>
-                      ) : key.startsWith('GLOBAL_CARD_CSS_') || key === 'GLOBAL_CARD_BG_COLOR' ? (
-                        <div className="flex items-center gap-2 flex-1 min-w-0">
-                          <input type="color" value={value || '#000000'}
-                            onChange={e => handleChange(key, e.target.value)}
-                            className="w-10 h-9 shrink-0 rounded border border-border cursor-pointer bg-transparent p-0.5"
-                          />
-                          <input type="text" value={value}
-                            onChange={e => handleChange(key, e.target.value)}
-                            placeholder="#000000" className={`${inputClass} flex-1 min-w-0`}
-                          />
-                          {value && (
-                            <button onClick={() => handleChange(key, '')}
-                              className="text-xs text-faint hover:text-neon-magenta cursor-pointer bg-transparent border-none whitespace-nowrap"
-                            >Clear</button>
-                          )}
-                        </div>
-                      ) : isMaskedSecret(value) ? (
-                        <input
-                          type="password"
-                          value=""
-                          placeholder="●●●●●●●● (stored — leave blank to keep, type to replace)"
-                          onChange={e => handleChange(key, e.target.value)}
-                          className={`${inputClass} flex-1 min-w-0`}
-                        />
-                      ) : (
-                        <input
-                          type={isSensitive(key) && !revealed.has(key) ? 'password' : 'text'}
-                          value={value}
-                          onChange={e => handleChange(key, e.target.value)}
-                          className={`${inputClass} flex-1 min-w-0`}
-                        />
-                      )}
-                      {isSensitive(key) && !isMaskedSecret(value) && (
-                        <button onClick={() => toggleReveal(key)}
-                          className="text-xs text-faint hover:text-muted cursor-pointer bg-transparent border-none"
-                        >{revealed.has(key) ? 'Hide' : 'Show'}</button>
-                      )}
-                      {isMaskedSecret(value) && (
-                        <button
-                          onClick={() => handleChange(key, '')}
-                          className="text-xs text-faint hover:text-neon-magenta cursor-pointer bg-transparent border-none whitespace-nowrap"
-                          title="Remove this stored secret"
-                        >Remove</button>
-                      )}
-                    </SettingFieldRow>
+            </Panel>
+          )}
+
+          {/* The blocks below save at once (`saveSettingsNow`), never through the
+              Save bar; all but the chat responses need a linked server. */}
+          {!discordHidden && linkedGuild && (
+            <Panel wide title="Announcement channels">
+              <DiscordAnnounceRoutes roomId={room.roomId} settings={settings} onSaveNow={saveSettingsNow} />
+            </Panel>
+          )}
+          {!discordHidden && linkedGuild && (
+            <Panel wide title="Automatic posts">
+              <div className="grid items-start gap-x-10 gap-y-6 lg:grid-cols-2">
+                <DiscordScorePosts settings={settings} onSaveNow={saveSettingsNow} />
+                <DiscordRunRecapPosts settings={settings} onSaveNow={saveSettingsNow} />
+              </div>
+            </Panel>
+          )}
+          {/* v2.125.0 — ABSENT MEANS OFF: replying in someone else's server is a
+              social choice, so this is the rare opt-in toggle. */}
+          {!discordHidden && (
+            <Panel wide title="Chat">
+              <ChatResponsesSettings
+                roomId={room.roomId}
+                settings={settings}
+                onSaveNow={saveSettingsNow}
+                hasGuild={linkedGuild}
+              />
+            </Panel>
+          )}
+          {!discordHidden && linkedGuild && (
+            <Panel wide title="Slash commands">
+              <DiscordCommandPolicy roomId={room.roomId} settings={settings} onSaveNow={saveSettingsNow} />
+            </Panel>
+          )}
+        </PanelGroup>
+
+        <PanelGroup id="room-sources" tone="ice" title="Score sources" sub="Optional: other places this room reads scores from.">
+          <Panel title="iScored" wide={!isIntegrationHidden('iScored')}>
+            <div className="space-y-5">
+              {switchRow('ISCORED_ENABLED', TOGGLE_SETTINGS.ISCORED_ENABLED)}
+              {isIntegrationHidden('iScored') ? showIntegration('iScored') : (
+                <div className="grid gap-x-10 gap-y-5 lg:grid-cols-2">
+                  <div className="min-w-0 space-y-5">
+                    {textField('ISCORED_USERNAME')}
+                    {textField('ISCORED_PASSWORD')}
+                    {textField('ISCORED_PUBLIC_URL')}
+                    <IScoredCredentialsCheck />
                   </div>
-                );
-              })}
-
-              {/* v2.123.0 — per-room opt-in, rebuilt in v2.125.0 as "Arcaid
-                  Chat Responses": a master switch, four category sub-toggles, a
-                  multi-channel picker and a cooldown. Lives in the Discord card
-                  (not Integrations) because it is a property of THIS room's
-                  Discord server. ABSENT MEANS OFF: replying in someone else's
-                  server is a social choice, so this is the rare opt-in toggle.
-                  Rendered from its own component — see the comment at the top
-                  of ChatResponsesSettings.tsx. */}
-              {category === 'Discord' && (
-                <ChatResponsesSettings
-                  roomId={room.roomId}
-                  settings={settings}
-                  onSaveNow={saveSettingsNow}
-                  hasGuild={!!settings.DISCORD_GUILD_ID?.trim()}
-                />
-              )}
-
-              {/* v2.221.0 (E8) - a channel per kind of post (tournament,
-                  picks, polls), forums included. Instant-save; linked guild only. */}
-              {category === 'Discord' && !!settings.DISCORD_GUILD_ID?.trim() && (
-                <DiscordAnnounceRoutes
-                  roomId={room.roomId}
-                  settings={settings}
-                  onSaveNow={saveSettingsNow}
-                />
-              )}
-
-              {/* v2.225.0 (E13) - top-N score posts and dethrones into the
-                  Top-score posts channel (v2.226.0). Instant-save; linked guild only. */}
-              {category === 'Discord' && !!settings.DISCORD_GUILD_ID?.trim() && (
-                <DiscordScorePosts
-                  settings={settings}
-                  onSaveNow={saveSettingsNow}
-                />
-              )}
-
-              {/* B31.5 - the By the numbers recap when a run ends. Instant-save; linked guild only. */}
-              {category === 'Discord' && !!settings.DISCORD_GUILD_ID?.trim() && (
-                <DiscordRunRecapPosts
-                  settings={settings}
-                  onSaveNow={saveSettingsNow}
-                />
-              )}
-
-              {/* v2.217.0 (E7) - per-command enable + channel/role locks.
-                  Instant-save like the block above; only with a linked guild. */}
-              {category === 'Discord' && !!settings.DISCORD_GUILD_ID?.trim() && (
-                <DiscordCommandPolicy
-                  roomId={room.roomId}
-                  settings={settings}
-                  onSaveNow={saveSettingsNow}
-                />
-              )}
-
-              {/* Inline toggle for Game Room (style-system revamp P0, item 10 —
-                  REQUIRE_SCORE_PHOTO is submission policy, relocated here out
-                  of the appearance card; label/description/behavior unchanged) */}
-              {category === 'Game Room' && (
-                <div className="pt-3 mt-3 border-t border-border/30 space-y-4">
-                  {Object.entries(GAME_ROOM_TOGGLES).map(([key, { label, description, defaultOn }]) => {
-                    const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
-                    return (
-                      <SettingSwitchRow key={key} label={label} help={description}>
-                        <Switch checked={isOn} onChange={on => handleChange(key, String(on))} label={label} />
-                      </SettingSwitchRow>
-                    );
-                  })}
-                  {/* Room default timezone — every admin schedule, poll and
-                      round time in this room seeds from it and is shown in it;
-                      a saved tournament keeps its own cadence zone. */}
-                  {(() => {
-                    const roomTz = settings[ROOM_TIMEZONE_KEY] || DEFAULT_TIMEZONE;
-                    return (
-                      <SettingChoiceRow
-                        label="Room timezone"
-                        help="Every schedule, poll and round time you set in this room defaults to this zone and is shown in it. Tournaments keep the zone they were saved with."
-                      >
-                        <select
-                          value={roomTz}
-                          onChange={e => handleChange(ROOM_TIMEZONE_KEY, e.target.value)}
-                          className={`${inputClass} w-auto min-w-[190px]`}
-                        >
-                          {!TIMEZONES.includes(roomTz) && (
-                            <option value={roomTz}>{roomTz.replace(/_/g, ' ')} ({zoneLabel(roomTz)})</option>
-                          )}
-                          {TIMEZONES.map(tz => (
-                            <option key={tz} value={tz}>{tz.replace(/_/g, ' ')} ({zoneLabel(tz)})</option>
-                          ))}
-                        </select>
-                      </SettingChoiceRow>
-                    );
-                  })()}
-                </div>
-              )}
-
-              {/* Inline toggles for iScored: what Arcaid may delete and lock.
-                  They live in this card (not Integrations) because they qualify
-                  the iScored connection itself, not whether the room has one. */}
-              {category === 'iScored' && (
-                <div className="pt-3 mt-3 border-t border-border/30 space-y-4">
-                  {Object.entries(ISCORED_TOGGLES).map(([key, { label, description, defaultOn }]) => {
-                    const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
-                    return (
-                      <SettingSwitchRow key={key} label={label} help={description}>
-                        <Switch checked={isOn} onChange={on => handleChange(key, String(on))} label={label} />
-                      </SettingSwitchRow>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Inline toggles for Kiosk */}
-              {category === 'Kiosk' && (
-                <div className="pt-3 mt-3 border-t border-border/30 space-y-4">
-                  {Object.entries(KIOSK_TOGGLES).map(([key, { label, description, defaultOn }]) => {
-                    const isOn = settings[key] !== undefined ? settings[key] === 'true' : !!defaultOn;
-                    return (
-                      <SettingSwitchRow key={key} label={label} help={description}>
-                        <Switch checked={isOn} onChange={on => handleChange(key, String(on))} label={label} />
-                      </SettingSwitchRow>
-                    );
-                  })}
+                  <div className="min-w-0 space-y-5">
+                    {Object.entries(ISCORED_TOGGLES).map(([key, meta]) => switchRow(key, meta))}
+                    <p className="text-[13px] leading-snug text-muted">
+                      Fill in all three fields: with only some of them, this room is not connected. Wait until
+                      no tournament is running before you change accounts, because its games still point at
+                      the old one.
+                    </p>
+                  </div>
                 </div>
               )}
             </div>
-          </NeonCard>
+          </Panel>
+
+          <Panel title="AtGames" wide={isIntegrationHidden('AtGames') !== isIntegrationHidden('iScored') || !isIntegrationHidden('AtGames')}>
+            <div className="space-y-5">
+              {switchRow('ATGAMES_ENABLED', TOGGLE_SETTINGS.ATGAMES_ENABLED)}
+              {isIntegrationHidden('AtGames') ? showIntegration('AtGames') : (
+                <div className="grid gap-x-10 gap-y-5 lg:grid-cols-2">
+                  {textField('ATGAMES_EMAIL')}
+                  {textField('ATGAMES_PASSWORD')}
+                </div>
+              )}
+            </div>
+          </Panel>
+        </PanelGroup>
+
+        {uncategorizedKeys.length > 0 && (
+          <PanelGroup id="room-other" tone="ice" title="Other" sub="Stored settings this page has no control for.">
+            <Panel wide title="Stored values">
+              <div className="grid gap-5 lg:grid-cols-2">{uncategorizedKeys.map(key => textField(key))}</div>
+            </Panel>
+          </PanelGroup>
         )}
 
-        {/* Integrations — renders right after Game Room */}
-        {category === 'Game Room' && integrationsCard}
-
-        {/* Users — renders right after Discord */}
-        {category === 'Discord' && usersCard}
-        </Fragment>
-      ))}
-
-      {uncategorizedKeys.length > 0 && (
-        <NeonCard title="Other" className="mb-4">
-          <div className="space-y-3">
-            {uncategorizedKeys.map(key => {
-              const value = settings[key] ?? '';
-              if (isMaskedSecret(value)) {
-                return (
-                  <SettingFieldRow key={key} label={key}>
-                    <input
-                      type="password"
-                      value=""
-                      placeholder="●●●●●●●● (stored — leave blank to keep, type to replace)"
-                      onChange={e => handleChange(key, e.target.value)}
-                      className={`${inputClass} flex-1 min-w-0`}
-                    />
-                  </SettingFieldRow>
-                );
-              }
-              return (
-                <SettingFieldRow key={key} label={key}>
-                  <input
-                    type={isSensitive(key) && !revealed.has(key) ? 'password' : 'text'}
-                    value={value}
-                    onChange={e => handleChange(key, e.target.value)}
-                    className={`${inputClass} flex-1 min-w-0`}
-                  />
-                </SettingFieldRow>
-              );
-            })}
-          </div>
-        </NeonCard>
-      )}
-
-      {canDeleteRoom && (
-        <div className="mt-8">
+        {canDeleteRoom && (
           <PanelGroup id="room-danger" tone="red" title="Danger zone" sub="This cannot be undone.">
             <Panel wide title={<><AlertTriangle size={14} /> Delete this room</>}>
-              <p className="text-xs text-muted mb-1.5">
+              <p className="text-[13px] text-muted mb-1.5">
                 Deletes {room.roomName} for everyone: its tournaments, tables, boards, rankings,
                 members, admins and settings. The room's page and link stop working.
               </p>
-              <p className="text-xs text-muted mb-4">
+              <p className="text-[13px] text-muted mb-4">
                 Scores already on the Global Scoreboard stay there. Boards on iScored are not
                 touched; remove them there if you want them gone.
               </p>
@@ -1741,8 +1478,8 @@ export default function Settings() {
               </Button>
             </Panel>
           </PanelGroup>
-        </div>
-      )}
+        )}
+      </PageShell>
 
       {canDeleteRoom && (
       <Dialog
@@ -1801,6 +1538,6 @@ export default function Settings() {
           onCancel={() => setDeleteAdminTarget(null)}
         />
       )}
-    </div>
+    </PageShell>
   );
 }

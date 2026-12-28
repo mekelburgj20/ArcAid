@@ -1,3 +1,4 @@
+import { Select } from './parts/Field';
 import { THEMES } from './themeContext';
 import type { ThemeId } from '../lib/themeIds';
 
@@ -14,6 +15,9 @@ import type { ThemeId } from '../lib/themeIds';
  * `nullLabel` opts a mount into a leading "no choice" option (value `''`).
  * The personal picker uses it for "Use each room's default"; the room-default
  * picker does not, because a room ALWAYS resolves to some theme.
+ *
+ * With `label` (G22) it is a shared `Select` field, label and `hint` included;
+ * without one it is the bare select, for a caller that draws its own label.
  */
 export interface ThemePickerProps {
   /** Current selection; `null` selects the `nullLabel` option. */
@@ -22,6 +26,9 @@ export interface ThemePickerProps {
   /** When set, a first option with this label maps to `null`. */
   nullLabel?: string;
   id?: string;
+  /** Draw it as a `parts/Field` select with this label (needs `id`). */
+  label?: string;
+  hint?: string;
   className?: string;
   'aria-label'?: string;
   'data-testid'?: string;
@@ -35,23 +42,39 @@ export default function ThemePicker({
   onChange,
   nullLabel,
   id,
+  label: fieldLabel,
+  hint,
   className,
   'aria-label': ariaLabel,
   'data-testid': testId,
 }: ThemePickerProps) {
+  const options = (
+    <>
+      {nullLabel !== undefined && <option value="">{nullLabel}</option>}
+      {Object.entries(THEMES).map(([themeId, { label, description }]) => (
+        <option key={themeId} value={themeId}>{label} — {description}</option>
+      ))}
+    </>
+  );
+  const pick = (v: string) => onChange((v || null) as ThemeId | null);
+
+  if (fieldLabel && id) {
+    return (
+      <Select id={id} label={fieldLabel} hint={hint} data-testid={testId} value={value ?? ''} onChange={e => pick(e.target.value)} className={className}>
+        {options}
+      </Select>
+    );
+  }
   return (
     <select
       id={id}
       aria-label={ariaLabel}
       data-testid={testId}
       value={value ?? ''}
-      onChange={e => onChange((e.target.value || null) as ThemeId | null)}
+      onChange={e => pick(e.target.value)}
       className={className ?? DEFAULT_CLASS}
     >
-      {nullLabel !== undefined && <option value="">{nullLabel}</option>}
-      {Object.entries(THEMES).map(([themeId, { label, description }]) => (
-        <option key={themeId} value={themeId}>{label} — {description}</option>
-      ))}
+      {options}
     </select>
   );
 }

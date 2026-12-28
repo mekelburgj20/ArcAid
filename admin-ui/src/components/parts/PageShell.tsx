@@ -10,9 +10,14 @@ import JumpList, { type JumpItem } from './JumpList';
  * children (`.part-jumplayout` in src/index.css: a row of chips on a phone or
  * a laptop, a sticky column from 1280 px), the same layout `ArcaidPage` gives
  * the Arcaid look.
+ *
+ * A page with its own sticky bar sets `--page-top` (the bar's height plus a
+ * gap) through `className`: the jump column sticks below it, and a jump lands
+ * with the group's title in view (`PanelGroup`).
  */
 export default function PageShell({ width = 'wide', jump, className, children }: {
-    width?: 'wide' | 'column';
+    /** `admin`: inside an admin layout, whose `<main>` already pads the sides. */
+    width?: 'wide' | 'column' | 'admin';
     /** A jump list beside the children (the children are then `PanelGroup`s). */
     jump?: JumpItem[];
     className?: string;

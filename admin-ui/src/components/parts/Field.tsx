@@ -20,7 +20,8 @@ import {
  *
  * `TextInput size="score"` (or `numeric`) is the big tabular display-face
  * field for a score. It does no grouping: the caller formats the value.
- * `Select` is a NATIVE select drawn as the well with a chevron, so a phone
+ * `action` puts a small text button (Show, Remove) inside the well, after the
+ * input. `Select` is a NATIVE select drawn as the well with a chevron, so a phone
  * keeps its own picker. `SearchInput` shows a clear button once it has text:
  * it empties the field (a native input event, so `onChange` fires with an empty
  * value), calls `onClear` and puts focus back in the input.
@@ -72,10 +73,12 @@ type TextInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> & Fiel
     size?: 'md' | 'score';
     /** Same as `size="score"`. */
     numeric?: boolean;
+    /** A text button inside the well, after the input (Show, Remove). */
+    action?: { label: string; onClick: () => void; title?: string };
 };
 
 export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function TextInput(
-    { label, id, hint, error, optional, className, size = 'md', numeric, disabled, 'aria-describedby': extra, ...rest },
+    { label, id, hint, error, optional, className, size = 'md', numeric, action, disabled, 'aria-describedby': extra, ...rest },
     ref,
 ) {
     const score = numeric || size === 'score';
@@ -93,6 +96,11 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
                     aria-invalid={error ? true : undefined}
                     aria-describedby={describedBy(id, hint, error, extra)}
                 />
+                {action && !disabled && (
+                    <button type="button" className="part-field__action" title={action.title} onClick={action.onClick}>
+                        {action.label}
+                    </button>
+                )}
             </div>
         </Frame>
     );

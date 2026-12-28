@@ -1,4 +1,5 @@
 import { ANNOUNCE_KINDS, SNOWFLAKE_RE, type AnnounceKind } from '../lib/announceRoutes';
+import { Select } from './parts/Field';
 import { useGuildChannels, channelOptionLabel } from '../hooks/useGuildChannels';
 
 /**
@@ -72,51 +73,43 @@ export default function DiscordAnnounceRoutes({ roomId, settings, onSaveNow }: P
   };
 
   return (
-    <div className="pt-3 mt-3 border-t border-border/30 space-y-3" data-testid="discord-announce-routes">
+    <div className="space-y-5" data-testid="discord-announce-routes">
       <div>
-        <p className="text-sm font-medium text-primary">Announcement channels</p>
-        <p className="text-xs text-muted">
-          Where each kind of post goes. Anything left on Room default uses the Default Announcement Channel above.
-          A tournament&rsquo;s own Announcements setting overrides these.
+        <p className="text-[13px] leading-snug text-muted">
+          Where each kind of post goes. Room default uses the Default Announcement Channel ID under
+          Your server. A tournament&rsquo;s own Announcements setting overrides these.
         </p>
-        {channelsMessage && <p className="text-xs text-neon-coral mt-1">{channelsMessage}</p>}
+        {channelsMessage && <p className="text-[13px] ink-danger mt-1">{channelsMessage}</p>}
       </div>
 
-      <div className="divide-y divide-border/40">
+      <div className="grid gap-x-10 gap-y-5 lg:grid-cols-2">
         {KINDS.map(({ kind, label, description }) => {
           const selected = routes[kind] ?? '';
           const unknown = !!selected && !channels.some(c => c.id === selected);
           const selectId = `announce-route-${kind}`;
           return (
-            <div key={kind} className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-              <div className="min-w-0">
-                <label htmlFor={selectId} className="text-sm text-primary">{label}</label>
-                <p className="text-xs text-muted">{description}</p>
-                {kind === 'polls' && (
-                  <p className="text-xs text-faint">A forum gets a new post per poll, titled with the poll question.</p>
-                )}
-                {(kind === 'scores' || kind === 'recaps') && (
-                  <p className="text-xs text-faint">Same as Tournament posts unless set.</p>
-                )}
-              </div>
-              <select
-                id={selectId}
-                data-testid={selectId}
-                value={selected}
-                onChange={e => change(kind, e.target.value)}
-                className="min-h-[44px] w-full sm:w-64 rounded border border-border bg-raised px-2 text-sm text-primary"
-              >
-                <option value="">{kind === 'scores' || kind === 'recaps' ? 'Same as Tournament posts' : 'Room default channel'}</option>
-                {unknown && <option value={selected}>Unknown channel (no longer in the server)</option>}
-                {groups.map((g, i) => g.parent ? (
-                  <optgroup key={`${g.parent}-${i}`} label={g.parent}>
-                    {g.channels.map(c => <option key={c.id} value={c.id}>{channelOptionLabel(c)}</option>)}
-                  </optgroup>
-                ) : (
-                  g.channels.map(c => <option key={c.id} value={c.id}>{channelOptionLabel(c)}</option>)
-                ))}
-              </select>
-            </div>
+            <Select
+              key={kind}
+              id={selectId}
+              data-testid={selectId}
+              label={label}
+              hint={<>
+                {description}
+                {kind === 'polls' && <>. <span>A forum gets a new post per poll, titled with the poll question.</span></>}
+              </>}
+              value={selected}
+              onChange={e => change(kind, e.target.value)}
+            >
+              <option value="">{kind === 'scores' || kind === 'recaps' ? 'Same as Tournament posts' : 'Room default channel'}</option>
+              {unknown && <option value={selected}>Unknown channel (no longer in the server)</option>}
+              {groups.map((g, i) => g.parent ? (
+                <optgroup key={`${g.parent}-${i}`} label={g.parent}>
+                  {g.channels.map(c => <option key={c.id} value={c.id}>{channelOptionLabel(c)}</option>)}
+                </optgroup>
+              ) : (
+                g.channels.map(c => <option key={c.id} value={c.id}>{channelOptionLabel(c)}</option>)
+              ))}
+            </Select>
           );
         })}
       </div>

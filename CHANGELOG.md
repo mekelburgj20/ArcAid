@@ -6,6 +6,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.341.0] - 2026-12-28 - Room Settings in groups, with a jump list
+
+### Changed
+- **Room Settings is in five groups (G22, first page of the admin layout pass):** Room, Look, Discord, Score sources and the Danger zone, each in its own colour. A jump list goes straight to a group: at the side on a wide screen, at the top on a phone. It was one stack of ten cards.
+- **Each on/off switch sits with the settings it controls.** The Integrations card is gone: the Discord switches are in Discord, iScored and AtGames in Score sources, room visibility and listing under Who gets in. An integration that is off shows its switches and one button to open the rest.
+- **Shorter help.** Room visibility explains only the choice you picked, and the long notes on Discord, iScored and AtGames are cut to what you need. "Users" is now "Admins".
+- Slash commands: each command's roles, channels and reply settings are closed until you open them, and say whether they were changed for that command.
+- Every setting uses the shared fields, switches and buttons, so labels, focus rings and error text match the rest of the site. The Help page follows the new layout, and no longer lists a "Require login" switch that was removed long ago.
+
+No setting changed its value or the way it is saved.
+
 ## [2.340.0] - 2026-12-28 - Open play: pick what flags a score (W124)
 
 ### Added

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { Search } from 'lucide-react';
+import { useId, useMemo, useState } from 'react';
+import { SearchInput } from './parts/Field';
 import { PlayerAvatar } from './ScoreboardComponents';
 import { api } from '../lib/api';
 import { compareByRank } from '../lib/searchRank';
@@ -87,6 +87,7 @@ export default function MemberAdminPicker({
   emptyMembersText = 'No room members yet — use the advanced field below once someone has joined.',
   allExcludedText = 'Every current room member is already an admin.',
 }: MemberAdminPickerProps) {
+  const fieldId = useId();
   const [query, setQuery] = useState('');
   const [addingId, setAddingId] = useState<string | null>(null);
 
@@ -140,18 +141,15 @@ export default function MemberAdminPicker({
 
   return (
     <div data-testid="member-admin-picker">
-      <label className="text-xs text-faint block mb-1">{label}</label>
-      <div className="relative mb-2">
-        <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
-        <input
-          type="text"
-          placeholder="Search members…"
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          aria-label="Search room members"
-          className="w-full pl-8 pr-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors"
-        />
-      </div>
+      <SearchInput
+        id={fieldId}
+        label={label}
+        placeholder="Search members…"
+        value={query}
+        onChange={e => setQuery(e.target.value)}
+        aria-label="Search room members"
+        className="mb-2"
+      />
       <div className="max-h-56 overflow-y-auto border border-border rounded divide-y divide-border/40">
         {filtered.length === 0 ? (
           <p className="text-faint text-xs px-3 py-2">No members match "{query}".</p>
@@ -171,7 +169,7 @@ export default function MemberAdminPicker({
                 avatarUrl={m.avatarUrl}
                 size={24}
               />
-              <span className="text-sm text-primary truncate flex-1">{memberLabel(m)}</span>
+              <span className="text-sm text-primary min-w-0 wrap-anywhere flex-1">{memberLabel(m)}</span>
               {addingId === m.userId && <span className="text-xs text-faint flex-shrink-0">Adding…</span>}
             </button>
           ))

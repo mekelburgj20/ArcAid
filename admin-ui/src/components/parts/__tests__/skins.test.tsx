@@ -62,7 +62,7 @@ describe('PanelGroup', () => {
     it('is the part group in its tone under the default skin', () => {
         render(<PanelGroup id="g2" tone="pink" title="Scores" sub="Where they go.">kids</PanelGroup>);
         const group = screen.getByRole('region', { name: 'Scores' });
-        expect(group.className).toBe('part-group part-tone--pink scroll-mt-6');
+        expect(group.className).toBe('part-group part-tone--pink scroll-mt-[var(--page-top,1.5rem)]');
         expect(screen.getByRole('heading', { level: 2, name: 'Scores' }).className).toBe('part-group__title');
         expect(screen.getByText('Where they go.').className).toBe('part-group__sub');
     });

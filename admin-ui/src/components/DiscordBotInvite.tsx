@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { api } from '../lib/api';
+import Button from './parts/Button';
+import { buttonClasses } from './parts/buttonClasses';
 
 /**
  * G6 — "Add the Arcaid bot to your server", at the top of room Settings →
@@ -60,7 +62,7 @@ export default function DiscordBotInvite({ roomId, guildId }: { roomId: string; 
   }
 
   return (
-    <div className="mb-3 px-3 py-2 rounded border border-border bg-raised/40 text-xs text-muted space-y-2">
+    <div className="text-[13px] leading-snug text-muted space-y-3">
       <div>
         <strong className="text-primary">Add the Arcaid bot to your server.</strong>{' '}
         Setting the Guild ID does not add the bot. Open this link as someone with <strong>Manage Server</strong>,
@@ -71,20 +73,15 @@ export default function DiscordBotInvite({ roomId, guildId }: { roomId: string; 
           href={url}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded border border-neon-cyan/40 text-neon-cyan hover:bg-neon-cyan/10 no-underline"
+          className={`${buttonClasses('primary', 'sm')} no-underline`}
         >
           <ExternalLink size={13} aria-hidden="true" /> Add the bot to Discord
         </a>
         {status && <span className={status.tone} role="status">{status.text}</span>}
         {savedMatches && (
-          <button
-            type="button"
-            onClick={recheck}
-            disabled={checking}
-            className="inline-flex items-center gap-1 text-faint hover:text-muted bg-transparent border-none cursor-pointer disabled:opacity-50"
-          >
+          <Button variant="secondary" size="sm" onClick={recheck} disabled={checking}>
             <RefreshCw size={12} aria-hidden="true" /> {checking ? 'Checking…' : 'Check again'}
-          </button>
+          </Button>
         )}
       </div>
     </div>

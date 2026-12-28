@@ -137,6 +137,41 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
   });
 
+  describe('page groups (G22)', () => {
+    it('has one jump button per group, each naming a group on the page', async () => {
+      stubFetch({});
+      renderSettings();
+      await waitForLoaded();
+
+      const jumps = within(screen.getByRole('navigation', { name: 'Sections' })).getAllByRole('button').map(b => b.textContent);
+      expect(jumps).toEqual(['Room', 'Look', 'Discord', 'Score sources']);
+      for (const name of jumps) expect(screen.getByRole('region', { name: name! })).toBeInTheDocument();
+    });
+
+    it("keeps each integration's switch with its settings, and hides only that one's settings when it is off", async () => {
+      stubFetch({ DISCORD_ENABLED: 'false', ATGAMES_ENABLED: 'false' });
+      renderSettings();
+      await waitForLoaded();
+
+      const discord = within(screen.getByRole('region', { name: 'Discord' }));
+      expect(discord.getByRole('switch', { name: 'Discord Integration' })).toHaveAttribute('aria-checked', 'false');
+      expect(discord.queryByLabelText('Guild ID')).not.toBeInTheDocument();
+      fireEvent.click(discord.getByRole('button', { name: 'Show Discord settings' }));
+      expect(discord.getByLabelText('Guild ID')).toBeInTheDocument();
+      expect(screen.queryByLabelText('AtGames Email')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('iScored Username')).toBeInTheDocument();
+    });
+
+    it('shows a stored value it has no control for under Other, with its own jump button', async () => {
+      stubFetch({ SOME_OLD_KEY: 'kept' });
+      renderSettings();
+      await waitForLoaded();
+
+      expect(screen.getByRole('button', { name: 'Other' })).toBeInTheDocument();
+      expect(screen.getByLabelText('SOME_OLD_KEY')).toHaveValue('kept');
+    });
+  });
+
   describe('ROOM_LISTED', () => {
     it('defaults to ON (listed) when the key is absent from stored settings', async () => {
       stubFetch({});
@@ -343,7 +378,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       await waitForLoaded();
 
       expect(screen.getByText('iScored Username')).toBeInTheDocument();
-      expect(screen.queryByText('Integrations disabled for this room — Enable integrations…')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Show iScored settings' })).not.toBeInTheDocument();
     });
 
     it('hides the credential card behind a reveal affordance when ISCORED_ENABLED=false (new-room default since v2.81.0)', async () => {
@@ -352,7 +387,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       await waitForLoaded();
 
       expect(screen.queryByText('iScored Username')).not.toBeInTheDocument();
-      const revealLink = screen.getByText('Integrations disabled for this room — Enable integrations…');
+      const revealLink = screen.getByRole('button', { name: 'Show iScored settings' });
       expect(revealLink).toBeInTheDocument();
 
       fireEvent.click(revealLink);
@@ -393,7 +428,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       renderSettings();
       await waitForLoaded();
 
-      const input = screen.getByPlaceholderText('●●●●●●●● (stored — leave blank to keep, type to replace)') as HTMLInputElement;
+      const input = screen.getByPlaceholderText('Stored. Type to replace it.') as HTMLInputElement;
       expect(input.value).toBe('');
       expect(input.type).toBe('password');
       // Scoped to THIS field's row on purpose. The claim is about a MASKED
@@ -441,7 +476,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       renderSettings();
       await waitForLoaded();
 
-      const input = screen.getByPlaceholderText('●●●●●●●● (stored — leave blank to keep, type to replace)');
+      const input = screen.getByPlaceholderText('Stored. Type to replace it.');
       fireEvent.change(input, { target: { value: 'newSecretPass1' } });
 
       fireEvent.click(screen.getByRole('button', { name: /Save All Changes/ }));
@@ -749,7 +784,6 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
 
       // None of the relocated groups renders here any more.
       expect(screen.queryByText('Style Profiles')).not.toBeInTheDocument();
-      expect(screen.queryByText('Look')).not.toBeInTheDocument();
       expect(screen.queryByText('Fine tuning')).not.toBeInTheDocument();
       expect(screen.queryByText('Branding')).not.toBeInTheDocument();
       expect(screen.queryByText('Card Background Fill')).not.toBeInTheDocument();

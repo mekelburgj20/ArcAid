@@ -44,7 +44,7 @@ export function PanelGroup({ id, tone, title, sub, children }: {
     }
     return (
         // `part-tone--cyan` has no rule of its own: cyan is the default.
-        <section id={id} aria-labelledby={`${id}-title`} className={`part-group part-tone--${tone} scroll-mt-6`}>
+        <section id={id} aria-labelledby={`${id}-title`} className={`part-group part-tone--${tone} scroll-mt-[var(--page-top,1.5rem)]`}>
             <header>
                 <h2 id={`${id}-title`} className="part-group__title">{title}</h2>
                 {sub && <p className="part-group__sub">{sub}</p>}
