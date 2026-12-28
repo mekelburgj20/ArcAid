@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.339.5] - 2026-12-28 - Server package updates
+
+### Changed
+- **Backend packages updated**, among them axios 1.23, discord.js 14.29, multer 2.5, node-cron 4.6.2 and TypeScript 7.1 (Dependabot #655). Playwright moves to 1.66.1 together with its base image, so the iScored browser actions keep a matching Chromium. Checked in the built image: Chromium starts as the app user, and the app boots on a new database and again on the same one.
+- The rate limiter uses the package's named import; the old one is deprecated.
+
 ## [2.339.4] - 2026-12-27 - Admin pages ask with the Arcaid dialog
 
 ### Changed

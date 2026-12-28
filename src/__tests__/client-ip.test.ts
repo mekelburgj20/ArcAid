@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import express from 'express';
 import request from 'supertest';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { isCloudflareAddress, resolveClientIp, realClientIp } from '../api/clientIp.js';
 
 /**
