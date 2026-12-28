@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, act } from '@testing-library/react';
 import HorizontalScrollNav from '../HorizontalScrollNav';
 import { stubResizeObserver } from '../../test/stubResizeObserver';
 
@@ -174,6 +174,18 @@ describe('HorizontalScrollNav', () => {
       fireEvent.mouseUp(document, { clientX: 300 });
       fireEvent.click(link);
       expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it('leaves nothing behind when the row goes away right after a drag: the next click works', () => {
+      strip();
+      fireEvent.mouseDown(screen.getByRole('link'), { button: 0, buttons: 1, clientX: 400 });
+      fireEvent.mouseMove(document, { buttons: 1, clientX: 300 });
+      fireEvent.mouseUp(document, { clientX: 300 });
+      cleanup();
+      const onClick = vi.fn();
+      render(<button onClick={onClick}>Next</button>);
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      expect(onClick).toHaveBeenCalledOnce();
     });
 
     it('a press that barely moves is still a click', () => {
