@@ -6,6 +6,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.343.0] - 2026-12-28 - The room admin's pages about people
+
+### Changed
+- **Members, Join Requests, Identity, Identity Claims and Witness devices have the new admin layout (G22):** full width on a computer, shared panels, fields and buttons, larger text, and long names in full instead of cut off.
+- Members: two players to a row on a wide screen, with a count of members and of active bans.
+- Identity: Rename, Claims and History are groups with a jump list, and each claim's Discord ID box has a label.
+- Witness devices: two devices to a row on a wide screen.
+- Each Ban, Approve, Deny and Reverse button now tells a screen reader who it is for.
+
 ## [2.342.0] - 2026-12-28 - Global Settings in groups, like Room Settings
 
 ### Added

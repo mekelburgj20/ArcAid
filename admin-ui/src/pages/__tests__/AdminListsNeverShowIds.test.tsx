@@ -42,7 +42,7 @@ describe('lists of people', () => {
     expect(await screen.findAllByText('A player')).toHaveLength(2);
     const asked = screen.getAllByText(/^Asked /).map(e => e.textContent);
     expect(new Set(asked).size).toBe(2);
-    expect(screen.getByText('ann_login')).toBeTruthy();
+    expect(screen.getByText(/^ann_login · Asked /)).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: /Approve/ })[0]!);
     expect(await screen.findByText('Approved A player')).toBeTruthy();
     noIds();

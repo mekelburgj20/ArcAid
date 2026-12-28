@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Check, X, Clock } from 'lucide-react';
 import { useRoom } from '../contexts/RoomContext';
 import { api } from '../lib/api';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
-import LoadingState from '../components/LoadingState';
+import Button from '../components/parts/Button';
+import { ListRow, ListRows } from '../components/parts/ListRow';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel from '../components/parts/Panel';
+import { SkeletonRows } from '../components/parts/Skeleton';
 import { useToast } from '../components/Toast';
 import { relativeTimeFrom } from '../lib/format';
 import { nameOrPlayer } from '../lib/nameOrId';
 
 /**
- * Identity claim review queue (identity arc P4, 2026-08-18). Mirrors
- * JoinRequests.tsx's structure deliberately — same useRoom + api + refresh
- * pattern, same NeonCard/NeonButton vocabulary.
+ * Identity claim review queue (identity arc P4, 2026-08-18), built like
+ * JoinRequests.tsx.
  *
  * A claim only reaches this queue when it did NOT match a name the claimant
  * already answers to (auto-approval is case-insensitive EXACT, nothing more).
@@ -69,59 +70,46 @@ export default function IdentityClaims() {
     setBusyId(null);
   };
 
-  if (loading) return <LoadingState message="Loading identity claims..." />;
-
+  const sub = 'Players asking to link an iScored name that does not match their account.';
   return (
-    <div className="max-w-4xl">
-      <h1 className="font-display text-xl font-bold text-primary mb-1">Identity Claims</h1>
-      <p className="text-sm text-muted mb-6">
-        Players asking to link an iScored name that does not match their account. Approving credits
-        that name&apos;s scores to them on every leaderboard, so check the score count before you do.
-      </p>
-
-      <NeonCard>
-        {claims.length === 0 ? (
-          <p className="text-sm text-muted p-4">No claims waiting for review.</p>
+    <PageShell width="admin">
+      <PageTitle title="Identity Claims" sub={sub} />
+      <Panel className="mt-6" title={loading ? 'Waiting for review' : `Waiting for review (${claims.length})`}>
+        <p className="mb-4 text-sm text-muted">
+          Approving credits that name&apos;s scores to them on every leaderboard, so check the score count first.
+        </p>
+        {loading ? (
+          <SkeletonRows count={3} label="Loading identity claims" />
+        ) : claims.length === 0 ? (
+          <p className="text-sm text-muted">No claims waiting for review.</p>
         ) : (
-          <ul className="divide-y divide-border">
-            {claims.map(c => (
-              <li key={c.id} className="flex items-center justify-between gap-4 p-4">
-                <div className="min-w-0">
-                  <p className="text-sm text-primary">
-                    <span className="font-medium">{nameOrPlayer(c.display_name ?? c.username, c.claimant_user_id)}</span>
-                    {' wants '}
-                    <span className="font-mono">{c.iscored_username}</span>
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted">
-                    {c.scores_in_room === 0
-                      ? 'No scores under that name in this room.'
-                      : `${c.scores_in_room} score${c.scores_in_room === 1 ? '' : 's'} under that name in this room.`}
-                  </p>
-                  <p className="mt-0.5 text-xs text-faint flex items-center gap-1">
-                    <Clock size={11} /> {relativeTimeFrom(c.requested_at)}
-                  </p>
-                </div>
-                <div className="flex shrink-0 gap-2">
-                  <NeonButton
-                    variant="primary"
-                    disabled={busyId === c.id}
-                    onClick={() => resolve(c.id, 'approve')}
-                  >
-                    <Check size={14} /> Approve
-                  </NeonButton>
-                  <NeonButton
-                    variant="secondary"
-                    disabled={busyId === c.id}
-                    onClick={() => resolve(c.id, 'reject')}
-                  >
-                    <X size={14} /> Reject
-                  </NeonButton>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <ListRows label="Identity claims">
+            {claims.map(c => {
+              const who = nameOrPlayer(c.display_name ?? c.username, c.claimant_user_id);
+              return (
+                <ListRow
+                  key={c.id}
+                  name={`${who} wants ${c.iscored_username}`}
+                  below={(
+                    <p className="text-[13px] text-muted">
+                      {c.scores_in_room === 0
+                        ? 'No scores under that name in this room.'
+                        : `${c.scores_in_room} score${c.scores_in_room === 1 ? '' : 's'} under that name in this room.`}
+                      {' '}Asked {relativeTimeFrom(c.requested_at)}.
+                    </p>
+                  )}
+                  trailing={(
+                    <span className="flex gap-2">
+                      <Button size="sm" aria-label={`Approve ${c.iscored_username} for ${who}`} disabled={busyId === c.id} onClick={() => resolve(c.id, 'approve')}>Approve</Button>
+                      <Button size="sm" variant="danger" aria-label={`Reject ${c.iscored_username} for ${who}`} disabled={busyId === c.id} onClick={() => resolve(c.id, 'reject')}>Reject</Button>
+                    </span>
+                  )}
+                />
+              );
+            })}
+          </ListRows>
         )}
-      </NeonCard>
-    </div>
+      </Panel>
+    </PageShell>
   );
 }

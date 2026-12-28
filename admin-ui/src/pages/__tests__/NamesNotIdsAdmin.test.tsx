@@ -33,8 +33,8 @@ describe('names, not ids (D29)', () => {
         </ToastProvider>
       </MemoryRouter>,
     );
-    expect(await screen.findByText('A player')).toBeInTheDocument();
-    expect(screen.queryByText(ID)).toBeNull();
+    expect(await screen.findByText(/^A player wants /)).toBeInTheDocument();
+    expect(document.body.innerHTML).not.toContain(ID);
   });
 
   it('Compare players: a player with no name is "A player", not "User 2222"', async () => {
