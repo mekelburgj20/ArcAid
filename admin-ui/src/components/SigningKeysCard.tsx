@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useToast } from './Toast';
-import NeonCard from './NeonCard';
-import NeonButton from './NeonButton';
+import Button from './parts/Button';
+import { TextInput } from './parts/Field';
+import Panel from './parts/Panel';
+import { SkeletonRows } from './parts/Skeleton';
 import ConfirmModal from './ConfirmModal';
 import { parseServerDate } from '../lib/format';
-
-const inputClass =
-  'w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors';
 
 export type SigningKey = {
   id: number;
@@ -100,20 +99,18 @@ export default function SigningKeysCard() {
   };
 
   return (
-    <NeonCard title="Signing keys" className="mb-4">
-      <p className="text-muted text-sm mb-4">
-        The Legends Unchained launcher signs its own record of every VPX game on the cabinet. When the
-        Witness sends that record with a score and the signature checks out against a key here, the score
-        shows a "Launcher-signed" badge. Paste the public key exactly as Legends Unchained publishes it.
-        To change keys, add the new one first, then retire the old one.
+    <Panel wide title="Signing keys">
+      <p className="mb-5 text-sm text-muted">
+        The Legends Unchained launcher signs its own record of every VPX game on a cabinet. A score whose
+        record matches a key here shows "Launcher-signed". To change keys, add the new one, then retire the old one.
       </p>
 
       {loading ? (
-        <p className="text-faint text-sm mb-4">Loading...</p>
+        <div className="mb-5"><SkeletonRows count={2} label="Loading signing keys" /></div>
       ) : keys.length > 0 ? (
-        <div className="space-y-2 mb-4" data-testid="signing-key-list">
+        <div className="space-y-2 mb-5" data-testid="signing-key-list">
           {keys.map(k => (
-            <div key={k.id} className="bg-raised border border-border rounded px-3 py-2">
+            <div key={k.id} className="rounded bg-raised/60 px-3 py-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 min-w-0">
                   <span className="text-sm text-primary">{SOURCE_LABEL[k.source] ?? k.source}</span>
@@ -125,13 +122,7 @@ export default function SigningKeysCard() {
                   </span>
                 </div>
                 {k.active && (
-                  <button
-                    onClick={() => setRetiring(k)}
-                    disabled={busy}
-                    className="text-xs text-faint hover:text-neon-coral cursor-pointer bg-transparent border-none"
-                  >
-                    Retire
-                  </button>
+                  <Button variant="danger" size="xs" onClick={() => setRetiring(k)} disabled={busy}>Retire</Button>
                 )}
               </div>
               <p className="font-mono text-xs text-muted break-all mt-1">{k.publicKey}</p>
@@ -144,30 +135,31 @@ export default function SigningKeysCard() {
           ))}
         </div>
       ) : (
-        <p className="text-faint text-sm mb-4">No signing keys yet. Until one is added, no score is badged as launcher-signed.</p>
+        <p className="mb-5 text-sm text-muted">No signing keys yet. Until one is added, no score is badged as launcher-signed.</p>
       )}
 
-      <div className="space-y-2">
-        <input
-          type="text"
-          placeholder="Public key (base64)"
+      <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
+        <TextInput
+          id="signing-key-public"
+          label="Public key"
+          hint="Base64, exactly as Legends Unchained publishes it."
+          autoComplete="off"
           value={newKey}
           onChange={e => setNewKey(e.target.value)}
-          className={`${inputClass} font-mono`}
-          aria-label="Public key"
         />
-        <input
-          type="text"
-          placeholder="Note (optional), e.g. where it was published"
+        <TextInput
+          id="signing-key-note"
+          label="Note"
+          optional
+          hint="For example, where the key was published."
+          autoComplete="off"
           value={note}
           onChange={e => setNote(e.target.value)}
-          className={inputClass}
-          aria-label="Note"
         />
-        <NeonButton variant="secondary" onClick={add} disabled={busy || !newKey.trim()}>
-          {busy ? 'Saving...' : 'Add key'}
-        </NeonButton>
       </div>
+      <Button variant="secondary" className="mt-4" onClick={add} disabled={busy || !newKey.trim()}>
+        {busy ? 'Saving...' : 'Add key'}
+      </Button>
 
       {retiring && (
         <ConfirmModal
@@ -178,6 +170,6 @@ export default function SigningKeysCard() {
           onCancel={() => setRetiring(null)}
         />
       )}
-    </NeonCard>
+    </Panel>
   );
 }

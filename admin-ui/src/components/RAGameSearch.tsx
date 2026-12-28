@@ -284,7 +284,7 @@ export default function RAGameSearch({
             <div className={shellClass} data-testid="ra-search">
                 <p className="text-sm text-muted">
                     RetroAchievements import isn't configured on this server. A super-admin can set
-                    {' '}<span className="text-primary">RA_API_KEY</span> under Global Settings → Configuration.
+                    {' '}<span className="text-primary">RA_API_KEY</span> under Global Settings → Catalogue.
                 </p>
             </div>
         );

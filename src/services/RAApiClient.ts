@@ -185,7 +185,7 @@ export class RAApiClient {
         const key = opts?.apiKey ?? process.env.RA_API_KEY ?? '';
         if (!key.trim()) {
             throw new Error(
-                'RA_API_KEY is not configured. Add it under Global Settings → Configuration; ' +
+                'RA_API_KEY is not configured. Add it under Global Settings → Catalogue; ' +
                 'any free RetroAchievements account can mint one at ' +
                 'https://retroachievements.org/controlpanel.php.',
             );

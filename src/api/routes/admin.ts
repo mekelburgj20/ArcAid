@@ -1155,7 +1155,7 @@ router.post('/catalogue/sync-opdb', async (_req, res) => {
 router.post('/catalogue/sync-igdb', async (req, res) => {
     if (!process.env.TWITCH_CLIENT_ID || !process.env.TWITCH_CLIENT_SECRET) {
         return res.status(400).json({
-            error: 'TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET must be configured for IGDB import. Add them under Global Settings → Configuration.',
+            error: 'TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET must be configured for IGDB import. Add them under Global Settings → Catalogue.',
         });
     }
 
@@ -1213,7 +1213,7 @@ router.post('/catalogue/sync-igdb', async (req, res) => {
 router.post('/catalogue/sync-ra-masterlist', async (_req, res) => {
     if (!RAApiClient.isConfigured()) {
         return res.status(400).json({
-            error: 'RA_API_KEY is not configured. Add it under Global Settings → Configuration; ' +
+            error: 'RA_API_KEY is not configured. Add it under Global Settings → Catalogue; ' +
                 'any free RetroAchievements account can mint one at ' +
                 'https://retroachievements.org/controlpanel.php.',
         });
