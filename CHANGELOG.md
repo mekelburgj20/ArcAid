@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.339.7] - 2026-12-28 - Website package updates
+
+### Changed
+- **Website packages updated**, among them base-ui 1.10, Tailwind 4.3.5, Vite 8.4, React Router 7.18.8 and lucide icons 1.94 (Dependabot #644). Pages look the same and the site's files are about 80 kB smaller.
+
 ## [2.339.6] - 2026-12-28 - Admin pop-ups wear the Arcaid look
 
 ### Changed
