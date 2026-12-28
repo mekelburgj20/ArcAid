@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Ban, ShieldCheck, UsersRound } from 'lucide-react';
 import PlayerNameLink from '../components/PlayerNameLink';
 import { PlayerAvatar } from '../components/ScoreboardComponents';
-import LoadingState from '../components/LoadingState';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
 import ConfirmModal from '../components/ConfirmModal';
 import { Dialog } from '../components/parts/Dialog';
 import Button from '../components/parts/Button';
 import { TextInput } from '../components/parts/Field';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel from '../components/parts/Panel';
+import { SkeletonRows } from '../components/parts/Skeleton';
 import { useToast } from '../components/Toast';
 import { useRoom } from '../contexts/RoomContext';
 import { getPortal } from '../lib/portal';
@@ -97,7 +97,7 @@ function MemberRow({
 
   const nameBlock = (
     <>
-      <span className="font-medium text-sm text-primary truncate">{entry.displayName}</span>
+      <span className="text-sm font-semibold text-primary wrap-anywhere">{entry.displayName}</span>
       {badge && (
         <span className={`text-xs uppercase tracking-wider px-1.5 py-0.5 rounded flex-shrink-0 ${
           entry.isOwner ? 'bg-neon-amber/15 text-neon-amber' : 'bg-neon-cyan/15 text-neon-cyan'
@@ -109,7 +109,7 @@ function MemberRow({
   );
 
   return (
-    <div className="flex items-center gap-3 px-4 py-3 border-b border-border/20 last:border-0">
+    <div className="flex min-w-0 items-center gap-3 rounded bg-raised/60 px-3 py-2" data-testid="member-row">
       <PlayerAvatar
         username={entry.displayName}
         discordUserId={entry.userId}
@@ -133,17 +133,12 @@ function MemberRow({
         ) : (
           <div className="flex items-center gap-2">{nameBlock}</div>
         )}
-        {secondary && <p className="text-xs text-faint truncate mt-0.5">{secondary}</p>}
+        {secondary && <p className="mt-0.5 text-[13px] text-muted">{secondary}</p>}
       </div>
       {canBan && (
-        <NeonButton
-          variant="ghost"
-          className="text-xs px-2 py-1 text-neon-coral hover:text-neon-coral flex-shrink-0"
-          onClick={() => onBan(entry)}
-        >
-          <Ban size={13} className="inline -mt-0.5 mr-1" />
+        <Button variant="danger" size="xs" className="shrink-0" aria-label={`Ban ${entry.displayName}`} onClick={() => onBan(entry)}>
           Ban
-        </NeonButton>
+        </Button>
       )}
     </div>
   );
@@ -270,68 +265,68 @@ export default function RoomAdminMembers() {
     return true;
   };
 
-  if (loading) return <LoadingState message="Loading members..." />;
+  const sub = 'Who is in this room, and who is banned from it.';
+  if (loading) {
+    return (
+      <PageShell width="admin">
+        <PageTitle title="Members" sub={sub} />
+        <div className="mt-6"><SkeletonRows count={6} label="Loading members" /></div>
+      </PageShell>
+    );
+  }
 
   return (
-    <div>
-      <div className="flex items-center gap-2 mb-1">
-        <UsersRound size={22} className="text-neon-cyan" />
-        <h1 className="font-display text-2xl font-bold">Members</h1>
-      </div>
-      <p className="text-muted text-sm mb-6">
-        Manage this room's roster and bans. Banning removes a player from the room and blocks them from
-        re-joining (or requesting to join again) while the ban is active — Arcaid-side only, no Discord action taken.
-      </p>
+    <PageShell width="admin">
+      <PageTitle title="Members" sub={sub} />
 
-      <NeonCard title="Roster" glowColor="cyan" className="mb-4">
-        {members.length === 0 ? (
-          <p className="text-faint text-sm">No members yet.</p>
-        ) : (
-          <div className="-mx-4 sm:-mx-5 -mb-4 sm:-mb-5">
-            {members.map(m => (
-              <MemberRow
-                key={m.userId}
-                slug={roomSlug}
-                mode={mode}
-                entry={m}
-                canBan={canBanMember(m)}
-                onBan={openBanModal}
-              />
-            ))}
-          </div>
-        )}
-      </NeonCard>
+      <div className="mt-6 grid gap-5">
+        <Panel title={`Members (${members.length})`}>
+          {members.length === 0 ? (
+            <p className="text-sm text-muted">No members yet.</p>
+          ) : (
+            <div className="grid gap-2 lg:grid-cols-2">
+              {members.map(m => (
+                <MemberRow
+                  key={m.userId}
+                  slug={roomSlug}
+                  mode={mode}
+                  entry={m}
+                  canBan={canBanMember(m)}
+                  onBan={openBanModal}
+                />
+              ))}
+            </div>
+          )}
+        </Panel>
 
-      <NeonCard title="Banned" glowColor="magenta">
-        {activeBans.length === 0 ? (
-          <p className="text-faint text-sm">No active bans in this room.</p>
-        ) : (
-          <div className="-mx-4 sm:-mx-5 -mb-4 sm:-mb-5">
-            {activeBans.map(b => (
-              <div key={b.id} className="flex items-center justify-between gap-3 px-4 py-3 border-b border-border/20 last:border-0">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-primary truncate">
-                    {bannedName(b)}
-                  </p>
-                  <p className="text-xs text-faint truncate mt-0.5">
-                    Banned {formatRelative(b.banned_at)}
-                    {b.expires_at ? ` · expires ${formatDate(b.expires_at)}` : ' · permanent'}
-                    {b.reason ? ` · "${b.reason}"` : ''}
-                  </p>
+        <Panel title={`Active bans (${activeBans.length})`}>
+          <p className="mb-4 text-sm text-muted">
+            A ban removes a player from the room and stops them joining or asking to join while it lasts.
+            It is Arcaid only: nothing happens on Discord.
+          </p>
+          {activeBans.length === 0 ? (
+            <p className="text-sm text-muted">No active bans in this room.</p>
+          ) : (
+            <div className="grid gap-2">
+              {activeBans.map(b => (
+                <div key={b.id} className="flex items-center justify-between gap-3 rounded bg-raised/60 px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-primary wrap-anywhere">{bannedName(b)}</p>
+                    <p className="mt-0.5 text-[13px] text-muted wrap-anywhere">
+                      Banned {formatRelative(b.banned_at)}
+                      {b.expires_at ? ` · expires ${formatDate(b.expires_at)}` : ' · permanent'}
+                      {b.reason ? ` · "${b.reason}"` : ''}
+                    </p>
+                  </div>
+                  <Button variant="secondary" size="xs" className="shrink-0" aria-label={`Unban ${bannedName(b)}`} onClick={() => setUnbanTarget(b)}>
+                    Unban
+                  </Button>
                 </div>
-                <NeonButton
-                  variant="ghost"
-                  className="text-xs px-3 py-1.5 flex-shrink-0"
-                  onClick={() => setUnbanTarget(b)}
-                >
-                  <ShieldCheck size={13} className="inline -mt-0.5 mr-1" />
-                  Unban
-                </NeonButton>
-              </div>
-            ))}
-          </div>
-        )}
-      </NeonCard>
+              ))}
+            </div>
+          )}
+        </Panel>
+      </div>
 
       {banTarget && (
         <Dialog
@@ -401,6 +396,6 @@ export default function RoomAdminMembers() {
           onCancel={() => setUnbanTarget(null)}
         />
       )}
-    </div>
+    </PageShell>
   );
 }

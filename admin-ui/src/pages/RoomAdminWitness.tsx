@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
-import LoadingState from '../components/LoadingState';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel from '../components/parts/Panel';
+import { SkeletonRows } from '../components/parts/Skeleton';
+import Button from '../components/parts/Button';
 import EventLobbyRoster, { type LobbyEntry } from '../components/EventLobbyRoster';
 import type { LobbyStatus } from '../lib/lobbyStatus';
 import { useRoom } from '../contexts/RoomContext';
@@ -102,7 +104,7 @@ const ONLINE_META: Record<DeviceOnline, { label: string; dot: string; text: stri
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="text-xs uppercase tracking-wider text-faint">{label}</dt>
+      <dt className="text-[13px] text-muted">{label}</dt>
       <dd className="text-sm text-primary break-words">{children}</dd>
     </div>
   );
@@ -114,7 +116,7 @@ function DeviceCard({ d, timezone }: { d: AdminDevice; timezone: string }) {
   const routing = d.routing ? roomLines([d.routing])[0] : null;
   return (
     <li
-      className="rounded-lg border border-border bg-surface p-3 sm:p-4"
+      className="rounded bg-raised/60 p-3 sm:p-4"
       data-testid="witness-admin-device"
     >
       <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-3">
@@ -149,7 +151,7 @@ function DeviceCard({ d, timezone }: { d: AdminDevice; timezone: string }) {
       </dl>
       {(d.attemptsLeft?.length ?? 0) > 0 && (
         <p className="mt-3 text-sm break-words" data-testid="witness-admin-attempts">
-          <span className="text-xs uppercase tracking-wider text-faint mr-1">Attempts left</span>{' '}
+          <span className="mr-1 text-[13px] text-muted">Attempts left</span>{' '}
           {d.attemptsLeft!.map((a, i) => (
             <span key={a.gameId} title={a.notStarted ? 'This table needs Start attempts before plays count.' : a.practice ? `Practice mode: the next play here uses no attempt. ${a.used} of ${a.limit} used` : `${a.used} of ${a.limit} used`}>
               {i > 0 && <span className="text-faint"> · </span>}
@@ -226,45 +228,46 @@ export default function RoomAdminWitness() {
     };
   }, []);
 
-  if (!data && !error) return <LoadingState message="Loading Witness devices..." />;
-
   return (
-    <div className="max-w-5xl">
-      <div className="flex items-start justify-between gap-3 mb-4">
-        <div className="min-w-0">
-          <h1 className="font-display text-2xl font-bold text-primary">Witness devices</h1>
-          <p className="text-sm text-muted mt-1">
-            Paired Arcaid Witness devices of this room's players, updated every 20 seconds. Table names and times
-            are what each device already reports; nothing comes from the player's PC.
-          </p>
-        </div>
-        <NeonButton variant="secondary" onClick={refresh} disabled={refreshing}>
-          <RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} aria-hidden="true" /> Refresh
-        </NeonButton>
+    <PageShell width="admin">
+      <PageTitle
+        title="Witness devices"
+        sub="Paired Arcaid Witness devices of this room's players, updated every 20 seconds."
+        actions={(
+          <Button variant="secondary" onClick={refresh} disabled={refreshing || (!data && !error)}>
+            <span className="flex items-center gap-2"><RefreshCw size={14} className={refreshing ? 'animate-spin' : ''} aria-hidden="true" /> Refresh</span>
+          </Button>
+        )}
+      />
+
+      <div className="mt-6 grid gap-5">
+        {error && <p className="text-sm text-neon-amber" role="alert">{error}</p>}
+        {!data && !error && <SkeletonRows count={4} label="Loading Witness devices" />}
+
+        {data?.events.map(ev => (
+          <Panel key={ev.tournamentId} title={`${ev.name} · check-in lobby`}>
+            <CountsLine counts={ev.counts} />
+            {ev.roster.length === 0
+              ? <p className="text-sm text-muted">Nobody has checked in yet.</p>
+              : <EventLobbyRoster entries={ev.roster} compact />}
+          </Panel>
+        ))}
+
+        {data && (
+          <Panel title="Devices">
+            <p className="mb-4 text-sm text-muted">
+              Table names and times are what each device already reports; nothing comes from the player's PC.
+            </p>
+            {data.devices.length === 0 ? (
+              <p className="text-sm text-muted">No Witness devices are paired by members of this room yet.</p>
+            ) : (
+              <ul className="m-0 grid list-none gap-3 p-0 xl:grid-cols-2" data-testid="witness-admin-devices">
+                {data.devices.map(d => <DeviceCard key={`${d.deviceId}|${d.userId}`} d={d} timezone={timezone} />)}
+              </ul>
+            )}
+          </Panel>
+        )}
       </div>
-
-      {error && <p className="text-sm text-neon-amber mb-3" role="alert">{error}</p>}
-
-      {data?.events.map(ev => (
-        <NeonCard key={ev.tournamentId} title={`${ev.name} · check-in lobby`} glowColor="cyan" className="mb-4">
-          <CountsLine counts={ev.counts} />
-          {ev.roster.length === 0
-            ? <p className="text-sm text-muted">Nobody has checked in yet.</p>
-            : <EventLobbyRoster entries={ev.roster} compact />}
-        </NeonCard>
-      ))}
-
-      {data && (
-        data.devices.length === 0 ? (
-          <NeonCard>
-            <p className="text-sm text-muted">No Witness devices are paired by members of this room yet.</p>
-          </NeonCard>
-        ) : (
-          <ul className="space-y-3" data-testid="witness-admin-devices">
-            {data.devices.map(d => <DeviceCard key={`${d.deviceId}|${d.userId}`} d={d} timezone={timezone} />)}
-          </ul>
-        )
-      )}
-    </div>
+    </PageShell>
   );
 }

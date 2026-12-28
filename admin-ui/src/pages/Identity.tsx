@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { UserCheck, UserPlus, Undo2, Lock, Clock, ArrowRightLeft } from 'lucide-react';
+import { Lock, Clock } from 'lucide-react';
 import { useRoom } from '../contexts/RoomContext';
 import { api } from '../lib/api';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
-import LoadingState from '../components/LoadingState';
 import { Dialog } from '../components/parts/Dialog';
 import Button from '../components/parts/Button';
 import { TextInput } from '../components/parts/Field';
+import type { JumpItem } from '../components/parts/JumpList';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel, { PanelGroup } from '../components/parts/Panel';
+import { SkeletonRows } from '../components/parts/Skeleton';
 import { useToast } from '../components/Toast';
+import { nameOrPlayer } from '../lib/nameOrId';
 
 /**
  * Sprint 11 — Admin Identity Management (plan §15, docs/contracts/sprint-02-merge-model.md).
@@ -20,7 +23,7 @@ import { useToast } from '../components/Toast';
  *   2. Audit Chain — all merge records, with reverse action and a drill-down
  *      dialog that renders the reversal preview (what moves back, what stays).
  *
- * Deliberately minimal UI — uses existing NeonCard/NeonButton + native markup.
+ * On the shared parts since G22.
  */
 
 interface QueueEntry {
@@ -109,6 +112,12 @@ type PreviewModalState =
     | { kind: 'merge'; queueEntry: QueueEntry; preview: MergePreview; targetUserId: string }
     | { kind: 'reverse'; auditEntry: AuditEntry; preview: ReversalPreview }
     | { kind: 'rename'; fromUsername: string; toUsername: string; preview: RenamePreview };
+
+const JUMP: JumpItem[] = [
+    { id: 'identity-rename', title: 'Rename', tone: 'cyan' },
+    { id: 'identity-claims', title: 'Claims', tone: 'pink' },
+    { id: 'identity-history', title: 'History', tone: 'violet' },
+];
 
 export default function Identity() {
     const { roomId } = useRoom();
@@ -260,151 +269,132 @@ export default function Identity() {
         }
     };
 
-    if (loading) return <LoadingState message="Loading identity records…" />;
+    const sub = 'Rename or merge players, give anonymous scores to a Discord user, or undo a merge.';
+    if (loading) {
+        return (
+            <PageShell width="admin">
+                <PageTitle title="Identity" sub={sub} />
+                <div className="mt-6"><SkeletonRows count={4} label="Loading identity records" /></div>
+            </PageShell>
+        );
+    }
 
     return (
-        <div className="space-y-6 max-w-5xl">
-            <header>
-                <h1 className="font-display text-2xl text-primary mb-1">Identity</h1>
-                <p className="text-xs text-muted">
-                    Manage player identity in this room: rename or merge usernames across all scores,
-                    claim anonymous scores for Discord users, or reverse a prior merge.
-                    Completed tournaments freeze attribution — frozen rows cannot be moved.
-                </p>
-            </header>
-
+        <PageShell width="admin">
+            <PageTitle title="Identity" sub={sub} />
             {error && (
-                <div className="px-3 py-2 rounded bg-neon-amber/10 border border-neon-amber/30 text-xs text-neon-amber">
-                    {error}
-                </div>
+                <p role="alert" className="mt-4 rounded bg-neon-amber/10 px-3 py-2 text-sm text-neon-amber">{error}</p>
             )}
 
-            <NeonCard glowColor="amber">
-                <h2 className="font-display text-sm text-primary mb-2 inline-flex items-center gap-2">
-                    <ArrowRightLeft size={16} /> Merge / Rename Player
-                </h2>
-                <p className="text-xs text-muted mb-3">
-                    Rename a player or merge two usernames into one. Updates submissions, scores, and user mappings.
-                    If the name was also wrong on iScored, fix it there first to prevent re-importing the old name on next sync.
-                </p>
-                <div className="flex flex-wrap items-end gap-3">
-                    <div>
-                        <label className="text-xs text-faint block mb-1">From (old/wrong name)</label>
-                        <input
-                            type="text"
-                            placeholder="e.g. PinWizrd"
-                            value={mergeFrom}
-                            onChange={e => setMergeFrom(e.target.value)}
-                            className="w-48 px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors"
-                        />
-                    </div>
-                    <div>
-                        <label className="text-xs text-faint block mb-1">To (correct name)</label>
-                        <input
-                            type="text"
-                            placeholder="e.g. PinWizard"
-                            value={mergeTo}
-                            onChange={e => setMergeTo(e.target.value)}
-                            className="w-48 px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors"
-                        />
-                    </div>
-                    <NeonButton
-                        variant="secondary"
-                        disabled={renaming || !mergeFrom.trim() || !mergeTo.trim()}
-                        onClick={previewRenamePlayer}
-                    >
-                        {renaming ? 'Previewing…' : 'Preview rename →'}
-                    </NeonButton>
-                </div>
-            </NeonCard>
+            <PageShell width="admin" jump={JUMP} className="mt-6">
+                <PanelGroup id="identity-rename" tone="cyan" title="Rename" sub="One player, one name, on every score in this room.">
+                    <Panel wide title="Merge or rename a player">
+                        <p className="mb-5 text-sm text-muted">
+                            If the name is also wrong on iScored, fix it there first, or the next sync brings the old one back.
+                            You see what changes before anything is saved.
+                        </p>
+                        <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
+                            <TextInput
+                                id="identity-from"
+                                label="From"
+                                hint="The old or wrong name."
+                                placeholder="e.g. PinWizrd"
+                                autoComplete="off"
+                                value={mergeFrom}
+                                onChange={e => setMergeFrom(e.target.value)}
+                            />
+                            <TextInput
+                                id="identity-to"
+                                label="To"
+                                hint="The correct name."
+                                placeholder="e.g. PinWizard"
+                                autoComplete="off"
+                                value={mergeTo}
+                                onChange={e => setMergeTo(e.target.value)}
+                            />
+                        </div>
+                        <Button className="mt-5" disabled={renaming || !mergeFrom.trim() || !mergeTo.trim()} onClick={previewRenamePlayer}>
+                            {renaming ? 'Previewing…' : 'Preview rename'}
+                        </Button>
+                    </Panel>
+                </PanelGroup>
 
-            <NeonCard glowColor="cyan">
-                <h2 className="font-display text-sm text-primary mb-3 inline-flex items-center gap-2">
-                    <UserPlus size={16} /> Pending Claims
-                    <span className="text-xs text-muted font-normal">({queue.length})</span>
-                </h2>
-                {queue.length === 0 ? (
-                    <p className="text-xs text-muted py-4">No active anonymous identities.</p>
-                ) : (
-                    <div className="divide-y divide-border/30">
-                        {queue.map(q => {
-                            const draftTarget = targetInput[q.id] ?? '';
-                            return (
-                                <div key={q.id} className="py-3 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
-                                    <div className="min-w-0">
-                                        <p className="text-sm text-primary font-medium break-words">
-                                            "{q.serverNickname}"
-                                            <span className="text-xs text-muted ml-2">
-                                                · {q.anonymousScoreCount} anonymous community score{q.anonymousScoreCount === 1 ? '' : 's'}
-                                            </span>
-                                        </p>
-                                        <p className="text-xs text-muted mt-0.5 break-words">
-                                            First seen {new Date(q.firstSeenAt).toLocaleDateString()}
+                <PanelGroup id="identity-claims" tone="pink" title="Claims" sub="Names with anonymous scores, waiting for an account.">
+                    <Panel wide title={`Pending claims (${queue.length})`}>
+                        {queue.length === 0 ? (
+                            <p className="text-sm text-muted">No active anonymous identities.</p>
+                        ) : (
+                            <div className="grid gap-3">
+                                {queue.map(q => (
+                                    <div key={q.id} className="grid gap-4 rounded bg-raised/60 p-3 lg:grid-cols-2">
+                                        <div className="min-w-0">
+                                            <p className="text-sm font-semibold text-primary wrap-anywhere">"{q.serverNickname}"</p>
+                                            <p className="mt-1 text-[13px] text-muted">
+                                                {q.anonymousScoreCount} anonymous community score{q.anonymousScoreCount === 1 ? '' : 's'}
+                                                {' · '}first seen {new Date(q.firstSeenAt).toLocaleDateString()}
+                                            </p>
                                             {q.potentialMatch && (
-                                                <> · Potential match: <span className="text-neon-cyan">@{q.potentialMatch.username}</span></>
+                                                <p className="mt-1 text-[13px] text-muted">
+                                                    Potential match: <span className="text-primary">@{q.potentialMatch.username}</span>
+                                                </p>
                                             )}
-                                        </p>
-                                        <input
-                                            type="text"
-                                            value={draftTarget}
-                                            onChange={e => setTargetInput(s => ({ ...s, [q.id]: e.target.value }))}
-                                            placeholder={q.potentialMatch?.discordUserId ?? 'Target Discord user ID'}
-                                            className="mt-2 w-full px-2 py-1 text-xs rounded border border-border bg-surface text-primary placeholder:text-faint"
-                                        />
+                                        </div>
+                                        <div className="min-w-0">
+                                            <TextInput
+                                                id={`identity-target-${q.id}`}
+                                                label="Discord user ID"
+                                                hint={q.potentialMatch ? 'Leave empty to use the potential match.' : 'The account that gets these scores.'}
+                                                autoComplete="off"
+                                                value={targetInput[q.id] ?? ''}
+                                                onChange={e => setTargetInput(s => ({ ...s, [q.id]: e.target.value }))}
+                                                placeholder={q.potentialMatch?.discordUserId}
+                                            />
+                                            <Button size="sm" className="mt-3" aria-label={`Preview merge of ${q.serverNickname}`} onClick={() => openMergePreview(q)}>
+                                                Preview merge
+                                            </Button>
+                                        </div>
                                     </div>
-                                    <NeonButton onClick={() => openMergePreview(q)} className="text-xs px-3 py-1.5 w-full sm:w-auto">
-                                        Preview merge →
-                                    </NeonButton>
-                                </div>
-                            );
-                        })}
-                    </div>
-                )}
-            </NeonCard>
-
-            <NeonCard glowColor="magenta">
-                <h2 className="font-display text-sm text-primary mb-3 inline-flex items-center gap-2">
-                    <UserCheck size={16} /> Audit Chain
-                    <span className="text-xs text-muted font-normal">({audit.length})</span>
-                </h2>
-                {audit.length === 0 ? (
-                    <p className="text-xs text-muted py-4">No merges recorded in this room yet.</p>
-                ) : (
-                    <div className="divide-y divide-border/30 text-xs">
-                        {audit.map(a => (
-                            <div key={a.id} className="py-3 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
-                                <div className="min-w-0">
-                                    <p className="text-sm text-primary break-words">
-                                        <span className="text-muted">{new Date(a.createdAt).toLocaleString()}</span>
-                                        {' · '}
-                                        "{a.anonymousNickname ?? '?'}" → <span className="text-neon-cyan">@{a.targetUsername ?? a.targetDiscordUserId}</span>
-                                        {a.reversedAt && (
-                                            <span className="ml-2 px-1.5 py-0.5 rounded bg-neon-amber/10 text-neon-amber text-xs uppercase tracking-wider">Reversed</span>
-                                        )}
-                                    </p>
-                                    <p className="text-muted mt-0.5 break-words">
-                                        {a.summary.moving} row{a.summary.moving === 1 ? '' : 's'} moved
-                                        {a.summary.frozen > 0 && <> · {a.summary.frozen} frozen tournament{a.summary.frozen === 1 ? '' : 's'}</>}
-                                        {a.reason && <> · <em>{a.reason}</em></>}
-                                    </p>
-                                </div>
-                                {!a.reversedAt ? (
-                                    <button
-                                        onClick={() => openReversalPreview(a)}
-                                        className="inline-flex items-center justify-center gap-1 w-full sm:w-auto px-3 py-1.5 rounded border border-border text-xs text-muted hover:text-neon-amber hover:border-neon-amber/40 cursor-pointer"
-                                    >
-                                        <Undo2 size={12} /> Reverse…
-                                    </button>
-                                ) : (
-                                    <span className="inline-flex items-center justify-center sm:justify-start gap-1 text-xs text-muted">
-                                        <Lock size={12} /> reversed {a.reversedAt ? new Date(a.reversedAt).toLocaleDateString() : ''}
-                                    </span>
-                                )}
+                                ))}
                             </div>
-                        ))}
-                    </div>
-                )}
-            </NeonCard>
+                        )}
+                    </Panel>
+                </PanelGroup>
+
+                <PanelGroup id="identity-history" tone="violet" title="History" sub="Every merge in this room. Finished tournaments keep their names.">
+                    <Panel wide title={`Merges (${audit.length})`}>
+                        {audit.length === 0 ? (
+                            <p className="text-sm text-muted">No merges recorded in this room yet.</p>
+                        ) : (
+                            <div className="grid gap-2">
+                                {audit.map(a => (
+                                    <div key={a.id} className="flex flex-col gap-2 rounded bg-raised/60 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
+                                        <div className="min-w-0">
+                                            <p className="text-sm text-primary wrap-anywhere">
+                                                "{a.anonymousNickname ?? '?'}" → {a.targetUsername ? `@${a.targetUsername}` : nameOrPlayer(null, a.targetDiscordUserId)}
+                                            </p>
+                                            <p className="mt-0.5 text-[13px] text-muted wrap-anywhere">
+                                                {new Date(a.createdAt).toLocaleString()}
+                                                {' · '}{a.summary.moving} row{a.summary.moving === 1 ? '' : 's'} moved
+                                                {a.summary.frozen > 0 && <> · {a.summary.frozen} frozen tournament{a.summary.frozen === 1 ? '' : 's'}</>}
+                                                {a.reason && <> · <em>{a.reason}</em></>}
+                                            </p>
+                                        </div>
+                                        {!a.reversedAt ? (
+                                            <Button variant="secondary" size="xs" className="shrink-0 self-start sm:self-center" aria-label={`Reverse the merge of ${a.anonymousNickname ?? 'this name'}`} onClick={() => openReversalPreview(a)}>
+                                                Reverse
+                                            </Button>
+                                        ) : (
+                                            <span className="inline-flex shrink-0 items-center gap-1 text-[13px] text-muted">
+                                                <Lock size={12} aria-hidden="true" /> Reversed {new Date(a.reversedAt).toLocaleDateString()}
+                                            </span>
+                                        )}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                    </Panel>
+                </PanelGroup>
+            </PageShell>
 
             {modal && <PreviewModal
                 state={modal}
@@ -418,7 +408,7 @@ export default function Identity() {
                             : confirmRename
                 }
             />}
-        </div>
+        </PageShell>
     );
 }
 

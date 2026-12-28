@@ -248,7 +248,7 @@ describe('bans and suspensions', () => {
     const run = pending();
     apiMock.post.mockReturnValue(run.promise);
     show(<RoomAdminMembers />);
-    const open = async () => { fireEvent.click(await screen.findByRole('button', { name: 'Ban' })); return dialog('Ban Bob from this room?'); };
+    const open = async () => { fireEvent.click(await screen.findByRole('button', { name: 'Ban Bob' })); return dialog('Ban Bob from this room?'); };
     press(await open(), 'Cancel');
     await gone();
     expect(apiMock.post).not.toHaveBeenCalled();
