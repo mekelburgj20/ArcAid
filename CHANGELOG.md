@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.339.9] - 2026-12-28 - Website package updates
+
+### Changed
+- **Six more website packages updated**, among them lucide icons 1.96, the picture cropper (react-easy-crop 6.3) and Vite 8.4.6 (Dependabot #667). Pages look the same, and cropping a picture gives exactly the same file as before.
+
 ## [2.339.8] - 2026-12-28 - The last admin pop-ups wear the Arcaid look
 
 ### Changed
