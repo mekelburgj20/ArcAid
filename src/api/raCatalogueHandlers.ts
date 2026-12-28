@@ -105,7 +105,7 @@ export async function raImportHandler(req: Request, res: Response): Promise<void
         // same discipline as the OPDB/IGDB sync routes.
         res.status(400).json({
             error: 'RetroAchievements import is not configured on this server. ' +
-                'A super-admin must set RA_API_KEY under Global Settings → Configuration.',
+                'A super-admin must set RA_API_KEY under Global Settings → Catalogue.',
         });
         return;
     }

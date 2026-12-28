@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Switch from '../components/parts/Switch';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, AlertTriangle, SlidersHorizontal, Trash2 } from 'lucide-react';
@@ -14,6 +14,7 @@ import { SkeletonRows } from '../components/parts/Skeleton';
 import { useRoom } from '../contexts/RoomContext';
 import { useToast } from '../components/Toast';
 import { useConfirm } from '../hooks/useConfirm';
+import { useUnsavedGuard } from '../hooks/useUnsavedGuard';
 import { useTheme } from '../components/themeContext';
 import { normalizeThemeId, type ThemeId } from '../lib/themeIds';
 import ThemePicker from '../components/ThemePicker';
@@ -708,47 +709,8 @@ export default function Settings() {
   })();
   const isDirty = dirtyKeys.length > 0;
 
-  // Warn on browser-level navigation (tab close / refresh / address bar) while dirty.
-  useEffect(() => {
-    if (!isDirty) return;
-    const handler = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
-    window.addEventListener('beforeunload', handler);
-    return () => window.removeEventListener('beforeunload', handler);
-  }, [isDirty]);
-
-  // Guard in-app navigation while dirty. React Router v7 runs here in declarative
-  // <BrowserRouter> mode, which has no useBlocker — so intercept clicks on in-app
-  // <a> (the layout's <Link>s render to anchors) at capture phase and confirm
-  // before leaving. Only active while dirty; ignores modifier/middle clicks,
-  // new-tab/download anchors, hash links, and cross-origin links. (Browser
-  // back/forward is not guarded — declarative mode exposes no clean hook.)
-  useEffect(() => {
-    if (!isDirty) return;
-    const handler = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const anchor = (e.target as HTMLElement)?.closest?.('a');
-      if (!anchor) return;
-      if (anchor.target && anchor.target !== '_self') return;
-      if (anchor.hasAttribute('download')) return;
-      const rawHref = anchor.getAttribute('href');
-      if (!rawHref || rawHref.startsWith('#')) return;
-      let dest: URL;
-      try { dest = new URL(anchor.href, window.location.origin); } catch { return; }
-      if (dest.origin !== window.location.origin) return;
-      if (dest.pathname === window.location.pathname && dest.search === window.location.search) return;
-      e.preventDefault();
-      e.stopPropagation();
-      void ask({
-        title: 'Leave this page without saving?', message: 'You have unsaved changes.', confirmLabel: 'Leave page', tone: 'pink',
-      }).then(leave => {
-        if (!leave) return;
-        setBaseline({ ...settings });
-        navigate(dest.pathname + dest.search + dest.hash);
-      });
-    };
-    document.addEventListener('click', handler, true);
-    return () => document.removeEventListener('click', handler, true);
-  }, [isDirty, settings, navigate, ask]);
+  const markClean = useCallback(() => setBaseline({ ...settings }), [settings]);
+  useUnsavedGuard(isDirty, ask, markClean);
 
   const handleChange = (key: string, value: string) => {
     setSettings(prev => ({ ...prev, [key]: value }));

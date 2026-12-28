@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import Switch from './parts/Switch';
 import { api } from '../lib/api';
 import { useToast } from './Toast';
-import NeonCard from './NeonCard';
-import NeonButton from './NeonButton';
+import Button from './parts/Button';
+import { Select, TextArea, TextInput } from './parts/Field';
+import Panel from './parts/Panel';
+import { SkeletonRows } from './parts/Skeleton';
 import ConfirmModal from './ConfirmModal';
 import {
   parseCalloutsJson,
@@ -23,8 +25,8 @@ import {
   type CalloutRow,
 } from '../lib/callouts';
 
-const inputClass =
-  'w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors';
+/** Rows shown before "Show all": the live list runs to hundreds, and the page has more groups below it. */
+const FIRST_ROWS = 10;
 
 /**
  * Super-admin Arcaid Chat Responses manager (v2.123.0, renamed v2.125.0).
@@ -39,7 +41,7 @@ const inputClass =
  * reply they want individually. The filter and the per-category counts exist so
  * an admin can answer "how much banter is even in here?" before a room asks.
  *
- * Rooms opt in separately: Room Settings → Discord → "Arcaid Chat Responses".
+ * Rooms opt in separately: Room Settings → Discord → Chat.
  * Nothing here turns replies on for anybody.
  */
 export default function CalloutsCard() {
@@ -67,6 +69,7 @@ export default function CalloutsCard() {
   const [editAction, setEditAction] = useState<CalloutAction | ''>('');
   const [editCategory, setEditCategory] = useState<CalloutCategory>('callouts');
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [showAll, setShowAll] = useState(false);
 
   // State is set in the promise callbacks, after the read answers (X8.2).
   const load = () => api.get<{ entries: CalloutRow[]; counts: CalloutCounts }>('/admin/callouts')
@@ -186,7 +189,8 @@ export default function CalloutsCard() {
       [...toEntries(rows), { triggers: ['new trigger'], responses: ['New response'] }],
       'Entry added — edit it below',
     );
-    if (added) setEditingId(null);
+    // The new entry is the last one.
+    if (added) { setEditingId(null); setCategoryFilter(''); setShowAll(true); }
   };
 
   const handleDownload = async () => {
@@ -203,23 +207,21 @@ export default function CalloutsCard() {
     ? rows
     : rows.filter(r => r.category === categoryFilter);
 
+  const shownRows = showAll ? visibleRows : visibleRows.slice(0, FIRST_ROWS);
+
   return (
-    <NeonCard title="Arcaid Chat Responses" className="mb-4">
-      <p className="text-muted text-sm mb-1">
-        Automatic bot replies to ordinary chat. When someone in a participating room&rsquo;s Discord
-        server says a trigger word (usually a table name), the bot answers with one of that
-        entry&rsquo;s responses at random. An entry can instead answer with <strong>live data</strong>{' '}
-        &mdash; what&rsquo;s active right now, how long the round has left, who&rsquo;s winning, whose
-        pick it is &mdash; for questions a fixed reply can&rsquo;t answer.
+    <Panel wide title="Chat responses">
+      <p className="mb-2 text-sm text-muted">
+        When someone in a room&rsquo;s Discord server says a trigger word, usually a table name, the bot
+        answers with one of that entry&rsquo;s responses, or with live data such as who is winning.
       </p>
-      <p className="text-muted text-sm mb-4">
-        This list is global, and every entry has a <strong>category</strong>. Each room opts in on its
-        own Settings page under <strong>Discord &rarr; Arcaid Chat Responses</strong> and chooses
-        which categories it wants &mdash; nothing here makes the bot talk in anybody&rsquo;s server.
+      <p className="mb-5 text-sm text-muted">
+        One list for every room. Each room turns it on, and picks its categories, in its own Settings
+        under <strong>Discord &rarr; Chat</strong>. Changes here apply at once.
       </p>
 
       {loading ? (
-        <p className="text-faint text-sm">Loading callouts&hellip;</p>
+        <SkeletonRows count={4} label="Loading chat responses" />
       ) : (
         <>
           <p className="text-sm text-primary mb-4" data-testid="callout-counts">
@@ -268,13 +270,16 @@ export default function CalloutsCard() {
           </div>
 
           {/* ── Upload (the primary path) ── */}
-          <div className="border border-border rounded p-4 mb-4">
-            <p className="text-xs font-display uppercase tracking-wider text-neon-cyan/70 mb-2">
-              Upload a list
+          <div className="mb-6 rounded bg-raised/60 p-4">
+            <p className="mb-1 text-sm font-semibold text-primary">Upload a list</p>
+            <p className="mb-3 text-[13px] text-muted">
+              Uploading replaces the whole list. Start from the download: it has the right shape.
             </p>
-            <p className="text-xs text-faint mb-3">
+            <details className="mb-4">
+              <summary className="w-fit cursor-pointer py-1 text-[13px] text-muted hover:text-primary">File format</summary>
+              <p className="mt-2 text-[13px] text-muted">
               A JSON array of <span className="font-mono">{'{ "triggers": [...], "responses": [...] }'}</span> entries
-              &mdash; the same shape the download gives you. Uploading REPLACES the whole list.
+              &mdash; the same shape the download gives you.
               A trigger starting with <span className="font-mono">!</span> is an exclusion: it stops
               that entry firing even when another of its triggers matched. Add
               <span className="font-mono"> "action"</span> (one of {CALLOUT_ACTIONS.join(', ')}) to
@@ -284,7 +289,8 @@ export default function CalloutsCard() {
               omit it and one is inferred. Responses may use
               <span className="font-mono"> {'{room_name}'} {'{room_url}'} {'{picks_url}'} {'{scores_url}'}</span>,
               filled in from the first room linked to the asking server.
-            </p>
+              </p>
+            </details>
             <div className="flex flex-wrap items-center gap-3">
               <input
                 ref={fileRef}
@@ -292,22 +298,19 @@ export default function CalloutsCard() {
                 accept="application/json,.json"
                 aria-label="Callouts JSON file"
                 onChange={e => handleFile(e.target.files?.[0])}
-                className="text-sm text-muted file:mr-3 file:px-3 file:py-1.5 file:rounded file:border file:border-border file:bg-raised file:text-muted file:text-sm file:cursor-pointer"
+                className="w-full min-w-0 text-sm text-muted sm:w-auto file:mr-3 file:px-3 file:py-1.5 file:rounded file:border file:border-border file:bg-raised file:text-muted file:text-sm file:cursor-pointer"
               />
-              <NeonButton
-                onClick={() => setConfirming(true)}
-                disabled={busy || !pending || !pending.result.ok}
-              >
+              <Button onClick={() => setConfirming(true)} disabled={busy || !pending || !pending.result.ok}>
                 Replace list
-              </NeonButton>
-              <NeonButton variant="secondary" onClick={handleDownload} disabled={busy}>
+              </Button>
+              <Button variant="secondary" onClick={handleDownload} disabled={busy}>
                 Download current JSON
-              </NeonButton>
+              </Button>
             </div>
 
             {pending && (
               <p
-                className={`text-xs mt-3 ${pending.result.ok ? 'text-neon-green' : 'text-neon-coral'}`}
+                className={`text-[13px] mt-3 ${pending.result.ok ? 'text-neon-green' : 'text-neon-coral'}`}
                 data-testid="callout-upload-preview"
               >
                 {pending.result.ok
@@ -319,96 +322,72 @@ export default function CalloutsCard() {
 
           {/* ── Inline editor ── */}
           <div className="flex items-center justify-between mb-2">
-            <p className="text-xs font-display uppercase tracking-wider text-neon-cyan/70">
-              Current list
-            </p>
-            <NeonButton variant="ghost" className="text-xs px-2 py-1" onClick={handleAdd} disabled={busy}>
-              + Add entry
-            </NeonButton>
+            <p className="text-sm font-semibold text-primary">Current list</p>
+            <Button variant="secondary" size="xs" onClick={handleAdd} disabled={busy}>Add entry</Button>
           </div>
 
           {rows.length === 0 ? (
-            <p className="text-faint text-sm">No chat responses yet. Upload a list to get started.</p>
+            <p className="text-sm text-muted">No chat responses yet. Upload a list to get started.</p>
           ) : visibleRows.length === 0 ? (
-            <p className="text-faint text-sm">
+            <p className="text-sm text-muted">
               Nothing in {CALLOUT_CATEGORY_LABELS[categoryFilter as CalloutCategory]}. Clear the
               filter to see the rest.
             </p>
           ) : (
             <div className="space-y-2">
-              {visibleRows.map(row => (
+              {shownRows.map(row => (
                 <div
                   key={row.id}
-                  className={`border border-border rounded px-3 py-2 ${row.enabled ? '' : 'opacity-50'}`}
+                  className={`rounded bg-raised/60 px-3 py-2 ${row.enabled ? '' : 'opacity-60'}`}
                   data-testid="callout-row"
                 >
                   {editingId === row.id ? (
-                    <div className="space-y-2">
-                      <div>
-                        <label className="text-xs text-faint block mb-1" htmlFor={`triggers-${row.id}`}>
-                          Triggers (comma separated; prefix with ! to exclude)
-                        </label>
-                        <input
-                          id={`triggers-${row.id}`}
-                          className={inputClass}
-                          value={editTriggers}
-                          onChange={e => setEditTriggers(e.target.value)}
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-faint block mb-1" htmlFor={`responses-${row.id}`}>
-                          Responses (one per line)
-                        </label>
-                        <textarea
-                          id={`responses-${row.id}`}
-                          rows={3}
-                          className={inputClass}
-                          value={editResponses}
-                          onChange={e => setEditResponses(e.target.value)}
-                        />
-                      </div>
-                      <div>
-                        <label className="text-xs text-faint block mb-1" htmlFor={`action-${row.id}`}>
-                          Live answer (overrides the responses above)
-                        </label>
-                        <select
-                          id={`action-${row.id}`}
-                          className={inputClass}
-                          value={editAction}
-                          onChange={e => setEditAction(e.target.value as CalloutAction | '')}
-                        >
-                          <option value="">None — reply with one of the responses</option>
-                          {CALLOUT_ACTIONS.map(a => (
-                            <option key={a} value={a}>{CALLOUT_ACTION_LABELS[a]}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label className="text-xs text-faint block mb-1" htmlFor={`category-${row.id}`}>
-                          Category (rooms turn these on and off individually)
-                        </label>
-                        <select
-                          id={`category-${row.id}`}
-                          className={inputClass}
-                          value={editCategory}
-                          onChange={e => setEditCategory(e.target.value as CalloutCategory)}
-                        >
-                          {CALLOUT_CATEGORIES.map(c => (
-                            <option key={c} value={c}>{CALLOUT_CATEGORY_LABELS[c]}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="flex gap-2">
-                        <NeonButton className="text-xs px-2 py-1" onClick={() => saveEdit(row)} disabled={busy}>
-                          Save
-                        </NeonButton>
-                        <NeonButton variant="ghost" className="text-xs px-2 py-1" onClick={() => setEditingId(null)}>
-                          Cancel
-                        </NeonButton>
+                    <div className="grid gap-x-10 gap-y-5 py-2 lg:grid-cols-2">
+                      <TextInput
+                        id={`triggers-${row.id}`}
+                        label="Triggers"
+                        hint="Separate with commas. A trigger starting with ! stops this entry."
+                        value={editTriggers}
+                        onChange={e => setEditTriggers(e.target.value)}
+                      />
+                      <TextArea
+                        id={`responses-${row.id}`}
+                        label="Responses"
+                        hint="One per line."
+                        rows={3}
+                        value={editResponses}
+                        onChange={e => setEditResponses(e.target.value)}
+                      />
+                      <Select
+                        id={`action-${row.id}`}
+                        label="Live answer"
+                        hint="Used instead of the responses."
+                        value={editAction}
+                        onChange={e => setEditAction(e.target.value as CalloutAction | '')}
+                      >
+                        <option value="">None: reply with one of the responses</option>
+                        {CALLOUT_ACTIONS.map(a => (
+                          <option key={a} value={a}>{CALLOUT_ACTION_LABELS[a]}</option>
+                        ))}
+                      </Select>
+                      <Select
+                        id={`category-${row.id}`}
+                        label="Category"
+                        hint="Rooms turn each category on or off."
+                        value={editCategory}
+                        onChange={e => setEditCategory(e.target.value as CalloutCategory)}
+                      >
+                        {CALLOUT_CATEGORIES.map(c => (
+                          <option key={c} value={c}>{CALLOUT_CATEGORY_LABELS[c]}</option>
+                        ))}
+                      </Select>
+                      <div className="flex gap-2 lg:col-span-2">
+                        <Button size="xs" onClick={() => saveEdit(row)} disabled={busy}>Save</Button>
+                        <Button variant="secondary" size="xs" onClick={() => setEditingId(null)}>Cancel</Button>
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="min-w-0">
                         <div className="flex flex-wrap gap-1 mb-1">
                           {row.triggers.map(t => (
@@ -443,10 +422,10 @@ export default function CalloutsCard() {
                             </span>
                           </p>
                         )}
-                        <p className="text-xs text-muted break-words">
+                        <p className="text-[13px] text-muted wrap-anywhere">
                           {row.responses.length > 0
                             ? row.responses.join(' · ')
-                            : <span className="text-faint">Rendered from live room data</span>}
+                            : <span>Rendered from live room data</span>}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -456,21 +435,16 @@ export default function CalloutsCard() {
                           disabled={busy}
                           label={`Chat response to ${row.triggers.join(', ')}`}
                         />
-                        <NeonButton variant="ghost" className="text-xs px-2 py-1" onClick={() => startEdit(row)}>
-                          Edit
-                        </NeonButton>
-                        <NeonButton
-                          variant="ghost"
-                          className="text-xs px-2 py-1 text-neon-coral hover:text-neon-coral"
-                          onClick={() => setDeletingId(row.id)}
-                        >
-                          Delete
-                        </NeonButton>
+                        <Button variant="secondary" size="xs" onClick={() => startEdit(row)}>Edit</Button>
+                        <Button variant="danger" size="xs" onClick={() => setDeletingId(row.id)}>Delete</Button>
                       </div>
                     </div>
                   )}
                 </div>
               ))}
+              {visibleRows.length > shownRows.length && (
+                <Button variant="secondary" onClick={() => setShowAll(true)}>Show all {visibleRows.length}</Button>
+              )}
             </div>
           )}
         </>
@@ -495,6 +469,6 @@ export default function CalloutsCard() {
           onCancel={() => setDeletingId(null)}
         />
       )}
-    </NeonCard>
+    </Panel>
   );
 }

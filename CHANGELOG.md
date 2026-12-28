@@ -6,6 +6,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.342.0] - 2026-12-28 - Global Settings in groups, like Room Settings
+
+### Added
+- Global Settings counts your unsaved changes, and asks before you leave with some.
+- Removing a super admin asks first.
+
+### Changed
+- **Global Settings is in six groups with a jump list (G22):** Access, Messages, Scores, Catalogue, Server and My look. It was one list of 25 settings with cards below it.
+- Four settings are now switches: the iScored API and operator alerts, where you had to type "true" or "false", and the two that were lists, link previews and DMs on by default.
+- A stored secret shows as "Stored. Type to replace it." with a Remove button, never as its placeholder text.
+- Chat responses: the first ten entries show, with a button for the rest. The file format notes are closed until you open them.
+- The unused OPDB key shows only while one is stored.
+
+### Removed
+- The "Global Pages Theme" list, which has done nothing since 2.50.0.
+
 ## [2.341.0] - 2026-12-28 - Room Settings in groups, with a jump list
 
 ### Changed
