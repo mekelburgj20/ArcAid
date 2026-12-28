@@ -47,7 +47,7 @@
     "multer": "^2.5.0",
     "node-cron": "^4.6.2",
     "playwright": "^1.66.1",
-    "rotating-file-stream": "^3.2.10",
+    "rotating-file-stream": "^4.0.0",
     "socket.io": "^4.8.4",
     "sqlite": "^5.1.1",
     "sqlite3": "^6.0.1",
