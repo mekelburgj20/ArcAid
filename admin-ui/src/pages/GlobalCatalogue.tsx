@@ -1,10 +1,13 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
 import { useDepsChanged } from '../hooks/useDepsChanged';
 import { api } from '../lib/api';
 import { useConfirm } from '../hooks/useConfirm';
 import { useToast } from '../components/Toast';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
+import { Dialog } from '../components/parts/Dialog';
+import Button from '../components/parts/Button';
+import { TextInput } from '../components/parts/Field';
 import LoadingState from '../components/LoadingState';
 import DataTable from '../components/DataTable';
 import RAGameSearch from '../components/RAGameSearch';
@@ -1537,12 +1540,8 @@ function MergeModal({
   const [error, setError] = useState<string | null>(null);
   const [confirmTarget, setConfirmTarget] = useState<GlobalGame | null>(null);
 
-  // Esc closes
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const cancelMergeRef = useRef<HTMLButtonElement>(null);
 
   // Pre-scoped mode: fetch the group's other rows by id — skips free-text search
   // entirely since rows in a shared-IPDB group may not share a name.
@@ -1616,138 +1615,131 @@ function MergeModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-deep/80 backdrop-blur-sm p-4"
-      onClick={e => { if (e.target === e.currentTarget) onClose(); }}
+    <Dialog
+      open
+      onOpenChange={next => { if (!next && !merging) onClose(); }}
+      size="lg"
+      label="Merge"
+      title="Merge into…"
+      description={(
+        <>
+          Source: <span className="text-primary">{source.name}</span>
+          {source.manufacturer && <> ({source.manufacturer}{source.year ? `, ${source.year}` : ''})</>}
+        </>
+      )}
+      initialFocusRef={searchRef}
     >
-      <div
-        className="bg-surface border border-border rounded-lg shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto"
-        onClick={e => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between p-5 border-b border-border sticky top-0 bg-surface z-10">
-          <div>
-            <h2 className="font-display text-xl font-bold text-primary">Merge into…</h2>
-            <p className="text-sm text-muted mt-1">
-              Source: <span className="text-primary">{source.name}</span>
-              {source.manufacturer && <> ({source.manufacturer}{source.year ? `, ${source.year}` : ''})</>}
-            </p>
-          </div>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="text-muted hover:text-primary bg-transparent border-0 cursor-pointer p-1 -mr-1 -mt-1"
-          >
-            <X size={20} />
-          </button>
+      <div className="space-y-4">
+        <div className="text-xs text-muted bg-raised/40 border border-border rounded p-3">
+          <p className="mb-1">
+            <span className="text-neon-amber font-medium">Pick the row WITH external IDs (vps_id, opdb_id, ipdb_url) as the target.</span>
+          </p>
+          <p>
+            The source is deleted; its data is unioned onto target. Platforms,
+            themes, designers, table authors, download/tutorial/rules URLs all
+            merge. Target keeps its name, manufacturer, year, and existing IDs.
+          </p>
         </div>
 
-        <div className="p-5 space-y-4">
-          <div className="text-xs text-muted bg-raised/40 border border-border rounded p-3">
-            <p className="mb-1">
-              <span className="text-neon-amber font-medium">Pick the row WITH external IDs (vps_id, opdb_id, ipdb_url) as the target.</span>
-            </p>
-            <p>
-              The source is deleted; its data is unioned onto target. Platforms,
-              themes, designers, table authors, download/tutorial/rules URLs all
-              merge. Target keeps its name, manufacturer, year, and existing IDs.
-            </p>
+        {restrictToIds ? (
+          <div className="text-xs text-muted bg-raised border border-border rounded p-2">
+            Showing the other row(s) sharing this IPDB link. Pick the target to merge{' '}
+            <span className="text-primary">{source.name}</span> into.
           </div>
+        ) : (
+          <TextInput
+            ref={searchRef}
+            id="merge-target-search"
+            label="Find target"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search by name…"
+            autoComplete="off"
+          />
+        )}
 
-          {restrictToIds ? (
-            <div className="text-xs text-muted bg-raised border border-border rounded p-2">
-              Showing the other row(s) sharing this IPDB link. Pick the target to merge{' '}
-              <span className="text-primary">{source.name}</span> into.
-            </div>
-          ) : (
-            <div>
-              <label className="text-xs text-muted block mb-1">Find target</label>
-              <input
-                type="text"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                autoFocus
-                placeholder="Search by name…"
-                className="w-full bg-raised border border-border rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-neon-cyan"
-              />
-            </div>
-          )}
-
-          {error && (
-            <div className="text-sm p-2 rounded bg-red-900/30 text-red-300 border border-red-700">
-              {error}
-            </div>
-          )}
-
-          <div className="space-y-1">
-            {searching && <p className="text-muted text-xs">Searching…</p>}
-            {!searching && candidates.length === 0 && search.trim() && (
-              <p className="text-muted text-xs">No other rows match.</p>
-            )}
-            {candidates.map(c => {
-              const platforms: string[] = JSON.parse(c.platforms || '[]');
-              const ids = [
-                c.vps_id ? `vps:${c.vps_id.slice(0, 6)}…` : null,
-                c.opdb_id ? `opdb:${c.opdb_id.slice(0, 6)}…` : null,
-                c.igdb_id ? `igdb:${c.igdb_id}` : null,
-              ].filter(Boolean);
-              const candidateSources = deriveSources(c);
-              return (
-                <button
-                  key={c.id}
-                  onClick={() => setConfirmTarget(c)}
-                  className="w-full text-left bg-raised rounded border border-border p-3 hover:border-neon-cyan/40 transition-colors cursor-pointer"
-                >
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-medium">{c.name}</span>
-                    {c.manufacturer && (
-                      <span className="text-muted text-xs">
-                        ({c.manufacturer}{c.year ? `, ${c.year}` : ''})
-                      </span>
-                    )}
-                    <span className="text-xs px-1.5 py-0.5 rounded bg-surface text-muted ml-auto">
-                      {candidateSources.length > 0 ? candidateSources.join(', ') : 'manual'}
-                    </span>
-                  </div>
-                  <div className="text-xs text-muted mt-1 flex gap-3 flex-wrap">
-                    {platforms.length > 0 && <span>platforms: {platforms.join(', ')}</span>}
-                    {ids.length > 0 && (
-                      <span className="text-neon-cyan">{ids.join(' · ')}</span>
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {confirmTarget && (
-          <div
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-deep/80 backdrop-blur-sm p-4"
-            onClick={e => { if (e.target === e.currentTarget && !merging) setConfirmTarget(null); }}
-          >
-            <div className="bg-surface border border-border rounded-lg shadow-2xl w-full max-w-md p-5">
-              <h3 className="font-display text-lg font-bold mb-2">Confirm merge</h3>
-              <p className="text-sm text-muted mb-4">
-                Merge <span className="text-primary font-medium">{source.name}</span>
-                {' '}into <span className="text-primary font-medium">{confirmTarget.name}</span>?
-              </p>
-              <p className="text-xs text-muted mb-4">
-                Source row will be deleted. Scores, library links, ratings,
-                comments, and tags move to target. Target's external IDs are
-                preserved; gaps fill from source.
-              </p>
-              <div className="flex justify-end gap-2">
-                <NeonButton variant="ghost" onClick={() => setConfirmTarget(null)} disabled={merging}>
-                  Cancel
-                </NeonButton>
-                <NeonButton variant="danger" onClick={runMerge} disabled={merging}>
-                  {merging ? 'Merging…' : 'Merge'}
-                </NeonButton>
-              </div>
-            </div>
+        {error && !confirmTarget && (
+          <div className="text-sm p-2 rounded bg-red-900/30 text-red-300 border border-red-700">
+            {error}
           </div>
         )}
+
+        <div className="space-y-1">
+          {searching && <p className="text-muted text-xs">Searching…</p>}
+          {!searching && candidates.length === 0 && search.trim() && (
+            <p className="text-muted text-xs">No other rows match.</p>
+          )}
+          {candidates.map(c => {
+            const platforms: string[] = JSON.parse(c.platforms || '[]');
+            const ids = [
+              c.vps_id ? `vps:${c.vps_id.slice(0, 6)}…` : null,
+              c.opdb_id ? `opdb:${c.opdb_id.slice(0, 6)}…` : null,
+              c.igdb_id ? `igdb:${c.igdb_id}` : null,
+            ].filter(Boolean);
+            const candidateSources = deriveSources(c);
+            return (
+              <button
+                key={c.id}
+                onClick={() => { setError(null); setConfirmTarget(c); }}
+                className="w-full text-left bg-raised rounded border border-border p-3 hover:border-neon-cyan/40 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-medium">{c.name}</span>
+                  {c.manufacturer && (
+                    <span className="text-muted text-xs">
+                      ({c.manufacturer}{c.year ? `, ${c.year}` : ''})
+                    </span>
+                  )}
+                  <span className="text-xs px-1.5 py-0.5 rounded bg-surface text-muted ml-auto">
+                    {candidateSources.length > 0 ? candidateSources.join(', ') : 'manual'}
+                  </span>
+                </div>
+                <div className="text-xs text-muted mt-1 flex gap-3 flex-wrap">
+                  {platforms.length > 0 && <span>platforms: {platforms.join(', ')}</span>}
+                  {ids.length > 0 && (
+                    <span className="text-neon-cyan">{ids.join(' · ')}</span>
+                  )}
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </div>
-    </div>
+
+      {/* Asked from inside the merge dialog, so Escape or a press outside closes the question only. */}
+      {confirmTarget && (
+        <Dialog
+          open
+          onOpenChange={next => { if (!next && !merging) setConfirmTarget(null); }}
+          tone="red"
+          label="Merge"
+          title="Confirm merge"
+          description={(
+            <>
+              Merge <span className="text-primary font-medium">{source.name}</span>
+              {' '}into <span className="text-primary font-medium">{confirmTarget.name}</span>?
+            </>
+          )}
+          initialFocusRef={cancelMergeRef}
+          footer={(
+            <>
+              <Button ref={cancelMergeRef} variant="secondary" onClick={() => setConfirmTarget(null)} disabled={merging}>
+                Cancel
+              </Button>
+              <Button variant="danger" onClick={runMerge} disabled={merging}>
+                {merging ? 'Merging…' : 'Merge'}
+              </Button>
+            </>
+          )}
+        >
+          <p className="text-sm text-muted">
+            Source row will be deleted. Scores, library links, ratings,
+            comments, and tags move to target. Target's external IDs are
+            preserved; gaps fill from source.
+          </p>
+          {error && <p role="alert" className="text-sm ink-danger mt-3">{error}</p>}
+        </Dialog>
+      )}
+    </Dialog>
   );
 }

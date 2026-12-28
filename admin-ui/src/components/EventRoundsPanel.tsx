@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import NeonButton from './NeonButton';
+import { Dialog } from './parts/Dialog';
+import Button from './parts/Button';
 import { LOBBY_STATUS_META, lobbyCopyFor, lobbyDeviceWord, type LobbyDeviceType, type LobbyStatus } from '../lib/lobbyStatus';
 import { api } from '../lib/api';
 import { useConfirm } from '../hooks/useConfirm';
@@ -110,6 +112,8 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
     const [addUserId, setAddUserId] = useState('');
     const [loading, setLoading] = useState(true);
     const [atgamesId, setAtgamesId] = useState(tournament.atgames_tournament_id ?? '');
+    // The id the server holds: a create, a preview and a pull all store it.
+    const [storedAtgamesId, setStoredAtgamesId] = useState(tournament.atgames_tournament_id ?? '');
     const [inviteCode, setInviteCode] = useState(tournament.atgames_invite_code ?? '');
     const [copied, setCopied] = useState(false);
     const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
@@ -191,6 +195,7 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                 { atgamesTournamentId: atgamesId.trim() || undefined, dryRun },
             );
             setSyncResult(result);
+            if (atgamesId.trim()) setStoredAtgamesId(atgamesId.trim());
             if (!dryRun) {
                 await refresh();
                 onChanged();
@@ -212,6 +217,8 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                 `/rooms/${roomId}/admin/tournaments/${tournament.id}/atgames-links`,
                 { atgamesAccountId, userId },
             );
+            // Saved, so it is no longer an unsaved choice.
+            setLinkChoice(prev => ({ ...prev, [atgamesAccountId]: '' }));
             await refresh();
             onChanged();
             toast(`Linked — ${res.rowsAttributed} score${res.rowsAttributed === 1 ? '' : 's'} now count for them`, 'success');
@@ -270,6 +277,7 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                 `/rooms/${roomId}/admin/tournaments/${tournament.id}/atgames-create`, {},
             );
             setAtgamesId(res.atgamesTournamentId);
+            setStoredAtgamesId(res.atgamesTournamentId);
             setInviteCode(res.inviteCode ?? '');
             onChanged();
             toast(res.inviteCode
@@ -312,302 +320,310 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
 
     const finished = !!tournament.event_finished_at;
 
+    // Typed or picked here but not sent yet (each has its own button); one on its way is not lost.
+    const unsaved = (addUserId.trim() !== '' && busy !== 'add')
+        || (atgamesId.trim() !== storedAtgamesId.trim() && busy !== 'preview' && busy !== 'sync')
+        || accounts.some(a => !a.linkedUserId && !!linkChoice[a.atgamesAccountId] && busy !== `link-${a.atgamesAccountId}`);
+    // Escape, a press outside, the × and Close all come here.
+    const requestClose = async () => {
+        if (unsaved && !await ask({
+            title: 'Discard your changes?', message: 'What you entered for this event is not saved.', confirmLabel: 'Discard changes', tone: 'pink',
+        })) return;
+        onClose();
+    };
+
     return (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-            {confirmDialog}
-            <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-3xl max-h-[90vh] overflow-y-auto">
-                <div className="flex items-start justify-between mb-4 gap-4">
-                    <div>
-                        <h2 className="font-display text-lg font-bold">{tournament.name}</h2>
-                        <p className="text-xs text-muted mt-0.5">
-                            {finished
-                                ? 'This event has finished — its standings are frozen.'
-                                : 'Rounds open and close on their own. Use these only to override the clock.'}
+        <Dialog
+            open
+            onOpenChange={next => { if (!next) void requestClose(); }}
+            size="lg"
+            label="Live event"
+            title={tournament.name}
+            description={finished
+                ? 'This event has finished — its standings are frozen.'
+                : 'Rounds open and close on their own. Use these only to override the clock.'}
+            footer={<Button variant="secondary" onClick={() => void requestClose()}>Close</Button>}
+        >
+            {/* The event page is where players check in and watch standings,
+                and nothing else in the product surfaces its URL — a host who
+                can't hand out the link has an event nobody can join
+                (2026-08-25). */}
+            <div className="flex items-center gap-2 mb-4 p-2 rounded border border-border bg-raised flex-wrap">
+                <span className="text-xs font-display uppercase tracking-wider text-muted">Share</span>
+                <code className="text-xs text-primary font-mono break-all flex-1 min-w-[10rem]">{eventUrl}</code>
+                <NeonButton variant="ghost" className="text-xs px-2 py-1" onClick={copyEventUrl}>
+                    {copied ? 'Copied!' : 'Copy link'}
+                </NeonButton>
+            </div>
+
+            {/* Cabinet reports keep arriving after an event ends — a cabinet
+                that was offline all night uploads in the morning, a player
+                links their AtGames account the next day. Before this button
+                every one of those landed after the freeze and changed
+                nothing. */}
+            {finished && (
+                <div className="mb-4 p-3 rounded border border-border bg-raised">
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <NeonButton
+                            variant="ghost" className="text-xs px-3 py-2"
+                            disabled={busy === 'reverify'}
+                            onClick={reverify}
+                        >{busy === 'reverify' ? 'Re-checking…' : 'Re-run verification'}</NeonButton>
+                        <p className="text-xs text-faint flex-1 min-w-[14rem]">
+                            Re-checks every score against the cabinet reports that have come in since this
+                            event finished, and updates the badges and standings. Nothing is announced again.
                         </p>
                     </div>
-                    <NeonButton variant="ghost" onClick={onClose} className="text-xs px-3 py-1">Close</NeonButton>
                 </div>
+            )}
 
-                {/* The event page is where players check in and watch standings,
-                    and nothing else in the product surfaces its URL — a host who
-                    can't hand out the link has an event nobody can join
-                    (2026-08-25). */}
-                <div className="flex items-center gap-2 mb-4 p-2 rounded border border-border bg-raised flex-wrap">
-                    <span className="text-xs font-display uppercase tracking-wider text-muted">Share</span>
-                    <code className="text-xs text-primary font-mono truncate flex-1 min-w-[10rem]">{eventUrl}</code>
-                    <NeonButton variant="ghost" className="text-xs px-2 py-1" onClick={copyEventUrl}>
-                        {copied ? 'Copied!' : 'Copy link'}
-                    </NeonButton>
-                </div>
-
-                {/* Cabinet reports keep arriving after an event ends — a cabinet
-                    that was offline all night uploads in the morning, a player
-                    links their AtGames account the next day. Before this button
-                    every one of those landed after the freeze and changed
-                    nothing. */}
-                {finished && (
-                    <div className="mb-4 p-3 rounded border border-border bg-raised">
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <NeonButton
-                                variant="ghost" className="text-xs px-3 py-2"
-                                disabled={busy === 'reverify'}
-                                onClick={reverify}
-                            >{busy === 'reverify' ? 'Re-checking…' : 'Re-run verification'}</NeonButton>
-                            <p className="text-xs text-faint flex-1 min-w-[14rem]">
-                                Re-checks every score against the cabinet reports that have come in since this
-                                event finished, and updates the badges and standings. Nothing is announced again.
-                            </p>
-                        </div>
-                    </div>
-                )}
-
-                <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-2">Rounds</h3>
-                <div className="space-y-2 mb-6">
-                    {rounds.length === 0 && <p className="text-sm text-faint">No rounds configured.</p>}
-                    {/* A21: one row per ROUND; its tables share the window, so
-                        Start now / End now act on all of them together. */}
-                    {groupEventRounds(rounds).map(round => {
-                        const live = round.status === 'ACTIVE';
-                        const scheduled = round.status === 'SCHEDULED';
-                        return (
-                            <div key={round.roundNo} data-testid="event-panel-round" className="flex items-center gap-3 p-3 rounded border border-border bg-raised flex-wrap">
-                                <span className="text-xs font-display uppercase tracking-wider text-muted w-8">R{round.roundNo}</span>
-                                <span className="text-sm text-primary flex-1 min-w-[8rem] break-words">
-                                    {round.tables.map(t => t.name).join(' · ')}
-                                </span>
-                                <span className={`text-xs px-2 py-0.5 rounded border ${
-                                    live ? 'bg-neon-magenta/15 text-neon-magenta border-neon-magenta/40'
-                                        : scheduled ? 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/40'
-                                            : 'bg-border/30 text-muted border-border'
-                                }`}>{roundStatusLabel(round.status)}</span>
-                                <span className="text-xs text-faint min-w-[6rem]">
-                                    {live
-                                        ? `ends ${formatRelative(round.scheduled_end_at)}`
-                                        : scheduled
-                                            ? `starts ${formatRelative(round.scheduled_start_at)}`
-                                            : ''}
-                                </span>
-                                <div className="flex gap-2 ml-auto">
-                                    {scheduled && (
-                                        <NeonButton
-                                            variant="ghost" className="text-xs px-2 py-1"
-                                            disabled={busy === `${round.roundNo}-start-now`}
-                                            onClick={() => runAction(round.roundNo, 'start-now')}
-                                        >Start now</NeonButton>
-                                    )}
-                                    {live && (
-                                        <NeonButton
-                                            variant="secondary" className="text-xs px-2 py-1"
-                                            disabled={busy === `${round.roundNo}-end-now`}
-                                            onClick={() => runAction(round.roundNo, 'end-now')}
-                                        >End now</NeonButton>
-                                    )}
-                                </div>
+            <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-2">Rounds</h3>
+            <div className="space-y-2 mb-6">
+                {rounds.length === 0 && <p className="text-sm text-faint">No rounds configured.</p>}
+                {/* A21: one row per ROUND; its tables share the window, so
+                    Start now / End now act on all of them together. */}
+                {groupEventRounds(rounds).map(round => {
+                    const live = round.status === 'ACTIVE';
+                    const scheduled = round.status === 'SCHEDULED';
+                    return (
+                        <div key={round.roundNo} data-testid="event-panel-round" className="flex items-center gap-3 p-3 rounded border border-border bg-raised flex-wrap">
+                            <span className="text-xs font-display uppercase tracking-wider text-muted w-8">R{round.roundNo}</span>
+                            <span className="text-sm text-primary flex-1 min-w-[8rem] break-words">
+                                {round.tables.map(t => t.name).join(' · ')}
+                            </span>
+                            <span className={`text-xs px-2 py-0.5 rounded border ${
+                                live ? 'bg-neon-magenta/15 text-neon-magenta border-neon-magenta/40'
+                                    : scheduled ? 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/40'
+                                        : 'bg-border/30 text-muted border-border'
+                            }`}>{roundStatusLabel(round.status)}</span>
+                            <span className="text-xs text-faint min-w-[6rem]">
+                                {live
+                                    ? `ends ${formatRelative(round.scheduled_end_at)}`
+                                    : scheduled
+                                        ? `starts ${formatRelative(round.scheduled_start_at)}`
+                                        : ''}
+                            </span>
+                            <div className="flex gap-2 ml-auto">
+                                {scheduled && (
+                                    <NeonButton
+                                        variant="ghost" className="text-xs px-2 py-1"
+                                        disabled={busy === `${round.roundNo}-start-now`}
+                                        onClick={() => runAction(round.roundNo, 'start-now')}
+                                    >Start now</NeonButton>
+                                )}
+                                {live && (
+                                    <NeonButton
+                                        variant="secondary" className="text-xs px-2 py-1"
+                                        disabled={busy === `${round.roundNo}-end-now`}
+                                        onClick={() => runAction(round.roundNo, 'end-now')}
+                                    >End now</NeonButton>
+                                )}
                             </div>
-                        );
-                    })}
-                </div>
-
-                <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-2">
-                    Checked in <span className="text-faint normal-case tracking-normal">({participants.length})</span>
-                </h3>
-                {tournament.checkin_required === 0 && (
-                    <p className="text-xs text-faint mb-2">
-                        This event does not require check-in — anyone in the room can post a score.
-                    </p>
-                )}
-                <div className="space-y-1 mb-3">
-                    {loading && <p className="text-sm text-faint">Loading…</p>}
-                    {!loading && participants.length === 0 && <p className="text-sm text-faint">Nobody has checked in yet.</p>}
-                    {participants.map(p => (
-                        <div key={p.user_id} className="flex items-center gap-2 text-sm py-1">
-                            <span className="flex-1 truncate text-primary">{nameOrPlayer(p.display_name, p.user_id)}</span>
-                            {p.witness && (
-                                <span
-                                    className={`inline-flex items-center gap-1.5 text-xs ${LOBBY_STATUS_META[p.witness.status].text}`}
-                                    title={p.witness.openTable
-                                        ? `${lobbyCopyFor(p.witness.status, p.witness.deviceType).hint} (${p.witness.openTable})`
-                                        : lobbyCopyFor(p.witness.status, p.witness.deviceType).hint}
-                                >
-                                    <span aria-hidden className={`inline-block w-2 h-2 rounded-full ${LOBBY_STATUS_META[p.witness.status].dot}`} />
-                                    {lobbyCopyFor(p.witness.status, p.witness.deviceType).label}
-                                    {(p.witness.devices?.length ?? 0) > 1 && p.witness.devices!.map((d, i) => {
-                                        const t = `${lobbyDeviceWord(d.deviceType)}: ${lobbyCopyFor(d.status, d.deviceType).label}`;
-                                        return (
-                                            <span
-                                                key={i}
-                                                role="img"
-                                                aria-label={t}
-                                                title={t}
-                                                className={`inline-block w-2 h-2 rounded-full ${LOBBY_STATUS_META[d.status].dot}`}
-                                            />
-                                        );
-                                    })}
-                                </span>
-                            )}
-                            {p.source === 'admin' && (
-                                <span className="text-xs px-2 py-0.5 rounded bg-neon-amber/15 text-neon-amber border border-neon-amber/40">added</span>
-                            )}
-                            <button
-                                type="button" onClick={() => removeParticipant(p.user_id)}
-                                disabled={busy === `rm-${p.user_id}`}
-                                className="px-2 py-0.5 text-xs rounded border border-border text-muted hover:text-neon-coral hover:border-neon-coral transition-colors"
-                            >Remove</button>
                         </div>
-                    ))}
-                </div>
+                    );
+                })}
+            </div>
 
-                <div className="flex gap-2 items-center">
-                    <input
-                        type="text" placeholder="@username or Discord user ID" value={addUserId}
-                        onChange={e => setAddUserId(e.target.value)}
-                        className="flex-1 px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors font-mono"
-                    />
-                    <NeonButton
-                        variant="ghost" className="text-xs px-3 py-2"
-                        disabled={!addUserId.trim() || busy === 'add'}
-                        onClick={addParticipant}
-                    >Add player</NeonButton>
-                </div>
-                <p className="text-xs text-faint mt-1.5">
-                    Adding a player by hand works even after check-in has closed — that is what it is for.
-                </p>
-
-                {/* P7 — scores off an AtGames private tournament. The event clock
-                    reads it every minute while a round is live (v2.231.0, every minute
-                    since v2.233.0);
-                    these buttons read it now. A repeat read adds nothing. */}
-                <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mt-6 mb-2">AtGames scores</h3>
+            <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-2">
+                Checked in <span className="text-faint normal-case tracking-normal">({participants.length})</span>
+            </h3>
+            {tournament.checkin_required === 0 && (
                 <p className="text-xs text-faint mb-2">
-                    Reads scores straight off an AtGames private tournament, so players on a cabinet
-                    don't have to type anything in. While a round is live, a score shows up on its own
-                    within about a minute of the player exiting the table (that is when a cabinet sends
-                    it). Pull scores fetches now; Preview shows what a pull would do and changes nothing.
+                    This event does not require check-in — anyone in the room can post a score.
                 </p>
-                {inviteCode && (
-                    <p className="text-xs text-neon-cyan mb-2">
-                        Players join on their cabinet with invitation code <span className="font-mono font-bold">{inviteCode}</span>.
+            )}
+            <div className="space-y-1 mb-3">
+                {loading && <p className="text-sm text-faint">Loading…</p>}
+                {!loading && participants.length === 0 && <p className="text-sm text-faint">Nobody has checked in yet.</p>}
+                {participants.map(p => (
+                    <div key={p.user_id} className="flex items-center gap-2 text-sm py-1">
+                        <span className="flex-1 min-w-0 break-words text-primary">{nameOrPlayer(p.display_name, p.user_id)}</span>
+                        {p.witness && (
+                            <span
+                                className={`inline-flex items-center gap-1.5 text-xs ${LOBBY_STATUS_META[p.witness.status].text}`}
+                                title={p.witness.openTable
+                                    ? `${lobbyCopyFor(p.witness.status, p.witness.deviceType).hint} (${p.witness.openTable})`
+                                    : lobbyCopyFor(p.witness.status, p.witness.deviceType).hint}
+                            >
+                                <span aria-hidden className={`inline-block w-2 h-2 rounded-full ${LOBBY_STATUS_META[p.witness.status].dot}`} />
+                                {lobbyCopyFor(p.witness.status, p.witness.deviceType).label}
+                                {(p.witness.devices?.length ?? 0) > 1 && p.witness.devices!.map((d, i) => {
+                                    const t = `${lobbyDeviceWord(d.deviceType)}: ${lobbyCopyFor(d.status, d.deviceType).label}`;
+                                    return (
+                                        <span
+                                            key={i}
+                                            role="img"
+                                            aria-label={t}
+                                            title={t}
+                                            className={`inline-block w-2 h-2 rounded-full ${LOBBY_STATUS_META[d.status].dot}`}
+                                        />
+                                    );
+                                })}
+                            </span>
+                        )}
+                        {p.source === 'admin' && (
+                            <span className="text-xs px-2 py-0.5 rounded bg-neon-amber/15 text-neon-amber border border-neon-amber/40">added</span>
+                        )}
                         <button
-                            type="button"
-                            onClick={async () => {
-                                try { await navigator.clipboard.writeText(inviteCode); toast('Join code copied', 'success'); }
-                                catch { toast(`Could not copy — the code is ${inviteCode}`, 'error'); }
-                            }}
-                            className="ml-2 px-2 py-0.5 rounded border border-neon-cyan/40 hover:bg-neon-cyan/15 transition-colors"
-                        >Copy</button>
-                    </p>
-                )}
-                <div className="flex gap-2 items-center flex-wrap">
-                    {!atgamesId.trim() && (
-                        <NeonButton
-                            variant="secondary" className="text-xs px-3 py-2"
-                            disabled={busy === 'atg-create'}
-                            onClick={createOnAtGames}
-                        >{busy === 'atg-create' ? 'Creating…' : 'Create on AtGames'}</NeonButton>
-                    )}
-                    <input
-                        type="text" placeholder="AtGames tournament id or invite code" value={atgamesId}
-                        onChange={e => setAtgamesId(e.target.value)}
-                        className="flex-1 min-w-[10rem] px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors font-mono"
-                    />
-                    <NeonButton
-                        variant="ghost" className="text-xs px-3 py-2"
-                        disabled={!atgamesId.trim() || busy === 'preview'}
-                        onClick={() => runSync(true)}
-                    >Preview</NeonButton>
+                            type="button" onClick={() => removeParticipant(p.user_id)}
+                            disabled={busy === `rm-${p.user_id}`}
+                            className="px-2 py-0.5 text-xs rounded border border-border text-muted hover:text-neon-coral hover:border-neon-coral transition-colors"
+                        >Remove</button>
+                    </div>
+                ))}
+            </div>
+
+            <div className="flex gap-2 items-center">
+                <input
+                    type="text" placeholder="@username or Discord user ID" value={addUserId}
+                    onChange={e => setAddUserId(e.target.value)}
+                    className="flex-1 px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors font-mono"
+                />
+                <NeonButton
+                    variant="ghost" className="text-xs px-3 py-2"
+                    disabled={!addUserId.trim() || busy === 'add'}
+                    onClick={addParticipant}
+                >Add player</NeonButton>
+            </div>
+            <p className="text-xs text-faint mt-1.5">
+                Adding a player by hand works even after check-in has closed — that is what it is for.
+            </p>
+
+            {/* P7 — scores off an AtGames private tournament. The event clock
+                reads it every minute while a round is live (v2.231.0, every minute
+                since v2.233.0);
+                these buttons read it now. A repeat read adds nothing. */}
+            <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mt-6 mb-2">AtGames scores</h3>
+            <p className="text-xs text-faint mb-2">
+                Reads scores straight off an AtGames private tournament, so players on a cabinet
+                don't have to type anything in. While a round is live, a score shows up on its own
+                within about a minute of the player exiting the table (that is when a cabinet sends
+                it). Pull scores fetches now; Preview shows what a pull would do and changes nothing.
+            </p>
+            {inviteCode && (
+                <p className="text-xs text-neon-cyan mb-2">
+                    Players join on their cabinet with invitation code <span className="font-mono font-bold">{inviteCode}</span>.
+                    <button
+                        type="button"
+                        onClick={async () => {
+                            try { await navigator.clipboard.writeText(inviteCode); toast('Join code copied', 'success'); }
+                            catch { toast(`Could not copy — the code is ${inviteCode}`, 'error'); }
+                        }}
+                        className="ml-2 px-2 py-0.5 rounded border border-neon-cyan/40 hover:bg-neon-cyan/15 transition-colors"
+                    >Copy</button>
+                </p>
+            )}
+            <div className="flex gap-2 items-center flex-wrap">
+                {!atgamesId.trim() && (
                     <NeonButton
                         variant="secondary" className="text-xs px-3 py-2"
-                        disabled={!atgamesId.trim() || busy === 'sync'}
-                        onClick={() => runSync(false)}
-                    >Pull scores</NeonButton>
-                </div>
-
-                {syncResult && (
-                    <div className="mt-3 p-3 rounded border border-border bg-raised">
-                        <p className="text-sm text-primary mb-1">
-                            {syncResult.dryRun ? 'Preview — nothing was saved. ' : ''}
-                            {syncResult.ingested} counted, {syncResult.duplicates} already had,{' '}
-                            {syncResult.outOfWindow} outside a round window, {syncResult.unmatchedGame} not in this event.
-                        </p>
-                        {syncResult.unlinkedAccounts > 0 && (
-                            <p className="text-xs text-neon-amber mb-1">
-                                {syncResult.unlinkedAccounts} score{syncResult.unlinkedAccounts === 1 ? '' : 's'} came
-                                from an AtGames account nobody has claimed yet — say who they are below and their
-                                scores will count for them.
-                            </p>
-                        )}
-                        {syncResult.rows.length > 0 && (
-                            <div className="mt-2 space-y-1 max-h-56 overflow-y-auto">
-                                {syncResult.rows.map((row, i) => (
-                                    <div key={`${row.atgamesAccount}-${i}`} className="flex items-baseline gap-2 text-xs flex-wrap">
-                                        <span className="text-primary font-medium min-w-[6rem]">{row.userName}</span>
-                                        <span className="text-muted font-mono">{row.score.toLocaleString()}</span>
-                                        <span className="text-faint">
-                                            {row.roundNo ? `R${row.roundNo} ${row.roundName ?? ''}` : '—'}
-                                        </span>
-                                        <span className={row.decision === 'ingested' ? 'text-neon-cyan ml-auto' : 'text-faint ml-auto'}>
-                                            {DECISION_LABEL[row.decision]}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
+                        disabled={busy === 'atg-create'}
+                        onClick={createOnAtGames}
+                    >{busy === 'atg-create' ? 'Creating…' : 'Create on AtGames'}</NeonButton>
                 )}
+                <input
+                    type="text" placeholder="AtGames tournament id or invite code" value={atgamesId}
+                    onChange={e => setAtgamesId(e.target.value)}
+                    className="flex-1 min-w-[10rem] px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors font-mono"
+                />
+                <NeonButton
+                    variant="ghost" className="text-xs px-3 py-2"
+                    disabled={!atgamesId.trim() || busy === 'preview'}
+                    onClick={() => runSync(true)}
+                >Preview</NeonButton>
+                <NeonButton
+                    variant="secondary" className="text-xs px-3 py-2"
+                    disabled={!atgamesId.trim() || busy === 'sync'}
+                    onClick={() => runSync(false)}
+                >Pull scores</NeonButton>
+            </div>
 
-                {accounts.length > 0 && (
-                    <div className="mt-3">
-                        <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-1">Who is who</h3>
-                        <p className="text-xs text-faint mb-2">
-                            Arcaid never guesses which player an AtGames name belongs to — two similar handles
-                            would end up owning each other's scores. Say who each one is once, and their past
-                            and future scores in this event count for them.
+            {syncResult && (
+                <div className="mt-3 p-3 rounded border border-border bg-raised">
+                    <p className="text-sm text-primary mb-1">
+                        {syncResult.dryRun ? 'Preview — nothing was saved. ' : ''}
+                        {syncResult.ingested} counted, {syncResult.duplicates} already had,{' '}
+                        {syncResult.outOfWindow} outside a round window, {syncResult.unmatchedGame} not in this event.
+                    </p>
+                    {syncResult.unlinkedAccounts > 0 && (
+                        <p className="text-xs text-neon-amber mb-1">
+                            {syncResult.unlinkedAccounts} score{syncResult.unlinkedAccounts === 1 ? '' : 's'} came
+                            from an AtGames account nobody has claimed yet — say who they are below and their
+                            scores will count for them.
                         </p>
-                        <div className="space-y-2">
-                            {accounts.map(acc => (
-                                <div key={acc.atgamesAccountId} className="flex items-center gap-2 flex-wrap p-2 rounded border border-border bg-raised">
-                                    <span className="text-sm text-primary flex-1 min-w-[7rem] truncate">
-                                        {acc.userName}
-                                        <span className="text-faint text-xs ml-2">
-                                            {acc.scoreCount} score{acc.scoreCount === 1 ? '' : 's'}
-                                        </span>
+                    )}
+                    {syncResult.rows.length > 0 && (
+                        <div className="mt-2 space-y-1 max-h-56 overflow-y-auto">
+                            {syncResult.rows.map((row, i) => (
+                                <div key={`${row.atgamesAccount}-${i}`} className="flex items-baseline gap-2 text-xs flex-wrap">
+                                    <span className="text-primary font-medium min-w-[6rem]">{row.userName}</span>
+                                    <span className="text-muted font-mono">{row.score.toLocaleString()}</span>
+                                    <span className="text-faint">
+                                        {row.roundNo ? `R${row.roundNo} ${row.roundName ?? ''}` : '—'}
                                     </span>
-                                    {acc.linkedUserId ? (
-                                        <>
-                                            <span className="text-xs px-2 py-0.5 rounded bg-neon-cyan/15 text-neon-cyan border border-neon-cyan/40">
-                                                {acc.linkedDisplayName || acc.linkedUserId}
-                                            </span>
-                                            <button
-                                                type="button" onClick={() => unlinkAccount(acc.atgamesAccountId)}
-                                                disabled={busy === `link-${acc.atgamesAccountId}`}
-                                                className="px-2 py-0.5 text-xs rounded border border-border text-muted hover:text-neon-coral hover:border-neon-coral transition-colors"
-                                            >Unlink</button>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <select
-                                                value={linkChoice[acc.atgamesAccountId] ?? ''}
-                                                onChange={e => setLinkChoice(prev => ({ ...prev, [acc.atgamesAccountId]: e.target.value }))}
-                                                className="px-2 py-1 bg-surface border border-border rounded text-primary text-xs focus:outline-none focus:border-neon-cyan"
-                                            >
-                                                <option value="">Who is this?</option>
-                                                {linkOptions.map(m => (
-                                                    <option key={m.userId} value={m.userId}>{m.displayName}</option>
-                                                ))}
-                                            </select>
-                                            <NeonButton
-                                                variant="ghost" className="text-xs px-2 py-1"
-                                                disabled={!linkChoice[acc.atgamesAccountId] || busy === `link-${acc.atgamesAccountId}`}
-                                                onClick={() => linkAccount(acc.atgamesAccountId)}
-                                            >Link</NeonButton>
-                                        </>
-                                    )}
+                                    <span className={row.decision === 'ingested' ? 'text-neon-cyan ml-auto' : 'text-faint ml-auto'}>
+                                        {DECISION_LABEL[row.decision]}
+                                    </span>
                                 </div>
                             ))}
                         </div>
+                    )}
+                </div>
+            )}
+
+            {accounts.length > 0 && (
+                <div className="mt-3">
+                    <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-1">Who is who</h3>
+                    <p className="text-xs text-faint mb-2">
+                        Arcaid never guesses which player an AtGames name belongs to — two similar handles
+                        would end up owning each other's scores. Say who each one is once, and their past
+                        and future scores in this event count for them.
+                    </p>
+                    <div className="space-y-2">
+                        {accounts.map(acc => (
+                            <div key={acc.atgamesAccountId} className="flex items-center gap-2 flex-wrap p-2 rounded border border-border bg-raised">
+                                <span className="text-sm text-primary flex-1 min-w-[7rem] break-words">
+                                    {acc.userName}
+                                    <span className="text-faint text-xs ml-2">
+                                        {acc.scoreCount} score{acc.scoreCount === 1 ? '' : 's'}
+                                    </span>
+                                </span>
+                                {acc.linkedUserId ? (
+                                    <>
+                                        <span className="text-xs px-2 py-0.5 rounded bg-neon-cyan/15 text-neon-cyan border border-neon-cyan/40">
+                                            {acc.linkedDisplayName || acc.linkedUserId}
+                                        </span>
+                                        <button
+                                            type="button" onClick={() => unlinkAccount(acc.atgamesAccountId)}
+                                            disabled={busy === `link-${acc.atgamesAccountId}`}
+                                            className="px-2 py-0.5 text-xs rounded border border-border text-muted hover:text-neon-coral hover:border-neon-coral transition-colors"
+                                        >Unlink</button>
+                                    </>
+                                ) : (
+                                    <>
+                                        <select
+                                            value={linkChoice[acc.atgamesAccountId] ?? ''}
+                                            onChange={e => setLinkChoice(prev => ({ ...prev, [acc.atgamesAccountId]: e.target.value }))}
+                                            className="px-2 py-1 bg-surface border border-border rounded text-primary text-xs focus:outline-none focus:border-neon-cyan"
+                                        >
+                                            <option value="">Who is this?</option>
+                                            {linkOptions.map(m => (
+                                                <option key={m.userId} value={m.userId}>{m.displayName}</option>
+                                            ))}
+                                        </select>
+                                        <NeonButton
+                                            variant="ghost" className="text-xs px-2 py-1"
+                                            disabled={!linkChoice[acc.atgamesAccountId] || busy === `link-${acc.atgamesAccountId}`}
+                                            onClick={() => linkAccount(acc.atgamesAccountId)}
+                                        >Link</NeonButton>
+                                    </>
+                                )}
+                            </div>
+                        ))}
                     </div>
-                )}
-            </div>
-        </div>
+                </div>
+            )}
+            {confirmDialog}
+        </Dialog>
     );
 }

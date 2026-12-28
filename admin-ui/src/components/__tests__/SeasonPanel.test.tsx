@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
 import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
-import { answerConfirm } from '../../test/dialogTestUtils';
+import { answerConfirm, loadRealDialog } from '../../test/dialogTestUtils';
 import SeasonPanel, { type SeasonPoll, type SeasonQueue } from '../SeasonPanel';
 import type { Tournament } from '../../lib/tournamentFormPayload';
 
@@ -89,6 +89,7 @@ function renderPanel(t: Tournament = tournament) {
   );
 }
 
+beforeAll(async () => { await loadRealDialog(); });
 beforeEach(() => {
   apiMock.get.mockReset();
   apiMock.post.mockReset();

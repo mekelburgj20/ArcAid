@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
 const get = vi.fn();
@@ -14,6 +14,7 @@ vi.mock('../../lib/api', () => {
 
 import { ApiError } from '../../lib/api';
 import EditCatalogueGameModal from '../EditCatalogueGameModal';
+import { answerConfirm, loadRealDialog } from '../../test/dialogTestUtils';
 
 const GAME = {
     id: 'g1', name: 'Galaga', manufacturer: 'Namco', year: 1981, type: 'arcade', platforms: '["arcade","nes"]',
@@ -33,6 +34,7 @@ async function open(over: object = {}) {
 const field = (label: RegExp | string) => screen.getByLabelText(label) as HTMLInputElement;
 const save = () => screen.getByRole('button', { name: 'Save' });
 
+beforeAll(async () => { await loadRealDialog(); });
 beforeEach(() => {
     get.mockReset();
     put.mockReset().mockResolvedValue({ success: true });
@@ -53,6 +55,28 @@ describe('EditCatalogueGameModal', () => {
         expect(save()).toBeDisabled();
         fireEvent.change(field('Name'), { target: { value: ' Galaga ' } });
         expect(save()).toBeDisabled();
+    });
+
+    it('asks before it discards edits', async () => {
+        const { onClose } = await open();
+        fireEvent.change(field('Name'), { target: { value: 'Galaga 88' } });
+        fireEvent.keyDown(field('Name'), { key: 'Escape' });
+        await answerConfirm('Discard your changes?', 'Cancel');
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull());
+        expect(onClose).not.toHaveBeenCalled();
+        expect(field('Name').value).toBe('Galaga 88');
+
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        await answerConfirm('Discard your changes?', 'Discard changes');
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+        expect(put).not.toHaveBeenCalled();
+    });
+
+    it('closes without a question when nothing changed', async () => {
+        const { onClose } = await open();
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+        expect(screen.queryByRole('dialog', { name: 'Discard your changes?' })).toBeNull();
     });
 
     it('sends only what changed; an emptied maker goes as null', async () => {

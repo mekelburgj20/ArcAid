@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { loadRealDialog } from '../../test/dialogTestUtils';
 import IntegrityPanel, { type EvidenceRow } from '../IntegrityPanel';
 import type { Tournament } from '../../lib/tournamentFormPayload';
 
@@ -111,6 +112,7 @@ function stubApi() {
   });
 }
 
+beforeAll(async () => { await loadRealDialog(); });
 describe('IntegrityPanel', () => {
   const toast = vi.fn();
   beforeEach(() => {

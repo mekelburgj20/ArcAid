@@ -10,6 +10,7 @@ import Dialog from './parts/Dialog';
 import { Select, TextInput } from './parts/Field';
 import { SkeletonRows } from './parts/Skeleton';
 import { SameNameCheck } from './SameNameNote';
+import { useConfirm } from '../hooks/useConfirm';
 
 /** What `GET /admin/catalogue/games/:id` says that this form shows. */
 interface StoredGame {
@@ -94,6 +95,7 @@ export default function EditCatalogueGameModal({ gameId, name, onClose, onSaved 
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [askDiscard, discardDialog] = useConfirm();
 
   useEffect(() => {
     let live = true;
@@ -118,6 +120,15 @@ export default function EditCatalogueGameModal({ gameId, name, onClose, onSaved 
 
   const changes = game && form ? changesOf(game, form) : {};
   const dirty = Object.keys(changes).length > 0 || !!form?.picture;
+
+  // Escape, a press outside, the × and Cancel all come here; saving does not.
+  const requestClose = async () => {
+    if (saving) return;
+    if (dirty && !await askDiscard({
+      title: 'Discard your changes?', message: 'Your edits to this game are not saved.', confirmLabel: 'Discard changes', tone: 'pink',
+    })) return;
+    onClose();
+  };
 
   const save = async (confirmed: boolean) => {
     if (!form || !dirty || saving) return;
@@ -160,7 +171,7 @@ export default function EditCatalogueGameModal({ gameId, name, onClose, onSaved 
   return (
     <Dialog
       open
-      onOpenChange={open => { if (!open && !saving) onClose(); }}
+      onOpenChange={open => { if (!open) void requestClose(); }}
       sheet
       size="md"
       label="Edit game"
@@ -169,7 +180,7 @@ export default function EditCatalogueGameModal({ gameId, name, onClose, onSaved 
       initialFocusRef={nameRef}
       footer={(
         <>
-          <Button variant="secondary" onClick={onClose} disabled={saving}>Cancel</Button>
+          <Button variant="secondary" onClick={() => void requestClose()} disabled={saving}>Cancel</Button>
           <Button type="submit" form={formId} disabled={!dirty || saving} aria-busy={saving || undefined}>
             {saving ? 'Saving' : warnings.length > 0 ? 'Save anyway' : 'Save'}
           </Button>
@@ -243,6 +254,7 @@ export default function EditCatalogueGameModal({ gameId, name, onClose, onSaved 
           <p className="text-sm text-muted mt-4 mb-0">What you change here stays when the imports run. Scores are never changed or moved.</p>
         </form>
       )}
+      {discardDialog}
     </Dialog>
   );
 }

@@ -1,6 +1,7 @@
-import { useState, useEffect, useContext, useRef } from 'react';
-import { Search, X } from 'lucide-react';
-import NeonButton from './NeonButton';
+import { useState, useEffect, useContext } from 'react';
+import { Dialog } from './parts/Dialog';
+import Button from './parts/Button';
+import { SearchInput } from './parts/Field';
 import { api } from '../lib/api';
 import { RoomContext } from '../contexts/RoomContext';
 import type { ImageApplyType } from './scoreboard/CardStyleEditor';
@@ -116,163 +117,160 @@ export default function GamePickerModal({ styleName, styleId, onClose, onApplied
     }
   };
 
-  const backdropMouseDown = useRef(false);
-  const handleBackdropMouseDown = (e: React.MouseEvent) => { backdropMouseDown.current = e.target === e.currentTarget; };
-  const handleBackdropClick = (e: React.MouseEvent) => { if (e.target === e.currentTarget && backdropMouseDown.current) onClose(); };
+  const close = (next: boolean) => { if (!next) onClose(); };
 
   if (!roomId) {
     return (
-      <div className="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4" onMouseDown={handleBackdropMouseDown} onClick={handleBackdropClick}>
-        <div className="bg-surface border border-border rounded-lg p-6 max-w-sm" onClick={e => e.stopPropagation()}>
-          <p className="text-muted text-sm">Apply to Game is only available from a room admin context.</p>
-          <NeonButton variant="ghost" onClick={onClose} className="mt-4">Close</NeonButton>
-        </div>
-      </div>
+      <Dialog
+        open
+        onOpenChange={close}
+        label="Style"
+        title="Apply to Game"
+        description="Apply to Game is only available from a room admin context."
+        footer={<Button variant="secondary" onClick={onClose}>Close</Button>}
+      />
     );
   }
 
   return (
-    <div className="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4" onMouseDown={handleBackdropMouseDown} onClick={handleBackdropClick}>
-      <div className="bg-surface border border-border rounded-lg w-full max-w-md max-h-[85vh] flex flex-col" onClick={e => e.stopPropagation()}>
-        {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-border shrink-0">
-          <div className="min-w-0">
-            <h3 className="font-display text-sm font-bold text-primary">Apply to Game</h3>
-            <p className="text-xs text-muted truncate mt-0.5">{styleName}</p>
-          </div>
-          <button onClick={onClose} className="text-muted hover:text-primary bg-transparent border-0 cursor-pointer">
-            <X size={18} />
-          </button>
+    <Dialog
+      open
+      onOpenChange={close}
+      size="md"
+      label="Style"
+      title="Apply to Game"
+      description={styleName}
+      footer={selectedGame && (
+        <>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button
+            onClick={handleApply}
+            disabled={applying || (isLeaderboardGame(selectedGame) && !applyToActive && !makeDefault)}
+          >
+            {applying ? 'Applying...' : 'Apply'}
+          </Button>
+        </>
+      )}
+    >
+      {/* Image type selector */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <span className="text-sm text-muted">Apply as:</span>
+        <div className="inline-flex rounded border border-border overflow-hidden">
+          {(['both', 'background', 'logo'] as const).map(t => (
+            <button
+              key={t}
+              type="button"
+              aria-pressed={imageType === t}
+              onClick={() => setImageType(t)}
+              className={`px-3 py-1 text-xs border-0 cursor-pointer transition-colors ${
+                imageType === t ? 'bg-neon-cyan/20 text-neon-cyan' : 'bg-surface text-muted hover:text-primary'
+              }`}
+            >
+              {t === 'both' ? 'Both' : t === 'background' ? 'Background' : 'Identifier'}
+            </button>
+          ))}
         </div>
+      </div>
 
-        {/* Image type selector */}
-        <div className="px-4 pt-3 shrink-0">
-          <div className="flex items-center gap-2 mb-3">
-            <span className="text-sm text-muted">Apply as:</span>
-            <div className="inline-flex rounded border border-border overflow-hidden">
-              {(['both', 'background', 'logo'] as const).map(t => (
-                <button
-                  key={t}
-                  onClick={() => setImageType(t)}
-                  className={`px-3 py-1 text-xs border-0 cursor-pointer transition-colors ${
-                    imageType === t ? 'bg-neon-cyan/20 text-neon-cyan' : 'bg-surface text-muted hover:text-primary'
-                  }`}
-                >
-                  {t === 'both' ? 'Both' : t === 'background' ? 'Background' : 'Identifier'}
-                </button>
-              ))}
-            </div>
-          </div>
+      <SearchInput
+        id="style-game-filter"
+        label="Filter games"
+        value={filter}
+        onChange={e => setFilter(e.target.value)}
+        placeholder="Filter games..."
+        className="mb-3"
+      />
 
-          {/* Search */}
-          <div className="relative mb-3">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-            <input
-              type="text"
-              value={filter}
-              onChange={e => setFilter(e.target.value)}
-              placeholder="Filter games..."
-              className="w-full pl-10 pr-4 py-2 bg-raised border border-border rounded text-sm text-primary placeholder:text-faint focus:outline-none focus:border-neon-cyan/50"
-            />
-          </div>
-        </div>
-
-        {/* Game list */}
-        <div className="flex-1 overflow-y-auto px-4 pb-2">
-          {loading ? (
-            <div className="text-center text-muted py-8">Loading games...</div>
-          ) : error ? (
-            <div className="text-center text-neon-coral py-8 text-sm">{error}</div>
-          ) : (
-            <>
-              {/* Leaderboard games */}
-              {filteredLB.length > 0 && (
-                <div className="mb-3">
-                  <p className="text-xs text-faint uppercase tracking-wider mb-1.5">Current Games</p>
-                  {filteredLB.map(g => {
-                    const isSelected = selectedGame && isLeaderboardGame(selectedGame) && selectedGame.gameId === g.gameId;
-                    return (
-                      <div
-                        key={g.gameId}
-                        onClick={() => { setSelectedGame(g); setApplyToActive(true); setMakeDefault(true); }}
-                        className={`flex items-center justify-between px-3 py-2 rounded cursor-pointer transition-colors mb-0.5 ${
-                          isSelected ? 'bg-neon-cyan/10 border border-neon-cyan/30' : 'hover:bg-raised border border-transparent'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="text-sm text-primary truncate">{g.gameName}</div>
-                          <div className="text-xs text-faint">{g.tournamentName}</div>
-                        </div>
-                        <span className={`text-xs px-1.5 py-0.5 rounded ${
-                          g.gameStatus === 'ACTIVE' ? 'bg-neon-green/10 text-neon-green' : 'bg-neon-amber/10 text-neon-amber'
-                        }`}>
-                          {g.gameStatus === 'ACTIVE' ? 'Active' : 'Locked'}
-                        </span>
+      {/* Game list: scrolls by itself, so the options for the picked game stay in view under it. */}
+      <div className="max-h-[30vh] sm:max-h-[38vh] overflow-y-auto">
+        {loading ? (
+          <div className="text-center text-muted py-8">Loading games...</div>
+        ) : error ? (
+          <div className="text-center text-neon-coral py-8 text-sm">{error}</div>
+        ) : (
+          <>
+            {/* Leaderboard games */}
+            {filteredLB.length > 0 && (
+              <div className="mb-3">
+                <p className="text-xs text-faint uppercase tracking-wider mb-1.5">Current Games</p>
+                {filteredLB.map(g => {
+                  const isSelected = selectedGame && isLeaderboardGame(selectedGame) && selectedGame.gameId === g.gameId;
+                  return (
+                    <button
+                      type="button"
+                      aria-pressed={!!isSelected}
+                      key={g.gameId}
+                      onClick={() => { setSelectedGame(g); setApplyToActive(true); setMakeDefault(true); }}
+                      className={`w-full text-left flex items-center justify-between gap-2 px-3 py-2 rounded cursor-pointer transition-colors mb-0.5 ${
+                        isSelected ? 'bg-neon-cyan/10 border border-neon-cyan/30' : 'hover:bg-raised border border-transparent'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm text-primary break-words">{g.gameName}</div>
+                        <div className="text-xs text-faint">{g.tournamentName}</div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Library games */}
-              {filteredLib.length > 0 && (
-                <div>
-                  <p className="text-xs text-faint uppercase tracking-wider mb-1.5">Library Games</p>
-                  {filteredLib.map(g => {
-                    const isSelected = selectedGame && !isLeaderboardGame(selectedGame) && getGameName(selectedGame) === g.gameName;
-                    return (
-                      <div
-                        key={g.gameName}
-                        onClick={() => { setSelectedGame(g); setMakeDefault(true); }}
-                        className={`flex items-center px-3 py-2 rounded cursor-pointer transition-colors mb-0.5 ${
-                          isSelected ? 'bg-neon-cyan/10 border border-neon-cyan/30' : 'hover:bg-raised border border-transparent'
-                        }`}
-                      >
-                        <div className="text-sm text-primary truncate">{g.gameName}</div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
-              {filteredLB.length === 0 && filteredLib.length === 0 && (
-                <div className="text-center text-muted py-8 text-sm">No games found.</div>
-              )}
-            </>
-          )}
-        </div>
-
-        {/* Options + Apply */}
-        {selectedGame && (
-          <div className="border-t border-border p-4 shrink-0">
-            {isLeaderboardGame(selectedGame) ? (
-              <div className="space-y-2 mb-3">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={applyToActive} onChange={e => setApplyToActive(e.target.checked)} className="accent-neon-cyan" />
-                  <span className="text-sm text-muted">Apply to active game</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={makeDefault} onChange={e => setMakeDefault(e.target.checked)} className="accent-neon-cyan" />
-                  <span className="text-sm text-muted">Set as default for future games</span>
-                </label>
+                      <span className={`text-xs px-1.5 py-0.5 rounded ${
+                        g.gameStatus === 'ACTIVE' ? 'bg-neon-green/10 text-neon-green' : 'bg-neon-amber/10 text-neon-amber'
+                      }`}>
+                        {g.gameStatus === 'ACTIVE' ? 'Active' : 'Locked'}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-            ) : (
-              <p className="text-sm text-muted mb-3">
-                This will set the default {imageType === 'logo' ? 'logo' : imageType === 'background' ? 'background' : 'style'} for future games of <strong className="text-primary">{getGameName(selectedGame)}</strong>.
-              </p>
             )}
-            <div className="flex justify-end gap-2">
-              <NeonButton variant="ghost" onClick={onClose}>Cancel</NeonButton>
-              <NeonButton
-                onClick={handleApply}
-                disabled={applying || (isLeaderboardGame(selectedGame) && !applyToActive && !makeDefault)}
-              >
-                {applying ? 'Applying...' : 'Apply'}
-              </NeonButton>
-            </div>
-          </div>
+
+            {/* Library games */}
+            {filteredLib.length > 0 && (
+              <div>
+                <p className="text-xs text-faint uppercase tracking-wider mb-1.5">Library Games</p>
+                {filteredLib.map(g => {
+                  const isSelected = selectedGame && !isLeaderboardGame(selectedGame) && getGameName(selectedGame) === g.gameName;
+                  return (
+                    <button
+                      type="button"
+                      aria-pressed={!!isSelected}
+                      key={g.gameName}
+                      onClick={() => { setSelectedGame(g); setMakeDefault(true); }}
+                      className={`w-full text-left flex items-center px-3 py-2 rounded cursor-pointer transition-colors mb-0.5 ${
+                        isSelected ? 'bg-neon-cyan/10 border border-neon-cyan/30' : 'hover:bg-raised border border-transparent'
+                      }`}
+                    >
+                      <div className="text-sm text-primary break-words">{g.gameName}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {filteredLB.length === 0 && filteredLib.length === 0 && (
+              <div className="text-center text-muted py-8 text-sm">No games found.</div>
+            )}
+          </>
         )}
       </div>
-    </div>
+
+      {/* Options for the picked game */}
+      {selectedGame && (
+        <div className="border-t border-border pt-3 mt-3">
+          {isLeaderboardGame(selectedGame) ? (
+            <div className="space-y-2 mb-3">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={applyToActive} onChange={e => setApplyToActive(e.target.checked)} className="accent-neon-cyan" />
+                <span className="text-sm text-muted">Apply to active game</span>
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={makeDefault} onChange={e => setMakeDefault(e.target.checked)} className="accent-neon-cyan" />
+                <span className="text-sm text-muted">Set as default for future games</span>
+              </label>
+            </div>
+          ) : (
+            <p className="text-sm text-muted mb-3">
+              This will set the default {imageType === 'logo' ? 'logo' : imageType === 'background' ? 'background' : 'style'} for future games of <strong className="text-primary">{getGameName(selectedGame)}</strong>.
+            </p>
+          )}
+        </div>
+      )}
+    </Dialog>
   );
 }

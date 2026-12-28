@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, ShieldAlert, ShieldCheck } from 'lucide-react';
 import NeonButton from './NeonButton';
+import { Dialog } from './parts/Dialog';
+import Button from './parts/Button';
+import { useConfirm } from '../hooks/useConfirm';
 import { api } from '../lib/api';
 import { INTEGRITY_MODE_LABEL, normalizeIntegrityMode, type IntegrityMode } from '../lib/integrityForm';
 import type { Tournament } from '../lib/tournamentFormPayload';
@@ -698,6 +701,9 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
     const [expanded, setExpanded] = useState<number | null>(null);
     const [maxAttempts, setMaxAttempts] = useState<number | null>(null);
     const [refuseMidnight, setRefuseMidnight] = useState(false);
+    const [ask, confirmDialog] = useConfirm();
+    /** The "Discard?" question is open: the ROM field losing focus to it must not save the draft. */
+    const askingRef = useRef(false);
 
     const base = `/rooms/${roomId}/tournaments/${tournament.id}`;
 
@@ -753,222 +759,239 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
         }
     };
 
+    // A ROM saves when its field loses focus, so an unsaved one is the field still being typed in (Escape),
+    // or one whose save failed. A press on the page has already started the save: no question then.
+    const requestClose = async () => {
+        const unsaved = games.some(g => savingGame !== g.gameId && (romDrafts[g.gameId] ?? '').trim() !== (g.requiredRom ?? ''));
+        if (unsaved) {
+            askingRef.current = true;
+            const discard = await ask({
+                title: 'Discard your changes?', message: 'The required ROM you typed is not saved.', confirmLabel: 'Discard changes', tone: 'pink',
+            });
+            askingRef.current = false;
+            if (!discard) return;
+        }
+        onClose();
+    };
+
     const selectClass = 'w-full px-2 py-1.5 bg-raised border border-border rounded text-primary text-xs focus:outline-none focus:border-neon-cyan transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
     const inputClass = 'w-full px-2 py-1.5 bg-raised border border-border rounded text-primary placeholder-faint text-xs font-mono focus:outline-none focus:border-neon-cyan transition-colors disabled:opacity-50';
 
     return (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-            <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto">
-                <div className="flex items-start justify-between mb-4 gap-4">
-                    <div>
-                        <h2 className="font-display text-lg font-bold">{tournament.name} — Integrity</h2>
-                        <p className="text-xs text-muted mt-0.5">
-                            <span className={`font-display uppercase tracking-wider ${mode === 'sanctioned' ? 'text-neon-amber' : 'text-neon-cyan'}`} data-testid="integrity-mode">
-                                {INTEGRITY_MODE_LABEL[mode]}
-                            </span>
-                            {' — '}
-                            {mode === 'sanctioned'
-                                ? 'typed scores are refused, and a Castcade score that fails a rule is held out of this tournament and lands on the player\'s Global Scoreboard. Change the mode and rules on Edit.'
-                                : `${refuseMidnight ? 'every score except a midnight game' : 'every score'} lands on the board; what Castcade measured is shown as a badge. Change the mode and rules on Edit.`}
+        <Dialog
+            open
+            onOpenChange={next => { if (!next) void requestClose(); }}
+            size="lg"
+            label="Integrity"
+            title={`${tournament.name} — Integrity`}
+            description={(
+                <>
+                    <span className={`font-display uppercase tracking-wider ${mode === 'sanctioned' ? 'text-neon-amber' : 'text-neon-cyan'}`} data-testid="integrity-mode">
+                        {INTEGRITY_MODE_LABEL[mode]}
+                    </span>
+                    {' — '}
+                    {mode === 'sanctioned'
+                        ? 'typed scores are refused, and a Castcade score that fails a rule is held out of this tournament and lands on the player\'s Global Scoreboard. Change the mode and rules on Edit.'
+                        : `${refuseMidnight ? 'every score except a midnight game' : 'every score'} lands on the board; what Castcade measured is shown as a badge. Change the mode and rules on Edit.`}
+                    {refuseMidnight && (
+                        <span className="block mt-1" data-testid="integrity-refuse-midnight">
+                            Midnight games are kept off this board. Change that on Edit.
+                        </span>
+                    )}
+                </>
+            )}
+            footer={<Button variant="secondary" onClick={() => void requestClose()}>Close</Button>}
+        >
+            {error && <p className="text-xs text-neon-coral mb-3" role="alert">{error}</p>}
+            {loading ? (
+                <p className="text-sm text-muted">Loading…</p>
+            ) : (
+                <>
+                    {/* Section A — required tables */}
+                    <section className="mb-6">
+                        <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">Required tables</h3>
+                        <p className="text-xs text-faint mb-3">
+                            The one catalogue table each game must be played on in Sanctioned play. In Open play the choice is recorded and shown, never enforced.
+                            A required ROM is optional and only matters for a game whose tables ship with more than one.
                         </p>
-                        {refuseMidnight && (
-                            <p className="text-xs text-muted mt-1" data-testid="integrity-refuse-midnight">
-                                Midnight games are kept off this board. Change that on Edit.
-                            </p>
-                        )}
-                    </div>
-                    <NeonButton variant="ghost" onClick={onClose} className="text-xs px-3 py-1">Close</NeonButton>
-                </div>
-
-                {error && <p className="text-xs text-neon-coral mb-3" role="alert">{error}</p>}
-                {loading ? (
-                    <p className="text-sm text-muted">Loading…</p>
-                ) : (
-                    <>
-                        {/* Section A — required tables */}
-                        <section className="mb-6">
-                            <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">Required tables</h3>
-                            <p className="text-xs text-faint mb-3">
-                                The one catalogue table each game must be played on in Sanctioned play. In Open play the choice is recorded and shown, never enforced.
-                                A required ROM is optional and only matters for a game whose tables ship with more than one.
-                            </p>
-                            {games.length === 0 ? (
-                                <p className="text-xs text-faint">This tournament has no games yet.</p>
-                            ) : (
-                                <div className="space-y-2">
-                                    {games.map(g => {
-                                        const list = g.globalGameId ? tables[g.globalGameId] : undefined;
-                                        const linked = !!g.globalGameId;
-                                        const known = (list ?? []).some(t => t.vpsTableId === g.requiredVpsTableId);
-                                        return (
-                                            <div key={g.gameId} className="grid grid-cols-1 md:grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,0.8fr)] gap-2 items-center p-2 rounded border border-border/60" data-testid={`integrity-game-${g.gameId}`}>
-                                                <div className="min-w-0">
-                                                    <div className="text-sm text-primary truncate">{g.name}</div>
-                                                    <div className="text-xs text-faint font-display uppercase tracking-wide">{g.status}</div>
-                                                </div>
-                                                <div>
-                                                    <select
-                                                        aria-label={`Required table for ${g.name}`}
-                                                        className={selectClass}
-                                                        value={g.requiredVpsTableId ?? ''}
-                                                        disabled={!linked || savingGame === g.gameId}
-                                                        onChange={e => void patchGame(g.gameId, { required_vps_table_id: e.target.value || null },
-                                                            e.target.value ? 'Required table saved' : 'Any table of this game')}
-                                                    >
-                                                        <option value="">{linked ? 'Any table of this game' : 'Not linked to the catalogue'}</option>
-                                                        {(list ?? []).map(t => (
-                                                            <option key={t.vpsTableId} value={t.vpsTableId}>{tableLabel(t)}</option>
-                                                        ))}
-                                                        {g.requiredVpsTableId && !known && (
-                                                            <option value={g.requiredVpsTableId}>{g.requiredVpsTableId} (not in the catalogue list)</option>
-                                                        )}
-                                                    </select>
-                                                    {linked && list === null && <p className="text-xs text-faint mt-0.5">Catalogue tables could not be loaded.</p>}
-                                                    {linked && list && list.length === 0 && <p className="text-xs text-faint mt-0.5">No tables imported for this game yet.</p>}
-                                                </div>
-                                                <input
-                                                    type="text"
-                                                    aria-label={`Required ROM for ${g.name}`}
-                                                    placeholder="ROM (optional)"
-                                                    className={inputClass}
-                                                    value={romDrafts[g.gameId] ?? ''}
-                                                    disabled={savingGame === g.gameId}
-                                                    onChange={e => setRomDrafts(prev => ({ ...prev, [g.gameId]: e.target.value }))}
-                                                    onBlur={e => {
-                                                        const next = e.target.value.trim();
-                                                        if (next === (g.requiredRom ?? '')) return;
-                                                        void patchGame(g.gameId, { required_rom: next || null }, next ? 'Required ROM saved' : 'Required ROM cleared');
-                                                    }}
-                                                />
+                        {games.length === 0 ? (
+                            <p className="text-xs text-faint">This tournament has no games yet.</p>
+                        ) : (
+                            <div className="space-y-2">
+                                {games.map(g => {
+                                    const list = g.globalGameId ? tables[g.globalGameId] : undefined;
+                                    const linked = !!g.globalGameId;
+                                    const known = (list ?? []).some(t => t.vpsTableId === g.requiredVpsTableId);
+                                    return (
+                                        <div key={g.gameId} className="grid grid-cols-1 md:grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,0.8fr)] gap-2 items-center p-2 rounded border border-border/60" data-testid={`integrity-game-${g.gameId}`}>
+                                            <div className="min-w-0">
+                                                <div className="text-sm text-primary break-words">{g.name}</div>
+                                                <div className="text-xs text-faint font-display uppercase tracking-wide">{g.status}</div>
                                             </div>
-                                        );
-                                    })}
-                                </div>
-                            )}
-                        </section>
-
-                        {/* Section A2 — Limited attempts (ADR 0029), only when the tournament has a limit */}
-                        {maxAttempts != null && (
-                            <AttemptsSection base={`/rooms/${roomId}/admin/tournaments/${tournament.id}`} maxAttempts={maxAttempts} games={games} toast={toast} />
+                                            <div>
+                                                <select
+                                                    aria-label={`Required table for ${g.name}`}
+                                                    className={selectClass}
+                                                    value={g.requiredVpsTableId ?? ''}
+                                                    disabled={!linked || savingGame === g.gameId}
+                                                    onChange={e => void patchGame(g.gameId, { required_vps_table_id: e.target.value || null },
+                                                        e.target.value ? 'Required table saved' : 'Any table of this game')}
+                                                >
+                                                    <option value="">{linked ? 'Any table of this game' : 'Not linked to the catalogue'}</option>
+                                                    {(list ?? []).map(t => (
+                                                        <option key={t.vpsTableId} value={t.vpsTableId}>{tableLabel(t)}</option>
+                                                    ))}
+                                                    {g.requiredVpsTableId && !known && (
+                                                        <option value={g.requiredVpsTableId}>{g.requiredVpsTableId} (not in the catalogue list)</option>
+                                                    )}
+                                                </select>
+                                                {linked && list === null && <p className="text-xs text-faint mt-0.5">Catalogue tables could not be loaded.</p>}
+                                                {linked && list && list.length === 0 && <p className="text-xs text-faint mt-0.5">No tables imported for this game yet.</p>}
+                                            </div>
+                                            <input
+                                                type="text"
+                                                aria-label={`Required ROM for ${g.name}`}
+                                                placeholder="ROM (optional)"
+                                                className={inputClass}
+                                                value={romDrafts[g.gameId] ?? ''}
+                                                disabled={savingGame === g.gameId}
+                                                onChange={e => setRomDrafts(prev => ({ ...prev, [g.gameId]: e.target.value }))}
+                                                onBlur={e => {
+                                                    if (askingRef.current) return;
+                                                    const next = e.target.value.trim();
+                                                    if (next === (g.requiredRom ?? '')) return;
+                                                    void patchGame(g.gameId, { required_rom: next || null }, next ? 'Required ROM saved' : 'Required ROM cleared');
+                                                }}
+                                            />
+                                        </div>
+                                    );
+                                })}
+                            </div>
                         )}
+                    </section>
 
-                        {/* Section B — evidence */}
-                        <section>
-                            <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">Evidence</h3>
-                            <p className="text-xs text-faint mb-3">
-                                The latest {evidence.length} Castcade-witnessed scores for this tournament, newest first, with what the rules said. Expand a row for the per-rule result and the measurements.
-                            </p>
-                            {evidence.length === 0 ? (
-                                <p className="text-xs text-faint">No witness scores with evidence yet.</p>
-                            ) : (
-                                <div className="overflow-x-auto">
-                                    <table className="w-full text-xs">
-                                        <thead>
-                                            <tr className="text-left text-faint font-display uppercase tracking-wider">
-                                                <th className="py-1 pr-2">When</th>
-                                                <th className="py-1 pr-2">Player</th>
-                                                <th className="py-1 pr-2">Table</th>
-                                                <th className="py-1 pr-2 text-right">Score</th>
-                                                <th className="py-1 pr-2">Verdict</th>
-                                                <th className="py-1 pr-2">Outcome</th>
-                                                <th className="py-1"></th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {evidence.map(row => {
-                                                const open = expanded === row.id;
-                                                return [
-                                                    <tr key={row.id} className="border-t border-border/60 align-top" data-testid={`evidence-row-${row.id}`}>
-                                                        <td className="py-1.5 pr-2 whitespace-nowrap text-muted" title={row.playedAt}>
-                                                            {formatWhen(row.playedAt)}
-                                                            <span className="block text-xs text-faint">{relativeTimeFrom(row.playedAt)}</span>
-                                                        </td>
-                                                        {/* v2.167.0 — the resolved name, never the raw id (feedback: no raw user ids). */}
-                                                        <td className="py-1.5 pr-2 text-primary break-words">{row.playerLabel || 'Unknown player'}</td>
-                                                        <td className="py-1.5 pr-2 text-primary">
-                                                            {row.tableName}
-                                                            {row.rom && <span className="block text-xs text-faint font-mono">{row.rom}</span>}
-                                                        </td>
-                                                        <td className="py-1.5 pr-2 text-right font-display text-primary whitespace-nowrap">{formatScore(row.score)}</td>
-                                                        <td className="py-1.5 pr-2">
-                                                            <VerdictChip verdict={row.verdict} midnight={isMidnightBy(row.midnightResult)} />
-                                                            {/* W123: the midnight rule. Never a verdict; "not checked" only on its own titles. */}
-                                                            {isMidnightBy(row.midnightResult) && (
-                                                                <span className="block mt-1">
-                                                                    <MidnightChip midnight={midnightLabel(row.midnightResult)} testId={`evidence-midnight-${row.id}`} />
-                                                                </span>
-                                                            )}
-                                                            {row.midnightResult === 'not_checked' && (
-                                                                <span
-                                                                    className="block mt-1 text-xs text-muted"
-                                                                    data-testid={`evidence-midnight-unchecked-${row.id}`}
-                                                                    title={MIDNIGHT_RESULT_TEXT.not_checked}
+                    {/* Section A2 — Limited attempts (ADR 0029), only when the tournament has a limit */}
+                    {maxAttempts != null && (
+                        <AttemptsSection base={`/rooms/${roomId}/admin/tournaments/${tournament.id}`} maxAttempts={maxAttempts} games={games} toast={toast} />
+                    )}
+
+                    {/* Section B — evidence */}
+                    <section>
+                        <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">Evidence</h3>
+                        <p className="text-xs text-faint mb-3">
+                            The latest {evidence.length} Castcade-witnessed scores for this tournament, newest first, with what the rules said. Expand a row for the per-rule result and the measurements.
+                        </p>
+                        {evidence.length === 0 ? (
+                            <p className="text-xs text-faint">No witness scores with evidence yet.</p>
+                        ) : (
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-xs">
+                                    <thead>
+                                        <tr className="text-left text-faint font-display uppercase tracking-wider">
+                                            <th className="py-1 pr-2">When</th>
+                                            <th className="py-1 pr-2">Player</th>
+                                            <th className="py-1 pr-2">Table</th>
+                                            <th className="py-1 pr-2 text-right">Score</th>
+                                            <th className="py-1 pr-2">Verdict</th>
+                                            <th className="py-1 pr-2">Outcome</th>
+                                            <th className="py-1"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {evidence.map(row => {
+                                            const open = expanded === row.id;
+                                            return [
+                                                <tr key={row.id} className="border-t border-border/60 align-top" data-testid={`evidence-row-${row.id}`}>
+                                                    <td className="py-1.5 pr-2 whitespace-nowrap text-muted" title={row.playedAt}>
+                                                        {formatWhen(row.playedAt)}
+                                                        <span className="block text-xs text-faint">{relativeTimeFrom(row.playedAt)}</span>
+                                                    </td>
+                                                    {/* v2.167.0 — the resolved name, never the raw id (feedback: no raw user ids). */}
+                                                    <td className="py-1.5 pr-2 text-primary break-words">{row.playerLabel || 'Unknown player'}</td>
+                                                    <td className="py-1.5 pr-2 text-primary">
+                                                        {row.tableName}
+                                                        {row.rom && <span className="block text-xs text-faint font-mono">{row.rom}</span>}
+                                                    </td>
+                                                    <td className="py-1.5 pr-2 text-right font-display text-primary whitespace-nowrap">{formatScore(row.score)}</td>
+                                                    <td className="py-1.5 pr-2">
+                                                        <VerdictChip verdict={row.verdict} midnight={isMidnightBy(row.midnightResult)} />
+                                                        {/* W123: the midnight rule. Never a verdict; "not checked" only on its own titles. */}
+                                                        {isMidnightBy(row.midnightResult) && (
+                                                            <span className="block mt-1">
+                                                                <MidnightChip midnight={midnightLabel(row.midnightResult)} testId={`evidence-midnight-${row.id}`} />
+                                                            </span>
+                                                        )}
+                                                        {row.midnightResult === 'not_checked' && (
+                                                            <span
+                                                                className="block mt-1 text-xs text-muted"
+                                                                data-testid={`evidence-midnight-unchecked-${row.id}`}
+                                                                title={MIDNIGHT_RESULT_TEXT.not_checked}
+                                                            >
+                                                                Midnight: not checked
+                                                            </span>
+                                                        )}
+                                                        {row.quit === true && (
+                                                            <span className="block mt-1 text-xs text-muted" data-testid={`evidence-quit-${row.id}`}>
+                                                                {row.quitBall != null ? `Quit on ball ${row.quitBall}` : 'Quit'}
+                                                            </span>
+                                                        )}
+                                                        {/* W72: the launcher's own signed record of the game. Additive, never a verdict. */}
+                                                        {row.signatureOk === true && (
+                                                            <div className="mt-1">
+                                                                <ChipDetail
+                                                                    className="text-xs text-neon-cyan"
+                                                                    testId={`evidence-signed-${row.id}`}
+                                                                    heading="Launcher-signed"
+                                                                    detail={signedTitleFor(row.signedBy)}
+                                                                    label="Launcher record"
                                                                 >
-                                                                    Midnight: not checked
-                                                                </span>
-                                                            )}
-                                                            {row.quit === true && (
-                                                                <span className="block mt-1 text-xs text-muted" data-testid={`evidence-quit-${row.id}`}>
-                                                                    {row.quitBall != null ? `Quit on ball ${row.quitBall}` : 'Quit'}
-                                                                </span>
-                                                            )}
-                                                            {/* W72: the launcher's own signed record of the game. Additive, never a verdict. */}
-                                                            {row.signatureOk === true && (
-                                                                <div className="mt-1">
-                                                                    <ChipDetail
-                                                                        className="text-xs text-neon-cyan"
-                                                                        testId={`evidence-signed-${row.id}`}
-                                                                        heading="Launcher-signed"
-                                                                        detail={signedTitleFor(row.signedBy)}
-                                                                        label="Launcher record"
-                                                                    >
-                                                                        Launcher-signed
-                                                                    </ChipDetail>
-                                                                </div>
-                                                            )}
-                                                            {row.signatureOk === false && (
-                                                                <span
-                                                                    className="block mt-1 text-xs text-muted"
-                                                                    data-testid={`evidence-signature-failed-${row.id}`}
-                                                                    title={row.signatureReason === SIGNED_RECORD_OTHER_GAME
-                                                                        ? 'The launcher signs one record per sitting, for its last game. This score still counts; it is just not badged.'
-                                                                        : (row.signatureReason || undefined)}
-                                                                >
-                                                                    {row.signatureReason === SIGNED_RECORD_OTHER_GAME
-                                                                        ? SIGNED_OTHER_GAME_TEXT
-                                                                        : 'Launcher record sent, signature not verified'}
-                                                                </span>
-                                                            )}
-                                                            {row.reasons.length > 0 && (
-                                                                <ul className="mt-1 space-y-0.5 text-xs text-flagged/90">
-                                                                    {row.reasons.map(r => <li key={r}>{r}</li>)}
-                                                                </ul>
-                                                            )}
-                                                        </td>
-                                                        <td className="py-1.5 pr-2 text-muted whitespace-nowrap">{outcomeLabel(row)}</td>
-                                                        <td className="py-1.5 text-right">
-                                                            <button type="button" onClick={() => setExpanded(open ? null : row.id)}
-                                                                aria-label={open ? 'Hide details' : 'Show details'} aria-expanded={open}
-                                                                className="p-1 rounded text-muted hover:text-neon-cyan cursor-pointer">
-                                                                {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                                                            </button>
-                                                        </td>
-                                                    </tr>,
-                                                    open ? (
-                                                        <tr key={`${row.id}-details`}>
-                                                            <td colSpan={7} className="pb-3"><EvidenceDetails row={row} /></td>
-                                                        </tr>
-                                                    ) : null,
-                                                ];
-                                            })}
-                                        </tbody>
-                                    </table>
-                                </div>
-                            )}
-                        </section>
-                    </>
-                )}
-            </div>
-        </div>
+                                                                    Launcher-signed
+                                                                </ChipDetail>
+                                                            </div>
+                                                        )}
+                                                        {row.signatureOk === false && (
+                                                            <span
+                                                                className="block mt-1 text-xs text-muted"
+                                                                data-testid={`evidence-signature-failed-${row.id}`}
+                                                                title={row.signatureReason === SIGNED_RECORD_OTHER_GAME
+                                                                    ? 'The launcher signs one record per sitting, for its last game. This score still counts; it is just not badged.'
+                                                                    : (row.signatureReason || undefined)}
+                                                            >
+                                                                {row.signatureReason === SIGNED_RECORD_OTHER_GAME
+                                                                    ? SIGNED_OTHER_GAME_TEXT
+                                                                    : 'Launcher record sent, signature not verified'}
+                                                            </span>
+                                                        )}
+                                                        {row.reasons.length > 0 && (
+                                                            <ul className="mt-1 space-y-0.5 text-xs text-flagged/90">
+                                                                {row.reasons.map(r => <li key={r}>{r}</li>)}
+                                                            </ul>
+                                                        )}
+                                                    </td>
+                                                    <td className="py-1.5 pr-2 text-muted whitespace-nowrap">{outcomeLabel(row)}</td>
+                                                    <td className="py-1.5 text-right">
+                                                        <button type="button" onClick={() => setExpanded(open ? null : row.id)}
+                                                            aria-label={open ? 'Hide details' : 'Show details'} aria-expanded={open}
+                                                            className="p-1 rounded text-muted hover:text-neon-cyan cursor-pointer">
+                                                            {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                                                        </button>
+                                                    </td>
+                                                </tr>,
+                                                open ? (
+                                                    <tr key={`${row.id}-details`}>
+                                                        <td colSpan={7} className="pb-3"><EvidenceDetails row={row} /></td>
+                                                    </tr>
+                                                ) : null,
+                                            ];
+                                        })}
+                                    </tbody>
+                                </table>
+                            </div>
+                        )}
+                    </section>
+                </>
+            )}
+            {confirmDialog}
+        </Dialog>
     );
 }

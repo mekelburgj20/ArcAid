@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, X } from 'lucide-react';
 import NeonButton from './NeonButton';
+import { Dialog } from './parts/Dialog';
+import Button from './parts/Button';
 import { DateTimeField } from './EventSettingsFields';
 import { parseCadence } from './tournamentFormState';
 import { api } from '../lib/api';
@@ -492,6 +494,8 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
     const [loading, setLoading] = useState(true);
     const [busy, setBusy] = useState<string | null>(null);
     const [editor, setEditor] = useState<EditorState | null>(null);
+    /** The editor as it opened, to tell whether anything in it changed. */
+    const [editorOpenedAs, setEditorOpenedAs] = useState<EditorState | null>(null);
     const [ask, confirmDialog] = useConfirm();
 
     const refresh = useCallback(async () => {
@@ -562,6 +566,20 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
             onChanged();
         }, pause ? 'Season paused' : 'Season resumed');
 
+    const openEditor = (state: EditorState) => {
+        setEditorOpenedAs(state);
+        setEditor(state);
+    };
+
+    // Escape, a press outside, the × and Close all come here; a poll being saved holds it open.
+    const requestClose = async () => {
+        if (busy === 'editor') return;
+        if (editor && JSON.stringify(editor) !== JSON.stringify(editorOpenedAs) && !await ask({
+            title: 'Discard your changes?', message: 'Your edits to this poll are not saved.', confirmLabel: 'Discard changes', tone: 'pink',
+        })) return;
+        onClose();
+    };
+
     const saveEditor = async () => {
         if (!editor) return;
         const body = editorBody(editor, tz);
@@ -593,93 +611,94 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
     const week = Math.min(tablesDone + 1, tableCount);
 
     return (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-2 sm:p-4">
-            {confirmDialog}
-            <div className="bg-surface border border-border rounded-lg p-4 sm:p-6 w-full max-w-3xl max-h-[92vh] overflow-y-auto">
-                <div className="flex items-start justify-between mb-4 gap-3">
-                    <div className="min-w-0">
-                        <h2 className="font-display text-lg font-bold break-words">{tournament.name}</h2>
-                        {isSeason && (
-                        <div className="flex flex-wrap items-center gap-2 mt-1">
-                            <span className="text-sm text-primary font-medium" data-testid="season-progress">
-                                {finished ? `Season finished · ${tablesDone} of ${tableCount} tables` : `Week ${week} of ${tableCount}`}
-                            </span>
-                            {paused && !finished && (
-                                <span className="text-xs px-2 py-0.5 rounded border bg-neon-amber/15 text-neon-amber border-neon-amber/40">Paused</span>
-                            )}
-                            {finished && (
-                                <span className="text-xs px-2 py-0.5 rounded border bg-border/30 text-muted border-border">Finished</span>
-                            )}
-                            {queue?.bound_reached && !finished && (
-                                <span className="text-xs px-2 py-0.5 rounded border bg-neon-cyan/10 text-neon-cyan border-neon-cyan/40">Every table chosen</span>
-                            )}
-                        </div>
-                        )}
-                        {!isSeason && (
-                            <p className="text-sm text-primary font-medium mt-1" data-testid="poll-heading">Pick by poll</p>
-                        )}
-                        <p className="text-xs text-muted mt-1">
-                            {isSeason && paused
-                                ? 'Paused: no poll posts and the table does not rotate until you resume.'
-                                : pollPicks
-                                    ? 'Polls post, close and queue their winner on their own. Use these controls only to change the plan.'
-                                    : 'Pick by poll is off for this season — its tables are chosen by the Game Rotation settings. Turn it on in Edit to run polls.'}
-                        </p>
-                    </div>
-                    <div className="flex flex-col sm:flex-row gap-2 flex-shrink-0">
-                        {isSeason && !finished && (
-                            <NeonButton
-                                variant={paused ? 'primary' : 'ghost'} className={smallBtn}
-                                disabled={busy === 'pause' || busy === 'resume'}
-                                onClick={() => setPaused(!paused)}
-                            >
-                                {paused ? 'Resume season' : 'Pause season'}
-                            </NeonButton>
-                        )}
-                        <NeonButton variant="ghost" onClick={onClose} className={smallBtn}>Close</NeonButton>
-                    </div>
+        <Dialog
+            open
+            onOpenChange={next => { if (!next) void requestClose(); }}
+            size="lg"
+            label={isSeason ? 'Season' : 'Polls'}
+            title={tournament.name}
+            description={isSeason && paused
+                ? 'Paused: no poll posts and the table does not rotate until you resume.'
+                : pollPicks
+                ? 'Polls post, close and queue their winner on their own. Use these controls only to change the plan.'
+                : 'Pick by poll is off for this season — its tables are chosen by the Game Rotation settings. Turn it on in Edit to run polls.'}
+            footer={(
+                <>
+                    <Button variant="secondary" onClick={() => void requestClose()} disabled={busy === 'editor'}>Close</Button>
+                    {isSeason && !finished && (
+                        <Button
+                            variant={paused ? 'primary' : 'secondary'}
+                            disabled={busy === 'pause' || busy === 'resume'}
+                            onClick={() => setPaused(!paused)}
+                        >
+                            {paused ? 'Resume season' : 'Pause season'}
+                        </Button>
+                    )}
+                </>
+            )}
+        >
+            <div className="mb-4">
+                {isSeason && (
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-sm text-primary font-medium" data-testid="season-progress">
+                        {finished ? `Season finished · ${tablesDone} of ${tableCount} tables` : `Week ${week} of ${tableCount}`}
+                    </span>
+                    {paused && !finished && (
+                        <span className="text-xs px-2 py-0.5 rounded border bg-neon-amber/15 text-neon-amber border-neon-amber/40">Paused</span>
+                    )}
+                    {finished && (
+                        <span className="text-xs px-2 py-0.5 rounded border bg-border/30 text-muted border-border">Finished</span>
+                    )}
+                    {queue?.bound_reached && !finished && (
+                        <span className="text-xs px-2 py-0.5 rounded border bg-neon-cyan/10 text-neon-cyan border-neon-cyan/40">Every table chosen</span>
+                    )}
                 </div>
-
-                {!pollPicks ? null : loading ? (
-                    <p className="text-sm text-muted py-6 text-center">Loading the poll queue…</p>
-                ) : (
-                    <div className="space-y-3">
-                        <div className="flex items-center justify-between gap-2">
-                            <h3 className="font-display text-sm font-bold uppercase tracking-wider text-muted">Poll queue</h3>
-                            {!editor && (
-                                <NeonButton className={smallBtn} onClick={() => setEditor(emptyEditor())}>New poll</NeonButton>
-                            )}
-                        </div>
-
-                        {editor && (
-                            <PollEditor
-                                roomId={roomId} tournamentId={tournament.id} tz={tz} defaultTieRule={defaultTieRule}
-                                editor={editor} setEditor={setEditor} onSave={saveEditor}
-                                onCancel={() => setEditor(null)} saving={busy === 'editor'}
-                            />
-                        )}
-
-                        {polls.length === 0 && !editor && (
-                            <p className="text-sm text-faint py-4 text-center">No polls yet. Add the first one so the next table can be voted on.</p>
-                        )}
-
-                        <ol className="space-y-3" aria-label="Poll queue">
-                            {polls.map((poll, idx) => (
-                                <PollCard
-                                    key={poll.id} poll={poll} tz={tz} busy={busy}
-                                    prev={idx > 0 ? polls[idx - 1] : null}
-                                    next={idx < polls.length - 1 ? polls[idx + 1] : null}
-                                    onEdit={() => setEditor(editorFor(poll, tz))}
-                                    onAction={pollAction}
-                                    onReorder={reorder}
-                                    onChoose={choose}
-                                />
-                            ))}
-                        </ol>
-                    </div>
+                )}
+                {!isSeason && (
+                    <p className="text-sm text-primary font-medium" data-testid="poll-heading">Pick by poll</p>
                 )}
             </div>
-        </div>
+
+            {!pollPicks ? null : loading ? (
+                <p className="text-sm text-muted py-6 text-center">Loading the poll queue…</p>
+            ) : (
+                <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-display text-sm font-bold uppercase tracking-wider text-muted">Poll queue</h3>
+                        {!editor && (
+                            <NeonButton className={smallBtn} onClick={() => openEditor(emptyEditor())}>New poll</NeonButton>
+                        )}
+                    </div>
+
+                    {editor && (
+                        <PollEditor
+                            roomId={roomId} tournamentId={tournament.id} tz={tz} defaultTieRule={defaultTieRule}
+                            editor={editor} setEditor={setEditor} onSave={saveEditor}
+                            onCancel={() => setEditor(null)} saving={busy === 'editor'}
+                        />
+                    )}
+
+                    {polls.length === 0 && !editor && (
+                        <p className="text-sm text-faint py-4 text-center">No polls yet. Add the first one so the next table can be voted on.</p>
+                    )}
+
+                    <ol className="space-y-3" aria-label="Poll queue">
+                        {polls.map((poll, idx) => (
+                            <PollCard
+                                key={poll.id} poll={poll} tz={tz} busy={busy}
+                                prev={idx > 0 ? polls[idx - 1] : null}
+                                next={idx < polls.length - 1 ? polls[idx + 1] : null}
+                                onEdit={() => openEditor(editorFor(poll, tz))}
+                                onAction={pollAction}
+                                onReorder={reorder}
+                                onChoose={choose}
+                            />
+                        ))}
+                    </ol>
+                </div>
+            )}
+            {confirmDialog}
+        </Dialog>
     );
 }
 

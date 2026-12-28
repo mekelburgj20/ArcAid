@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.339.8] - 2026-12-28 - The last admin pop-ups wear the Arcaid look
+
+### Changed
+- **The remaining hand-built admin pop-ups are now the Arcaid dialog (G23):** event rounds, seasons, integrity, game details, the game picker, merging catalogue games, and the style preview and upload.
+- **Unsaved edits are not lost by accident.** Event rounds, a season's poll, integrity, the style upload and the catalogue's Edit game ask before they discard changes.
+- The game picker works with the keyboard, and long names wrap instead of being cut off.
+
+### Fixed
+- Escape on the catalogue's merge question closes only the question, not the whole merge window.
+
 ## [2.339.7] - 2026-12-28 - Website package updates
 
 ### Changed

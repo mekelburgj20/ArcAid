@@ -1,7 +1,10 @@
-import { useState, useEffect, useCallback, useContext, useRef } from 'react';
+import { useState, useEffect, useCallback, useContext } from 'react';
 import { Search, Upload, Trash2, Image, X, ChevronLeft, ChevronRight, Gamepad2 } from 'lucide-react';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
+import { Dialog } from '../components/parts/Dialog';
+import Button from '../components/parts/Button';
+import { TextInput } from '../components/parts/Field';
 import GamePickerModal from '../components/GamePickerModal';
 import ImageCropper from '../components/ImageCropper';
 import { useToast } from '../components/Toast';
@@ -283,81 +286,74 @@ function StyleCard({ style, onClick, onDelete, onApply }: { style: Style; onClic
 function StylePreviewModal({ style, onClose, onApply }: { style: Style; onClose: () => void; onApply?: () => void }) {
   const bgUrl = style.has_background ? `/api/styles/images/backgrounds/${style.id}.png` : null;
   const headerUrl = style.has_header ? `/api/styles/images/headers/${style.id}.png` : null;
-  const backdropMouseDown = useRef(false);
 
   return (
-    <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4" onMouseDown={e => { backdropMouseDown.current = e.target === e.currentTarget; }} onClick={e => { if (e.target === e.currentTarget && backdropMouseDown.current) onClose(); }}>
-      <div className="bg-surface border border-border rounded-lg max-w-lg w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-4 border-b border-border">
-          <h3 className="font-display text-sm font-bold text-primary">{style.name}</h3>
-          <button onClick={onClose} className="text-muted hover:text-primary bg-transparent border-0 cursor-pointer">
-            <X size={18} />
-          </button>
-        </div>
-
-        {/* Full preview */}
-        <div
-          className="mx-4 mt-4 rounded-lg overflow-hidden bg-black bg-cover bg-center relative"
-          style={{
-            minHeight: 280,
-            ...(bgUrl ? { backgroundImage: `url(${bgUrl})` } : {}),
-          }}
-        >
-          {headerUrl && (
-            <img src={headerUrl} alt="" className="w-full object-contain" />
-          )}
-          {/* Sample scoreboard overlay */}
-          <div className="absolute bottom-0 left-0 right-0 bg-black/60 p-3">
-            <div className="text-xs text-yellow-400 font-bold">Player1</div>
-            <div className="text-xs text-red-400">123,456,789</div>
-          </div>
-        </div>
-
-        {/* Metadata */}
-        <div className="p-4 space-y-2 text-sm">
-          <div className="flex justify-between">
-            <span className="text-muted">Author</span>
-            <span className="text-primary">{style.author}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted">Source</span>
-            <span className="text-primary">{style.source === 'iscored' ? 'iScored Community' : 'Custom Upload'}</span>
-          </div>
-          {style.iscored_style_id && (
-            <div className="flex justify-between">
-              <span className="text-muted">iScored Style ID</span>
-              <span className="text-primary">{style.iscored_style_id}</span>
-            </div>
-          )}
-          <div className="flex justify-between">
-            <span className="text-muted">Background</span>
-            <span className="text-primary">{style.has_background ? 'Yes' : 'No'}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted">Game Identifier</span>
-            <span className="text-primary">{style.has_header ? 'Yes' : 'No'}</span>
-          </div>
-          {style.notes && (
-            <div>
-              <span className="text-muted">Notes</span>
-              <p className="text-primary mt-1">{style.notes}</p>
-            </div>
-          )}
-          <div className="flex justify-between">
-            <span className="text-muted">Catalogue ID</span>
-            <span className="text-faint text-xs font-mono">{style.id}</span>
-          </div>
-
-          {onApply && (
-            <div className="pt-2">
-              <NeonButton onClick={onApply} className="w-full">
-                <Gamepad2 size={16} /> Apply to Game
-              </NeonButton>
-            </div>
-          )}
+    <Dialog
+      open
+      onOpenChange={next => { if (!next) onClose(); }}
+      size="md"
+      label="Style"
+      title={style.name}
+      footer={onApply && (
+        <Button onClick={onApply}>
+          <Gamepad2 size={16} /> Apply to Game
+        </Button>
+      )}
+    >
+      {/* Full preview */}
+      <div
+        className="rounded-lg overflow-hidden bg-black bg-cover bg-center relative"
+        style={{
+          minHeight: 280,
+          ...(bgUrl ? { backgroundImage: `url(${bgUrl})` } : {}),
+        }}
+      >
+        {headerUrl && (
+          <img src={headerUrl} alt="" className="w-full object-contain" />
+        )}
+        {/* Sample scoreboard overlay */}
+        <div className="absolute bottom-0 left-0 right-0 bg-black/60 p-3">
+          <div className="text-xs text-yellow-400 font-bold">Player1</div>
+          <div className="text-xs text-red-400">123,456,789</div>
         </div>
       </div>
-    </div>
+
+      {/* Metadata */}
+      <div className="pt-4 space-y-2 text-sm">
+        <div className="flex justify-between">
+          <span className="text-muted">Author</span>
+          <span className="text-primary">{style.author}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-muted">Source</span>
+          <span className="text-primary">{style.source === 'iscored' ? 'iScored Community' : 'Custom Upload'}</span>
+        </div>
+        {style.iscored_style_id && (
+          <div className="flex justify-between">
+            <span className="text-muted">iScored Style ID</span>
+            <span className="text-primary">{style.iscored_style_id}</span>
+          </div>
+        )}
+        <div className="flex justify-between">
+          <span className="text-muted">Background</span>
+          <span className="text-primary">{style.has_background ? 'Yes' : 'No'}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-muted">Game Identifier</span>
+          <span className="text-primary">{style.has_header ? 'Yes' : 'No'}</span>
+        </div>
+        {style.notes && (
+          <div>
+            <span className="text-muted">Notes</span>
+            <p className="text-primary mt-1">{style.notes}</p>
+          </div>
+        )}
+        <div className="flex justify-between">
+          <span className="text-muted">Catalogue ID</span>
+          <span className="text-faint text-xs font-mono">{style.id}</span>
+        </div>
+      </div>
+    </Dialog>
   );
 }
 
@@ -365,7 +361,6 @@ function StylePreviewModal({ style, onClose, onApply }: { style: Style; onClose:
 
 function UploadModal({ uploadPath, onClose, onUploaded }: { uploadPath: string; onClose: () => void; onUploaded: () => void }) {
   const { toast } = useToast();
-  const backdropMouseDown = useRef(false);
   const [name, setName] = useState('');
   const [author, setAuthor] = useState('');
   const [notes, setNotes] = useState('');
@@ -378,6 +373,9 @@ function UploadModal({ uploadPath, onClose, onUploaded }: { uploadPath: string; 
   const [cropperSrc, setCropperSrc] = useState<string | null>(null);
   const [cropperTarget, setCropperTarget] = useState<'bg' | 'header' | null>(null);
   const [identifierShape, setIdentifierShape] = useState<'square' | 'wide'>('square');
+
+  const cropping = cropperSrc !== null && cropperTarget !== null;
+  const [ask, confirmDialog] = useConfirm();
 
   const MAX_SIZE = 30 * 1024 * 1024; // 30 MB
 
@@ -454,146 +452,125 @@ function UploadModal({ uploadPath, onClose, onUploaded }: { uploadPath: string; 
     }
   };
 
+  // Escape, a press outside, the × and Cancel all come here. While cropping they leave the crop only;
+  // an upload already on its way goes on, so there is nothing to discard.
+  const requestClose = async () => {
+    if (cropping) { handleCropCancel(); return; }
+    const changed = !!(name.trim() || author.trim() || notes.trim() || bgFile || headerFile);
+    if (changed && !uploading && !await ask({
+      title: 'Discard your changes?', message: 'This style is not uploaded.', confirmLabel: 'Discard changes', tone: 'pink',
+    })) return;
+    onClose();
+  };
+
   return (
-    <div className="fixed inset-0 bg-black/70 z-50 flex items-center justify-center p-4" onMouseDown={e => { backdropMouseDown.current = e.target === e.currentTarget; }} onClick={e => { if (e.target === e.currentTarget && backdropMouseDown.current) onClose(); }}>
-      <div className="bg-surface border border-border rounded-lg max-w-md w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-4 border-b border-border">
-          <h3 className="font-display text-sm font-bold text-primary">Upload Art Pack</h3>
-          <button onClick={onClose} className="text-muted hover:text-primary bg-transparent border-0 cursor-pointer">
-            <X size={18} />
-          </button>
+    <Dialog
+      open
+      onOpenChange={next => { if (!next) void requestClose(); }}
+      size="md"
+      label="Style"
+      title="Upload Art Pack"
+      footer={!cropping && (
+        <>
+          <Button variant="secondary" onClick={() => void requestClose()}>Cancel</Button>
+          <Button onClick={handleSubmit} disabled={uploading || !name.trim() || !author.trim() || (!bgFile && !headerFile)}>
+            {uploading ? 'Uploading...' : 'Upload Style'}
+          </Button>
+        </>
+      )}
+    >
+      {/* The cropper is a `fixed` full-screen overlay; the transform makes this box its screen, so it
+          stays inside the dialog (focus, Escape). */}
+      {cropping && (
+        <div className="relative h-[60vh] min-h-80 overflow-hidden rounded transform-gpu" data-testid="style-cropper">
+          <ImageCropper
+            imageSrc={cropperSrc}
+            aspectRatio={cropperTarget === 'bg' ? 16 / 9 : (identifierShape === 'square' ? 1 : 3)}
+            maxOutputWidth={cropperTarget === 'bg' ? 1920 : 600}
+            onConfirm={handleCropConfirm}
+            onCancel={handleCropCancel}
+          />
+        </div>
+      )}
+      <div className={cropping ? 'hidden' : 'space-y-4'}>
+        <TextInput id="style-upload-name" label="Style Name *" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Medieval Madness" />
+        <TextInput id="style-upload-author" label="Author *" value={author} onChange={e => setAuthor(e.target.value)} placeholder="Your name" />
+        <TextInput id="style-upload-notes" label="Notes" value={notes} onChange={e => setNotes(e.target.value)} placeholder="Optional description" />
+
+        {/* Background image */}
+        <div>
+          <label className="text-xs text-muted block mb-1">Background Image (max 30 MB)</label>
+          {bgPreview ? (
+            <div className="relative rounded overflow-hidden">
+              <img src={bgPreview} alt="Background preview" className="w-full h-32 object-cover" />
+              <button
+                onClick={() => handleBgSelect(null)}
+                className="absolute top-1 right-1 p-1 bg-black/60 rounded text-muted hover:text-neon-coral border-0 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ) : (
+            <label className="flex items-center justify-center h-24 border border-dashed border-border rounded cursor-pointer hover:border-neon-cyan/50 transition-colors">
+              <input
+                type="file"
+                accept="image/png,image/apng,image/jpeg,image/webp"
+                className="hidden"
+                onChange={e => handleBgSelect(e.target.files?.[0] || null)}
+              />
+              <span className="text-sm text-faint">Click to select background image (16:9 crop)</span>
+            </label>
+          )}
         </div>
 
-        <div className="p-4 space-y-4">
-          {/* Name */}
-          <div>
-            <label className="text-xs text-muted block mb-1">Style Name *</label>
-            <input
-              type="text"
-              value={name}
-              onChange={e => setName(e.target.value)}
-              placeholder="e.g. Medieval Madness"
-              className="w-full px-3 py-2 bg-raised border border-border rounded text-sm text-primary focus:outline-none focus:border-neon-cyan/50"
-            />
-          </div>
+        <p className="text-xs text-faint">At least one image is required. Upload both, or just a background or game identifier.</p>
 
-          {/* Author */}
-          <div>
-            <label className="text-xs text-muted block mb-1">Author *</label>
-            <input
-              type="text"
-              value={author}
-              onChange={e => setAuthor(e.target.value)}
-              placeholder="Your name"
-              className="w-full px-3 py-2 bg-raised border border-border rounded text-sm text-primary focus:outline-none focus:border-neon-cyan/50"
-            />
-          </div>
-
-          {/* Notes */}
-          <div>
-            <label className="text-xs text-muted block mb-1">Notes</label>
-            <input
-              type="text"
-              value={notes}
-              onChange={e => setNotes(e.target.value)}
-              placeholder="Optional description"
-              className="w-full px-3 py-2 bg-raised border border-border rounded text-sm text-primary focus:outline-none focus:border-neon-cyan/50"
-            />
-          </div>
-
-          {/* Background image */}
-          <div>
-            <label className="text-xs text-muted block mb-1">Background Image (max 30 MB)</label>
-            {bgPreview ? (
-              <div className="relative rounded overflow-hidden">
-                <img src={bgPreview} alt="Background preview" className="w-full h-32 object-cover" />
-                <button
-                  onClick={() => handleBgSelect(null)}
-                  className="absolute top-1 right-1 p-1 bg-black/60 rounded text-muted hover:text-neon-coral border-0 cursor-pointer"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            ) : (
-              <label className="flex items-center justify-center h-24 border border-dashed border-border rounded cursor-pointer hover:border-neon-cyan/50 transition-colors">
-                <input
-                  type="file"
-                  accept="image/png,image/apng,image/jpeg,image/webp"
-                  className="hidden"
-                  onChange={e => handleBgSelect(e.target.files?.[0] || null)}
-                />
-                <span className="text-sm text-faint">Click to select background image (16:9 crop)</span>
-              </label>
-            )}
-          </div>
-
-          <p className="text-xs text-faint">At least one image is required. Upload both, or just a background or game identifier.</p>
-
-          {/* Game identifier image */}
-          <div>
-            <label className="text-xs text-muted block mb-1">Game Identifier Image (max 30 MB)</label>
-            <p className="text-xs text-faint mb-1">Identifies the game on cards — appears as wheel icon, compact thumbnail, sidebar art, or banner overlay depending on card layout.</p>
-            {/* Shape selector */}
-            <div className="flex items-center gap-2 mb-2">
-              <span className="text-xs text-muted">Shape:</span>
-              <div className="inline-flex rounded border border-border overflow-hidden">
-                <button
-                  onClick={() => setIdentifierShape('square')}
-                  className={`px-3 py-1 text-xs border-0 cursor-pointer transition-colors ${
-                    identifierShape === 'square' ? 'bg-neon-cyan/20 text-neon-cyan' : 'bg-surface text-muted hover:text-primary'
-                  }`}
-                >Square 1:1</button>
-                <button
-                  onClick={() => setIdentifierShape('wide')}
-                  className={`px-3 py-1 text-xs border-0 cursor-pointer transition-colors ${
-                    identifierShape === 'wide' ? 'bg-neon-cyan/20 text-neon-cyan' : 'bg-surface text-muted hover:text-primary'
-                  }`}
-                >Wide 3:1</button>
-              </div>
+        {/* Game identifier image */}
+        <div>
+          <label className="text-xs text-muted block mb-1">Game Identifier Image (max 30 MB)</label>
+          <p className="text-xs text-faint mb-1">Identifies the game on cards — appears as wheel icon, compact thumbnail, sidebar art, or banner overlay depending on card layout.</p>
+          {/* Shape selector */}
+          <div className="flex items-center gap-2 mb-2">
+            <span className="text-xs text-muted">Shape:</span>
+            <div className="inline-flex rounded border border-border overflow-hidden">
+              <button
+                onClick={() => setIdentifierShape('square')}
+                className={`px-3 py-1 text-xs border-0 cursor-pointer transition-colors ${
+                  identifierShape === 'square' ? 'bg-neon-cyan/20 text-neon-cyan' : 'bg-surface text-muted hover:text-primary'
+                }`}
+              >Square 1:1</button>
+              <button
+                onClick={() => setIdentifierShape('wide')}
+                className={`px-3 py-1 text-xs border-0 cursor-pointer transition-colors ${
+                  identifierShape === 'wide' ? 'bg-neon-cyan/20 text-neon-cyan' : 'bg-surface text-muted hover:text-primary'
+                }`}
+              >Wide 3:1</button>
             </div>
-            {headerPreview ? (
-              <div className="relative rounded overflow-hidden">
-                <img src={headerPreview} alt="Game identifier preview" className="w-full h-24 object-contain bg-raised" />
-                <button
-                  onClick={() => handleHeaderSelect(null)}
-                  className="absolute top-1 right-1 p-1 bg-black/60 rounded text-muted hover:text-neon-coral border-0 cursor-pointer"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            ) : (
-              <label className="flex items-center justify-center h-20 border border-dashed border-border rounded cursor-pointer hover:border-neon-cyan/50 transition-colors">
-                <input
-                  type="file"
-                  accept="image/png,image/apng,image/jpeg,image/webp"
-                  className="hidden"
-                  onChange={e => handleHeaderSelect(e.target.files?.[0] || null)}
-                />
-                <span className="text-sm text-faint">Click to select game identifier image</span>
-              </label>
-            )}
           </div>
-
-          {/* Image cropper overlay */}
-          {cropperSrc && cropperTarget && (
-            <ImageCropper
-              imageSrc={cropperSrc}
-              aspectRatio={cropperTarget === 'bg' ? 16 / 9 : (identifierShape === 'square' ? 1 : 3)}
-              maxOutputWidth={cropperTarget === 'bg' ? 1920 : 600}
-              onConfirm={handleCropConfirm}
-              onCancel={handleCropCancel}
-            />
+          {headerPreview ? (
+            <div className="relative rounded overflow-hidden">
+              <img src={headerPreview} alt="Game identifier preview" className="w-full h-24 object-contain bg-raised" />
+              <button
+                onClick={() => handleHeaderSelect(null)}
+                className="absolute top-1 right-1 p-1 bg-black/60 rounded text-muted hover:text-neon-coral border-0 cursor-pointer"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ) : (
+            <label className="flex items-center justify-center h-20 border border-dashed border-border rounded cursor-pointer hover:border-neon-cyan/50 transition-colors">
+              <input
+                type="file"
+                accept="image/png,image/apng,image/jpeg,image/webp"
+                className="hidden"
+                onChange={e => handleHeaderSelect(e.target.files?.[0] || null)}
+              />
+              <span className="text-sm text-faint">Click to select game identifier image</span>
+            </label>
           )}
-
-          {/* Submit */}
-          <div className="flex justify-end gap-2 pt-2">
-            <NeonButton variant="ghost" onClick={onClose}>Cancel</NeonButton>
-            <NeonButton onClick={handleSubmit} disabled={uploading || !name.trim() || !author.trim() || (!bgFile && !headerFile)}>
-              {uploading ? 'Uploading...' : 'Upload Style'}
-            </NeonButton>
-          </div>
         </div>
       </div>
-    </div>
+      {confirmDialog}
+    </Dialog>
   );
 }

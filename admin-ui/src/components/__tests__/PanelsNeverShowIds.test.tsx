@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
+import { loadRealDialog } from '../../test/dialogTestUtils';
 import EventRoundsPanel from '../EventRoundsPanel';
 import SeasonPanel from '../SeasonPanel';
 import type { Tournament } from '../../lib/tournamentFormPayload';
@@ -22,6 +23,7 @@ const tournament = {
   format: 'event', season_table_count: 12, poll_picks: 1, poll_tie_rule: 'admin', rounds: [], atgames_tournament_id: 'ag',
 } as unknown as Tournament;
 
+beforeAll(async () => { await loadRealDialog(); });
 beforeEach(() => {
   apiMock.get.mockImplementation((path: string) => {
     if (path.endsWith('/participants')) return Promise.resolve(PEOPLE.map(p => ({ ...p, checked_in_at: '2026-12-01 00:00:00', source: 'checkin', added_by: null })));

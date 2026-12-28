@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { loadRealDialog } from '../../test/dialogTestUtils';
 import EventRoundsPanel from '../EventRoundsPanel';
 import type { Tournament } from '../../lib/tournamentFormPayload';
 
@@ -20,6 +21,7 @@ const tournament = {
   format: 'event', rounds,
 } as unknown as Tournament;
 
+beforeAll(async () => { await loadRealDialog(); });
 beforeEach(() => {
   apiMock.get.mockReset().mockImplementation((path: string) => Promise.resolve(path.endsWith('/tournaments') ? [tournament] : []));
   apiMock.post.mockReset().mockResolvedValue({ rounds: rounds.map(r => ({ ...r, status: 'ACTIVE' })) });
