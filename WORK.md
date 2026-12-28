@@ -678,6 +678,7 @@ Lane: `Dockerfile`, `docker-compose*.yml`, `.github/**`, `package*.json`, `admin
 - **X38** `done 2.333.3` [TEST] `game-stats-scopes-b40.test.ts` "follows the link, not the name: a same-named catalogue game is never used" failed once in a full CI run (#637, 2026-12-16, a website-only change) and passes alone 3 of 3: find what it shares with other files or what random value it leans on · owner: opus@vigorous-pasteur · since: 2026-12-18
 - **X39** `done 2.339.5` [OPS] Backend dependency updates (Dependabot #655) with the Playwright base image moved to the same 1.66.1; prove Chromium starts in the built image as the app user before merging (release after #663) · owner: opus@vigorous-pasteur · since: 2026-12-27 · branch: deps/backend-dec
 - **X40** `idea` [OPS] The Dockerfile says it pins Node 24, but the server runs Node 26 (26.13 on prod, 2026-12-28): the Playwright base puts its own Node in /usr/local/bin, ahead of the NodeSource one in /usr/bin. Drop the NodeSource step and state Node 26 in CLAUDE.md, or make the pin work; CI tests on Node 20 either way · found-by: X39
+- **X41** `review #666` [OPS] Website dependency updates (Dependabot #644, 18 packages) as 2.339.7; screens compared before and after · owner: opus@vigorous-pasteur · since: 2026-12-28 · branch: release/deps-ui
 
 ## L. Launch closeout (owner-timed)
 
