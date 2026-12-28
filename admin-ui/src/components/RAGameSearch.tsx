@@ -340,7 +340,7 @@ export default function RAGameSearch({
                                 )}
                                 <div className="min-w-0 flex-1">
                                     <div className="truncate text-sm font-medium text-primary">{row.title}</div>
-                                    <div className="truncate text-[11px] text-muted">
+                                    <div className="truncate text-xs text-muted">
                                         {row.consoleName || `Console ${row.consoleId}`}
                                         {row.numLeaderboards != null && (
                                             <>
@@ -350,12 +350,12 @@ export default function RAGameSearch({
                                         )}
                                     </div>
                                     {hint && (
-                                        <div className="truncate text-[11px] text-faint" data-testid="ra-eligibility-hint">
+                                        <div className="truncate text-xs text-faint" data-testid="ra-eligibility-hint">
                                             {hint}
                                         </div>
                                     )}
                                     {error && (
-                                        <div className="text-[11px] text-neon-coral" data-testid="ra-row-error">
+                                        <div className="text-xs text-neon-coral" data-testid="ra-row-error">
                                             {error}
                                         </div>
                                     )}
@@ -365,13 +365,13 @@ export default function RAGameSearch({
                                         row.globalGameId && inCatalogueHref ? (
                                             <a
                                                 href={inCatalogueHref(row.globalGameId)}
-                                                className="inline-flex items-center gap-1 text-[11px] font-medium text-neon-green hover:underline"
+                                                className="inline-flex items-center gap-1 text-xs font-medium text-neon-green hover:underline"
                                             >
                                                 <Check className="h-3 w-3" aria-hidden="true" />
                                                 In Arcaid
                                             </a>
                                         ) : (
-                                            <span className="inline-flex items-center gap-1 text-[11px] font-medium text-neon-green">
+                                            <span className="inline-flex items-center gap-1 text-xs font-medium text-neon-green">
                                                 <Check className="h-3 w-3" aria-hidden="true" />
                                                 In Arcaid
                                             </span>
@@ -381,7 +381,7 @@ export default function RAGameSearch({
                                             type="button"
                                             onClick={() => handleImport(row)}
                                             disabled={importingId !== null}
-                                            className="inline-flex items-center gap-1 rounded border border-neon-cyan/40 bg-neon-cyan/15 px-2.5 py-1.5 text-[11px] font-semibold text-neon-cyan transition-colors hover:bg-neon-cyan/25 disabled:opacity-40 disabled:cursor-not-allowed"
+                                            className="inline-flex items-center gap-1 rounded border border-neon-cyan/40 bg-neon-cyan/15 px-2.5 py-1.5 text-xs font-semibold text-neon-cyan transition-colors hover:bg-neon-cyan/25 disabled:opacity-40 disabled:cursor-not-allowed"
                                         >
                                             {isImporting ? (
                                                 <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
@@ -391,7 +391,7 @@ export default function RAGameSearch({
                                             {isImporting ? 'Adding…' : actionLabel}
                                         </button>
                                     ) : (
-                                        <div className="text-[11px] text-muted" data-testid="ra-login-prompt">
+                                        <div className="text-xs text-muted" data-testid="ra-login-prompt">
                                             {loginPrompt ?? 'Log in to add this game'}
                                         </div>
                                     )}
@@ -403,7 +403,7 @@ export default function RAGameSearch({
             )}
 
             {data?.attribution && (
-                <p className="mt-3 text-[11px] text-faint">
+                <p className="mt-3 text-xs text-faint">
                     <a
                         href={data.attribution.url}
                         target="_blank"

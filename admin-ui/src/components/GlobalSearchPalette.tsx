@@ -347,7 +347,7 @@ export default function GlobalSearchPalette({
                     style={{ boxShadow: 'var(--sb-palette-shadow)' }}
                 >
                     {/* Header strip */}
-                    <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5 text-[10px] tracking-[1px]">
+                    <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-2.5 text-xs tracking-[1px]">
                         <span className="text-faint">
                             {active
                                 ? `GAMES — ${total.toLocaleString()} ${total === 1 ? 'MATCH' : 'MATCHES'}`
@@ -398,7 +398,7 @@ export default function GlobalSearchPalette({
 
                     {/* Footer strip */}
                     <div
-                        className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-[10px] text-muted"
+                        className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border px-4 py-2 text-xs text-muted"
                         style={{ background: 'var(--sb-palette-strip-bg)' }}
                     >
                         <span className="flex items-center gap-1.5"><Kbd>↑↓</Kbd> navigate</span>
@@ -443,7 +443,7 @@ export default function GlobalSearchPalette({
 function Kbd({ children }: { children: React.ReactNode }) {
     return (
         <kbd
-            className="rounded-[3px] border px-[5px] py-px font-mono text-[9px] text-primary"
+            className="rounded-[3px] border px-[5px] py-px font-mono text-xs text-primary"
             style={{ background: 'var(--sb-kbd-bg)', borderColor: 'var(--sb-kbd-border)' }}
         >
             {children}
@@ -488,14 +488,14 @@ const PaletteRow = function PaletteRow({
                     className="h-[42px] w-[42px] shrink-0 rounded-[5px] object-cover"
                 />
             ) : (
-                <div className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[5px] bg-deep text-[8px] text-muted">
+                <div className="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-[5px] bg-deep text-xs text-muted">
                     No art
                 </div>
             )}
 
             <div className="min-w-0 flex-1">
-                <div className="truncate font-display text-[14px] font-bold text-primary">{title}</div>
-                <div className="truncate text-[10px] text-muted">
+                <div className="[overflow-wrap:anywhere] font-display text-[14px] font-bold text-primary">{title}</div>
+                <div className="truncate text-xs text-muted">
                     {game.manufacturer || 'Unknown'}
                     {game.year ? ` · ${game.year}` : ''}
                     {` · ${game.score_count.toLocaleString()} ${game.score_count === 1 ? 'score' : 'scores'}`}
@@ -504,7 +504,7 @@ const PaletteRow = function PaletteRow({
 
             {champion && (
                 <div className="hidden shrink-0 text-right sm:block">
-                    <div className="flex items-center justify-end gap-1 text-[9px] text-muted">
+                    <div className="flex items-center justify-end gap-1 text-xs text-muted">
                         <Medal className="h-[9px] w-[9px] text-neon-amber" aria-hidden="true" />
                         <span className="max-w-[90px] truncate">{playerName(champion)}</span>
                     </div>
@@ -517,7 +517,7 @@ const PaletteRow = function PaletteRow({
             <button
                 type="button"
                 onClick={e => { e.stopPropagation(); onSubmit(); }}
-                className={`shrink-0 rounded-[4px] px-3.5 py-1.5 text-[11px] font-bold transition ${
+                className={`shrink-0 rounded-[4px] px-3.5 py-1.5 text-xs font-bold transition ${
                     selected
                         ? 'bg-neon-cyan text-deep hover:brightness-(--sb-chip-hover)'
                         : 'border border-neon-cyan/40 text-neon-cyan hover:bg-neon-cyan/10'

@@ -94,7 +94,7 @@ function WizardMark({ target, oldFolder, showFolders = false }: {
   const sameFolder = !!oldFolder && folders.some(f => f.toLowerCase() === oldFolder.toLowerCase());
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5" title={`Wizard folders: ${folders.join(', ')}`}>
-      <span className="text-[11px] px-1.5 rounded border border-neon-green text-neon-green whitespace-nowrap">
+      <span className="text-xs px-1.5 rounded border border-neon-green text-neon-green whitespace-nowrap">
         On the Wizard{sameFolder ? ' · same folder' : ''}
       </span>
       {showFolders && <span className="text-xs text-muted break-all">{folders.join(', ')}</span>}

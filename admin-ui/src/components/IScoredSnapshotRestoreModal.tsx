@@ -134,7 +134,7 @@ export default function IScoredSnapshotRestoreModal({
           <p className="text-sm text-red-400 py-6">{error}</p>
         ) : results ? (
           <div className="overflow-y-auto flex-1 -mx-2 px-2">
-            <div className="text-[10px] uppercase tracking-wider text-muted mb-2">Result</div>
+            <div className="text-xs uppercase tracking-wider text-muted mb-2">Result</div>
             {results.length === 0 && <p className="text-sm text-muted py-2">Nothing was selected.</p>}
             {results.map(r => (
               <div key={r.snapshotId} className="flex items-start gap-2 py-1.5 text-sm border-b border-border/40 last:border-0">
@@ -158,7 +158,7 @@ export default function IScoredSnapshotRestoreModal({
             <div className="overflow-y-auto flex-1 -mx-2 px-2 space-y-3">
               {plan.toCreate.length > 0 ? (
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider text-neon-cyan mb-1">
+                  <div className="text-xs uppercase tracking-wider text-neon-cyan mb-1">
                     Missing from iScored — tick to recreate
                   </div>
                   {plan.toCreate.map(g => (
@@ -170,8 +170,8 @@ export default function IScoredSnapshotRestoreModal({
                         className="accent-neon-cyan"
                       />
                       <span className="text-primary flex-1 break-words">{g.name}</span>
-                      {g.tags.length > 0 && <span className="text-[10px] text-muted shrink-0">{g.tags.join(', ')}</span>}
-                      <span className="text-[10px] text-faint shrink-0">
+                      {g.tags.length > 0 && <span className="text-xs text-muted shrink-0">{g.tags.join(', ')}</span>}
+                      <span className="text-xs text-faint shrink-0">
                         {g.scoreCount} player best{g.scoreCount === 1 ? '' : 's'}
                         {g.localGameRows.length > 0 && ` · ${g.localGameRows.length} local row(s)`}
                       </span>
@@ -186,7 +186,7 @@ export default function IScoredSnapshotRestoreModal({
 
               {plan.alreadyPresent.length > 0 && (
                 <div>
-                  <div className="text-[10px] uppercase tracking-wider text-muted mb-1">
+                  <div className="text-xs uppercase tracking-wider text-muted mb-1">
                     Already on iScored — skipped
                   </div>
                   {plan.alreadyPresent.map(g => (

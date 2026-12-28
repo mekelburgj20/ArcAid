@@ -296,7 +296,7 @@ function CandidatePicker({ roomId, tournamentId, chosen, onAdd }: {
                                 {r.name}
                                 {factsOf(r) && <span className="text-xs text-faint"> ({factsOf(r)})</span>}
                                 {r.played_before && (
-                                    <span className="ml-2 text-[10px] uppercase tracking-wider text-neon-amber whitespace-nowrap">Played before</span>
+                                    <span className="ml-2 text-xs uppercase tracking-wider text-neon-amber whitespace-nowrap">Played before</span>
                                 )}
                             </span>
                             <NeonButton

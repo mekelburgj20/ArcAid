@@ -239,7 +239,7 @@ export default function GlobalScoresView({ roomId, slug, config, roomName, viewe
 
         <div className="min-w-0 flex flex-wrap items-center gap-3 justify-start sm:justify-end">
           {answered && total > 0 && (
-            <span className="text-[11px] text-faint whitespace-nowrap">
+            <span className="text-xs text-faint whitespace-nowrap">
               Showing {rows.length.toLocaleString()} of {total.toLocaleString()} games with global scores
             </span>
           )}

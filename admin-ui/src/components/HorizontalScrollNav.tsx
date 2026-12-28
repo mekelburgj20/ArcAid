@@ -244,6 +244,8 @@ export default function HorizontalScrollNav({
     // frame's document, not the admin page's.
     const doc = wrapperRef.current?.ownerDocument ?? document;
     const win = doc.defaultView ?? window;
+    // Ends the click block a finished drag leaves behind (listener and timer).
+    let endClickBlock: (() => void) | null = null;
     const onMove = (e: MouseEvent) => {
       const s = dragRef.current;
       if (!s || !scrollRef.current) return;
@@ -272,15 +274,19 @@ export default function HorizontalScrollNav({
         const suppress = (ce: MouseEvent) => {
           ce.preventDefault();
           ce.stopPropagation();
-          win.removeEventListener('click', suppress, true);
+          endClickBlock?.();
         };
+        endClickBlock?.();
         win.addEventListener('click', suppress, true);
         // Fallback: if no click fires within 100ms (e.g., target was a
         // non-clickable area), remove the listener to avoid suppressing a
         // later unrelated click.
-        win.setTimeout(() => {
+        const timer = win.setTimeout(() => endClickBlock?.(), 100);
+        endClickBlock = () => {
+          win.clearTimeout(timer);
           win.removeEventListener('click', suppress, true);
-        }, 100);
+          endClickBlock = null;
+        };
       }
     };
     // Keeps a drag from selecting text. Never by `user-select` on the body: turning
@@ -296,6 +302,7 @@ export default function HorizontalScrollNav({
       doc.removeEventListener('mousemove', onMove);
       doc.removeEventListener('mouseup', onUp);
       doc.removeEventListener('selectstart', onSelectStart);
+      endClickBlock?.();
     };
   }, [dragThresholdPx]);
 
