@@ -6,6 +6,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.339.4] - 2026-12-27 - Admin pages ask with the Arcaid dialog
+
+### Changed
+- **Admin pages no longer use the browser's own pop-ups (G23).** Questions such as deleting an announcement, resetting a style or merging catalogue rows now open the Arcaid dialog, with a button that names the action and focus starting on Cancel. This covers the room admin pages (Leaderboard, Lobby, Settings, event rounds, seasons, saved styles) and the super-admin catalogue, style and Witness release pages. An error on the Global Catalogue page is now a toast.
+
 ## [2.339.3] - 2026-12-27 - Admin and Global pages: easier-to-read small text
 
 ### Changed

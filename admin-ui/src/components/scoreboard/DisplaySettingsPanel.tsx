@@ -69,7 +69,7 @@ export interface DisplaySettingsPanelProps {
    * immediately, so an unsaved draft would silently overwrite the applied
    * profile on the next Save. Return false to abort the apply.
    */
-  onBeforeProfileApply?: () => boolean;
+  onBeforeProfileApply?: () => boolean | Promise<boolean>;
   /** Fired after a profile applied: the host re-pulls its config. */
   onProfileApplied: () => void;
   toast: (msg: string, kind?: 'success' | 'error') => void;

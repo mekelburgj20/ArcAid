@@ -1,5 +1,5 @@
 import { expect } from 'vitest';
-import { waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { lazyPart } from '../lib/lazyPart';
 
 /**
@@ -26,3 +26,10 @@ export async function waitForRealDialog(): Promise<void> {
  * replaces the stand-in whose nodes the test is holding.
  */
 export const loadRealDialog = () => lazyPart('dialog', () => import('../components/parts/DialogImpl')).load();
+
+/** Answers an Arcaid confirm (`hooks/useConfirm`, `ConfirmModal`): waits for it by its question, then presses `button`. */
+export async function answerConfirm(question: string | RegExp, button: string): Promise<void> {
+    await waitForRealDialog();
+    const dialog = await screen.findByRole('dialog', { name: question });
+    fireEvent.click(within(dialog).getByRole('button', { name: button }));
+}

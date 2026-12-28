@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Plus, Trash2, GripVertical, ExternalLink, X } from 'lucide-react';
 import { api } from '../lib/api';
+import { useConfirm } from '../hooks/useConfirm';
 import { useRoom } from '../contexts/RoomContext';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
@@ -101,6 +102,7 @@ export default function LobbyAdmin() {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [ask, confirmDialog] = useConfirm();
 
   // ── Load all data ──
   // State is set in the promise callbacks, after the reads answer (X8.2).
@@ -166,7 +168,7 @@ export default function LobbyAdmin() {
     setSaving(false);
   };
   const deleteAnnouncement = async (id: string) => {
-    if (!confirm('Delete this announcement?')) return;
+    if (!await ask({ title: 'Delete this announcement?', message: 'Players no longer see it in the Lobby.', confirmLabel: 'Delete' })) return;
     await api.delete(`/rooms/${roomId}/lobby/announcements/${id}`);
     loadData();
   };
@@ -183,7 +185,7 @@ export default function LobbyAdmin() {
     setSaving(false);
   };
   const deleteShelfItem = async (id: string) => {
-    if (!confirm('Remove this item?')) return;
+    if (!await ask({ title: 'Remove this item?', message: 'It comes off the community shelf.', confirmLabel: 'Remove' })) return;
     await api.delete(`/rooms/${roomId}/lobby/shelf/${id}`);
     loadData();
   };
@@ -210,6 +212,7 @@ export default function LobbyAdmin() {
 
   return (
     <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
+      {confirmDialog}
       <h1 className="font-display text-2xl font-bold">Lobby Settings</h1>
 
       {/* ── 1. Social Links ── */}
