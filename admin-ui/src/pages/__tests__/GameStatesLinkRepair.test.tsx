@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import GameStates from '../GameStates';
 import { RoomContext } from '../../contexts/RoomContext';
 import { ToastProvider } from '../../components/ToastProvider';
+import { answerConfirm } from '../../test/dialogTestUtils';
 
 /**
  * Game States — iScored link check + re-create repair (v2.123.2).
@@ -152,7 +153,7 @@ describe('Game States — iScored link check + re-create', () => {
     expect(modalText).toContain('one best per player');
     expect(modalText).toContain('become now');
 
-    fireEvent.click(screen.getByText('Confirm'));
+    await answerConfirm(/^Re-create on iScored/, 'Confirm');
 
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].url).toBe(`/api/rooms/${ROOM_ID}/admin/game-states/g-dead/sync-iscored`);
@@ -168,7 +169,7 @@ describe('Game States — iScored link check + re-create', () => {
 
     fireEvent.click(within(rowFor('Theatre of Magic')).getByTitle('Create on iScored'));
     await screen.findByText('Re-create on iScored: Theatre of Magic');
-    fireEvent.click(screen.getByText('Confirm'));
+    await answerConfirm(/^Re-create on iScored/, 'Confirm');
 
     await waitFor(() => expect(writes).toHaveLength(1));
     expect(writes[0].url).toBe(`/api/rooms/${ROOM_ID}/admin/game-states/g-unlinked/sync-iscored`);

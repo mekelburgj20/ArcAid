@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Ban, ShieldCheck, UsersRound } from 'lucide-react';
 import PlayerNameLink from '../components/PlayerNameLink';
 import { PlayerAvatar } from '../components/ScoreboardComponents';
@@ -6,6 +6,9 @@ import LoadingState from '../components/LoadingState';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
 import ConfirmModal from '../components/ConfirmModal';
+import { Dialog } from '../components/parts/Dialog';
+import Button from '../components/parts/Button';
+import { TextInput } from '../components/parts/Field';
 import { useToast } from '../components/Toast';
 import { useRoom } from '../contexts/RoomContext';
 import { getPortal } from '../lib/portal';
@@ -57,6 +60,13 @@ interface RoomBanRow {
   discord_user_display_name: string | null;
   discord_user_username: string | null;
 }
+
+/** What a ban does with the player's existing scores and comments in this room. */
+const BAN_CONTENT_CHOICES = [
+  { value: 'hide', label: 'Hide their existing content', text: BAN_HIDE_TEXT },
+  { value: 'delete', label: 'Delete', text: BAN_DELETE_TEXT },
+  { value: 'leave', label: 'Leave visible', text: 'No change — their existing scores and comments stay up.' },
+] as const;
 
 interface RoomAdminRow {
   discord_user_id: string;
@@ -156,6 +166,7 @@ export default function RoomAdminMembers() {
   // Default mirrors the server default (ScoreReportService.ban/banUser).
   const [banContentAction, setBanContentAction] = useState<'hide' | 'delete' | 'leave'>('hide');
   const [banning, setBanning] = useState(false);
+  const banDurationRef = useRef<HTMLInputElement>(null);
   const [unbanTarget, setUnbanTarget] = useState<RoomBanRow | null>(null);
   const [unbanning, setUnbanning] = useState(false);
 
@@ -323,92 +334,62 @@ export default function RoomAdminMembers() {
       </NeonCard>
 
       {banTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-deep/80 backdrop-blur-sm"
-          onClick={() => setBanTarget(null)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Ban from room"
-            className="bg-surface border border-border rounded-lg p-6 w-full max-w-md shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="font-display text-lg font-bold text-primary mb-2">
-              Ban {banTarget.displayName} from this room?
-            </h3>
-            <p className="text-muted mb-4 text-sm">
-              This removes them from the room's member list and blocks re-joining (or requesting to join again)
-              while the ban is active. This is Arcaid-side only — it does not affect their Discord account or
-              server membership. Leave duration blank for a permanent ban.
-            </p>
-            <label className="block text-xs text-faint mb-1">Duration (days, optional)</label>
-            <input
-              type="number"
-              min={1}
-              value={banDurationDays}
-              onChange={(e) => setBanDurationDays(e.target.value)}
-              placeholder="Permanent"
-              className="w-full bg-raised border border-border rounded px-3 py-2 text-sm text-primary placeholder-faint focus:outline-none focus:border-neon-cyan/50 mb-3"
-            />
-            <label className="block text-xs text-faint mb-1">Reason (optional)</label>
-            <input
-              type="text"
-              value={banReason}
-              onChange={(e) => setBanReason(e.target.value)}
-              maxLength={500}
-              className="w-full bg-raised border border-border rounded px-3 py-2 text-sm text-primary placeholder-faint focus:outline-none focus:border-neon-cyan/50 mb-4"
-            />
-            <label className="block text-xs text-faint mb-1">Their existing scores &amp; comments in this room</label>
-            <div className="space-y-1.5 mb-4">
-              <label className="flex items-start gap-2 text-sm cursor-pointer">
-                <input
-                  type="radio"
-                  name="banContentAction"
-                  className="mt-1"
-                  checked={banContentAction === 'hide'}
-                  onChange={() => setBanContentAction('hide')}
-                />
-                <span>
-                  <span className="text-primary">Hide their existing content</span>
-                  <span className="block text-xs text-faint">{BAN_HIDE_TEXT}</span>
-                </span>
-              </label>
-              <label className="flex items-start gap-2 text-sm cursor-pointer">
-                <input
-                  type="radio"
-                  name="banContentAction"
-                  className="mt-1"
-                  checked={banContentAction === 'delete'}
-                  onChange={() => setBanContentAction('delete')}
-                />
-                <span>
-                  <span className="text-primary">Delete</span>
-                  <span className="block text-xs text-faint">{BAN_DELETE_TEXT}</span>
-                </span>
-              </label>
-              <label className="flex items-start gap-2 text-sm cursor-pointer">
-                <input
-                  type="radio"
-                  name="banContentAction"
-                  className="mt-1"
-                  checked={banContentAction === 'leave'}
-                  onChange={() => setBanContentAction('leave')}
-                />
-                <span>
-                  <span className="text-primary">Leave visible</span>
-                  <span className="block text-xs text-faint">No change — their existing scores and comments stay up.</span>
-                </span>
-              </label>
-            </div>
-            <div className="flex justify-end gap-3">
-              <NeonButton variant="ghost" onClick={() => setBanTarget(null)} disabled={banning}>Cancel</NeonButton>
-              <NeonButton variant="danger" onClick={handleBan} disabled={banning}>
+        <Dialog
+          open
+          onOpenChange={next => { if (!next && !banning) setBanTarget(null); }}
+          tone="red"
+          label="Ban"
+          title={`Ban ${banTarget.displayName} from this room?`}
+          description="This removes them from the room's member list and blocks re-joining (or requesting to join again) while the ban is active. This is Arcaid-side only — it does not affect their Discord account or server membership. Leave duration blank for a permanent ban."
+          initialFocusRef={banDurationRef}
+          footer={(
+            <>
+              <Button variant="secondary" onClick={() => setBanTarget(null)} disabled={banning}>Cancel</Button>
+              <Button variant="danger" onClick={handleBan} disabled={banning} aria-busy={banning || undefined}>
                 {banning ? 'Banning...' : 'Ban'}
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </>
+          )}
+        >
+          <TextInput
+            ref={banDurationRef}
+            id="ban-duration-days"
+            label="Duration in days"
+            optional
+            type="number"
+            min={1}
+            value={banDurationDays}
+            onChange={(e) => setBanDurationDays(e.target.value)}
+            placeholder="Permanent"
+          />
+          <TextInput
+            id="ban-reason"
+            className="mt-4"
+            label="Reason"
+            optional
+            value={banReason}
+            onChange={(e) => setBanReason(e.target.value)}
+            maxLength={500}
+          />
+          <fieldset className="mt-4">
+            <legend className="mb-1 text-sm font-semibold text-primary">Their existing scores &amp; comments in this room</legend>
+            {BAN_CONTENT_CHOICES.map(choice => (
+              <label key={choice.value} className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5 text-sm">
+                <input
+                  type="radio"
+                  name="banContentAction"
+                  className="mt-1 shrink-0 accent-neon-cyan"
+                  checked={banContentAction === choice.value}
+                  onChange={() => setBanContentAction(choice.value)}
+                />
+                <span>
+                  <span className="text-primary">{choice.label}</span>
+                  <span className="block text-xs text-muted">{choice.text}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        </Dialog>
       )}
 
       {unbanTarget && (

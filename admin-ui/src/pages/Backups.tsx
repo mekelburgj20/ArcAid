@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
 import DataTable from '../components/DataTable';
+import { ConfirmDialog, Dialog } from '../components/parts/Dialog';
+import Button from '../components/parts/Button';
+import { TextInput } from '../components/parts/Field';
 import LoadingState from '../components/LoadingState';
 import { useToast } from '../components/Toast';
 import IScoredSnapshotRestoreModal, { type SnapshotInfo } from '../components/IScoredSnapshotRestoreModal';
@@ -41,6 +44,7 @@ export default function Backups() {
   const [restoring, setRestoring] = useState<string | null>(null);
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
   const [restoreConfirmText, setRestoreConfirmText] = useState('');
+  const restoreNameRef = useRef<HTMLInputElement>(null);
   const [creating, setCreating] = useState(false);
   const [verifying, setVerifying] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -231,6 +235,11 @@ export default function Backups() {
   const openRestore = (name: string) => {
     setRestoreConfirmText('');
     setConfirmRestore(name);
+  };
+
+  const closeRestore = () => {
+    setConfirmRestore(null);
+    setRestoreConfirmText('');
   };
 
   const handleRestore = async (name: string) => {
@@ -552,103 +561,84 @@ export default function Backups() {
       )}
 
       {confirmSnapshotDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-deep/80 backdrop-blur-sm"
-          onClick={() => setConfirmSnapshotDelete(null)}
-        >
-          <div
-            className="bg-surface border border-border rounded-lg p-6 w-full max-w-md shadow-2xl"
-            onClick={e => e.stopPropagation()}
-          >
-            <h3 className="font-display text-lg font-bold text-primary mb-2">Delete Snapshot</h3>
-            <p className="text-muted mb-4">
+        <ConfirmDialog
+          open
+          title="Delete Snapshot"
+          message={(
+            <>
               Permanently delete the{' '}
-              <span className="font-mono text-primary">{confirmSnapshotDelete.gameroom}</span> snapshot from{' '}
+              <span className="font-mono break-all text-primary">{confirmSnapshotDelete.gameroom}</span> snapshot from{' '}
               {new Date(confirmSnapshotDelete.capturedAt).toLocaleString()}? This cannot be undone.
               {snapshots.filter(s => s.gameroom === confirmSnapshotDelete.gameroom).length === 1 && (
                 <span className="block mt-2 text-neon-amber">
                   This is the only snapshot for that gameroom — you'll have nothing to roll back to.
                 </span>
               )}
-            </p>
-            <div className="flex justify-end gap-3">
-              <NeonButton variant="ghost" onClick={() => setConfirmSnapshotDelete(null)}>
-                Cancel
-              </NeonButton>
-              <NeonButton variant="danger" onClick={() => handleSnapshotDelete(confirmSnapshotDelete)}>
-                Delete
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+            </>
+          )}
+          confirmLabel="Delete"
+          onConfirm={() => handleSnapshotDelete(confirmSnapshotDelete)}
+          onCancel={() => setConfirmSnapshotDelete(null)}
+        />
       )}
 
       {confirmRestore && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-deep/80 backdrop-blur-sm"
-          onClick={() => { setConfirmRestore(null); setRestoreConfirmText(''); }}
-        >
-          <div
-            className="bg-surface border border-border rounded-lg p-6 w-full max-w-md shadow-2xl"
-            onClick={e => e.stopPropagation()}
-          >
-            <h3 className="font-display text-lg font-bold text-primary mb-2">Restore Backup</h3>
-            <p className="text-muted mb-4">
+        <Dialog
+          open
+          onOpenChange={next => { if (!next) closeRestore(); }}
+          tone="red"
+          label="Restore"
+          title="Restore Backup"
+          description={(
+            <>
               This will overwrite the live database with{' '}
-              <span className="font-mono text-primary">{confirmRestore}</span> and restart the server.
+              <span className="font-mono break-all text-primary">{confirmRestore}</span> and restart the server.
               This cannot be undone. Type the backup name to confirm.
-            </p>
-            <input
-              type="text"
-              value={restoreConfirmText}
-              onChange={e => setRestoreConfirmText(e.target.value)}
-              placeholder={confirmRestore}
-              autoFocus
-              className={`${inputClass} mb-6`}
-            />
-            <div className="flex justify-end gap-3">
-              <NeonButton variant="ghost" onClick={() => { setConfirmRestore(null); setRestoreConfirmText(''); }}>
-                Cancel
-              </NeonButton>
-              <NeonButton
+            </>
+          )}
+          initialFocusRef={restoreNameRef}
+          footer={(
+            <>
+              <Button variant="secondary" onClick={closeRestore}>Cancel</Button>
+              <Button
                 variant="danger"
                 onClick={() => handleRestore(confirmRestore)}
                 disabled={restoreConfirmText !== confirmRestore}
               >
                 Restore
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </>
+          )}
+        >
+          <TextInput
+            ref={restoreNameRef}
+            id="restore-backup-name"
+            label="Backup name"
+            value={restoreConfirmText}
+            onChange={e => setRestoreConfirmText(e.target.value)}
+            placeholder={confirmRestore}
+            autoComplete="off"
+          />
+        </Dialog>
       )}
 
       {confirmDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-deep/80 backdrop-blur-sm"
-          onClick={() => setConfirmDelete(null)}
-        >
-          <div
-            className="bg-surface border border-border rounded-lg p-6 w-full max-w-md shadow-2xl"
-            onClick={e => e.stopPropagation()}
-          >
-            <h3 className="font-display text-lg font-bold text-primary mb-2">Delete Backup</h3>
-            <p className="text-muted mb-4">
-              Permanently delete <span className="font-mono text-primary">{confirmDelete}</span>?
+        <ConfirmDialog
+          open
+          title="Delete Backup"
+          message={(
+            <>
+              Permanently delete <span className="font-mono break-all text-primary">{confirmDelete}</span>?
               This removes the backup and cannot be undone.
               {backups.length === 1 && (
                 <span className="block mt-2 text-neon-amber">This is your only backup — you'll have none left.</span>
               )}
-            </p>
-            <div className="flex justify-end gap-3">
-              <NeonButton variant="ghost" onClick={() => setConfirmDelete(null)}>
-                Cancel
-              </NeonButton>
-              <NeonButton variant="danger" onClick={() => handleDelete(confirmDelete)}>
-                Delete
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+            </>
+          )}
+          confirmLabel="Delete"
+          onConfirm={() => handleDelete(confirmDelete)}
+          onCancel={() => setConfirmDelete(null)}
+        />
       )}
     </div>
   );

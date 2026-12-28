@@ -1,6 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import RosterPanel from '../RosterPanel';
+import { loadRealDialog } from '../../test/dialogTestUtils';
 import type { Tournament } from '../../lib/tournamentFormPayload';
 
 /**
@@ -32,6 +33,7 @@ const ROSTER = {
 };
 
 describe('RosterPanel', () => {
+  beforeAll(async () => { await loadRealDialog(); });
   beforeEach(() => {
     vi.clearAllMocks();
     mockedGet.mockResolvedValue(ROSTER as never);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Switch from '../components/parts/Switch';
 import { api } from '../lib/api';
 import { useToast } from '../components/Toast';
@@ -6,6 +6,9 @@ import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
 import DataTable from '../components/DataTable';
 import ConfirmModal from '../components/ConfirmModal';
+import { Dialog } from '../components/parts/Dialog';
+import Button from '../components/parts/Button';
+import { TextInput } from '../components/parts/Field';
 import LoadingState from '../components/LoadingState';
 import { Copy, Check, ExternalLink, ShieldAlert, ShieldCheck } from 'lucide-react';
 
@@ -37,6 +40,7 @@ export default function GameRoomManager() {
   const [unsuspendTarget, setUnsuspendTarget] = useState<Room | null>(null);
   const [suspendReason, setSuspendReason] = useState('');
   const [suspending, setSuspending] = useState(false);
+  const suspendReasonRef = useRef<HTMLInputElement>(null);
 
   // Form state
   const [formName, setFormName] = useState('');
@@ -467,41 +471,36 @@ export default function GameRoomManager() {
       {/* S22 Phase 2 (v2.44.0) — suspend, with an optional reason (super-admin
           moderation context, not shown to the public — just to other admins
           reviewing this list and to the room's own admins when they hit the
-          403). Custom modal (not ConfirmModal) since it needs the reason field. */}
+          403). A Dialog (not ConfirmModal) since it needs the reason field. */}
       {suspendTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-deep/80 backdrop-blur-sm"
-          onClick={() => { setSuspendTarget(null); setSuspendReason(''); }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Suspend room"
-            className="bg-surface border border-border rounded-lg p-6 w-full max-w-md shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="font-display text-lg font-bold text-primary mb-2">Suspend "{suspendTarget.name}"?</h3>
-            <p className="text-muted mb-4 text-sm">
-              This hides the room from the public listing and blocks ALL access — including the room's own admins —
-              until you unsuspend it.
-            </p>
-            <label className="block text-xs text-faint mb-1">Reason (optional, internal)</label>
-            <input
-              type="text"
-              value={suspendReason}
-              onChange={(e) => setSuspendReason(e.target.value)}
-              placeholder="Why is this room being suspended?"
-              maxLength={500}
-              className="w-full bg-raised border border-border rounded px-3 py-2 text-sm text-primary placeholder-faint focus:outline-none focus:border-neon-cyan/50 mb-4"
-            />
-            <div className="flex justify-end gap-3">
-              <NeonButton variant="ghost" onClick={() => { setSuspendTarget(null); setSuspendReason(''); }}>Cancel</NeonButton>
-              <NeonButton variant="danger" onClick={handleSuspend} disabled={suspending}>
+        <Dialog
+          open
+          onOpenChange={next => { if (!next) { setSuspendTarget(null); setSuspendReason(''); } }}
+          tone="red"
+          label="Suspend Room"
+          title={`Suspend "${suspendTarget.name}"?`}
+          description="This hides the room from the public listing and blocks ALL access — including the room's own admins — until you unsuspend it."
+          initialFocusRef={suspendReasonRef}
+          footer={(
+            <>
+              <Button variant="secondary" onClick={() => { setSuspendTarget(null); setSuspendReason(''); }}>Cancel</Button>
+              <Button variant="danger" onClick={handleSuspend} disabled={suspending} aria-busy={suspending || undefined}>
                 {suspending ? 'Suspending...' : 'Suspend Room'}
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </>
+          )}
+        >
+          <TextInput
+            ref={suspendReasonRef}
+            id="suspend-reason"
+            label="Internal reason"
+            optional
+            value={suspendReason}
+            onChange={(e) => setSuspendReason(e.target.value)}
+            placeholder="Why is this room being suspended?"
+            maxLength={500}
+          />
+        </Dialog>
       )}
 
       {unsuspendTarget && (

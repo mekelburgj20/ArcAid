@@ -16,6 +16,9 @@ import RemoveTableDialog from '../components/RemoveTableDialog';
 import RoomMessageButton from '../components/RoomMessageButton';
 import { isWitnessedScore } from '../lib/provenanceDisplay';
 import NeonButton from '../components/NeonButton';
+import { Dialog } from '../components/parts/Dialog';
+import Button from '../components/parts/Button';
+import { TextArea, TextInput } from '../components/parts/Field';
 import GameQuickView from '../components/GameQuickView';
 import DevicePreviewFrame from '../components/DevicePreviewFrame';
 import ScoreboardSurface from '../components/scoreboard/ScoreboardSurface';
@@ -135,6 +138,8 @@ export default function Leaderboard() {
   const [deleteTarget, setDeleteTarget] = useState<GameLeaderboard | null>(null);
   const [notesTarget, setNotesTarget] = useState<GameLeaderboard | null>(null);
   const [notesInput, setNotesInput] = useState('');
+  const displayNameRef = useRef<HTMLInputElement>(null);
+  const notesRef = useRef<HTMLTextAreaElement>(null);
   const [notesSaving, setNotesSaving] = useState(false);
   const [manageScoresTarget, setManageScoresTarget] = useState<GameLeaderboard | null>(null);
   /** Card-title quick-view popup — the same page-chrome instance the public
@@ -873,24 +878,17 @@ export default function Leaderboard() {
 
       {/* Display Name Edit Modal */}
       {displayNameTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" onClick={() => setDisplayNameTarget(null)}>
-          <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-md" onClick={e => e.stopPropagation()}>
-            <h2 className="font-display text-lg font-bold mb-1">Edit Display Name</h2>
-            <p className="text-xs text-muted mb-4">Game: {displayNameTarget.gameName}</p>
-            <div className="mb-4">
-              <label className="text-xs text-muted block mb-1">Display Name (leave empty to use game name)</label>
-              <input
-                type="text"
-                value={displayNameInput}
-                onChange={e => setDisplayNameInput(e.target.value)}
-                placeholder={displayNameTarget.gameName}
-                className="w-full px-3 py-2 bg-raised border border-border rounded text-sm text-primary focus:outline-none focus:border-neon-cyan/50"
-                autoFocus
-              />
-            </div>
-            <div className="flex gap-3 justify-end">
-              <NeonButton variant="ghost" onClick={() => setDisplayNameTarget(null)} disabled={displayNameSaving}>Cancel</NeonButton>
-              <NeonButton disabled={displayNameSaving} onClick={async () => {
+        <Dialog
+          open
+          onOpenChange={next => { if (!next && !displayNameSaving) setDisplayNameTarget(null); }}
+          label="Display name"
+          title="Edit Display Name"
+          description={`Game: ${displayNameTarget.gameName}`}
+          initialFocusRef={displayNameRef}
+          footer={(
+            <>
+              <Button variant="secondary" onClick={() => setDisplayNameTarget(null)} disabled={displayNameSaving}>Cancel</Button>
+              <Button disabled={displayNameSaving} onClick={async () => {
                 setDisplayNameSaving(true);
                 try {
                   await api.patch(`/rooms/${room.roomId}/admin/games/${displayNameTarget.gameId}/display-name`, {
@@ -906,10 +904,20 @@ export default function Leaderboard() {
                 }
               }}>
                 {displayNameSaving ? 'Saving...' : 'Save'}
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </>
+          )}
+        >
+          <TextInput
+            ref={displayNameRef}
+            id="edit-display-name"
+            label="Display name"
+            hint="Leave empty to use game name"
+            value={displayNameInput}
+            onChange={e => setDisplayNameInput(e.target.value)}
+            placeholder={displayNameTarget.gameName}
+          />
+        </Dialog>
       )}
 
       {deleteTarget && (
@@ -930,23 +938,17 @@ export default function Leaderboard() {
 
       {/* Notes Edit Modal */}
       {notesTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" onClick={() => setNotesTarget(null)}>
-          <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-md" onClick={e => e.stopPropagation()}>
-            <h2 className="font-display text-lg font-bold mb-1">Edit Game Notes</h2>
-            <p className="text-xs text-muted mb-4">Game: {notesTarget.displayName || notesTarget.gameName}</p>
-            <div className="mb-4">
-              <label className="text-xs text-muted block mb-1">Notes (shown to players via info icon)</label>
-              <textarea
-                value={notesInput}
-                onChange={e => setNotesInput(e.target.value)}
-                placeholder="e.g., VPW v1.2, Use cabinet mode..."
-                className="w-full px-3 py-2 bg-raised border border-border rounded text-sm text-primary focus:outline-none focus:border-neon-cyan/50 min-h-[80px] resize-y"
-                autoFocus
-              />
-            </div>
-            <div className="flex gap-3 justify-end">
-              <NeonButton variant="ghost" onClick={() => setNotesTarget(null)} disabled={notesSaving}>Cancel</NeonButton>
-              <NeonButton disabled={notesSaving} onClick={async () => {
+        <Dialog
+          open
+          onOpenChange={next => { if (!next && !notesSaving) setNotesTarget(null); }}
+          label="Notes"
+          title="Edit Game Notes"
+          description={`Game: ${notesTarget.displayName || notesTarget.gameName}`}
+          initialFocusRef={notesRef}
+          footer={(
+            <>
+              <Button variant="secondary" onClick={() => setNotesTarget(null)} disabled={notesSaving}>Cancel</Button>
+              <Button disabled={notesSaving} onClick={async () => {
                 setNotesSaving(true);
                 try {
                   await api.patch(`/rooms/${room.roomId}/admin/games/${notesTarget.gameId}/notes`, {
@@ -962,10 +964,20 @@ export default function Leaderboard() {
                 }
               }}>
                 {notesSaving ? 'Saving...' : 'Save'}
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </>
+          )}
+        >
+          <TextArea
+            ref={notesRef}
+            id="edit-game-notes"
+            label="Notes"
+            hint="Shown to players via info icon"
+            value={notesInput}
+            onChange={e => setNotesInput(e.target.value)}
+            placeholder="e.g., VPW v1.2, Use cabinet mode..."
+          />
+        </Dialog>
       )}
 
       {/* Manage Scores modal — admin per-player delete on the new card style.
@@ -1363,146 +1375,139 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
   };
 
   return (
-    // m2 fix: the two ConfirmModals below are rendered as SIBLINGS of this
-    // backdrop div (not descendants), so a click on a ConfirmModal's own
-    // backdrop no longer bubbles up into this div's onClick={onClose} and
-    // closes the whole Manage Scores panel underneath it.
-    <>
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div className="bg-surface border border-border rounded-lg w-full max-w-lg max-h-[80vh] flex flex-col" onClick={e => e.stopPropagation()}>
-        <div className="px-5 py-4 border-b border-border/50">
-          <h2 className="font-display text-lg font-bold mb-0.5">Manage Scores</h2>
-          <p className="text-xs text-muted">{lb.displayName || lb.gameName} · {lb.tournamentName}</p>
-        </div>
-        <div className="flex-1 overflow-y-auto">
-          {submissions === null ? (
-            <p className="text-faint text-sm text-center py-8">Loading...</p>
-          ) : submissions.length === 0 ? (
-            <p className="text-muted text-sm text-center py-8">No submissions yet.</p>
-          ) : (
-            <div className="divide-y divide-border/30">
-              {submissions.map((sub, i) => (
-                <div key={sub.id} className="flex items-center justify-between px-5 py-2.5 group hover:bg-raised/30 transition-colors">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className={`font-display font-bold text-xs w-6 text-center flex-shrink-0 ${
-                      i === 0 ? 'text-neon-amber' : i === 1 ? 'text-neon-cyan' : i === 2 ? 'text-neon-green' : 'text-faint'
-                    }`}>{i + 1}</span>
-                    <span className="text-sm truncate min-w-0">{sub.iscored_username}</span>
-                  </div>
-                  <div className="flex items-center gap-3 flex-shrink-0">
-                    <span className="font-display font-bold text-sm flex-shrink-0 whitespace-nowrap tabular-nums">{sub.score.toLocaleString()}</span>
-                    <span className="text-faint text-xs w-20 text-right">{parseServerDate(sub.timestamp)?.toLocaleDateString() ?? ''}</span>
-                    {/* Correction first: on a mistyped score it is almost
-                        always the right action, and the delete here is the
-                        BLUNT one (it wipes the player from the game, not just
-                        this row). */}
-                    {sub.history_id != null && !isWitnessedScore({ source: sub.history_source }) && (
-                      <button
-                        type="button"
-                        onClick={() => setPendingCorrect(sub)}
-                        className="p-4 -m-2 text-muted/60 hover:text-neon-cyan transition-colors"
-                        title="Correct this score"
-                        aria-label="Correct this score"
-                      >
-                        <Pencil size={14} />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setPendingConfirm({ kind: 'delete', sub })}
-                      disabled={deletingId === sub.id}
-                      className="p-4 -m-2 text-red-400/60 hover:text-red-400 transition-colors disabled:opacity-30"
-                      title="Delete score (wipes player from this game)"
-                      aria-label="Delete score (wipes player from this game)"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
+    <Dialog
+      open
+      onOpenChange={next => { if (!next) onClose(); }}
+      size="md"
+      label="Scores"
+      title="Manage Scores"
+      description={`${lb.displayName || lb.gameName} · ${lb.tournamentName}`}
+      footer={<Button variant="secondary" onClick={onClose}>Close</Button>}
+    >
+      {submissions === null ? (
+        <p className="text-faint text-sm text-center py-8">Loading...</p>
+      ) : submissions.length === 0 ? (
+        <p className="text-muted text-sm text-center py-8">No submissions yet.</p>
+      ) : (
+        <div className="divide-y divide-border/30">
+          {submissions.map((sub, i) => (
+            <div key={sub.id} className="flex flex-wrap items-center justify-between gap-x-3 py-2.5 group hover:bg-raised/30 transition-colors">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className={`font-display font-bold text-xs w-6 text-center flex-shrink-0 ${
+                  i === 0 ? 'text-neon-amber' : i === 1 ? 'text-neon-cyan' : i === 2 ? 'text-neon-green' : 'text-faint'
+                }`}>{i + 1}</span>
+                <span className="text-sm min-w-0 [overflow-wrap:anywhere]">{sub.iscored_username}</span>
+              </div>
+              <div className="flex items-center gap-3 flex-shrink-0 ml-auto">
+                <span className="font-display font-bold text-sm flex-shrink-0 whitespace-nowrap tabular-nums">{sub.score.toLocaleString()}</span>
+                <span className="text-faint text-xs w-20 text-right">{parseServerDate(sub.timestamp)?.toLocaleDateString() ?? ''}</span>
+                {/* Correction first: on a mistyped score it is almost
+                    always the right action, and the delete here is the
+                    BLUNT one (it wipes the player from the game, not just
+                    this row). */}
+                {sub.history_id != null && !isWitnessedScore({ source: sub.history_source }) && (
+                  <button
+                    type="button"
+                    onClick={() => setPendingCorrect(sub)}
+                    className="p-4 -m-2 text-muted/60 hover:text-neon-cyan transition-colors"
+                    title="Correct this score"
+                    aria-label="Correct this score"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPendingConfirm({ kind: 'delete', sub })}
+                  disabled={deletingId === sub.id}
+                  className="p-4 -m-2 text-red-400/60 hover:text-red-400 transition-colors disabled:opacity-30"
+                  title="Delete score (wipes player from this game)"
+                  aria-label="Delete score (wipes player from this game)"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
             </div>
-          )}
+          ))}
+        </div>
+      )}
 
-          <div className="px-5 pt-4 pb-1 border-t border-border/50 mt-2">
-            <h3 className="font-display text-sm font-bold mb-0.5">Suppressed scores</h3>
-            <p className="text-xs text-faint">Deleted scores that iScored will not re-import until removed.</p>
-          </div>
-          {suppressions === null ? (
-            <p className="text-faint text-sm text-center py-6">Loading...</p>
-          ) : suppressions.length === 0 ? (
-            <p className="text-muted text-sm text-center py-6">No suppressed scores</p>
-          ) : (
-            <div className="divide-y divide-border/30">
-              {suppressions.map(s => (
-                <div key={`${s.gameId}-${s.username}`} className="flex items-center justify-between px-5 py-2.5 group hover:bg-raised/30 transition-colors">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Lock size={12} className="text-faint flex-shrink-0" />
-                    <span className="text-sm truncate min-w-0">{s.username}</span>
-                  </div>
-                  <div className="flex items-center gap-3 flex-shrink-0">
-                    <span className="font-display font-bold text-sm flex-shrink-0 whitespace-nowrap tabular-nums">{s.suppressedScore.toLocaleString()}</span>
-                    <span className="text-faint text-xs w-28 text-right truncate" title={s.deletedBy ? `Deleted by ${s.deletedBy}` : 'Deleted'}>
-                      {new Date(s.deletedAt).toLocaleDateString()}{s.deletedBy ? ` · ${s.deletedBy}` : ''}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setPendingConfirm({ kind: 'suppression', s })}
-                      disabled={removingSuppression === s.username}
-                      className="p-4 -m-2 text-red-400/60 hover:text-red-400 transition-colors disabled:opacity-30"
-                      title="Remove suppression (allows iScored re-import)"
-                      aria-label="Remove suppression (allows iScored re-import)"
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-        <div className="px-5 py-3 border-t border-border/50 flex justify-end">
-          <NeonButton variant="ghost" onClick={onClose}>Close</NeonButton>
-        </div>
+      <div className="pt-4 pb-1 border-t border-border/50 mt-2">
+        <h3 className="font-display text-sm font-bold mb-0.5">Suppressed scores</h3>
+        <p className="text-xs text-faint">Deleted scores that iScored will not re-import until removed.</p>
       </div>
-    </div>
-    {pendingCorrect && (
-      <CorrectScoreModal
-        playerLabel={pendingCorrect.iscored_username}
-        currentScore={pendingCorrect.score}
-        onCancel={() => setPendingCorrect(null)}
-        onConfirm={async (newScore) => {
-          const sub = pendingCorrect;
-          setPendingCorrect(null);
-          await handleCorrect(sub, newScore);
-        }}
-      />
-    )}
-    {pendingConfirm?.kind === 'delete' && (
-      <ConfirmModal
-        title="Delete score"
-        message={`Delete ${pendingConfirm.sub.iscored_username}'s score (${pendingConfirm.sub.score.toLocaleString()})? This wipes the row from the leaderboard and removes their score history for this game. Scores at or below this value that still exist on iScored will not re-import.`}
-        confirmLabel="Delete"
-        onConfirm={() => {
-          const sub = pendingConfirm.sub;
-          setPendingConfirm(null);
-          handleDelete(sub);
-        }}
-        onCancel={() => setPendingConfirm(null)}
-      />
-    )}
-    {pendingConfirm?.kind === 'suppression' && (
-      <ConfirmModal
-        title="Remove suppression"
-        message={`Remove the suppression for ${pendingConfirm.s.username} (${pendingConfirm.s.suppressedScore.toLocaleString()})? Their iScored score for this game will re-import on the next sync cycle.`}
-        confirmLabel="Remove"
-        onConfirm={() => {
-          const s = pendingConfirm.s;
-          setPendingConfirm(null);
-          handleRemoveSuppression(s);
-        }}
-        onCancel={() => setPendingConfirm(null)}
-      />
-    )}
-    </>
+      {suppressions === null ? (
+        <p className="text-faint text-sm text-center py-6">Loading...</p>
+      ) : suppressions.length === 0 ? (
+        <p className="text-muted text-sm text-center py-6">No suppressed scores</p>
+      ) : (
+        <div className="divide-y divide-border/30">
+          {suppressions.map(s => (
+            <div key={`${s.gameId}-${s.username}`} className="flex flex-wrap items-center justify-between gap-x-3 py-2.5 group hover:bg-raised/30 transition-colors">
+              <div className="flex items-center gap-3 min-w-0">
+                <Lock size={12} className="text-faint flex-shrink-0" />
+                <span className="text-sm min-w-0 [overflow-wrap:anywhere]">{s.username}</span>
+              </div>
+              <div className="flex items-center gap-3 flex-shrink-0 ml-auto">
+                <span className="font-display font-bold text-sm flex-shrink-0 whitespace-nowrap tabular-nums">{s.suppressedScore.toLocaleString()}</span>
+                <span className="text-faint text-xs w-28 text-right [overflow-wrap:anywhere]" title={s.deletedBy ? `Deleted by ${s.deletedBy}` : 'Deleted'}>
+                  {new Date(s.deletedAt).toLocaleDateString()}{s.deletedBy ? ` · ${s.deletedBy}` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPendingConfirm({ kind: 'suppression', s })}
+                  disabled={removingSuppression === s.username}
+                  className="p-4 -m-2 text-red-400/60 hover:text-red-400 transition-colors disabled:opacity-30"
+                  title="Remove suppression (allows iScored re-import)"
+                  aria-label="Remove suppression (allows iScored re-import)"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Inside this dialog's children, so each opens as its nested dialog and closing it leaves this one open. */}
+      {pendingCorrect && (
+        <CorrectScoreModal
+          playerLabel={pendingCorrect.iscored_username}
+          currentScore={pendingCorrect.score}
+          onCancel={() => setPendingCorrect(null)}
+          onConfirm={async (newScore) => {
+            const sub = pendingCorrect;
+            setPendingCorrect(null);
+            await handleCorrect(sub, newScore);
+          }}
+        />
+      )}
+      {pendingConfirm?.kind === 'delete' && (
+        <ConfirmModal
+          title="Delete score"
+          message={`Delete ${pendingConfirm.sub.iscored_username}'s score (${pendingConfirm.sub.score.toLocaleString()})? This wipes the row from the leaderboard and removes their score history for this game. Scores at or below this value that still exist on iScored will not re-import.`}
+          confirmLabel="Delete"
+          onConfirm={() => {
+            const sub = pendingConfirm.sub;
+            setPendingConfirm(null);
+            handleDelete(sub);
+          }}
+          onCancel={() => setPendingConfirm(null)}
+        />
+      )}
+      {pendingConfirm?.kind === 'suppression' && (
+        <ConfirmModal
+          title="Remove suppression"
+          message={`Remove the suppression for ${pendingConfirm.s.username} (${pendingConfirm.s.suppressedScore.toLocaleString()})? Their iScored score for this game will re-import on the next sync cycle.`}
+          confirmLabel="Remove"
+          onConfirm={() => {
+            const s = pendingConfirm.s;
+            setPendingConfirm(null);
+            handleRemoveSuppression(s);
+          }}
+          onCancel={() => setPendingConfirm(null)}
+        />
+      )}
+    </Dialog>
   );
 }

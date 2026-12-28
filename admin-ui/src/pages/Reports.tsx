@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ExternalLink, Ban, Trash2, ShieldAlert, ShieldCheck, UserX } from 'lucide-react';
 import { api } from '../lib/api';
@@ -6,6 +6,9 @@ import { useDepsChanged } from '../hooks/useDepsChanged';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
 import ConfirmModal from '../components/ConfirmModal';
+import { Dialog } from '../components/parts/Dialog';
+import Button from '../components/parts/Button';
+import { TextInput } from '../components/parts/Field';
 import LoadingState from '../components/LoadingState';
 import { useToast } from '../components/Toast';
 import { parseServerDate, relativeTimeFrom } from '../lib/format';
@@ -218,6 +221,7 @@ export default function Reports() {
   const [actingOn, setActingOn] = useState<string | number | null>(null);
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
   const [confirmTarget, setConfirmTarget] = useState<ConfirmAction | null>(null);
+  const suspendReasonRef = useRef<HTMLInputElement>(null);
   // m9 fix (S22 Phase 2 adversarial review) — each confirm-with-input modal
   // (score-ban / suspend-room / ban-identity) gets its OWN reason/duration
   // state. Previously score-ban and ban-identity shared one `banReason` +
@@ -1013,88 +1017,49 @@ export default function Reports() {
       )}
 
       {confirmTarget?.kind === 'score-ban' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-deep/80 backdrop-blur-sm" onClick={() => setConfirmTarget(null)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Ban player"
-            className="bg-surface border border-border rounded-lg p-6 w-full max-w-md shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="font-display text-lg font-bold text-primary mb-2">Ban this player?</h3>
-            <p className="text-muted mb-4 text-sm">
-              Bans the player and deletes the reported score. Their other scores, on the Global Scoreboard and in rooms,
-              and their comments are hidden until the ban ends. Leave duration blank for a permanent ban.
-            </p>
-            <label className="block text-xs text-faint mb-1">Duration (days, optional)</label>
-            <input
-              type="number"
-              min={1}
-              value={scoreBanDurationDays}
-              onChange={(e) => setScoreBanDurationDays(e.target.value)}
-              placeholder="Permanent"
-              className="w-full bg-raised border border-border rounded px-3 py-2 text-sm text-primary placeholder-faint focus:outline-none focus:border-neon-cyan/50 mb-3"
-            />
-            <label className="block text-xs text-faint mb-1">Reason (optional)</label>
-            <input
-              type="text"
-              value={scoreBanReason}
-              onChange={(e) => setScoreBanReason(e.target.value)}
-              maxLength={500}
-              className="w-full bg-raised border border-border rounded px-3 py-2 text-sm text-primary placeholder-faint focus:outline-none focus:border-neon-cyan/50 mb-4"
-            />
-            <div className="flex justify-end gap-3">
-              <NeonButton variant="ghost" onClick={() => { setConfirmTarget(null); setScoreBanDurationDays(''); setScoreBanReason(''); }}>Cancel</NeonButton>
-              <NeonButton
-                variant="danger"
-                onClick={() => handleScoreAction(confirmTarget.report.id, 'ban', {
-                  durationDays: scoreBanDurationDays ? parseInt(scoreBanDurationDays, 10) : null,
-                  reason: scoreBanReason || undefined,
-                })}
-              >
-                Ban Player
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+        <BanDialog
+          label="Ban Player"
+          title="Ban this player?"
+          description="Bans the player and deletes the reported score. Their other scores, on the Global Scoreboard and in rooms, and their comments are hidden until the ban ends. Leave duration blank for a permanent ban."
+          durationDays={scoreBanDurationDays}
+          onDurationDays={setScoreBanDurationDays}
+          reason={scoreBanReason}
+          onReason={setScoreBanReason}
+          onCancel={() => { setConfirmTarget(null); setScoreBanDurationDays(''); setScoreBanReason(''); }}
+          onConfirm={() => handleScoreAction(confirmTarget.report.id, 'ban', {
+            durationDays: scoreBanDurationDays ? parseInt(scoreBanDurationDays, 10) : null,
+            reason: scoreBanReason || undefined,
+          })}
+        />
       )}
 
       {confirmTarget?.kind === 'suspend-room' && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-deep/80 backdrop-blur-sm"
-          onClick={() => { setConfirmTarget(null); setSuspendReason(''); }}
+        <Dialog
+          open
+          onOpenChange={next => { if (!next) { setConfirmTarget(null); setSuspendReason(''); } }}
+          tone="red"
+          label="Suspend Room"
+          title={`Suspend "${confirmTarget.report.room_name || confirmTarget.report.target_name || 'this room'}"?`}
+          description="This hides the room from the public listing and blocks ALL access — including the room's own admins — until you unsuspend it (Game Rooms manager)."
+          initialFocusRef={suspendReasonRef}
+          footer={(
+            <>
+              <Button variant="secondary" onClick={() => { setConfirmTarget(null); setSuspendReason(''); }}>Cancel</Button>
+              <Button variant="danger" onClick={() => handleSuspendRoom(confirmTarget.report)}>Suspend Room</Button>
+            </>
+          )}
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Suspend room"
-            className="bg-surface border border-border rounded-lg p-6 w-full max-w-md shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="font-display text-lg font-bold text-primary mb-2">
-              Suspend "{confirmTarget.report.room_name || confirmTarget.report.target_name || 'this room'}"?
-            </h3>
-            <p className="text-muted mb-4 text-sm">
-              This hides the room from the public listing and blocks ALL access — including the room's own admins —
-              until you unsuspend it (Game Rooms manager).
-            </p>
-            <label className="block text-xs text-faint mb-1">Reason (optional, internal)</label>
-            <input
-              type="text"
-              value={suspendReason}
-              onChange={(e) => setSuspendReason(e.target.value)}
-              placeholder="Why is this room being suspended?"
-              maxLength={500}
-              className="w-full bg-raised border border-border rounded px-3 py-2 text-sm text-primary placeholder-faint focus:outline-none focus:border-neon-cyan/50 mb-4"
-            />
-            <div className="flex justify-end gap-3">
-              <NeonButton variant="ghost" onClick={() => { setConfirmTarget(null); setSuspendReason(''); }}>Cancel</NeonButton>
-              <NeonButton variant="danger" onClick={() => handleSuspendRoom(confirmTarget.report)}>
-                Suspend Room
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+          <TextInput
+            ref={suspendReasonRef}
+            id="suspend-reason"
+            label="Internal reason"
+            optional
+            value={suspendReason}
+            onChange={(e) => setSuspendReason(e.target.value)}
+            placeholder="Why is this room being suspended?"
+            maxLength={500}
+          />
+        </Dialog>
       )}
 
       {confirmTarget?.kind === 'reset-name' && (
@@ -1118,47 +1083,17 @@ export default function Reports() {
       )}
 
       {confirmTarget?.kind === 'ban-identity' && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-deep/80 backdrop-blur-sm"
-          onClick={() => { setConfirmTarget(null); setBanIdentityDurationDays(''); setBanIdentityReason(''); }}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Ban identity"
-            className="bg-surface border border-border rounded-lg p-6 w-full max-w-md shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="font-display text-lg font-bold text-primary mb-2">Ban this identity?</h3>
-            <p className="text-muted mb-4 text-sm">
-              Blocks future logins for this identity (and any linked identity), and hides their scores, on the
-              Global Scoreboard and in rooms, and their comments until the ban ends. Leave duration blank for a permanent ban.
-            </p>
-            <label className="block text-xs text-faint mb-1">Duration (days, optional)</label>
-            <input
-              type="number"
-              min={1}
-              value={banIdentityDurationDays}
-              onChange={(e) => setBanIdentityDurationDays(e.target.value)}
-              placeholder="Permanent"
-              className="w-full bg-raised border border-border rounded px-3 py-2 text-sm text-primary placeholder-faint focus:outline-none focus:border-neon-cyan/50 mb-3"
-            />
-            <label className="block text-xs text-faint mb-1">Reason (optional)</label>
-            <input
-              type="text"
-              value={banIdentityReason}
-              onChange={(e) => setBanIdentityReason(e.target.value)}
-              maxLength={500}
-              className="w-full bg-raised border border-border rounded px-3 py-2 text-sm text-primary placeholder-faint focus:outline-none focus:border-neon-cyan/50 mb-4"
-            />
-            <div className="flex justify-end gap-3">
-              <NeonButton variant="ghost" onClick={() => { setConfirmTarget(null); setBanIdentityDurationDays(''); setBanIdentityReason(''); }}>Cancel</NeonButton>
-              <NeonButton variant="danger" onClick={() => handleBanIdentity(confirmTarget.report)}>
-                Ban Identity
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+        <BanDialog
+          label="Ban Identity"
+          title="Ban this identity?"
+          description="Blocks future logins for this identity (and any linked identity), and hides their scores, on the Global Scoreboard and in rooms, and their comments until the ban ends. Leave duration blank for a permanent ban."
+          durationDays={banIdentityDurationDays}
+          onDurationDays={setBanIdentityDurationDays}
+          reason={banIdentityReason}
+          onReason={setBanIdentityReason}
+          onCancel={() => { setConfirmTarget(null); setBanIdentityDurationDays(''); setBanIdentityReason(''); }}
+          onConfirm={() => handleBanIdentity(confirmTarget.report)}
+        />
       )}
 
       {confirmTarget?.kind === 'lift-ban' && (
@@ -1171,5 +1106,59 @@ export default function Reports() {
         />
       )}
     </div>
+  );
+}
+
+/** The ban question with its two optional fields: a player from a score report, an identity from a name report. */
+function BanDialog({ label, title, description, durationDays, onDurationDays, reason, onReason, onCancel, onConfirm }: {
+  /** The action's words: the line above the title and the button. */
+  label: string;
+  title: string;
+  description: string;
+  durationDays: string;
+  onDurationDays: (value: string) => void;
+  reason: string;
+  onReason: (value: string) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const durationRef = useRef<HTMLInputElement>(null);
+  return (
+    <Dialog
+      open
+      onOpenChange={next => { if (!next) onCancel(); }}
+      tone="red"
+      label={label}
+      title={title}
+      description={description}
+      initialFocusRef={durationRef}
+      footer={(
+        <>
+          <Button variant="secondary" onClick={onCancel}>Cancel</Button>
+          <Button variant="danger" onClick={onConfirm}>{label}</Button>
+        </>
+      )}
+    >
+      <TextInput
+        ref={durationRef}
+        id="ban-duration-days"
+        label="Duration in days"
+        optional
+        type="number"
+        min={1}
+        value={durationDays}
+        onChange={(e) => onDurationDays(e.target.value)}
+        placeholder="Permanent"
+      />
+      <TextInput
+        id="ban-reason"
+        className="mt-4"
+        label="Reason"
+        optional
+        value={reason}
+        onChange={(e) => onReason(e.target.value)}
+        maxLength={500}
+      />
+    </Dialog>
   );
 }

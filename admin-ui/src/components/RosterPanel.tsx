@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import NeonButton from './NeonButton';
+import { Dialog } from './parts/Dialog';
+import Button from './parts/Button';
+import { TextInput } from './parts/Field';
 import { api } from '../lib/api';
 import type { Tournament } from '../lib/tournamentFormPayload';
 
@@ -101,20 +103,18 @@ export default function RosterPanel({ roomId, tournament, onClose, toast }: {
   const invited = data?.mode === 'invited';
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-      <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto" data-testid="roster-panel">
-        <div className="flex items-start justify-between mb-4 gap-4">
-          <div>
-            <h2 className="font-display text-lg font-bold">{tournament.name} — Roster</h2>
-            <p className="text-xs text-muted mt-0.5">
-              {invited
-                ? 'Invite-only: only players on this list can score here. Everyone else\'s plays go to their Global Scoreboard.'
-                : 'Open to every room member. Switch Entry to "Invited players" on Edit to use a roster.'}
-            </p>
-          </div>
-          <NeonButton variant="ghost" onClick={onClose} className="text-xs px-3 py-1">Close</NeonButton>
-        </div>
-
+    <Dialog
+      open
+      onOpenChange={next => { if (!next) onClose(); }}
+      size="md"
+      label="Roster"
+      title={`${tournament.name} — Roster`}
+      description={invited
+        ? 'Invite-only: only players on this list can score here. Everyone else\'s plays go to their Global Scoreboard.'
+        : 'Open to every room member. Switch Entry to "Invited players" on Edit to use a roster.'}
+      footer={<Button variant="secondary" onClick={onClose}>Close</Button>}
+    >
+      <div data-testid="roster-panel">
         {failed && <p className="text-xs text-neon-coral mb-3" role="alert">Could not load the roster.</p>}
         {!data && !failed && <p className="text-sm text-muted">Loading…</p>}
 
@@ -125,15 +125,15 @@ export default function RosterPanel({ roomId, tournament, onClose, toast }: {
                 <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">Invite link</h3>
                 <div className="flex flex-wrap items-center gap-2">
                   <code className="text-xs bg-raised border border-border rounded px-2 py-1 break-all" data-testid="invite-url">{inviteUrl(data.inviteCode)}</code>
-                  <NeonButton variant="ghost" onClick={() => copyLink(data.inviteCode!)} className="text-xs px-2 py-1">Copy</NeonButton>
-                  <NeonButton
-                    variant="ghost"
+                  <Button size="xs" variant="secondary" onClick={() => copyLink(data.inviteCode!)}>Copy</Button>
+                  <Button
+                    size="xs"
+                    variant="secondary"
                     disabled={busy === 'reset'}
                     onClick={() => run('reset', () => api.post(`${base}/invite-code/reset`, {}), 'New invite link made — the old one no longer works')}
-                    className="text-xs px-2 py-1"
                   >
                     New link
-                  </NeonButton>
+                  </Button>
                 </div>
                 <p className="text-xs text-faint mt-1">Anyone who opens it joins the room and goes on the roster. Make a new link to stop the old one working.</p>
               </section>
@@ -150,14 +150,14 @@ export default function RosterPanel({ roomId, tournament, onClose, toast }: {
                       <li key={r.id} className="flex items-center justify-between py-1.5 gap-2">
                         <span className="text-sm text-primary">{r.label}</span>
                         <span className="flex gap-2">
-                          <NeonButton variant="ghost" disabled={busy === `req-${r.id}`} className="text-xs px-2 py-1"
+                          <Button size="xs" variant="secondary" disabled={busy === `req-${r.id}`}
                             onClick={() => run(`req-${r.id}`, () => api.post(`${base}/entry-requests/${r.id}/approve`, {}), `${r.label} is on the roster`)}>
                             Approve
-                          </NeonButton>
-                          <NeonButton variant="danger" disabled={busy === `req-${r.id}`} className="text-xs px-2 py-1"
+                          </Button>
+                          <Button size="xs" variant="danger" disabled={busy === `req-${r.id}`}
                             onClick={() => run(`req-${r.id}`, () => api.post(`${base}/entry-requests/${r.id}/deny`, {}), `Request from ${r.label} declined`)}>
                             Decline
-                          </NeonButton>
+                          </Button>
                         </span>
                       </li>
                     ))}
@@ -168,17 +168,17 @@ export default function RosterPanel({ roomId, tournament, onClose, toast }: {
 
             <section>
               <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">On the roster ({data.roster.length})</h3>
-              <div className="flex gap-2 mb-3">
-                <input
-                  type="text"
+              <div className="flex items-end gap-2 mb-3">
+                <TextInput
+                  id="roster-add-player"
+                  label="Add a player to the roster"
+                  className="flex-1 min-w-0"
                   value={draft}
                   onChange={e => setDraft(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Enter') add(); }}
                   placeholder="@name or Discord user ID"
-                  aria-label="Add a player to the roster"
-                  className="flex-1 px-2 py-1.5 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan"
                 />
-                <NeonButton onClick={add} disabled={busy === 'add' || !draft.trim()} className="text-xs px-3 py-1">Add</NeonButton>
+                <Button onClick={add} disabled={busy === 'add' || !draft.trim()} className="min-h-11">Add</Button>
               </div>
               {data.roster.length === 0 ? (
                 <p className="text-xs text-faint">Nobody yet.</p>
@@ -190,10 +190,10 @@ export default function RosterPanel({ roomId, tournament, onClose, toast }: {
                         {p.label}
                         <span className="text-xs text-faint ml-2">{SOURCE_LABEL[p.source]}</span>
                       </span>
-                      <NeonButton variant="danger" disabled={busy === `rm-${p.userId}`} className="text-xs px-2 py-1"
+                      <Button size="xs" variant="danger" disabled={busy === `rm-${p.userId}`}
                         onClick={() => run(`rm-${p.userId}`, () => api.delete(`${base}/roster/${encodeURIComponent(p.userId)}`), `${p.label} removed`)}>
                         Remove
-                      </NeonButton>
+                      </Button>
                     </li>
                   ))}
                 </ul>
@@ -202,6 +202,6 @@ export default function RosterPanel({ roomId, tournament, onClose, toast }: {
           </>
         )}
       </div>
-    </div>
+    </Dialog>
   );
 }

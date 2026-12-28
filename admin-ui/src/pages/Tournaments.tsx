@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { api, getToken } from '../lib/api';
 import { useRoom } from '../contexts/RoomContext';
+import { useConfirm } from '../hooks/useConfirm';
 import { useToast } from '../components/Toast';
 import NeonCard from '../components/NeonCard';
 import NeonButton from '../components/NeonButton';
+import { Dialog } from '../components/parts/Dialog';
+import Button from '../components/parts/Button';
+import { TextInput } from '../components/parts/Field';
 import TournamentBadge from '../components/TournamentBadge';
 import DataTable from '../components/DataTable';
 import LoadingState from '../components/LoadingState';
@@ -144,6 +148,11 @@ export default function Tournaments() {
   const [deleteBlockers, setDeleteBlockers] = useState<{ id: string; name: string; status: string }[]>([]);
   const [autoDeactivate, setAutoDeactivate] = useState(false);
   const [deletingTournament, setDeletingTournament] = useState(false);
+  // Where each pop-up's focus starts: Cancel for a question, the field for a form.
+  const cancelDeactivateRef = useRef<HTMLButtonElement>(null);
+  const cancelDeleteRef = useRef<HTMLButtonElement>(null);
+  const deleteGameRef = useRef<HTMLInputElement>(null);
+  const displayNameRef = useRef<HTMLInputElement>(null);
 
   const handleReloadScheduler = async () => {
     setReloadingScheduler(true);
@@ -159,6 +168,14 @@ export default function Tournaments() {
 
   const createForm = useTournamentForm();
   const editForm = useTournamentForm();
+  // What Edit is compared with on close. The form fills in some values itself
+  // once it is up (the schedule builder rewrites its cron), so the copy follows
+  // the form until the admin first presses or types in it.
+  const editOpenedAs = useRef(editForm.state);
+  const editTouched = useRef(false);
+  useEffect(() => { if (!editTouched.current) editOpenedAs.current = editForm.state; }, [editForm.state]);
+  const markEditTouched = () => { editTouched.current = true; };
+  const [askDiscard, discardDialog] = useConfirm();
   const { timezone: roomTz, loaded: roomTzLoaded } = useRoomTimezone(room.roomId);
 
   // Seed the create form with the ROOM's zone once the settings read lands
@@ -436,8 +453,20 @@ export default function Tournaments() {
   };
 
   const openEdit = (t: Tournament) => {
+    const loaded = tournamentToFormState(t, roomTz);
+    editTouched.current = false;
+    editOpenedAs.current = loaded;
     setEditTarget(t);
-    editForm.reset(tournamentToFormState(t, roomTz));
+    editForm.reset(loaded);
+  };
+
+  // Escape, a press outside, the × and Cancel all come here; saving does not.
+  const requestCloseEdit = async () => {
+    if (editSaving) return;
+    if (JSON.stringify(editForm.state) !== JSON.stringify(editOpenedAs.current) && !await askDiscard({
+      title: 'Discard your changes?', message: 'Your edits to this tournament are not saved.', confirmLabel: 'Discard changes', tone: 'pink',
+    })) return;
+    setEditTarget(null);
   };
 
   const handleEditSave = async () => {
@@ -797,75 +826,83 @@ export default function Tournaments() {
 
       {/* Deactivate Confirm */}
       {deactivateTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-md">
-            <h2 className="font-display text-lg font-bold mb-2">Deactivate Game</h2>
-            <p className="text-muted text-sm mb-4">
+        <Dialog
+          open
+          onOpenChange={next => { if (!next && !deactivating) setDeactivateTarget(null); }}
+          tone="red"
+          size="md"
+          label="Deactivate"
+          title="Deactivate Game"
+          description={(
+            <>
               Deactivate <span className="text-primary font-medium">"{deactivateTarget.name}"</span> from {deactivateTarget.tournament_name}? Scores are kept. The game stays on iScored and is locked there, unless this room leaves finished games open (Room Settings, iScored).
-            </p>
-            <div className="space-y-2 mb-4">
-              <NeonButton
-                variant="danger"
-                className="w-full"
-                onClick={() => handleDeactivate(false)}
-                disabled={deactivating}
-              >
-                {deactivating ? 'Deactivating...' : 'Deactivate'}
-              </NeonButton>
-              <NeonButton
-                variant="secondary"
-                className="w-full"
-                onClick={() => handleDeactivate(true)}
-                disabled={deactivating}
-              >
+            </>
+          )}
+          initialFocusRef={cancelDeactivateRef}
+          footer={(
+            <>
+              <Button ref={cancelDeactivateRef} variant="secondary" onClick={() => setDeactivateTarget(null)} disabled={deactivating}>
+                Cancel
+              </Button>
+              <Button variant="secondary" onClick={() => handleDeactivate(true)} disabled={deactivating}>
                 DB Only (don't touch iScored)
-              </NeonButton>
-            </div>
-            <NeonButton variant="ghost" onClick={() => setDeactivateTarget(null)} disabled={deactivating}>
-              Cancel
-            </NeonButton>
-          </div>
-        </div>
+              </Button>
+              <Button variant="danger" onClick={() => handleDeactivate(false)} disabled={deactivating}>
+                {deactivating ? 'Deactivating...' : 'Deactivate'}
+              </Button>
+            </>
+          )}
+        />
       )}
 
       {/* Delete Game Confirm — destructive, type-to-confirm */}
       {deleteGameTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-surface border border-red-500/40 rounded-lg p-6 w-full max-w-md">
-            <h2 className="font-display text-lg font-bold mb-2 text-red-400">Delete Game</h2>
-            <p className="text-muted text-sm mb-2">
+        <Dialog
+          open
+          onOpenChange={next => { if (!next && !deletingGame) { setDeleteGameTarget(null); setDeleteGameConfirm(''); } }}
+          tone="red"
+          label="Delete"
+          title="Delete Game"
+          description={(
+            <>
               Permanently remove <span className="text-primary font-medium">"{deleteGameTarget.name}"</span> from <span className="text-primary font-medium">{deleteGameTarget.tournament_name}</span>?
-            </p>
-            <ul className="text-xs text-muted list-disc ml-5 mb-4 space-y-1">
-              <li>Late iScored scores (if any) are pulled into Arcaid first.</li>
-              <li>The game is removed from iScored (unless another active tournament shares it).</li>
-              <li>The games row is deleted from Arcaid; player score rows are orphaned (kept for personal history).</li>
-            </ul>
-            <p className="text-xs text-muted mb-2">Use this only when the game was activated in the wrong tournament. For a normal end-of-round, use Deactivate.</p>
-            <p className="text-xs mb-1">Type <span className="font-mono text-red-300">{deleteGameTarget.name}</span> to confirm:</p>
-            <input
-              type="text"
-              autoFocus
-              value={deleteGameConfirm}
-              onChange={(e) => setDeleteGameConfirm(e.target.value)}
-              className="w-full bg-bg border border-border rounded px-3 py-1 text-sm font-mono mb-4"
-              placeholder={deleteGameTarget.name}
-            />
-            <div className="flex gap-2">
-              <NeonButton
+            </>
+          )}
+          initialFocusRef={deleteGameRef}
+          footer={(
+            <>
+              <Button variant="secondary" onClick={() => { setDeleteGameTarget(null); setDeleteGameConfirm(''); }} disabled={deletingGame}>
+                Cancel
+              </Button>
+              <Button
                 variant="danger"
-                className="flex-1"
                 onClick={handleDeleteGame}
                 disabled={deletingGame || deleteGameConfirm !== deleteGameTarget.name}
               >
                 {deletingGame ? 'Deleting...' : 'Delete game permanently'}
-              </NeonButton>
-              <NeonButton variant="ghost" onClick={() => { setDeleteGameTarget(null); setDeleteGameConfirm(''); }} disabled={deletingGame}>
-                Cancel
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </>
+          )}
+        >
+          <ul className="text-xs text-muted list-disc ml-5 mb-4 space-y-1">
+            <li>Late iScored scores (if any) are pulled into Arcaid first.</li>
+            <li>The game is removed from iScored (unless another active tournament shares it).</li>
+            <li>The games row is deleted from Arcaid; player score rows are orphaned (kept for personal history).</li>
+          </ul>
+          <p className="text-xs text-muted mb-4">Use this only when the game was activated in the wrong tournament. For a normal end-of-round, use Deactivate.</p>
+          {/* The name stays out of the field's label: labels are drawn in capitals and the match is exact. */}
+          <p id="delete-game-how" className="text-sm mb-2">Type <span className="font-mono text-neon-coral break-words">{deleteGameTarget.name}</span> to confirm:</p>
+          <TextInput
+            ref={deleteGameRef}
+            id="delete-game-confirm"
+            label="Game name"
+            aria-describedby="delete-game-how"
+            autoComplete="off"
+            value={deleteGameConfirm}
+            onChange={e => setDeleteGameConfirm(e.target.value)}
+            placeholder={deleteGameTarget.name}
+          />
+        </Dialog>
       )}
 
       {/* v2.124.0 (C3) — the card-art editor, replacing `StylePicker`'s
@@ -900,24 +937,17 @@ export default function Tournaments() {
 
       {/* Display Name Edit Modal */}
       {displayNameTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4" onClick={() => setDisplayNameTarget(null)}>
-          <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-md" onClick={e => e.stopPropagation()}>
-            <h2 className="font-display text-lg font-bold mb-1">Edit Display Name</h2>
-            <p className="text-xs text-muted mb-4">Game: {displayNameTarget.name}</p>
-            <div className="mb-4">
-              <label className="text-xs text-muted block mb-1">Display Name (leave empty to use game name)</label>
-              <input
-                type="text"
-                value={displayNameInput}
-                onChange={e => setDisplayNameInput(e.target.value)}
-                placeholder={displayNameTarget.name}
-                className="w-full px-3 py-2 bg-raised border border-border rounded text-sm text-primary focus:outline-none focus:border-neon-cyan/50"
-                autoFocus
-              />
-            </div>
-            <div className="flex gap-3 justify-end">
-              <NeonButton variant="ghost" onClick={() => setDisplayNameTarget(null)} disabled={displayNameSaving}>Cancel</NeonButton>
-              <NeonButton disabled={displayNameSaving} onClick={async () => {
+        <Dialog
+          open
+          onOpenChange={next => { if (!next && !displayNameSaving) setDisplayNameTarget(null); }}
+          label="Display name"
+          title="Edit Display Name"
+          description={`Game: ${displayNameTarget.name}`}
+          initialFocusRef={displayNameRef}
+          footer={(
+            <>
+              <Button variant="secondary" onClick={() => setDisplayNameTarget(null)} disabled={displayNameSaving}>Cancel</Button>
+              <Button disabled={displayNameSaving} onClick={async () => {
                 setDisplayNameSaving(true);
                 try {
                   await api.patch(`/rooms/${room.roomId}/admin/games/${displayNameTarget.id}/display-name`, {
@@ -933,38 +963,50 @@ export default function Tournaments() {
                 }
               }}>
                 {displayNameSaving ? 'Saving...' : 'Save'}
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+              </Button>
+            </>
+          )}
+        >
+          <TextInput
+            ref={displayNameRef}
+            id="edit-display-name"
+            label="Display name"
+            hint="Leave empty to use game name"
+            value={displayNameInput}
+            onChange={e => setDisplayNameInput(e.target.value)}
+            placeholder={displayNameTarget.name}
+          />
+        </Dialog>
       )}
 
       {/* AtGames join code, shown once right after create-on-save */}
       {atgamesCode && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-md text-center">
-            <h2 className="font-display text-lg font-bold mb-2">Created on AtGames</h2>
-            {atgamesCode.code ? (
-              <>
-                <p className="text-muted text-sm mb-4">
-                  Players join <span className="text-primary font-medium">{atgamesCode.name}</span> on their cabinet with this code:
-                </p>
-                <p className="font-mono font-bold text-4xl tracking-widest text-neon-cyan mb-4 select-all break-all">{atgamesCode.code}</p>
-                <p className="text-xs text-faint mb-4">It also stays on the tournament's row in the list below — click it to copy.</p>
-              </>
-            ) : (
-              <p className="text-muted text-sm mb-4">
-                The tournament was created, but AtGames did not return a join code. Look it up on atgames.net.
-              </p>
-            )}
-            <div className="flex gap-2 justify-center">
+        <Dialog
+          open
+          onOpenChange={next => { if (!next) setAtgamesCode(null); }}
+          label="AtGames"
+          title="Created on AtGames"
+          description={atgamesCode.code ? (
+            <>
+              Players join <span className="text-primary font-medium">{atgamesCode.name}</span> on their cabinet with this code:
+            </>
+          ) : 'The tournament was created, but AtGames did not return a join code. Look it up on atgames.net.'}
+          footer={(
+            <>
+              <Button variant="secondary" onClick={() => setAtgamesCode(null)}>Done</Button>
               {atgamesCode.code && (
-                <NeonButton onClick={() => copyText(atgamesCode.code!)}>Copy code</NeonButton>
+                <Button onClick={() => copyText(atgamesCode.code!)}>Copy code</Button>
               )}
-              <NeonButton variant="ghost" onClick={() => setAtgamesCode(null)}>Done</NeonButton>
+            </>
+          )}
+        >
+          {atgamesCode.code && (
+            <div className="text-center">
+              <p className="font-mono font-bold text-4xl tracking-widest text-neon-cyan mb-4 select-all break-all">{atgamesCode.code}</p>
+              <p className="text-xs text-faint">It also stays on the tournament's row in the list below — click it to copy.</p>
             </div>
-          </div>
-        </div>
+          )}
+        </Dialog>
       )}
 
       {/* Run-an-event panel (v2.135.0) */}
@@ -1013,21 +1055,16 @@ export default function Tournaments() {
 
       {/* Edit Modal */}
       {editTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto">
-            <h2 className="font-display text-lg font-bold mb-4">Edit Tournament</h2>
-            <TournamentFormFields
-              state={editForm.state}
-              set={editForm.set}
-              platforms={platforms}
-              roomId={room.roomId}
-              roomTimezone={roomTz}
-              lockedRounds={lockedRoundNumbers(editTarget)}
-              formatLocked
-            />
-            <div className="flex gap-3 justify-end">
-              <NeonButton variant="ghost" onClick={() => setEditTarget(null)} disabled={editSaving}>Cancel</NeonButton>
-              <NeonButton
+        <Dialog
+          open
+          onOpenChange={next => { if (!next) void requestCloseEdit(); }}
+          size="lg"
+          label="Tournament"
+          title="Edit Tournament"
+          footer={(
+            <>
+              <Button variant="secondary" onClick={() => void requestCloseEdit()} disabled={editSaving}>Cancel</Button>
+              <Button
                 onClick={handleEditSave}
                 disabled={
                   editSaving
@@ -1040,10 +1077,30 @@ export default function Tournaments() {
                 }
               >
                 {editSaving ? 'Saving...' : 'Save Changes'}
-              </NeonButton>
-            </div>
+              </Button>
+            </>
+          )}
+        >
+          {/* Escape in a table search's open list closes that list, not the whole form (the dialog listens on the document). */}
+          <div
+            onKeyDown={e => { if (e.key === 'Escape' && (e.target as HTMLElement).getAttribute('aria-expanded') === 'true') e.stopPropagation(); }}
+            onPointerDownCapture={markEditTouched}
+            onKeyDownCapture={markEditTouched}
+            onClickCapture={markEditTouched}
+            onChangeCapture={markEditTouched}
+          >
+            <TournamentFormFields
+              state={editForm.state}
+              set={editForm.set}
+              platforms={platforms}
+              roomId={room.roomId}
+              roomTimezone={roomTz}
+              lockedRounds={lockedRoundNumbers(editTarget)}
+              formatLocked
+            />
           </div>
-        </div>
+          {discardDialog}
+        </Dialog>
       )}
 
       {/* Delete Tournament Confirm — lists ACTIVE/QUEUED blockers (from the BE
@@ -1051,53 +1108,61 @@ export default function Tournaments() {
           (checkbox off) is the block-with-listing; ticking it tells the BE to
           deactivate the live game(s) first, then delete. */}
       {deleteTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-surface border border-red-500/40 rounded-lg p-6 w-full max-w-md">
-            <h2 className="font-display text-lg font-bold mb-2 text-red-400">Delete Tournament</h2>
-            <p className="text-muted text-sm mb-4">
+        <Dialog
+          open
+          onOpenChange={next => { if (!next && !deletingTournament) { setDeleteTarget(null); setDeleteBlockers([]); setAutoDeactivate(false); } }}
+          tone="red"
+          label="Delete"
+          title="Delete Tournament"
+          description={(
+            <>
               Permanently delete <span className="text-primary font-medium">"{deleteTarget.name}"</span>? This cannot be undone.
-            </p>
-            {deleteBlockers.length > 0 && (
-              <div className="mb-4">
-                <p className="text-xs uppercase tracking-wider text-muted mb-1">This tournament still has live games:</p>
-                <ul className="text-xs text-muted list-disc ml-5 mb-2 space-y-1">
-                  {deleteBlockers.map(g => (
-                    <li key={g.id}>
-                      {g.name}
-                      <span className={`ml-1 text-xs px-1.5 py-0.5 rounded ${g.status === 'ACTIVE' ? 'bg-neon-green/15 text-neon-green' : 'bg-neon-amber/15 text-neon-amber'}`}>{g.status}</span>
-                    </li>
-                  ))}
-                </ul>
-                <label className="flex items-start gap-2 text-xs text-muted mb-4 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={autoDeactivate}
-                    onChange={e => setAutoDeactivate(e.target.checked)}
-                    className="mt-0.5"
-                  />
-                  <span>Deactivate the active game(s) first, then delete this tournament. Without this, deletion is blocked.</span>
-                </label>
-              </div>
-            )}
-            <div className="flex gap-2">
-              <NeonButton
-                variant="danger"
-                className="flex-1"
-                onClick={handleDelete}
-                disabled={deletingTournament || (deleteBlockers.length > 0 && !autoDeactivate)}
-              >
-                {deletingTournament ? 'Deleting...' : 'Delete tournament'}
-              </NeonButton>
-              <NeonButton
-                variant="ghost"
+            </>
+          )}
+          initialFocusRef={cancelDeleteRef}
+          footer={(
+            <>
+              <Button
+                ref={cancelDeleteRef}
+                variant="secondary"
                 onClick={() => { setDeleteTarget(null); setDeleteBlockers([]); setAutoDeactivate(false); }}
                 disabled={deletingTournament}
               >
                 Cancel
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+              </Button>
+              <Button
+                variant="danger"
+                onClick={handleDelete}
+                disabled={deletingTournament || (deleteBlockers.length > 0 && !autoDeactivate)}
+              >
+                {deletingTournament ? 'Deleting...' : 'Delete tournament'}
+              </Button>
+            </>
+          )}
+        >
+          {deleteBlockers.length > 0 && (
+            <>
+              <p className="text-xs uppercase tracking-wider text-muted mb-1">This tournament still has live games:</p>
+              <ul className="text-xs text-muted list-disc ml-5 mb-3 space-y-1">
+                {deleteBlockers.map(g => (
+                  <li key={g.id}>
+                    {g.name}
+                    <span className={`ml-1 text-xs px-1.5 py-0.5 rounded ${g.status === 'ACTIVE' ? 'bg-neon-green/15 text-neon-green' : 'bg-neon-amber/15 text-neon-amber'}`}>{g.status}</span>
+                  </li>
+                ))}
+              </ul>
+              <label className="flex items-start gap-2 text-xs text-muted cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoDeactivate}
+                  onChange={e => setAutoDeactivate(e.target.checked)}
+                  className="mt-0.5"
+                />
+                <span>Deactivate the active game(s) first, then delete this tournament. Without this, deletion is blocked.</span>
+              </label>
+            </>
+          )}
+        </Dialog>
       )}
     </div>
   );

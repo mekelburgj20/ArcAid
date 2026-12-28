@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import { useDepsChanged } from '../hooks/useDepsChanged';
 import Papa from 'papaparse';
 import { api } from '../lib/api';
@@ -27,7 +27,9 @@ import {
   catalogueTypeLabel, parseCatalogueType, type CatalogueType,
 } from '../lib/catalogueType';
 import { useGameInfo, versionLabel } from '../components/picks/gameInfo';
-import { Select } from '../components/parts/Field';
+import { Select, TextInput } from '../components/parts/Field';
+import { Dialog } from '../components/parts/Dialog';
+import Button from '../components/parts/Button';
 import { rankName } from '../lib/searchRank';
 
 interface GameRow {
@@ -127,6 +129,7 @@ function TagDialog({ game, existingTags, onAdd, onRemove, onClose }: {
   onRemove: (tag: string) => Promise<void>;
   onClose: () => void;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState('');
   const tags = game.room_tags ?? [];
   const suggestions = existingTags.filter(t => !tags.includes(t)).slice(0, 8);
@@ -139,62 +142,64 @@ function TagDialog({ game, existingTags, onAdd, onRemove, onClose }: {
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-      <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-md">
-        <h2 className="font-display text-lg font-bold mb-1">Tag {game.name}</h2>
-        {(game.manufacturer || game.year) && (
-          <p className="text-xs text-faint mb-4">{[game.manufacturer, game.year].filter(Boolean).join(', ')}</p>
-        )}
-        {tags.length > 0 ? (
-          <div className="flex flex-wrap gap-1 mb-3">
-            {tags.map(t => (
-              <span key={t} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-neon-amber/10 text-neon-amber border border-neon-amber/40">
+    <Dialog
+      open
+      onOpenChange={next => { if (!next) onClose(); }}
+      label="Tags"
+      title={`Tag ${game.name}`}
+      description={(game.manufacturer || game.year) ? [game.manufacturer, game.year].filter(Boolean).join(', ') : undefined}
+      initialFocusRef={inputRef}
+      footer={<Button variant="secondary" onClick={onClose}>Done</Button>}
+    >
+      {tags.length > 0 ? (
+        <div className="flex flex-wrap gap-1 mb-3">
+          {tags.map(t => (
+            <span key={t} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-neon-amber/10 text-neon-amber border border-neon-amber/40">
+              {getPlatformDisplay(t)}
+              <button
+                type="button"
+                onClick={() => onRemove(t)}
+                className="hover:text-primary -mr-0.5"
+                aria-label={`Remove tag ${t}`}
+              >×</button>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-faint mb-3">No tags yet.</p>
+      )}
+      <div className="flex items-end gap-2">
+        <TextInput
+          ref={inputRef}
+          id="tag-game-input"
+          label="New tag"
+          className="flex-1 min-w-0"
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
+          placeholder="e.g. WMS"
+          maxLength={50}
+        />
+        <Button onClick={submit} disabled={!input.trim()} className="min-h-11">Add</Button>
+      </div>
+      {suggestions.length > 0 && (
+        <div className="mt-3">
+          <p className="text-xs text-faint mb-1">Existing tags in this room:</p>
+          <div className="flex flex-wrap gap-1">
+            {suggestions.map(t => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setInput(t)}
+                className="text-xs px-2 py-0.5 rounded border border-border text-muted hover:text-primary hover:border-border/80 transition-colors"
+              >
                 {getPlatformDisplay(t)}
-                <button
-                  onClick={() => onRemove(t)}
-                  className="hover:text-primary -mr-0.5"
-                  aria-label={`Remove tag ${t}`}
-                >×</button>
-              </span>
+              </button>
             ))}
           </div>
-        ) : (
-          <p className="text-xs text-faint mb-3">No tags yet.</p>
-        )}
-        <div className="flex gap-2 mb-3">
-          <input
-            type="text"
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
-            placeholder="e.g. WMS"
-            maxLength={50}
-            className="flex-1 px-3 py-1.5 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan"
-            autoFocus
-          />
-          <NeonButton onClick={submit} disabled={!input.trim()}>Add</NeonButton>
         </div>
-        {suggestions.length > 0 && (
-          <div className="mb-3">
-            <p className="text-xs text-faint mb-1">Existing tags in this room:</p>
-            <div className="flex flex-wrap gap-1">
-              {suggestions.map(t => (
-                <button
-                  key={t}
-                  onClick={() => setInput(t)}
-                  className="text-xs px-2 py-0.5 rounded border border-border text-muted hover:text-primary hover:border-border/80 transition-colors"
-                >
-                  {getPlatformDisplay(t)}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="flex justify-end">
-          <NeonButton variant="ghost" onClick={onClose}>Done</NeonButton>
-        </div>
-      </div>
-    </div>
+      )}
+    </Dialog>
   );
 }
 
@@ -236,6 +241,7 @@ function BulkTagDialog({ count, existingTags, mode = 'tag', onApply, onClose }: 
   onApply: (tag: string) => Promise<void>;
   onClose: () => void;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState('');
   const [applying, setApplying] = useState(false);
   const isUntag = mode === 'untag';
@@ -251,62 +257,64 @@ function BulkTagDialog({ count, existingTags, mode = 'tag', onApply, onClose }: 
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-      <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-md">
-        <h2 className="font-display text-lg font-bold mb-2">{isUntag ? 'Bulk Untag' : 'Bulk Tag'}</h2>
-        <p className="text-muted text-sm mb-4">
-          {isUntag ? (
-            <>
-              Remove a tag from <span className="text-primary font-medium">{count}</span> selected
-              game{count !== 1 ? 's' : ''}. Games that don't carry the tag are left alone.
-              Catalogue platforms are unaffected — only this room's own tags are removed.
-            </>
-          ) : (
-            <>
-              Apply a tag to <span className="text-primary font-medium">{count}</span> selected
-              game{count !== 1 ? 's' : ''}. Tags appear alongside catalogue platforms and can be used
-              in tournament platform rules (e.g. "Must be available on WMS").
-            </>
-          )}
-        </p>
-        <div className="flex gap-2 mb-3">
-          <input
-            type="text"
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
-            placeholder="e.g. WMS"
-            maxLength={50}
-            className="flex-1 px-3 py-1.5 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan"
-            autoFocus
-            disabled={applying}
-          />
-        </div>
-        {existingTags.length > 0 && (
-          <div className="mb-3">
-            <p className="text-xs text-faint mb-1">Existing tags in this room:</p>
-            <div className="flex flex-wrap gap-1">
-              {existingTags.map(t => (
-                <button
-                  key={t}
-                  onClick={() => setInput(t)}
-                  disabled={applying}
-                  className="text-xs px-2 py-0.5 rounded border border-border text-muted hover:text-primary hover:border-border/80 transition-colors"
-                >
-                  {getPlatformDisplay(t)}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="flex justify-end gap-2">
-          <NeonButton variant="ghost" onClick={onClose} disabled={applying}>Cancel</NeonButton>
-          <NeonButton onClick={submit} disabled={!input.trim() || applying}>
+    <Dialog
+      open
+      onOpenChange={next => { if (!next && !applying) onClose(); }}
+      label="Tags"
+      title={isUntag ? 'Bulk Untag' : 'Bulk Tag'}
+      description={isUntag ? (
+        <>
+          Remove a tag from <span className="text-primary font-medium">{count}</span> selected
+          game{count !== 1 ? 's' : ''}. Games that don't carry the tag are left alone.
+          Catalogue platforms are unaffected — only this room's own tags are removed.
+        </>
+      ) : (
+        <>
+          Apply a tag to <span className="text-primary font-medium">{count}</span> selected
+          game{count !== 1 ? 's' : ''}. Tags appear alongside catalogue platforms and can be used
+          in tournament platform rules (e.g. "Must be available on WMS").
+        </>
+      )}
+      initialFocusRef={inputRef}
+      footer={(
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={applying}>Cancel</Button>
+          <Button onClick={submit} disabled={!input.trim() || applying}>
             {applying ? 'Applying…' : `${isUntag ? 'Untag' : 'Tag'} ${count}`}
-          </NeonButton>
+          </Button>
+        </>
+      )}
+    >
+      <TextInput
+        ref={inputRef}
+        id="bulk-tag-input"
+        label="Tag"
+        value={input}
+        onChange={e => setInput(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }}
+        placeholder="e.g. WMS"
+        maxLength={50}
+        disabled={applying}
+      />
+      {existingTags.length > 0 && (
+        <div className="mt-3">
+          <p className="text-xs text-faint mb-1">Existing tags in this room:</p>
+          <div className="flex flex-wrap gap-1">
+            {existingTags.map(t => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setInput(t)}
+                disabled={applying}
+                className="text-xs px-2 py-0.5 rounded border border-border text-muted hover:text-primary hover:border-border/80 transition-colors"
+              >
+                {getPlatformDisplay(t)}
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </Dialog>
   );
 }
 
@@ -1618,140 +1626,158 @@ export default function GameLibrary() {
 
       {/* Bulk activate — pick a tournament; sequential per-game activation. */}
       {bulkActivateOpen && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-sm">
-            <h2 className="font-display text-lg font-bold mb-2">Bulk Activate</h2>
-            <p className="text-muted text-sm mb-4">
+        <Dialog
+          open
+          onOpenChange={next => { if (!next) setBulkActivateOpen(false); }}
+          label="Activate"
+          title="Bulk Activate"
+          description={(
+            <>
               Activate <span className="text-primary font-medium">{selectedIds.size}</span> selected
               game{selectedIds.size !== 1 ? 's' : ''} in which tournament? Games that fail
               tournament platform rules will be skipped.
-            </p>
-            <div className="space-y-2 mb-4">
-              {tournaments.map(t => (
-                <NeonButton
-                  key={t.id}
-                  variant="secondary"
-                  className="w-full text-left"
-                  onClick={() => handleBulkActivate(t.id)}
-                >
-                  {t.name}
-                </NeonButton>
-              ))}
-              {tournaments.length === 0 && <p className="text-faint text-sm">No active tournaments.</p>}
-            </div>
-            <NeonButton variant="ghost" onClick={() => setBulkActivateOpen(false)}>Cancel</NeonButton>
+            </>
+          )}
+          footer={<Button variant="secondary" onClick={() => setBulkActivateOpen(false)}>Cancel</Button>}
+        >
+          <div className="space-y-2">
+            {tournaments.map(t => (
+              <Button
+                key={t.id}
+                variant="secondary"
+                className="w-full"
+                onClick={() => handleBulkActivate(t.id)}
+              >
+                {t.name}
+              </Button>
+            ))}
+            {tournaments.length === 0 && <p className="text-faint text-sm">No active tournaments.</p>}
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Bulk pin — confirm + iScored toggle. */}
       {bulkPinOpen && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-sm">
-            <h2 className="font-display text-lg font-bold mb-2">Bulk Pin</h2>
-            <p className="text-muted text-sm mb-4">
+        <Dialog
+          open
+          onOpenChange={next => { if (!next) setBulkPinOpen(false); }}
+          label="Pin"
+          title="Bulk Pin"
+          description={(
+            <>
               Pin <span className="text-primary font-medium">{selectedIds.size}</span> game{selectedIds.size !== 1 ? 's' : ''} without a tournament.
               Pinned games are listed in Game States, not on the Leaderboard. To show a game there, activate it in a
               tournament. Games already pinned in this room will be skipped.
-            </p>
-            <label className="flex items-start gap-2 mb-4 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={pinOnIScored}
-                onChange={e => setPinOnIScored(e.target.checked)}
-                className="mt-0.5 cursor-pointer accent-neon-cyan"
-              />
-              <span className="text-sm text-primary">
-                Also create on iScored
-                <span className="block text-xs text-faint">
-                  Skipped automatically if iScored isn't configured.
-                </span>
+            </>
+          )}
+          footer={(
+            <>
+              <Button variant="secondary" onClick={() => setBulkPinOpen(false)}>Cancel</Button>
+              <Button onClick={() => handleBulkPin(pinOnIScored)}>Pin {selectedIds.size}</Button>
+            </>
+          )}
+        >
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={pinOnIScored}
+              onChange={e => setPinOnIScored(e.target.checked)}
+              className="mt-0.5 cursor-pointer accent-neon-cyan"
+            />
+            <span className="text-sm text-primary">
+              Also create on iScored
+              <span className="block text-xs text-faint">
+                Skipped automatically if iScored isn't configured.
               </span>
-            </label>
-            <div className="flex justify-end gap-2">
-              <NeonButton variant="ghost" onClick={() => setBulkPinOpen(false)}>Cancel</NeonButton>
-              <NeonButton onClick={() => handleBulkPin(pinOnIScored)}>Pin {selectedIds.size}</NeonButton>
-            </div>
-          </div>
-        </div>
+            </span>
+          </label>
+        </Dialog>
       )}
 
       {activateTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-sm">
-            <h2 className="font-display text-lg font-bold mb-2">Activate Game</h2>
-            <p className="text-muted text-sm mb-4">
+        <Dialog
+          open
+          onOpenChange={next => { if (!next && activatingFor === null) setActivateTarget(null); }}
+          label="Activate"
+          title="Activate Game"
+          description={(
+            <>
               Activate <span className="text-primary font-medium">{activateTarget.name}</span> for which tournament?
-            </p>
-            {versions.length > 1 && (
-              <div className="mb-4">
-                <Select id="activate-table" label={`Table version (VPS lists ${versions.length})`} value={activateTable} onChange={e => setActivateTable(e.target.value)} disabled={activatingFor !== null}>
-                  <option value="">Any version</option>
-                  {versions.map(v => (
-                    <option key={v.vpsTableId} value={v.vpsTableId}>
-                      {[versionLabel(v), v.authors.length > 0 ? `by ${v.authors.join(', ')}` : null, v.tableFormat].filter(Boolean).join(' · ')}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            )}
-            <div className="space-y-2 mb-4">
-              {tournaments.map(t => (
-                <NeonButton
-                  key={t.id}
-                  variant="secondary"
-                  className="w-full text-left"
-                  onClick={() => handleActivate(t.id)}
-                  disabled={activatingFor !== null}
-                >
-                  {activatingFor === t.id ? 'Activating...' : t.name}
-                </NeonButton>
-              ))}
-              {tournaments.length === 0 && <p className="text-faint text-sm">No active tournaments.</p>}
-            </div>
-            <NeonButton variant="ghost" onClick={() => setActivateTarget(null)} disabled={activatingFor !== null}>
+            </>
+          )}
+          footer={(
+            <Button variant="secondary" onClick={() => setActivateTarget(null)} disabled={activatingFor !== null}>
               Cancel
-            </NeonButton>
+            </Button>
+          )}
+        >
+          {versions.length > 1 && (
+            <div className="mb-4">
+              <Select id="activate-table" label={`Table version (VPS lists ${versions.length})`} value={activateTable} onChange={e => setActivateTable(e.target.value)} disabled={activatingFor !== null}>
+                <option value="">Any version</option>
+                {versions.map(v => (
+                  <option key={v.vpsTableId} value={v.vpsTableId}>
+                    {[versionLabel(v), v.authors.length > 0 ? `by ${v.authors.join(', ')}` : null, v.tableFormat].filter(Boolean).join(' · ')}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          )}
+          <div className="space-y-2">
+            {tournaments.map(t => (
+              <Button
+                key={t.id}
+                variant="secondary"
+                className="w-full"
+                onClick={() => handleActivate(t.id)}
+                disabled={activatingFor !== null}
+              >
+                {activatingFor === t.id ? 'Activating...' : t.name}
+              </Button>
+            ))}
+            {tournaments.length === 0 && <p className="text-faint text-sm">No active tournaments.</p>}
           </div>
-        </div>
+        </Dialog>
       )}
 
       {pinTarget && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-surface border border-border rounded-lg p-6 w-full max-w-sm">
-            <h2 className="font-display text-lg font-bold mb-2">Pin Game</h2>
-            <p className="text-muted text-sm mb-4">
+        <Dialog
+          open
+          onOpenChange={next => { if (!next && !pinSubmitting) setPinTarget(null); }}
+          label="Pin"
+          title="Pin Game"
+          description={(
+            <>
               Pin <span className="text-primary font-medium">{pinTarget.name}</span> to this room without a tournament.
               It does not appear on the Leaderboard: it is listed in Game States, where you can also delete it. Its
               scores count as free play and show in Room Scores. To put the game on the Leaderboard, activate it in a
               tournament.
-            </p>
-            <label className="flex items-start gap-2 mb-4 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={pinOnIScored}
-                onChange={e => setPinOnIScored(e.target.checked)}
-                disabled={pinSubmitting}
-                className="mt-0.5 cursor-pointer accent-neon-cyan"
-              />
-              <span className="text-sm text-primary">
-                Also create on iScored
-                <span className="block text-xs text-faint">
-                  Scores entered in Arcaid are sent to that iScored board; scores entered on iScored do not come back.
-                  Skipped automatically if iScored isn't configured.
-                </span>
+            </>
+          )}
+          footer={(
+            <>
+              <Button variant="secondary" onClick={() => setPinTarget(null)} disabled={pinSubmitting}>Cancel</Button>
+              <Button onClick={handlePin} disabled={pinSubmitting}>{pinSubmitting ? 'Pinning...' : 'Pin'}</Button>
+            </>
+          )}
+        >
+          <label className="flex items-start gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={pinOnIScored}
+              onChange={e => setPinOnIScored(e.target.checked)}
+              disabled={pinSubmitting}
+              className="mt-0.5 cursor-pointer accent-neon-cyan"
+            />
+            <span className="text-sm text-primary">
+              Also create on iScored
+              <span className="block text-xs text-faint">
+                Scores entered in Arcaid are sent to that iScored board; scores entered on iScored do not come back.
+                Skipped automatically if iScored isn't configured.
               </span>
-            </label>
-            <div className="flex justify-end gap-2">
-              <NeonButton variant="ghost" onClick={() => setPinTarget(null)} disabled={pinSubmitting}>
-                Cancel
-              </NeonButton>
-              <NeonButton onClick={handlePin} disabled={pinSubmitting}>
-                {pinSubmitting ? 'Pinning...' : 'Pin'}
-              </NeonButton>
-            </div>
-          </div>
-        </div>
+            </span>
+          </label>
+        </Dialog>
       )}
 
       {/* v2.124.0 (C3) — the card-art editor. This page edits the ROOM DEFAULT
