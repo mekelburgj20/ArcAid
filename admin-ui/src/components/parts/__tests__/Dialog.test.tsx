@@ -476,4 +476,25 @@ describe('ConfirmModal on the Arcaid confirm', () => {
         // The dialog's lead is the kit's pink, so the pink action is the primary button.
         expect(screen.getByRole('button', { name: 'Leave room' }).className).toContain('ink-lead');
     });
+
+    it('an action that returns its promise is sent once and cannot be closed until it ends (G53)', async () => {
+        setPartImporterForTests('dialog', never);
+        let fail!: () => void;
+        const onConfirm = vi.fn(() => new Promise<void>(resolve => { fail = resolve; }));
+        const onCancel = vi.fn();
+        render(<ConfirmModal title="Delete score" message="Sure?" confirmLabel="Delete" onConfirm={onConfirm} onCancel={onCancel} />);
+        const button = (name: string) => screen.getByRole('button', { name });
+        fireEvent.click(button('Delete'));
+        fireEvent.click(button('Delete'));
+        expect(button('Cancel')).toBeDisabled();
+        fireEvent.click(button('Close'));
+        fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+        expect(onConfirm).toHaveBeenCalledTimes(1);
+        expect(onCancel).not.toHaveBeenCalled();
+        // It failed and the page kept the question open: it can be tried again or left.
+        await act(async () => { fail(); });
+        expect(button('Delete')).not.toBeDisabled();
+        fireEvent.click(button('Cancel'));
+        expect(onCancel).toHaveBeenCalledTimes(1);
+    });
 });

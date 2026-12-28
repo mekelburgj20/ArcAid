@@ -475,7 +475,7 @@ export default function GameRoomManager() {
       {suspendTarget && (
         <Dialog
           open
-          onOpenChange={next => { if (!next) { setSuspendTarget(null); setSuspendReason(''); } }}
+          onOpenChange={next => { if (!next && !suspending) { setSuspendTarget(null); setSuspendReason(''); } }}
           tone="red"
           label="Suspend Room"
           title={`Suspend "${suspendTarget.name}"?`}
@@ -483,7 +483,7 @@ export default function GameRoomManager() {
           initialFocusRef={suspendReasonRef}
           footer={(
             <>
-              <Button variant="secondary" onClick={() => { setSuspendTarget(null); setSuspendReason(''); }}>Cancel</Button>
+              <Button variant="secondary" onClick={() => { setSuspendTarget(null); setSuspendReason(''); }} disabled={suspending}>Cancel</Button>
               <Button variant="danger" onClick={handleSuspend} disabled={suspending} aria-busy={suspending || undefined}>
                 {suspending ? 'Suspending...' : 'Suspend Room'}
               </Button>

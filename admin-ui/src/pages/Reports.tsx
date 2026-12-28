@@ -218,6 +218,7 @@ export default function Reports() {
   const [bans, setBans] = useState<BanRow[]>([]);
 
   const [loading, setLoading] = useState(true);
+  // One action at a time: every action button waits for the running one, whose end clears this and the question.
   const [actingOn, setActingOn] = useState<string | number | null>(null);
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
   const [confirmTarget, setConfirmTarget] = useState<ConfirmAction | null>(null);
@@ -668,7 +669,7 @@ export default function Reports() {
                             variant="ghost"
                             className="text-xs px-3 py-1.5"
                             onClick={() => setConfirmTarget({ kind: 'lift-ban', ban: b })}
-                            disabled={actingOn === b.id}
+                            disabled={actingOn !== null}
                           >
                             <ShieldCheck size={13} className="inline -mt-0.5 mr-1" />
                             Lift
@@ -749,7 +750,7 @@ export default function Reports() {
                           variant="ghost"
                           className="text-xs px-3 py-1.5"
                           onClick={() => handleDismissComment(r.id)}
-                          disabled={actingOn === r.id}
+                          disabled={actingOn !== null}
                         >
                           Dismiss
                         </NeonButton>
@@ -758,7 +759,7 @@ export default function Reports() {
                             variant="danger"
                             className="text-xs px-3 py-1.5"
                             onClick={() => setConfirmTarget({ kind: 'remove-comment', report: r })}
-                            disabled={actingOn === r.id}
+                            disabled={actingOn !== null}
                           >
                             <Trash2 size={13} className="inline -mt-0.5 mr-1" />
                             Remove
@@ -836,7 +837,7 @@ export default function Reports() {
                             variant="danger"
                             className="text-xs px-3 py-1.5"
                             onClick={() => openSuspendRoomModal(r)}
-                            disabled={actingOn === r.id}
+                            disabled={actingOn !== null}
                           >
                             <ShieldAlert size={13} className="inline -mt-0.5 mr-1" />
                             Suspend room
@@ -848,7 +849,7 @@ export default function Reports() {
                               variant="secondary"
                               className="text-xs px-3 py-1.5"
                               onClick={() => setConfirmTarget({ kind: 'reset-name', report: r })}
-                              disabled={actingOn === r.id}
+                              disabled={actingOn !== null}
                             >
                               Reset display name
                             </NeonButton>
@@ -862,7 +863,7 @@ export default function Reports() {
                                 variant="danger"
                                 className="text-xs px-3 py-1.5"
                                 onClick={() => openBanIdentityModal(r)}
-                                disabled={actingOn === r.id}
+                                disabled={actingOn !== null}
                               >
                                 <UserX size={13} className="inline -mt-0.5 mr-1" />
                                 Ban identity
@@ -874,7 +875,7 @@ export default function Reports() {
                           variant="ghost"
                           className="text-xs px-3 py-1.5"
                           onClick={() => handleDismissContent(r.id)}
-                          disabled={actingOn === r.id}
+                          disabled={actingOn !== null}
                         >
                           Dismiss
                         </NeonButton>
@@ -893,7 +894,7 @@ export default function Reports() {
                       <NeonButton
                         className="text-xs px-3 py-1.5"
                         onClick={() => handleResolveContent(r.id)}
-                        disabled={actingOn === r.id}
+                        disabled={actingOn !== null}
                       >
                         <Check size={13} className="inline -mt-0.5 mr-1" />
                         Resolve
@@ -947,7 +948,7 @@ export default function Reports() {
                           variant="ghost"
                           className="text-xs px-3 py-1.5"
                           onClick={() => handleScoreAction(r.id, 'dismiss')}
-                          disabled={actingOn === r.id}
+                          disabled={actingOn !== null}
                         >
                           Dismiss
                         </NeonButton>
@@ -961,7 +962,7 @@ export default function Reports() {
                             variant="danger"
                             className="text-xs px-3 py-1.5"
                             onClick={() => setConfirmTarget({ kind: 'hard-delete', report: r })}
-                            disabled={actingOn === r.id}
+                            disabled={actingOn !== null}
                           >
                             <Trash2 size={13} className="inline -mt-0.5 mr-1" />
                             Delete Score
@@ -972,7 +973,7 @@ export default function Reports() {
                               variant="secondary"
                               className="text-xs px-3 py-1.5"
                               onClick={() => handleScoreAction(r.id, 'soft-delete')}
-                              disabled={actingOn === r.id}
+                              disabled={actingOn !== null}
                             >
                               Soft Delete
                             </NeonButton>
@@ -980,7 +981,7 @@ export default function Reports() {
                               variant="danger"
                               className="text-xs px-3 py-1.5"
                               onClick={() => setConfirmTarget({ kind: 'hard-delete', report: r })}
-                              disabled={actingOn === r.id}
+                              disabled={actingOn !== null}
                             >
                               <Trash2 size={13} className="inline -mt-0.5 mr-1" />
                               Hard Delete
@@ -991,7 +992,7 @@ export default function Reports() {
                           variant="danger"
                           className="text-xs px-3 py-1.5"
                           onClick={() => openScoreBanModal(r)}
-                          disabled={actingOn === r.id}
+                          disabled={actingOn !== null}
                         >
                           <Ban size={13} className="inline -mt-0.5 mr-1" />
                           Ban Player
@@ -1018,6 +1019,7 @@ export default function Reports() {
 
       {confirmTarget?.kind === 'score-ban' && (
         <BanDialog
+          busy={actingOn !== null}
           label="Ban Player"
           title="Ban this player?"
           description="Bans the player and deletes the reported score. Their other scores, on the Global Scoreboard and in rooms, and their comments are hidden until the ban ends. Leave duration blank for a permanent ban."
@@ -1036,7 +1038,7 @@ export default function Reports() {
       {confirmTarget?.kind === 'suspend-room' && (
         <Dialog
           open
-          onOpenChange={next => { if (!next) { setConfirmTarget(null); setSuspendReason(''); } }}
+          onOpenChange={next => { if (!next && actingOn === null) { setConfirmTarget(null); setSuspendReason(''); } }}
           tone="red"
           label="Suspend Room"
           title={`Suspend "${confirmTarget.report.room_name || confirmTarget.report.target_name || 'this room'}"?`}
@@ -1044,8 +1046,10 @@ export default function Reports() {
           initialFocusRef={suspendReasonRef}
           footer={(
             <>
-              <Button variant="secondary" onClick={() => { setConfirmTarget(null); setSuspendReason(''); }}>Cancel</Button>
-              <Button variant="danger" onClick={() => handleSuspendRoom(confirmTarget.report)}>Suspend Room</Button>
+              <Button variant="secondary" onClick={() => { setConfirmTarget(null); setSuspendReason(''); }} disabled={actingOn !== null}>Cancel</Button>
+              <Button variant="danger" onClick={() => handleSuspendRoom(confirmTarget.report)} disabled={actingOn !== null} aria-busy={actingOn !== null || undefined}>
+                {actingOn !== null ? 'Suspending...' : 'Suspend Room'}
+              </Button>
             </>
           )}
         >
@@ -1084,6 +1088,7 @@ export default function Reports() {
 
       {confirmTarget?.kind === 'ban-identity' && (
         <BanDialog
+          busy={actingOn !== null}
           label="Ban Identity"
           title="Ban this identity?"
           description="Blocks future logins for this identity (and any linked identity), and hides their scores, on the Global Scoreboard and in rooms, and their comments until the ban ends. Leave duration blank for a permanent ban."
@@ -1110,7 +1115,9 @@ export default function Reports() {
 }
 
 /** The ban question with its two optional fields: a player from a score report, an identity from a name report. */
-function BanDialog({ label, title, description, durationDays, onDurationDays, reason, onReason, onCancel, onConfirm }: {
+function BanDialog({ busy, label, title, description, durationDays, onDurationDays, reason, onReason, onCancel, onConfirm }: {
+  /** The ban is being sent: it cannot be sent again or closed. */
+  busy: boolean;
   /** The action's words: the line above the title and the button. */
   label: string;
   title: string;
@@ -1126,7 +1133,7 @@ function BanDialog({ label, title, description, durationDays, onDurationDays, re
   return (
     <Dialog
       open
-      onOpenChange={next => { if (!next) onCancel(); }}
+      onOpenChange={next => { if (!next && !busy) onCancel(); }}
       tone="red"
       label={label}
       title={title}
@@ -1134,8 +1141,8 @@ function BanDialog({ label, title, description, durationDays, onDurationDays, re
       initialFocusRef={durationRef}
       footer={(
         <>
-          <Button variant="secondary" onClick={onCancel}>Cancel</Button>
-          <Button variant="danger" onClick={onConfirm}>{label}</Button>
+          <Button variant="secondary" onClick={onCancel} disabled={busy}>Cancel</Button>
+          <Button variant="danger" onClick={onConfirm} disabled={busy} aria-busy={busy || undefined}>{busy ? 'Banning...' : label}</Button>
         </>
       )}
     >

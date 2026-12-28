@@ -68,6 +68,8 @@ export default function IScoredSnapshotRestoreModal({
   const [results, setResults] = useState<RestoreGameResult[] | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const done = results !== null || error !== null;
+  // iScored is being written: closing now would hide how it went, so it waits for the result.
+  const locked = running && !done;
 
   const base = `/admin/iscored-snapshots/${encodeURIComponent(snapshot.gameroom)}/${encodeURIComponent(snapshot.name)}/restore`;
 
@@ -123,7 +125,7 @@ export default function IScoredSnapshotRestoreModal({
   return (
     <Dialog
       open
-      onOpenChange={next => { if (!next) onClose(); }}
+      onOpenChange={next => { if (!next && !locked) onClose(); }}
       label="Restore"
       title="Restore from snapshot"
       description={(
@@ -136,7 +138,7 @@ export default function IScoredSnapshotRestoreModal({
       initialFocusRef={closeRef}
       footer={(
         <>
-          <Button ref={closeRef} variant="secondary" onClick={onClose}>{done ? 'Close' : 'Cancel'}</Button>
+          <Button ref={closeRef} variant="secondary" onClick={onClose} disabled={locked}>{done ? 'Close' : 'Cancel'}</Button>
           {plan && !done && !loading && (
             <Button onClick={execute} disabled={running || selected.size === 0} aria-busy={running || undefined}>
               {running ? 'Restoring…' : `Restore ${selected.size} game${selected.size === 1 ? '' : 's'}`}
@@ -193,6 +195,7 @@ export default function IScoredSnapshotRestoreModal({
                     type="checkbox"
                     checked={selected.has(g.id)}
                     onChange={() => toggle(g.id)}
+                    disabled={locked}
                     className="accent-neon-cyan"
                   />
                   <span className="text-primary flex-1 min-w-40 break-words">{g.name}</span>
