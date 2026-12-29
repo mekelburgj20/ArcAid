@@ -454,7 +454,7 @@ export default function ChatResponsesSettings({ roomId, settings, onSaveNow, has
                       </label>
                     ))}
                     {visibleOptions.length === 0 && (
-                      <p className="px-3 py-2 text-xs text-faint">Nothing matches that filter.</p>
+                      <p className="px-3 py-2 text-xs text-muted">Nothing matches that filter.</p>
                     )}
                   </div>
                 </div>
@@ -485,12 +485,12 @@ export default function ChatResponsesSettings({ roomId, settings, onSaveNow, has
               ))}
             </div>
           ) : (
-            <p className="text-xs text-faint mb-2">
+            <p className="text-xs text-muted mb-2">
               Any channel the bot can read.
             </p>
           )}
 
-          {channelsLoading && <p className="text-xs text-faint">Loading channels&hellip;</p>}
+          {channelsLoading && <p className="text-xs text-muted">Loading channels&hellip;</p>}
           {channelError && <p className="text-xs text-neon-coral mb-2">{channelError}</p>}
 
           {channels.length > 0 && (
@@ -509,7 +509,7 @@ export default function ChatResponsesSettings({ roomId, settings, onSaveNow, has
                     <span className="min-w-0 truncate">
                       #{channel.name}
                       {channel.parent && (
-                        <span className="ml-2 text-xs text-faint">{channel.parent}</span>
+                        <span className="ml-2 text-xs text-muted">{channel.parent}</span>
                       )}
                     </span>
                     <span className="text-xs shrink-0">{on ? 'Allowed' : 'Add'}</span>

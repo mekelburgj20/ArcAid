@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, X } from 'lucide-react';
-import NeonButton from './NeonButton';
 import { Dialog } from './parts/Dialog';
 import Button from './parts/Button';
 import { DateTimeField } from './EventSettingsFields';
@@ -136,7 +135,6 @@ const MAX_CANDIDATES = 10;
 
 const inputClass = 'w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors';
 const labelClass = 'block text-xs font-display uppercase tracking-wider text-muted mb-1.5';
-const smallBtn = 'text-xs px-3 py-1.5 min-h-9';
 
 const STATUS_META: Record<PollStatus, { label: string; tone: string }> = {
     draft: { label: 'Draft', tone: 'bg-border/30 text-muted border-border' },
@@ -289,26 +287,26 @@ function CandidatePicker({ roomId, tournamentId, chosen, onAdd }: {
             </div>
             {full && <p className="text-xs text-neon-amber">That's {MAX_CANDIDATES} — Discord polls hold at most {MAX_CANDIDATES} answers.</p>}
             <ul className="max-h-56 overflow-y-auto divide-y divide-border/30" aria-label="Candidate search results">
-                {searching && results.length === 0 && <li className="py-2 text-xs text-faint">Searching…</li>}
-                {!searching && results.length === 0 && <li className="py-2 text-xs text-faint">No eligible tables match.</li>}
+                {searching && results.length === 0 && <li className="py-2 text-xs text-muted">Searching…</li>}
+                {!searching && results.length === 0 && <li className="py-2 text-xs text-muted">No eligible tables match.</li>}
                 {results.map(r => {
                     const taken = isChosen(r);
                     return (
                         <li key={r.global_game_id} className="flex items-center gap-2 py-1.5">
                             <span className="min-w-0 flex-1 text-sm text-primary break-words">
                                 {r.name}
-                                {factsOf(r) && <span className="text-xs text-faint"> ({factsOf(r)})</span>}
+                                {factsOf(r) && <span className="text-xs text-muted"> ({factsOf(r)})</span>}
                                 {r.played_before && (
                                     <span className="ml-2 text-xs uppercase tracking-wider text-neon-amber whitespace-nowrap">Played before</span>
                                 )}
                             </span>
-                            <NeonButton
-                                variant="ghost" className={smallBtn} disabled={taken || full}
+                            <Button
+                                variant="secondary" size="sm" disabled={taken || full}
                                 onClick={() => onAdd({ game_name: r.name, global_game_id: r.global_game_id, label: fullLabel(r) })}
                                 aria-label={`Add ${r.told_apart_by ? fullLabel(r) : r.name}`}
                             >
                                 {taken ? 'Added' : 'Add'}
-                            </NeonButton>
+                            </Button>
                         </li>
                     );
                 })}
@@ -349,7 +347,7 @@ function PollEditor({ roomId, tournamentId, tz, defaultTieRule, editor, setEdito
                 <h3 className="font-display text-sm font-bold uppercase tracking-wider text-neon-cyan">
                     {editor.pollId === null ? 'New poll' : locked ? 'Open poll — change close time' : 'Edit draft'}
                 </h3>
-                <NeonButton variant="ghost" className={smallBtn} onClick={onCancel} aria-label="Close editor"><X size={14} /></NeonButton>
+                <Button variant="secondary" size="sm" onClick={onCancel} aria-label="Close editor"><X size={14} /></Button>
             </div>
             {locked && (
                 <p className="text-xs text-neon-amber">
@@ -359,7 +357,7 @@ function PollEditor({ roomId, tournamentId, tz, defaultTieRule, editor, setEdito
             )}
 
             <div>
-                <label className={labelClass} htmlFor="season-poll-question">Question <span className="normal-case tracking-normal text-faint">(blank = default)</span></label>
+                <label className={labelClass} htmlFor="season-poll-question">Question <span className="normal-case tracking-normal text-muted">(blank = default)</span></label>
                 <input
                     id="season-poll-question" type="text" value={editor.question} disabled={locked} maxLength={300}
                     onChange={e => patch({ question: e.target.value })}
@@ -371,21 +369,21 @@ function PollEditor({ roomId, tournamentId, tz, defaultTieRule, editor, setEdito
             <div>
                 <p className={labelClass}>
                     Candidates ({editor.candidates.length}/{MAX_CANDIDATES})
-                    <span className="normal-case tracking-normal text-faint"> — order = "first nominated" for ties</span>
+                    <span className="normal-case tracking-normal text-muted"> — order = "first nominated" for ties</span>
                 </p>
                 {editor.candidates.length === 0 ? (
-                    <p className="text-xs text-faint mb-2">None yet. A poll needs at least two candidates before it can post.</p>
+                    <p className="text-xs text-muted mb-2">None yet. A poll needs at least two candidates before it can post.</p>
                 ) : (
                     <ol className="space-y-1 mb-2" aria-label="Chosen candidates">
                         {editor.candidates.map((c, i) => (
                             <li key={`${c.global_game_id ?? c.game_name}-${i}`} className="flex items-center gap-2 rounded border border-border/50 px-2 py-1">
-                                <span className="font-mono text-xs text-faint w-5 text-right flex-shrink-0">{i + 1}</span>
+                                <span className="font-mono text-xs text-muted w-5 text-right flex-shrink-0">{i + 1}</span>
                                 <span className="min-w-0 flex-1 text-sm text-primary break-words">{c.label ?? c.game_name}</span>
                                 {!locked && (
                                     <span className="flex gap-1 flex-shrink-0">
-                                        <NeonButton variant="ghost" className={smallBtn} disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${spokenName(c, editor.candidates)} up`}><ChevronUp size={14} /></NeonButton>
-                                        <NeonButton variant="ghost" className={smallBtn} disabled={i === editor.candidates.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${spokenName(c, editor.candidates)} down`}><ChevronDown size={14} /></NeonButton>
-                                        <NeonButton variant="ghost" className={smallBtn} onClick={() => patch({ candidates: editor.candidates.filter((_, k) => k !== i) })} aria-label={`Remove ${spokenName(c, editor.candidates)}`}><X size={14} /></NeonButton>
+                                        <Button variant="secondary" size="sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${spokenName(c, editor.candidates)} up`}><ChevronUp size={14} /></Button>
+                                        <Button variant="secondary" size="sm" disabled={i === editor.candidates.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${spokenName(c, editor.candidates)} down`}><ChevronDown size={14} /></Button>
+                                        <Button variant="secondary" size="sm" onClick={() => patch({ candidates: editor.candidates.filter((_, k) => k !== i) })} aria-label={`Remove ${spokenName(c, editor.candidates)}`}><X size={14} /></Button>
                                     </span>
                                 )}
                             </li>
@@ -401,7 +399,7 @@ function PollEditor({ roomId, tournamentId, tz, defaultTieRule, editor, setEdito
             </div>
 
             <div>
-                <p className={labelClass}>Times <span className="normal-case tracking-normal text-faint">({zoneLabel(tz)})</span></p>
+                <p className={labelClass}>Times <span className="normal-case tracking-normal text-muted">({zoneLabel(tz)})</span></p>
                 {locked ? (
                     <div className="max-w-sm">
                         <p className="text-xs text-muted mb-1">Close at</p>
@@ -433,7 +431,7 @@ function PollEditor({ roomId, tournamentId, tz, defaultTieRule, editor, setEdito
                                 </div>
                             </div>
                         )}
-                        <p className="text-xs text-faint">The poll must close before the next rotation; the server will say so if it doesn't.</p>
+                        <p className="text-xs text-muted">The poll must close before the next rotation; the server will say so if it doesn't.</p>
                     </div>
                 )}
                 {timeError && <p className="text-xs text-neon-coral mt-1" role="alert">{timeError}</p>}
@@ -441,7 +439,7 @@ function PollEditor({ roomId, tournamentId, tz, defaultTieRule, editor, setEdito
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                    <label className={labelClass} htmlFor="season-poll-channel">Discord channel <span className="normal-case tracking-normal text-faint">(blank = tournament's)</span></label>
+                    <label className={labelClass} htmlFor="season-poll-channel">Discord channel <span className="normal-case tracking-normal text-muted">(blank = tournament's)</span></label>
                     <input
                         id="season-poll-channel" type="text" inputMode="numeric" value={editor.channel} disabled={locked}
                         onChange={e => patch({ channel: e.target.value })} placeholder="Channel ID"
@@ -464,10 +462,10 @@ function PollEditor({ roomId, tournamentId, tz, defaultTieRule, editor, setEdito
             </div>
 
             <div className="flex flex-wrap gap-2 justify-end">
-                <NeonButton variant="ghost" className={smallBtn} onClick={onCancel} disabled={saving}>Cancel</NeonButton>
-                <NeonButton className={smallBtn} onClick={onSave} disabled={saving || !!timeError}>
+                <Button variant="secondary" size="sm" onClick={onCancel} disabled={saving}>Cancel</Button>
+                <Button size="sm" onClick={onSave} disabled={saving || !!timeError}>
                     {saving ? 'Saving…' : editor.pollId === null ? 'Create draft' : 'Save'}
-                </NeonButton>
+                </Button>
             </div>
         </section>
     );
@@ -666,7 +664,7 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
                     <div className="flex items-center justify-between gap-2">
                         <h3 className="font-display text-sm font-bold uppercase tracking-wider text-muted">Poll queue</h3>
                         {!editor && (
-                            <NeonButton className={smallBtn} onClick={() => openEditor(emptyEditor())}>New poll</NeonButton>
+                            <Button size="sm" onClick={() => openEditor(emptyEditor())}>New poll</Button>
                         )}
                     </div>
 
@@ -679,7 +677,7 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
                     )}
 
                     {polls.length === 0 && !editor && (
-                        <p className="text-sm text-faint py-4 text-center">No polls yet. Add the first one so the next table can be voted on.</p>
+                        <p className="text-sm text-muted py-4 text-center">No polls yet. Add the first one so the next table can be voted on.</p>
                     )}
 
                     <ol className="space-y-3" aria-label="Poll queue">
@@ -751,10 +749,10 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
             </div>
             <p className="text-sm text-primary mt-1 break-words">{poll.question}</p>
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-xs text-muted">
-                <dt className="text-faint">Opens</dt><dd>{opens ?? 'From the poll defaults when it is next in line'}</dd>
-                <dt className="text-faint">Closes</dt><dd>{closes ?? '—'}</dd>
-                {posted && (<><dt className="text-faint">Posted</dt><dd>{posted}</dd></>)}
-                {poll.tie_rule && (<><dt className="text-faint">Tie-breaker</dt><dd>{TIE_RULE_LABEL[poll.tie_rule]}</dd></>)}
+                <dt className="text-muted">Opens</dt><dd>{opens ?? 'From the poll defaults when it is next in line'}</dd>
+                <dt className="text-muted">Closes</dt><dd>{closes ?? '—'}</dd>
+                {posted && (<><dt className="text-muted">Posted</dt><dd>{posted}</dd></>)}
+                {poll.tie_rule && (<><dt className="text-muted">Tie-breaker</dt><dd>{TIE_RULE_LABEL[poll.tie_rule]}</dd></>)}
             </dl>
 
             {poll.beyond_bound && (
@@ -773,7 +771,7 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                         return (
                             <li key={c.position} className="text-sm">
                                 <div className="flex items-baseline gap-2">
-                                    <span className="font-mono text-xs text-faint w-5 text-right flex-shrink-0">{c.position}</span>
+                                    <span className="font-mono text-xs text-muted w-5 text-right flex-shrink-0">{c.position}</span>
                                     <span className={`min-w-0 flex-1 break-words ${winner ? 'text-neon-green font-medium' : 'text-primary'}`}>
                                         {c.label ?? c.game_name}
                                     </span>
@@ -795,7 +793,7 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                 {poll.result_game_name && (
                     <span>
                         Winner: <span className="text-neon-green break-words">{winnerName}</span>
-                        {poll.result_queued_status && <span className="text-faint"> · {poll.result_queued_status.toLowerCase()}</span>}
+                        {poll.result_queued_status && <span className="text-muted"> · {poll.result_queued_status.toLowerCase()}</span>}
                     </span>
                 )}
                 {poll.status === 'resolved' && !poll.result_game_name && !poll.tied && (
@@ -820,13 +818,13 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                             {poll.tied_positions.map(pos => {
                                 const current = winning?.position === pos;
                                 return (
-                                    <NeonButton
-                                        key={pos} variant={current ? 'secondary' : 'primary'} className={smallBtn}
+                                    <Button
+                                        key={pos} variant={current ? 'secondary' : 'primary'} size="sm"
                                         disabled={current || isBusy('choose')}
                                         onClick={() => onChoose(poll, pos)}
                                     >
                                         {current ? `${nameAt(pos)} (queued)` : poll.choose_starts_now ? `Start ${nameAt(pos)} now` : `Play ${nameAt(pos)}`}
-                                    </NeonButton>
+                                    </Button>
                                 );
                             })}
                         </div>
@@ -848,7 +846,7 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                                 <li key={v.user_id} className="flex flex-wrap items-baseline gap-x-2 py-1">
                                     <span className="text-primary break-words">{nameOrPlayer(v.display_name, v.user_id)}</span>
                                     <span className="text-muted break-words">→ {nameAt(v.position)}</span>
-                                    <span className="ml-auto text-faint">{v.source === 'discord' ? 'Discord' : 'Web'}</span>
+                                    <span className="ml-auto text-muted">{v.source === 'discord' ? 'Discord' : 'Web'}</span>
                                 </li>
                             ))}
                         </ul>
@@ -859,53 +857,53 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
             <div className="mt-3 flex flex-wrap gap-2">
                 {poll.status === 'draft' && (
                     <>
-                        <NeonButton variant="ghost" className={smallBtn} onClick={onEdit}>Edit</NeonButton>
-                        <NeonButton
-                            variant="ghost" className={smallBtn} aria-label={`Move week ${poll.slot_no} up`}
+                        <Button variant="secondary" size="sm" onClick={onEdit}>Edit</Button>
+                        <Button
+                            variant="secondary" size="sm" aria-label={`Move week ${poll.slot_no} up`}
                             disabled={!prev || prev.status !== 'draft' || isBusy('reorder')}
                             onClick={() => prev && onReorder(poll, prev)}
-                        ><ChevronUp size={14} /></NeonButton>
-                        <NeonButton
-                            variant="ghost" className={smallBtn} aria-label={`Move week ${poll.slot_no} down`}
+                        ><ChevronUp size={14} /></Button>
+                        <Button
+                            variant="secondary" size="sm" aria-label={`Move week ${poll.slot_no} down`}
                             disabled={!next || next.status !== 'draft' || isBusy('reorder')}
                             onClick={() => next && onReorder(poll, next)}
-                        ><ChevronDown size={14} /></NeonButton>
-                        <NeonButton
-                            variant="danger" className={smallBtn} disabled={isBusy('cancel')}
+                        ><ChevronDown size={14} /></Button>
+                        <Button
+                            variant="danger" size="sm" disabled={isBusy('cancel')}
                             onClick={() => onAction(poll, 'cancel', 'Draft cancelled', {
                                 title: `Cancel the week ${poll.slot_no} draft?`, message: 'It is never posted, and nothing is queued.', confirmLabel: 'Cancel draft',
                             })}
-                        >Cancel</NeonButton>
+                        >Cancel</Button>
                     </>
                 )}
                 {poll.status === 'open' && (
                     <>
-                        <NeonButton variant="ghost" className={smallBtn} onClick={onEdit}>Change close time</NeonButton>
-                        <NeonButton
-                            className={smallBtn} disabled={isBusy('close')}
+                        <Button variant="secondary" size="sm" onClick={onEdit}>Change close time</Button>
+                        <Button
+                            size="sm" disabled={isBusy('close')}
                             onClick={() => onAction(poll, 'close', 'Poll closed', {
                                 title: `Close the week ${poll.slot_no} poll now?`, message: 'Voting ends and its winner is queued.', confirmLabel: 'Close poll', tone: 'pink',
                             })}
-                        >Close now</NeonButton>
-                        <NeonButton
-                            variant="ghost" className={smallBtn} disabled={isBusy('repost')}
+                        >Close now</Button>
+                        <Button
+                            variant="secondary" size="sm" disabled={isBusy('repost')}
                             onClick={() => onAction(poll, 'repost', 'Cancelled — a new draft is ready to edit', {
                                 title: `Cancel the week ${poll.slot_no} poll and start a new draft?`, message: 'Votes so far are discarded.', confirmLabel: 'Cancel and start again',
                             })}
-                        >Cancel and repost</NeonButton>
-                        <NeonButton
-                            variant="danger" className={smallBtn} disabled={isBusy('cancel')}
+                        >Cancel and repost</Button>
+                        <Button
+                            variant="danger" size="sm" disabled={isBusy('cancel')}
                             onClick={() => onAction(poll, 'cancel', 'Poll cancelled', {
                                 title: `Cancel the week ${poll.slot_no} poll?`, message: 'It is expired on Discord and nothing is queued.', confirmLabel: 'Cancel poll',
                             })}
-                        >Cancel</NeonButton>
+                        >Cancel</Button>
                     </>
                 )}
                 {poll.status === 'cancelled' && (
-                    <NeonButton
-                        variant="ghost" className={smallBtn} disabled={isBusy('repost')}
+                    <Button
+                        variant="secondary" size="sm" disabled={isBusy('repost')}
                         onClick={() => onAction(poll, 'repost', 'A new draft is ready to edit')}
-                    >Repost as a new draft</NeonButton>
+                    >Repost as a new draft</Button>
                 )}
             </div>
         </li>

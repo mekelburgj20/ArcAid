@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { Camera, ClipboardPaste, Image as ImageIcon, Trash2, Keyboard, AlertTriangle, LogIn, UserCheck, Trophy } from 'lucide-react';
-import NeonButton from './NeonButton';
 import { Dialog } from './parts/Dialog';
 import Button from './parts/Button';
 import { SkeletonRows } from './parts/Skeleton';
@@ -1409,9 +1408,9 @@ export default function SubmissionSheet({
                                     </p>
                                 ) : (
                                     <div className="grid grid-cols-1 gap-2">
-                                        <NeonButton onClick={acceptClaimOffer} disabled={claimBusy} className="w-full">
+                                        <Button onClick={acceptClaimOffer} disabled={claimBusy} className="w-full">
                                             {claimBusy ? 'Linking…' : 'Yes — link it to my account'}
-                                        </NeonButton>
+                                        </Button>
                                         <button
                                             type="button"
                                             onClick={dismissClaimOffer}
@@ -1589,27 +1588,27 @@ export default function SubmissionSheet({
                                 clobbering ScoreSubmit's deep-link. Callers that
                                 omit onSubmitted (PendingSubmissionWatcher) fall
                                 back to onClose so Done still dismisses the sheet. */}
-                            <NeonButton onClick={() => (onSubmitted ?? onClose)()} className="w-full">
+                            <Button onClick={() => (onSubmitted ?? onClose)()} className="w-full">
                                 Done
-                            </NeonButton>
+                            </Button>
                         </div>
                     </div>
                 ) : phase === 'error' ? (
                     <div className="sheet-phase py-6 text-center space-y-4" data-base-ui-swipe-ignore="">
                         <p className="ink-danger text-sm">{message?.text ?? 'Submission failed.'}</p>
                         {joinNeeded && claimRoomId && playerToken && (
-                            <NeonButton
+                            <Button
                                 onClick={joinRoomThenRetry}
                                 disabled={joinBusy}
                                 className="w-full"
                                 data-testid="submission-join-room"
                             >
                                 {joinBusy ? 'Joining...' : 'Join the room first'}
-                            </NeonButton>
+                            </Button>
                         )}
-                        <NeonButton onClick={() => { setPhase('form'); setMessage(null); }} className="w-full">
+                        <Button onClick={() => { setPhase('form'); setMessage(null); }} className="w-full">
                             Try Again
-                        </NeonButton>
+                        </Button>
                     </div>
                 ) : phase === 'loginRequired' ? (
                     <div className="sheet-phase py-4 space-y-4" data-base-ui-swipe-ignore="">
@@ -1632,12 +1631,12 @@ export default function SubmissionSheet({
                             </div>
                         </div>
                         <div className="grid grid-cols-1 gap-2">
-                            <NeonButton
+                            <Button
                                 onClick={() => { void logIn(loginWithDiscord); }}
-                                className="w-full inline-flex items-center justify-center gap-2"
+                                className="w-full"
                             >
                                 <LogIn size={16} /> Log in with Discord
-                            </NeonButton>
+                            </Button>
                             <button
                                 type="button"
                                 onClick={() => { void logIn(loginWithGoogle); }}

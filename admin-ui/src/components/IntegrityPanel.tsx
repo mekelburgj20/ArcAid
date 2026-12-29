@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, ShieldAlert, ShieldCheck } from 'lucide-react';
-import NeonButton from './NeonButton';
 import { Dialog } from './parts/Dialog';
 import Button from './parts/Button';
 import { useConfirm } from '../hooks/useConfirm';
@@ -219,7 +218,7 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
     return (
         <section className="mb-6" data-testid="attempts-section">
             <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">Attempts</h3>
-            <p className="text-xs text-faint mb-3">
+            <p className="text-xs text-muted mb-3">
                 Each player gets {maxAttempts} game start{maxAttempts === 1 ? '' : 's'} per table, counted by Arcaid Witness (Castcade when the game starts, a cabinet when it reports the game).
                 Void gives an attempt back (a crashed companion, an honest mistake); a scored attempt can be voided too, optionally deleting its score.
                 Restore takes a void back, if the player still has an attempt left for it; a score deleted with the void stays deleted.
@@ -254,7 +253,7 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
             ) : failed ? (
                 <p className="text-xs text-neon-coral" role="alert">Could not load attempts.</p>
             ) : byGame.size === 0 ? (
-                <p className="text-xs text-faint">No game starts recorded yet.</p>
+                <p className="text-xs text-muted">No game starts recorded yet.</p>
             ) : (
                 <div className="space-y-4">
                     {[...byGame.entries()].map(([gameId, list]) => (
@@ -274,7 +273,7 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
                             <div className="overflow-x-auto">
                                 <table className="w-full text-xs">
                                     <thead>
-                                        <tr className="text-left text-faint font-display uppercase tracking-wider">
+                                        <tr className="text-left text-muted font-display uppercase tracking-wider">
                                             <th className="py-1 pr-2">Player</th>
                                             <th className="py-1 pr-2">Attempt</th>
                                             <th className="py-1 pr-2">Status</th>
@@ -292,16 +291,16 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
                                                         ? `practice ${r.attemptNo}${practiceGames ? ` of ${practiceGames}` : ''}`
                                                         : r.status === 'unreported' ? 'not counted' : `${r.attemptNo} of ${maxAttempts}`}
                                                 </td>
-                                                <td className={`py-1.5 pr-2 ${r.status === 'scored' ? 'text-neon-cyan' : r.status === 'void' ? 'text-faint' : r.status === 'counted' || r.status === 'practice' ? 'text-muted' : 'text-neon-magenta'}`}>
+                                                <td className={`py-1.5 pr-2 ${r.status === 'scored' ? 'text-neon-cyan' : r.status === 'void' ? 'text-muted' : r.status === 'counted' || r.status === 'practice' ? 'text-muted' : 'text-neon-magenta'}`}>
                                                     {ATTEMPT_STATUS_LABEL[r.status] ?? r.status}
-                                                    {r.late && r.status !== 'void' && r.status !== 'unreported' && <span className="block text-xs text-faint">reported late</span>}
+                                                    {r.late && r.status !== 'void' && r.status !== 'unreported' && <span className="block text-xs text-muted">reported late</span>}
                                                 </td>
                                                 <td className="py-1.5 pr-2 text-muted whitespace-nowrap">{formatWhen(new Date(r.startedTs * 1000).toISOString())}</td>
                                                 <td className="py-1.5 pr-2 text-right font-display text-primary whitespace-nowrap">{r.score != null ? formatScore(r.score) : '—'}</td>
                                                 <td className="py-1.5 text-right">
                                                     <div className="flex flex-wrap justify-end gap-1">
                                                         {r.status === 'over_limit' && (
-                                                            <NeonButton variant="ghost" className="text-xs px-2 py-0.5"
+                                                            <Button variant="secondary" size="xs"
                                                                 disabled={busy === r.id || !r.reinstatable}
                                                                 title={r.reinstatable
                                                                     ? `Count this play as an attempt now (${r.used ?? 0} of ${maxAttempts} used)`
@@ -309,10 +308,10 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
                                                                 onClick={() => void reinstateAttempt(r)}
                                                                 aria-label={`Reinstate attempt ${r.attemptNo} for ${r.playerLabel}`}>
                                                                 Reinstate
-                                                            </NeonButton>
+                                                            </Button>
                                                         )}
                                                         {r.voidable && confirming !== r.id && (
-                                                            <NeonButton variant="ghost" className="text-xs px-2 py-0.5"
+                                                            <Button variant="secondary" size="xs"
                                                                 disabled={busy === r.id}
                                                                 onClick={() => {
                                                                     // A scored row asks first; every other row voids at once, as before.
@@ -325,16 +324,16 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
                                                                     ? `Void the score with no reported start for ${r.playerLabel}`
                                                                     : `Void attempt ${r.attemptNo} for ${r.playerLabel}`}>
                                                                 Void
-                                                            </NeonButton>
+                                                            </Button>
                                                         )}
                                                         {r.status === 'void' && r.restorable && (
-                                                            <NeonButton variant="ghost" className="text-xs px-2 py-0.5"
+                                                            <Button variant="secondary" size="xs"
                                                                 disabled={busy === r.id}
                                                                 title="Take this void back"
                                                                 onClick={() => void restoreAttempt(r)}
                                                                 aria-label={`Restore voided attempt ${r.attemptNo} for ${r.playerLabel}`}>
                                                                 Restore
-                                                            </NeonButton>
+                                                            </Button>
                                                         )}
                                                     </div>
                                                     {confirming === r.id && (
@@ -346,17 +345,17 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
                                                                 Also delete its score
                                                             </label>
                                                             <div className="flex justify-end gap-1">
-                                                                <NeonButton variant="ghost" className="text-xs px-2 py-0.5"
+                                                                <Button variant="secondary" size="xs"
                                                                     disabled={busy === r.id}
                                                                     onClick={() => { setConfirming(null); setAlsoDelete(false); }}>
                                                                     Cancel
-                                                                </NeonButton>
-                                                                <NeonButton variant="ghost" className="text-xs px-2 py-0.5"
+                                                                </Button>
+                                                                <Button variant="secondary" size="xs"
                                                                     disabled={busy === r.id}
                                                                     onClick={() => void voidAttempt(r, alsoDelete)}
                                                                     aria-label={`Confirm void of attempt ${r.attemptNo} for ${r.playerLabel}`}>
                                                                     Void
-                                                                </NeonButton>
+                                                                </Button>
                                                             </div>
                                                         </div>
                                                     )}
@@ -534,7 +533,7 @@ function outcomeLabel(row: EvidenceRow): string {
 const CHECK_TONE: Record<RuleCheck['status'], string> = {
     pass: 'text-witness',
     fail: 'text-flagged',
-    skipped: 'text-faint',
+    skipped: 'text-muted',
 };
 
 function tableLabel(t: CatalogueTable): string {
@@ -550,7 +549,7 @@ function formatWhen(iso: string): string {
 }
 
 function VerdictChip({ verdict, midnight = false }: { verdict: EvidenceRow['verdict']; midnight?: boolean }) {
-    if (!verdict) return <span className="text-xs text-faint">not evaluated</span>;
+    if (!verdict) return <span className="text-xs text-muted">not evaluated</span>;
     // W123 - the rules say nothing about Midnight Madness, so a midnight game
     // that passed them all must not read as a plain pass.
     if (verdict === 'pass' && midnight) {
@@ -576,7 +575,7 @@ function Measurement({ label, value }: { label: string; value: string | number |
     if (value == null || value === '') return null;
     return (
         <div className="flex gap-2 text-xs">
-            <span className="text-faint w-32 shrink-0">{label}</span>
+            <span className="text-muted w-32 shrink-0">{label}</span>
             <span className="text-primary font-mono break-all">{String(value)}</span>
         </div>
     );
@@ -629,12 +628,12 @@ export function EvidenceDetails({ row }: { row: EvidenceFacts }) {
             <div>
                 <p className="text-xs font-display uppercase tracking-wider text-muted mb-1.5">Rule checks</p>
                 {row.checks.length === 0 ? (
-                    <p className="text-xs text-faint">No rules were evaluated for this score.</p>
+                    <p className="text-xs text-muted">No rules were evaluated for this score.</p>
                 ) : (
                     <ul className="space-y-0.5">
                         {row.checks.map(c => (
                             <li key={c.rule} className="text-xs flex gap-2">
-                                <span className={`w-14 shrink-0 font-display uppercase tracking-wide ${CHECK_TONE[c.status] ?? 'text-faint'}`}>{c.status}</span>
+                                <span className={`w-14 shrink-0 font-display uppercase tracking-wide ${CHECK_TONE[c.status] ?? 'text-muted'}`}>{c.status}</span>
                                 <span className="text-primary">{RULE_LABEL[c.rule] ?? c.rule}</span>
                                 {c.detail && <span className="text-muted">— {c.detail}</span>}
                             </li>
@@ -646,7 +645,7 @@ export function EvidenceDetails({ row }: { row: EvidenceFacts }) {
             <div>
                 <p className="text-xs font-display uppercase tracking-wider text-muted mb-1.5">Measured</p>
                 {!ev ? (
-                    <p className="text-xs text-faint">No evidence came with this score (a cabinet Witness, or an older Castcade).</p>
+                    <p className="text-xs text-muted">No evidence came with this score (a cabinet Witness, or an older Castcade).</p>
                 ) : (
                     <div className="space-y-0.5">
                         <Measurement label="VPS table" value={ev.vpsTable} />
@@ -810,12 +809,12 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                     {/* Section A — required tables */}
                     <section className="mb-6">
                         <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">Required tables</h3>
-                        <p className="text-xs text-faint mb-3">
+                        <p className="text-xs text-muted mb-3">
                             The one catalogue table each game must be played on in Sanctioned play. In Open play a score from another table still counts, and is flagged while the "Not the named table" rule is ticked.
                             A required ROM is optional and only matters for a game whose tables ship with more than one.
                         </p>
                         {games.length === 0 ? (
-                            <p className="text-xs text-faint">This tournament has no games yet.</p>
+                            <p className="text-xs text-muted">This tournament has no games yet.</p>
                         ) : (
                             <div className="space-y-2">
                                 {games.map(g => {
@@ -826,7 +825,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                         <div key={g.gameId} className="grid grid-cols-1 md:grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,0.8fr)] gap-2 items-center p-2 rounded border border-border/60" data-testid={`integrity-game-${g.gameId}`}>
                                             <div className="min-w-0">
                                                 <div className="text-sm text-primary break-words">{g.name}</div>
-                                                <div className="text-xs text-faint font-display uppercase tracking-wide">{g.status}</div>
+                                                <div className="text-xs text-muted font-display uppercase tracking-wide">{g.status}</div>
                                             </div>
                                             <div>
                                                 <select
@@ -845,8 +844,8 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                         <option value={g.requiredVpsTableId}>{g.requiredVpsTableId} (not in the catalogue list)</option>
                                                     )}
                                                 </select>
-                                                {linked && list === null && <p className="text-xs text-faint mt-0.5">Catalogue tables could not be loaded.</p>}
-                                                {linked && list && list.length === 0 && <p className="text-xs text-faint mt-0.5">No tables imported for this game yet.</p>}
+                                                {linked && list === null && <p className="text-xs text-muted mt-0.5">Catalogue tables could not be loaded.</p>}
+                                                {linked && list && list.length === 0 && <p className="text-xs text-muted mt-0.5">No tables imported for this game yet.</p>}
                                             </div>
                                             <input
                                                 type="text"
@@ -878,16 +877,16 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                     {/* Section B — evidence */}
                     <section>
                         <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">Evidence</h3>
-                        <p className="text-xs text-faint mb-3">
+                        <p className="text-xs text-muted mb-3">
                             The latest {evidence.length} Castcade-witnessed scores for this tournament, newest first, with what the rules said. Expand a row for the per-rule result and the measurements.
                         </p>
                         {evidence.length === 0 ? (
-                            <p className="text-xs text-faint">No witness scores with evidence yet.</p>
+                            <p className="text-xs text-muted">No witness scores with evidence yet.</p>
                         ) : (
                             <div className="overflow-x-auto">
                                 <table className="w-full text-xs">
                                     <thead>
-                                        <tr className="text-left text-faint font-display uppercase tracking-wider">
+                                        <tr className="text-left text-muted font-display uppercase tracking-wider">
                                             <th className="py-1 pr-2">When</th>
                                             <th className="py-1 pr-2">Player</th>
                                             <th className="py-1 pr-2">Table</th>
@@ -904,13 +903,13 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                 <tr key={row.id} className="border-t border-border/60 align-top" data-testid={`evidence-row-${row.id}`}>
                                                     <td className="py-1.5 pr-2 whitespace-nowrap text-muted" title={row.playedAt}>
                                                         {formatWhen(row.playedAt)}
-                                                        <span className="block text-xs text-faint">{relativeTimeFrom(row.playedAt)}</span>
+                                                        <span className="block text-xs text-muted">{relativeTimeFrom(row.playedAt)}</span>
                                                     </td>
                                                     {/* v2.167.0 — the resolved name, never the raw id (feedback: no raw user ids). */}
                                                     <td className="py-1.5 pr-2 text-primary break-words">{row.playerLabel || 'Unknown player'}</td>
                                                     <td className="py-1.5 pr-2 text-primary">
                                                         {row.tableName}
-                                                        {row.rom && <span className="block text-xs text-faint font-mono">{row.rom}</span>}
+                                                        {row.rom && <span className="block text-xs text-muted font-mono">{row.rom}</span>}
                                                     </td>
                                                     <td className="py-1.5 pr-2 text-right font-display text-primary whitespace-nowrap">{formatScore(row.score)}</td>
                                                     <td className="py-1.5 pr-2">

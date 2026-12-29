@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertCircle, AlertTriangle, Check } from 'lucide-react';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import LoginButtons from '../components/LoginButtons';
-import NeonButton from '../components/NeonButton';
+import Button from '../components/parts/Button';
 import AwPageShell from '../components/AwPageShell';
 
 /**
@@ -131,7 +131,7 @@ export default function WitnessInvite() {
             {problem && <Problem>{problem}</Problem>}
             <div className="flex gap-2 mt-6">
               {!info.alreadyOnDevice && (
-                <NeonButton onClick={accept} disabled={busy} className="flex-1">{busy ? 'Working…' : `Join this ${what}`}</NeonButton>
+                <Button onClick={accept} disabled={busy} className="flex-1">{busy ? 'Working…' : `Join this ${what}`}</Button>
               )}
               <button
                 type="button"

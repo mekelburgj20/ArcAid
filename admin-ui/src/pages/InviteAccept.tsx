@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import NeonButton from '../components/NeonButton';
+import Button from '../components/parts/Button';
 
 interface InviteInfo {
   display_name: string;
@@ -155,9 +155,9 @@ export default function InviteAccept() {
 
           {error && <p className="text-neon-coral text-sm">{error}</p>}
 
-          <NeonButton type="submit" disabled={submitting || !username.trim() || !password}>
+          <Button type="submit" disabled={submitting || !username.trim() || !password}>
             {submitting ? 'Creating Account...' : 'Create Account'}
-          </NeonButton>
+          </Button>
 
           <p className="text-faint text-xs text-center">
             Invite expires {new Date(info.expires_at).toLocaleDateString()}

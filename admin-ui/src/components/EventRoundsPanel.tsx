@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import NeonButton from './NeonButton';
 import { Dialog } from './parts/Dialog';
 import Button from './parts/Button';
 import { LOBBY_STATUS_META, lobbyCopyFor, lobbyDeviceWord, type LobbyDeviceType, type LobbyStatus } from '../lib/lobbyStatus';
@@ -351,9 +350,9 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
             <div className="flex items-center gap-2 mb-4 p-2 rounded border border-border bg-raised flex-wrap">
                 <span className="text-xs font-display uppercase tracking-wider text-muted">Share</span>
                 <code className="text-xs text-primary font-mono break-all flex-1 min-w-[10rem]">{eventUrl}</code>
-                <NeonButton variant="ghost" className="text-xs px-2 py-1" onClick={copyEventUrl}>
+                <Button variant="secondary" size="xs" onClick={copyEventUrl}>
                     {copied ? 'Copied!' : 'Copy link'}
-                </NeonButton>
+                </Button>
             </div>
 
             {/* Cabinet reports keep arriving after an event ends — a cabinet
@@ -364,12 +363,12 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
             {finished && (
                 <div className="mb-4 p-3 rounded border border-border bg-raised">
                     <div className="flex items-center gap-2 flex-wrap">
-                        <NeonButton
-                            variant="ghost" className="text-xs px-3 py-2"
+                        <Button
+                            variant="secondary" size="sm"
                             disabled={busy === 'reverify'}
                             onClick={reverify}
-                        >{busy === 'reverify' ? 'Re-checking…' : 'Re-run verification'}</NeonButton>
-                        <p className="text-xs text-faint flex-1 min-w-[14rem]">
+                        >{busy === 'reverify' ? 'Re-checking…' : 'Re-run verification'}</Button>
+                        <p className="text-xs text-muted flex-1 min-w-[14rem]">
                             Re-checks every score against the cabinet reports that have come in since this
                             event finished, and updates the badges and standings. Nothing is announced again.
                         </p>
@@ -379,7 +378,7 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
 
             <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-2">Rounds</h3>
             <div className="space-y-2 mb-6">
-                {rounds.length === 0 && <p className="text-sm text-faint">No rounds configured.</p>}
+                {rounds.length === 0 && <p className="text-sm text-muted">No rounds configured.</p>}
                 {/* A21: one row per ROUND; its tables share the window, so
                     Start now / End now act on all of them together. */}
                 {groupEventRounds(rounds).map(round => {
@@ -396,7 +395,7 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                                     : scheduled ? 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/40'
                                         : 'bg-border/30 text-muted border-border'
                             }`}>{roundStatusLabel(round.status)}</span>
-                            <span className="text-xs text-faint min-w-[6rem]">
+                            <span className="text-xs text-muted min-w-[6rem]">
                                 {live
                                     ? `ends ${formatRelative(round.scheduled_end_at)}`
                                     : scheduled
@@ -405,18 +404,18 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                             </span>
                             <div className="flex gap-2 ml-auto">
                                 {scheduled && (
-                                    <NeonButton
-                                        variant="ghost" className="text-xs px-2 py-1"
+                                    <Button
+                                        variant="secondary" size="xs"
                                         disabled={busy === `${round.roundNo}-start-now`}
                                         onClick={() => runAction(round.roundNo, 'start-now')}
-                                    >Start now</NeonButton>
+                                    >Start now</Button>
                                 )}
                                 {live && (
-                                    <NeonButton
-                                        variant="secondary" className="text-xs px-2 py-1"
+                                    <Button
+                                        variant="secondary" size="xs"
                                         disabled={busy === `${round.roundNo}-end-now`}
                                         onClick={() => runAction(round.roundNo, 'end-now')}
-                                    >End now</NeonButton>
+                                    >End now</Button>
                                 )}
                             </div>
                         </div>
@@ -425,16 +424,16 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
             </div>
 
             <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-2">
-                Checked in <span className="text-faint normal-case tracking-normal">({participants.length})</span>
+                Checked in <span className="text-muted normal-case tracking-normal">({participants.length})</span>
             </h3>
             {tournament.checkin_required === 0 && (
-                <p className="text-xs text-faint mb-2">
+                <p className="text-xs text-muted mb-2">
                     This event does not require check-in — anyone in the room can post a score.
                 </p>
             )}
             <div className="space-y-1 mb-3">
-                {loading && <p className="text-sm text-faint">Loading…</p>}
-                {!loading && participants.length === 0 && <p className="text-sm text-faint">Nobody has checked in yet.</p>}
+                {loading && <p className="text-sm text-muted">Loading…</p>}
+                {!loading && participants.length === 0 && <p className="text-sm text-muted">Nobody has checked in yet.</p>}
                 {participants.map(p => (
                     <div key={p.user_id} className="flex items-center gap-2 text-sm py-1">
                         <span className="flex-1 min-w-0 break-words text-primary">{nameOrPlayer(p.display_name, p.user_id)}</span>
@@ -479,13 +478,13 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                     onChange={e => setAddUserId(e.target.value)}
                     className="flex-1 px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors font-mono"
                 />
-                <NeonButton
-                    variant="ghost" className="text-xs px-3 py-2"
+                <Button
+                    variant="secondary" size="sm"
                     disabled={!addUserId.trim() || busy === 'add'}
                     onClick={addParticipant}
-                >Add player</NeonButton>
+                >Add player</Button>
             </div>
-            <p className="text-xs text-faint mt-1.5">
+            <p className="text-xs text-muted mt-1.5">
                 Adding a player by hand works even after check-in has closed — that is what it is for.
             </p>
 
@@ -494,7 +493,7 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                 since v2.233.0);
                 these buttons read it now. A repeat read adds nothing. */}
             <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mt-6 mb-2">AtGames scores</h3>
-            <p className="text-xs text-faint mb-2">
+            <p className="text-xs text-muted mb-2">
                 Reads scores straight off an AtGames private tournament, so players on a cabinet
                 don't have to type anything in. While a round is live, a score shows up on its own
                 within about a minute of the player exiting the table (that is when a cabinet sends
@@ -515,27 +514,27 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
             )}
             <div className="flex gap-2 items-center flex-wrap">
                 {!atgamesId.trim() && (
-                    <NeonButton
-                        variant="secondary" className="text-xs px-3 py-2"
+                    <Button
+                        size="sm"
                         disabled={busy === 'atg-create'}
                         onClick={createOnAtGames}
-                    >{busy === 'atg-create' ? 'Creating…' : 'Create on AtGames'}</NeonButton>
+                    >{busy === 'atg-create' ? 'Creating…' : 'Create on AtGames'}</Button>
                 )}
                 <input
                     type="text" placeholder="AtGames tournament id or invite code" value={atgamesId}
                     onChange={e => setAtgamesId(e.target.value)}
                     className="flex-1 min-w-[10rem] px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors font-mono"
                 />
-                <NeonButton
-                    variant="ghost" className="text-xs px-3 py-2"
+                <Button
+                    variant="secondary" size="sm"
                     disabled={!atgamesId.trim() || busy === 'preview'}
                     onClick={() => runSync(true)}
-                >Preview</NeonButton>
-                <NeonButton
-                    variant="secondary" className="text-xs px-3 py-2"
+                >Preview</Button>
+                <Button
+                    size="sm"
                     disabled={!atgamesId.trim() || busy === 'sync'}
                     onClick={() => runSync(false)}
-                >Pull scores</NeonButton>
+                >Pull scores</Button>
             </div>
 
             {syncResult && (
@@ -558,10 +557,10 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                                 <div key={`${row.atgamesAccount}-${i}`} className="flex items-baseline gap-2 text-xs flex-wrap">
                                     <span className="text-primary font-medium min-w-[6rem]">{row.userName}</span>
                                     <span className="text-muted font-mono">{row.score.toLocaleString()}</span>
-                                    <span className="text-faint">
+                                    <span className="text-muted">
                                         {row.roundNo ? `R${row.roundNo} ${row.roundName ?? ''}` : '—'}
                                     </span>
-                                    <span className={row.decision === 'ingested' ? 'text-neon-cyan ml-auto' : 'text-faint ml-auto'}>
+                                    <span className={row.decision === 'ingested' ? 'text-neon-cyan ml-auto' : 'text-muted ml-auto'}>
                                         {DECISION_LABEL[row.decision]}
                                     </span>
                                 </div>
@@ -574,7 +573,7 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
             {accounts.length > 0 && (
                 <div className="mt-3">
                     <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-1">Who is who</h3>
-                    <p className="text-xs text-faint mb-2">
+                    <p className="text-xs text-muted mb-2">
                         Arcaid never guesses which player an AtGames name belongs to — two similar handles
                         would end up owning each other's scores. Say who each one is once, and their past
                         and future scores in this event count for them.
@@ -584,7 +583,7 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                             <div key={acc.atgamesAccountId} className="flex items-center gap-2 flex-wrap p-2 rounded border border-border bg-raised">
                                 <span className="text-sm text-primary flex-1 min-w-[7rem] break-words">
                                     {acc.userName}
-                                    <span className="text-faint text-xs ml-2">
+                                    <span className="text-muted text-xs ml-2">
                                         {acc.scoreCount} score{acc.scoreCount === 1 ? '' : 's'}
                                     </span>
                                 </span>
@@ -611,11 +610,11 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                                                 <option key={m.userId} value={m.userId}>{m.displayName}</option>
                                             ))}
                                         </select>
-                                        <NeonButton
-                                            variant="ghost" className="text-xs px-2 py-1"
+                                        <Button
+                                            variant="secondary" size="xs"
                                             disabled={!linkChoice[acc.atgamesAccountId] || busy === `link-${acc.atgamesAccountId}`}
                                             onClick={() => linkAccount(acc.atgamesAccountId)}
-                                        >Link</NeonButton>
+                                        >Link</Button>
                                     </>
                                 )}
                             </div>

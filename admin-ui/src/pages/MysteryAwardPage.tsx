@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { LogIn, ArrowLeft } from 'lucide-react';
 import MysteryAward from '../components/MysteryAward';
-import NeonButton from '../components/NeonButton';
+import Button from '../components/parts/Button';
 import TournamentPoolTopper from '../components/TournamentPoolTopper';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import { usePickAwardEnabled } from '../hooks/usePickAwardEnabled';
@@ -180,12 +180,12 @@ export default function MysteryAwardPage() {
 
                 {!discordUser && (
                     <div className="flex items-center gap-1.5">
-                        <NeonButton
+                        <Button
                             onClick={() => loginWithDiscord(slug)}
-                            className="pointer-events-auto inline-flex items-center gap-1 text-xs px-3 py-1.5"
+                            size="sm" className="pointer-events-auto"
                         >
                             <LogIn size={12} /> <span className="hidden sm:inline">Log in to queue</span>
-                        </NeonButton>
+                        </Button>
                         <button
                             type="button"
                             onClick={() => loginWithGoogle(slug)}

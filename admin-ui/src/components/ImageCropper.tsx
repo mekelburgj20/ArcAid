@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 import Cropper from 'react-easy-crop';
 import type { Area } from 'react-easy-crop';
-import NeonButton from './NeonButton';
+import Button from './parts/Button';
 import { visibleCropRect } from '../lib/cropRect';
 
 /**
@@ -111,16 +111,16 @@ export default function ImageCropper({ imageSrc, aspectRatio, maxOutputWidth, on
         </div>
 
         {/* Aspect ratio label */}
-        <p className="text-center text-xs text-faint">
+        <p className="text-center text-xs text-muted">
           {aspectRatio === 1 ? 'Square (1:1)' : aspectRatio === 16 / 9 ? 'Landscape (16:9)' : `Wide (${Math.round(aspectRatio)}:1)`}
         </p>
 
         {/* Buttons */}
         <div className="flex justify-center gap-3">
-          <NeonButton variant="ghost" onClick={onCancel} disabled={processing}>Cancel</NeonButton>
-          <NeonButton onClick={handleConfirm} disabled={processing}>
+          <Button variant="secondary" onClick={onCancel} disabled={processing}>Cancel</Button>
+          <Button onClick={handleConfirm} disabled={processing}>
             {processing ? 'Processing...' : 'Confirm Crop'}
-          </NeonButton>
+          </Button>
         </div>
       </div>
     </div>

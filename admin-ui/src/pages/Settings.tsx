@@ -207,12 +207,12 @@ function GuildAdminTypeahead({
                   size={24}
                 />
                 <span className="text-sm text-primary min-w-0 wrap-anywhere flex-1">{m.displayName}</span>
-                {addingId === m.discordUserId && <span className="text-xs text-faint flex-shrink-0">Adding…</span>}
+                {addingId === m.discordUserId && <span className="text-xs text-muted flex-shrink-0">Adding…</span>}
               </button>
             ))}
           </div>
         ) : (
-          <p className="text-faint text-xs px-1" data-testid="guild-admin-typeahead-empty">
+          <p className="text-muted text-xs px-1" data-testid="guild-admin-typeahead-empty">
             No matching Discord server members.
           </p>
         )
@@ -955,7 +955,7 @@ export default function Settings() {
 
       {/* Discord Admins */}
       <p className="text-sm font-semibold text-primary mb-1">Discord Admins</p>
-      <p className="text-xs text-faint mb-3">Log in via Discord OAuth — no password needed.</p>
+      <p className="text-xs text-muted mb-3">Log in via Discord OAuth — no password needed.</p>
       {discordAdmins.length > 0 ? (
         <div className="space-y-2 mb-3">
           {discordAdmins.map(admin => {
@@ -969,7 +969,7 @@ export default function Settings() {
                 {resolvedName ? (
                   <div className="min-w-0">
                     <p className="text-sm text-primary wrap-anywhere">{resolvedName}</p>
-                    <p className="text-xs text-faint font-mono truncate">{admin.discord_user_id}</p>
+                    <p className="text-xs text-muted font-mono truncate">{admin.discord_user_id}</p>
                   </div>
                 ) : (
                   <span className="font-mono text-sm text-primary truncate">{admin.discord_user_id}</span>
@@ -987,7 +987,7 @@ export default function Settings() {
           })}
         </div>
       ) : (
-        <p className="text-faint text-sm mb-3">No Discord admins.</p>
+        <p className="text-muted text-sm mb-3">No Discord admins.</p>
       )}
 
       {showDiscordForm ? (
@@ -1058,13 +1058,13 @@ export default function Settings() {
       {localAdmins.length > 0 && (
         <>
           <p className="text-sm font-semibold text-primary mb-1">Local Admins</p>
-          <p className="text-xs text-faint mb-3">Username/password accounts for users without Discord.</p>
+          <p className="text-xs text-muted mb-3">Username/password accounts for users without Discord.</p>
           <div className="space-y-2 mb-3">
             {localAdmins.map(admin => (
               <div key={admin.id} className="flex items-center justify-between gap-2 bg-raised/60 rounded px-3 py-2">
                 <div className="min-w-0 wrap-anywhere">
                   <span className="text-sm font-medium text-primary">{admin.display_name || admin.username}</span>
-                  <span className="text-xs text-faint ml-2">@{admin.username}</span>
+                  <span className="text-xs text-muted ml-2">@{admin.username}</span>
                 </div>
                 <Button
                   variant="danger"
@@ -1091,7 +1091,7 @@ export default function Settings() {
               <div key={inv.id} className="flex flex-wrap items-center justify-between gap-2 bg-raised/60 rounded px-3 py-2">
                 <div className="min-w-0">
                   <span className="text-sm text-primary">{inv.display_name}</span>
-                  <span className="text-xs text-faint ml-2">
+                  <span className="text-xs text-muted ml-2">
                     expires {new Date(inv.expires_at).toLocaleDateString()}
                   </span>
                 </div>

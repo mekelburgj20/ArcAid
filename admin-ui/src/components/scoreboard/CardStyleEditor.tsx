@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Image, Search, Upload } from 'lucide-react';
-import NeonButton from '../NeonButton';
+import Button from '../parts/Button';
+import Switch from '../parts/Switch';
 import StyleUploadForm from '../StyleUploadForm';
 import { api } from '../../lib/api';
 import { useDepsChanged } from '../../hooks/useDepsChanged';
@@ -184,7 +185,7 @@ export default function CardStyleEditor({
 
   return (
     <div data-testid="card-style-editor" className="pt-3">
-      <p className="text-xs text-faint mb-3">
+      <p className="text-xs text-muted mb-3">
         Editing <span className="text-primary">{cardName}</span>. Every change previews on the card itself — nothing is
         saved until you press Apply.
       </p>
@@ -211,7 +212,7 @@ export default function CardStyleEditor({
           onChange={e => setSearchInput(e.target.value)}
           placeholder="Search art packs..."
           aria-label="Search art packs"
-          className={`${TOUCH} w-full pl-9 pr-3 py-2 bg-raised border border-border rounded text-sm text-primary placeholder:text-faint focus:outline-none focus:border-neon-cyan/50`}
+          className={`${TOUCH} w-full pl-9 pr-3 py-2 bg-raised border border-border rounded text-sm text-primary placeholder:text-muted focus:outline-none focus:border-neon-cyan/50`}
         />
       </div>
 
@@ -245,7 +246,7 @@ export default function CardStyleEditor({
                 >
                   {headerUrl && <img src={headerUrl} alt="" className="absolute inset-0 w-full h-full object-contain" />}
                   {!bgUrl && !headerUrl && (
-                    <div className="flex items-center justify-center h-full text-faint"><Image size={16} /></div>
+                    <div className="flex items-center justify-center h-full text-muted"><Image size={16} /></div>
                   )}
                   <div className="absolute bottom-1 left-1 flex gap-0.5">
                     {style.has_background ? <span className="px-1 py-0.5 text-xs font-bold rounded bg-black/60 text-neon-green">BG</span> : null}
@@ -253,8 +254,8 @@ export default function CardStyleEditor({
                   </div>
                 </div>
                 <div className="bg-surface p-1.5">
-                  <div className="text-xs text-primary truncate">{style.name}</div>
-                  <div className="text-xs text-faint truncate">{style.author}</div>
+                  <div className="text-xs text-primary wrap-anywhere">{style.name}</div>
+                  <div className="text-xs text-muted wrap-anywhere">{style.author}</div>
                 </div>
               </button>
             );
@@ -349,7 +350,7 @@ export default function CardStyleEditor({
                       Turn Card Background Fill on
                     </button>
                   ) : (
-                    <p className="mt-1 text-xs text-faint">
+                    <p className="mt-1 text-xs text-muted">
                       Turn it on under Display settings on the admin Leaderboard page.
                     </p>
                   )}
@@ -386,13 +387,13 @@ export default function CardStyleEditor({
                   : `Zoom to ${fitZoom}% and centre, so the whole picture is inside the card`}
                 className={`${TOUCH} mt-1 inline-flex items-center px-2 text-xs rounded border bg-transparent cursor-pointer transition-colors ${
                   fitZoom === null
-                    ? 'text-faint border-border cursor-not-allowed'
+                    ? 'text-muted border-border cursor-not-allowed'
                     : 'text-neon-cyan border-neon-cyan/40 hover:bg-neon-cyan/10'
                 }`}
               >
                 Fit whole image
               </button>
-              <p className="text-xs text-faint mt-1">
+              <p className="text-xs text-muted mt-1">
                 Drag the highlighted card to reposition the art. Below 100% the whole picture is zoomed out to fit,
                 so the card shows through as bars on the short side.
               </p>
@@ -417,14 +418,14 @@ export default function CardStyleEditor({
           position save onto any card, art pack or plain catalogue art. The
           fill-off note above stays — that one is still true. */}
       <div className="flex flex-wrap justify-between gap-2 mt-5 pt-3 border-t border-border/40">
-        <NeonButton variant="ghost" className="text-xs" onClick={onClear} disabled={applying}>
+        <Button variant="secondary" size="sm" onClick={onClear} disabled={applying}>
           Clear style
-        </NeonButton>
+        </Button>
         <div className="flex gap-2">
-          <NeonButton variant="ghost" className="text-xs" onClick={onCancel} disabled={applying}>Cancel</NeonButton>
-          <NeonButton className="text-xs" onClick={onApply} disabled={applying || !dirty}>
+          <Button variant="secondary" size="sm" onClick={onCancel} disabled={applying}>Cancel</Button>
+          <Button size="sm" onClick={onApply} disabled={applying || !dirty}>
             {applying ? 'Applying...' : 'Apply'}
-          </NeonButton>
+          </Button>
         </div>
       </div>
     </div>
@@ -440,7 +441,7 @@ function SectionTitle({ children }: { children: React.ReactNode }) {
   return <h3 className="text-xs font-display uppercase tracking-wider text-neon-cyan/70 pl-2 border-l-2 border-neon-cyan/30">{children}</h3>;
 }
 
-/** A 44px-tall switch row — the checkbox idiom the rail's other toggles use. */
+/** A setting's words and its switch. */
 function ToggleRow({ label, hint, checked, onChange }: {
   label: string;
   hint?: string;
@@ -451,22 +452,9 @@ function ToggleRow({ label, hint, checked, onChange }: {
     <div className="mt-4 flex items-start justify-between gap-3">
       <div className="min-w-0">
         <div className="text-sm text-primary">{label}</div>
-        {hint && <div className="text-xs text-faint">{hint}</div>}
+        {hint && <div className="text-xs text-muted">{hint}</div>}
       </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        onClick={() => onChange(!checked)}
-        className={`${TOUCH} min-w-11 shrink-0 inline-flex items-center justify-center rounded border px-2 text-xs cursor-pointer transition-colors ${
-          checked
-            ? 'bg-neon-cyan/20 text-neon-cyan border-neon-cyan/40'
-            : 'bg-surface text-muted border-border hover:text-primary'
-        }`}
-      >
-        {checked ? 'On' : 'Off'}
-      </button>
+      <Switch checked={checked} onChange={onChange} label={label} />
     </div>
   );
 }

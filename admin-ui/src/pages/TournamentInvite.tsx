@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import LoginButtons from '../components/LoginButtons';
-import NeonButton from '../components/NeonButton';
+import Button from '../components/parts/Button';
 
 /**
  * Tournament invite landing page — `/tournament-invite/:code` (v2.179.0, W39,
@@ -89,9 +89,9 @@ export default function TournamentInvite() {
             <p className="text-sm text-muted mb-5">in {info.roomName}. Accepting puts you on the roster, so your scores count here.</p>
             {error && <p className="text-xs text-neon-coral mb-3" role="alert">{error}</p>}
             {playerToken ? (
-              <NeonButton onClick={accept} disabled={accepting} className="w-full">
+              <Button onClick={accept} disabled={accepting} className="w-full">
                 {accepting ? 'Joining…' : 'Accept invite'}
-              </NeonButton>
+              </Button>
             ) : (
               <>
                 <p className="text-sm mb-3">Log in to accept.</p>

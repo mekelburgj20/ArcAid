@@ -6,6 +6,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.354.0] - 2026-12-29 - The room admin Leaderboard page, and one button everywhere
+
+### Changed
+- **Room admin Leaderboard (G22):** the shared page title and buttons. A dot on Notes or Edit card says that game has notes or its own style.
+- **Manage Scores:** "Suppressed scores" is now "Blocked scores", with an Unblock button in place of a bin.
+- **One button everywhere (G22):** event rounds, seasons, the integrity panel, style upload, the image cropper, score entry, log-in and the invite pages use the shared button. On a touch screen every one is at least 44 px tall.
+- The card editor's switches are the shared one, and art pack names are no longer cut short.
+
+### Fixed
+- **Room admin Leaderboard:** a failed load looked like an empty scoreboard. The page now says so, keeps what was on screen and offers Try again. Manage Scores said "No submissions yet" in the same case.
+- The buttons beside a page title wrap on a phone.
+- Faint help text on the settings, season and event panels, and one red line on Help, are readable in the light themes.
+
+### Removed
+- `NeonButton`: replaced by the shared `Button`.
+
 ## [2.353.0] - 2026-12-29 - The catalogue pages, Game Names, Witness releases and Logs in the new look
 
 ### Changed
