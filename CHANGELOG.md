@@ -6,6 +6,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.348.0] - 2026-12-29 - Game States as rows, with worded buttons
+
+### Changed
+- **Game States lists its games as rows that wrap** (G22). On a phone the page no longer spills off the side of the screen.
+- **Every action is a button with words** ("Force Complete", "Lock on iScored", "Delete") in place of a row of small icons, some of them identical.
+- The games come first, then the rotation tools (Force Maintenance, Pick on behalf of a player, the rotation log), then iScored, with a jump list.
+- What an action did pops up wherever you are on the page, instead of at its top.
+
+### Fixed
+- **The rotation log never shows a raw user id.** A player or admin whose name is not known reads "a member" or "an admin".
+- The game's picker is shown by name only.
+
 ## [2.347.0] - 2026-12-29 - The Game Library as rows
 
 ### Changed
