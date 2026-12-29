@@ -1,4 +1,6 @@
 import ActivityTimeline from '../components/ActivityTimeline';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
 
 /**
  * Super-admin -> Activity (G14, v2.227.0, ADR 0037): every room's activity
@@ -8,12 +10,9 @@ import ActivityTimeline from '../components/ActivityTimeline';
  */
 export default function SuperAdminActivity() {
   return (
-    <div>
-      <h1 className="font-display text-2xl font-bold text-primary mb-2">Activity</h1>
-      <p className="text-sm text-muted mb-6">
-        Every room, plus server-level and Global-only events. Last 90 days.
-      </p>
-      <ActivityTimeline mode="super" />
-    </div>
+    <PageShell width="admin">
+      <PageTitle title="Activity" sub="Every room, plus server-level and Global-only events. Last 90 days." />
+      <div className="mt-6"><ActivityTimeline mode="super" /></div>
+    </PageShell>
   );
 }

@@ -1,10 +1,12 @@
-import { useState, useEffect, useCallback, useContext } from 'react';
-import { Search, Upload, Trash2, Image, X, ChevronLeft, ChevronRight, Gamepad2 } from 'lucide-react';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
+import { useState, useEffect, useCallback, useContext, type ReactNode } from 'react';
+import { Image } from 'lucide-react';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel from '../components/parts/Panel';
+import { Segments } from '../components/tournamentFormParts';
 import { Dialog } from '../components/parts/Dialog';
 import Button from '../components/parts/Button';
-import { TextInput } from '../components/parts/Field';
+import { SearchInput, TextInput } from '../components/parts/Field';
 import GamePickerModal from '../components/GamePickerModal';
 import ImageCropper from '../components/ImageCropper';
 import { useToast } from '../components/Toast';
@@ -38,6 +40,7 @@ export default function StyleCatalogue() {
   const [searchInput, setSearchInput] = useState('');
   const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [previewStyle, setPreviewStyle] = useState<Style | null>(null);
   const [showUpload, setShowUpload] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -51,9 +54,10 @@ export default function StyleCatalogue() {
     .then(data => {
       setStyles(data.styles);
       setTotal(data.total);
+      setFailed(false);
     })
-    .catch((err: unknown) => { toast((err as Error).message, 'error'); })
-    .finally(() => setLoading(false)), [toast]);
+    .catch(() => setFailed(true))
+    .finally(() => setLoading(false)), []);
 
   /** A reload after a change: loading while it reads. */
   const fetchStyles = (q: string, off: number) => {
@@ -110,84 +114,59 @@ export default function StyleCatalogue() {
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
   return (
-    <div className="space-y-6">
+    <PageShell width="admin">
       {confirmDialog}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="font-pixel text-xl text-neon-cyan">Style Catalogue</h1>
-          <p className="text-sm text-muted mt-1">{total.toLocaleString()} styles available</p>
-        </div>
-        <div className="flex gap-2">
-          <NeonButton onClick={() => setShowUpload(true)}>
-            <Upload size={16} /> Upload
-          </NeonButton>
+      <PageTitle
+        title="Style Catalogue"
+        sub="Art for game cards, shared by every room."
+        actions={<>
+          <Button size="sm" onClick={() => setShowUpload(true)}>Upload</Button>
           {isSuperAdmin && (
-            <NeonButton variant="secondary" onClick={handleImport} disabled={importing}>
+            <Button variant="secondary" size="sm" onClick={handleImport} disabled={importing}>
               {importing ? 'Importing...' : 'Re-import iScored'}
-            </NeonButton>
+            </Button>
           )}
-        </div>
-      </div>
-
-      {/* Search */}
-      <NeonCard>
-        <div className="relative">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-          <input
-            type="text"
-            value={searchInput}
-            onChange={e => setSearchInput(e.target.value)}
-            placeholder="Search by game name or author..."
-            className="w-full pl-10 pr-4 py-2 bg-raised border border-border rounded text-sm text-primary placeholder:text-faint focus:outline-none focus:border-neon-cyan/50"
+        </>}
+      />
+      <div className="mt-6">
+        <Panel title={`Styles (${total.toLocaleString()})`}>
+          <SearchInput
+            id="style-search" label="Search" className="mb-5 max-w-xl" placeholder="Game name or author"
+            value={searchInput} onChange={e => setSearchInput(e.target.value)}
           />
-        </div>
-      </NeonCard>
+          {failed ? (
+            <p className="text-sm ink-danger" role="alert">Could not load the styles. Reload the page to try again.</p>
+          ) : !loading && styles.length === 0 ? (
+            <p className="text-sm text-muted">
+              {query ? 'No styles match your search.' : isSuperAdmin ? 'No styles yet. Press Re-import iScored to fill the catalogue.' : 'No styles yet. Upload the first one.'}
+            </p>
+          ) : (
+            <ul className="m-0 grid list-none grid-cols-2 gap-3 p-0 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5" aria-label="Styles" aria-busy={loading}>
+              {loading
+                ? Array.from({ length: 10 }, (_, i) => <li key={i} className="part-skel__bar h-56 rounded" />)
+                : styles.map(style => (
+                  <StyleCard
+                    key={style.id}
+                    style={style}
+                    onClick={() => setPreviewStyle(style)}
+                    onDelete={isSuperAdmin ? () => handleDelete(style) : undefined}
+                    onApply={roomCtx ? () => setApplyTarget(style) : undefined}
+                  />
+                ))}
+            </ul>
+          )}
 
-      {/* Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
-        {loading ? (
-          Array.from({ length: 12 }).map((_, i) => (
-            <div key={i} className="bg-surface border border-border rounded-lg h-48 animate-pulse" />
-          ))
-        ) : styles.length === 0 ? (
-          <div className="col-span-full text-center text-muted py-12">
-            {query ? 'No styles match your search.' : 'No styles in catalogue. Click "Re-import iScored" to populate.'}
-          </div>
-        ) : (
-          styles.map(style => (
-            <StyleCard
-              key={style.id}
-              style={style}
-              onClick={() => setPreviewStyle(style)}
-              onDelete={isSuperAdmin ? () => handleDelete(style) : undefined}
-              onApply={roomCtx ? () => setApplyTarget(style) : undefined}
-            />
-          ))
-        )}
+          {totalPages > 1 && !failed && (
+            <nav aria-label="Pages" className="mt-5 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-[13px] text-muted">Page {currentPage} of {totalPages}</span>
+              <div className="flex gap-2">
+                <Button variant="secondary" size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>Previous</Button>
+                <Button variant="secondary" size="sm" disabled={offset + PAGE_SIZE >= total} onClick={() => setOffset(offset + PAGE_SIZE)}>Next</Button>
+              </div>
+            </nav>
+          )}
+        </Panel>
       </div>
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-4">
-          <NeonButton
-            variant="ghost"
-            disabled={offset === 0}
-            onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-          >
-            <ChevronLeft size={16} /> Prev
-          </NeonButton>
-          <span className="text-sm text-muted">
-            Page {currentPage} of {totalPages}
-          </span>
-          <NeonButton
-            variant="ghost"
-            disabled={offset + PAGE_SIZE >= total}
-            onClick={() => setOffset(offset + PAGE_SIZE)}
-          >
-            Next <ChevronRight size={16} />
-          </NeonButton>
-        </div>
-      )}
 
       {/* Preview Modal */}
       {previewStyle && (
@@ -222,7 +201,7 @@ export default function StyleCatalogue() {
           }}
         />
       )}
-    </div>
+    </PageShell>
   );
 }
 
@@ -233,51 +212,25 @@ function StyleCard({ style, onClick, onDelete, onApply }: { style: Style; onClic
   const headerUrl = style.has_header ? `/api/styles/images/headers/${style.id}.png` : null;
 
   return (
-    <div
-      className="bg-surface border border-border rounded-lg overflow-hidden cursor-pointer hover:border-neon-cyan/50 transition-colors group relative"
-      onClick={onClick}
-    >
-      {/* Image preview */}
-      <div
-        className="h-32 bg-raised bg-cover bg-center relative"
-        style={bgUrl ? { backgroundImage: `url(${bgUrl})` } : undefined}
-      >
-        {headerUrl && (
-          <img src={headerUrl} alt="" className="absolute inset-0 w-full h-full object-contain" />
-        )}
-        {!bgUrl && !headerUrl && (
-          <div className="flex items-center justify-center h-full text-faint">
-            <Image size={24} />
-          </div>
-        )}
-        {/* Hover actions */}
-        <div className="absolute top-1 right-1 flex gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
-          {onApply && (
-            <button
-              onClick={e => { e.stopPropagation(); onApply(); }}
-              className="p-1 bg-black/60 rounded text-muted hover:text-neon-cyan border-0 cursor-pointer"
-              title="Apply to Game"
-            >
-              <Gamepad2 size={14} />
-            </button>
-          )}
-          {onDelete && (
-            <button
-              onClick={e => { e.stopPropagation(); onDelete(); }}
-              className="p-1 bg-black/60 rounded text-muted hover:text-neon-coral border-0 cursor-pointer"
-              title="Delete"
-            >
-              <Trash2 size={14} />
-            </button>
-          )}
+    <li className="flex min-w-0 flex-col rounded bg-raised/60">
+      <button type="button" onClick={onClick} className="part-focus flex w-full flex-1 flex-col items-stretch justify-start cursor-pointer rounded border-0 bg-transparent p-0 text-left hover:bg-raised">
+        <span
+          className="relative block h-32 rounded-t bg-raised bg-cover bg-center"
+          style={bgUrl ? { backgroundImage: `url(${bgUrl})` } : undefined}
+        >
+          {headerUrl && <img src={headerUrl} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-contain" />}
+          {!bgUrl && !headerUrl && <span className="flex h-full items-center justify-center text-muted"><Image size={24} /></span>}
+        </span>
+        <span className="block px-3 pt-2 text-sm font-semibold text-primary wrap-anywhere">{style.name}</span>
+        <span className="block px-3 pb-2 text-[13px] text-muted wrap-anywhere">by {style.author}</span>
+      </button>
+      {(onApply || onDelete) && (
+        <div role="group" aria-label={`Actions for ${style.name}`} className="flex flex-wrap gap-2 px-3 pb-3">
+          {onApply && <Button variant="secondary" size="xs" onClick={onApply}>Apply to game</Button>}
+          {onDelete && <Button variant="danger" size="xs" onClick={onDelete}>Delete</Button>}
         </div>
-      </div>
-      {/* Info */}
-      <div className="p-2">
-        <div className="text-xs font-medium text-primary truncate">{style.name}</div>
-        <div className="text-xs text-faint truncate">by {style.author}</div>
-      </div>
-    </div>
+      )}
+    </li>
   );
 }
 
@@ -295,9 +248,7 @@ function StylePreviewModal({ style, onClose, onApply }: { style: Style; onClose:
       label="Style"
       title={style.name}
       footer={onApply && (
-        <Button onClick={onApply}>
-          <Gamepad2 size={16} /> Apply to Game
-        </Button>
+        <Button onClick={onApply}>Apply to game</Button>
       )}
     >
       {/* Full preview */}
@@ -320,25 +271,25 @@ function StylePreviewModal({ style, onClose, onApply }: { style: Style; onClose:
 
       {/* Metadata */}
       <div className="pt-4 space-y-2 text-sm">
-        <div className="flex justify-between">
+        <div className="flex justify-between gap-4">
           <span className="text-muted">Author</span>
           <span className="text-primary">{style.author}</span>
         </div>
-        <div className="flex justify-between">
+        <div className="flex justify-between gap-4">
           <span className="text-muted">Source</span>
           <span className="text-primary">{style.source === 'iscored' ? 'iScored Community' : 'Custom Upload'}</span>
         </div>
         {style.iscored_style_id && (
-          <div className="flex justify-between">
+          <div className="flex justify-between gap-4">
             <span className="text-muted">iScored Style ID</span>
             <span className="text-primary">{style.iscored_style_id}</span>
           </div>
         )}
-        <div className="flex justify-between">
+        <div className="flex justify-between gap-4">
           <span className="text-muted">Background</span>
           <span className="text-primary">{style.has_background ? 'Yes' : 'No'}</span>
         </div>
-        <div className="flex justify-between">
+        <div className="flex justify-between gap-4">
           <span className="text-muted">Game Identifier</span>
           <span className="text-primary">{style.has_header ? 'Yes' : 'No'}</span>
         </div>
@@ -348,12 +299,40 @@ function StylePreviewModal({ style, onClose, onApply }: { style: Style; onClose:
             <p className="text-primary mt-1">{style.notes}</p>
           </div>
         )}
-        <div className="flex justify-between">
+        <div className="flex justify-between gap-4">
           <span className="text-muted">Catalogue ID</span>
-          <span className="text-faint text-xs font-mono">{style.id}</span>
+          <span className="min-w-0 text-right font-mono text-[13px] text-muted wrap-anywhere">{style.id}</span>
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** One picture of an upload: a button that opens the file picker, or the picked image with Remove. */
+function ImageSlot({ title, hint, preview, alt, imgClass, onPick, onRemove, children }: {
+  title: string; hint: string; preview: string | null; alt: string; imgClass: string;
+  onPick: (file: File | null) => void; onRemove: () => void; children?: ReactNode;
+}) {
+  return (
+    <div className="space-y-2">
+      <p className="part-field__label">{title}</p>
+      <p className="text-[13px] text-muted">{hint}</p>
+      {children}
+      {preview ? (
+        <>
+          <img src={preview} alt={alt} className={`w-full rounded ${imgClass}`} />
+          <Button variant="secondary" size="xs" aria-label={`Remove ${title.toLowerCase()}`} onClick={onRemove}>Remove</Button>
+        </>
+      ) : (
+        <label className="flex min-h-20 cursor-pointer items-center justify-center rounded border border-dashed border-border text-sm text-primary hover:border-neon-cyan/50 focus-within:border-neon-cyan">
+          <input
+            type="file" accept="image/png,image/apng,image/jpeg,image/webp" className="sr-only"
+            aria-label={title} onChange={e => onPick(e.target.files?.[0] || null)}
+          />
+          Choose an image
+        </label>
+      )}
+    </div>
   );
 }
 
@@ -497,78 +476,22 @@ function UploadModal({ uploadPath, onClose, onUploaded }: { uploadPath: string; 
         <TextInput id="style-upload-author" label="Author *" value={author} onChange={e => setAuthor(e.target.value)} placeholder="Your name" />
         <TextInput id="style-upload-notes" label="Notes" value={notes} onChange={e => setNotes(e.target.value)} placeholder="Optional description" />
 
-        {/* Background image */}
-        <div>
-          <label className="text-xs text-muted block mb-1">Background Image (max 30 MB)</label>
-          {bgPreview ? (
-            <div className="relative rounded overflow-hidden">
-              <img src={bgPreview} alt="Background preview" className="w-full h-32 object-cover" />
-              <button
-                onClick={() => handleBgSelect(null)}
-                className="absolute top-1 right-1 p-1 bg-black/60 rounded text-muted hover:text-neon-coral border-0 cursor-pointer"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          ) : (
-            <label className="flex items-center justify-center h-24 border border-dashed border-border rounded cursor-pointer hover:border-neon-cyan/50 transition-colors">
-              <input
-                type="file"
-                accept="image/png,image/apng,image/jpeg,image/webp"
-                className="hidden"
-                onChange={e => handleBgSelect(e.target.files?.[0] || null)}
-              />
-              <span className="text-sm text-faint">Click to select background image (16:9 crop)</span>
-            </label>
-          )}
-        </div>
+        <p className="text-[13px] text-muted">Add a background, a game identifier, or both. PNG, APNG, JPEG or WebP, up to 30 MB each.</p>
 
-        <p className="text-xs text-faint">At least one image is required. Upload both, or just a background or game identifier.</p>
+        <ImageSlot
+          title="Background image" hint="Fills the card behind the scores." preview={bgPreview} alt="Background preview"
+          imgClass="h-32 object-cover" onPick={file => void handleBgSelect(file)} onRemove={() => void handleBgSelect(null)}
+        />
 
-        {/* Game identifier image */}
-        <div>
-          <label className="text-xs text-muted block mb-1">Game Identifier Image (max 30 MB)</label>
-          <p className="text-xs text-faint mb-1">Identifies the game on cards — appears as wheel icon, compact thumbnail, sidebar art, or banner overlay depending on card layout.</p>
-          {/* Shape selector */}
-          <div className="flex items-center gap-2 mb-2">
-            <span className="text-xs text-muted">Shape:</span>
-            <div className="inline-flex rounded border border-border overflow-hidden">
-              <button
-                onClick={() => setIdentifierShape('square')}
-                className={`px-3 py-1 text-xs border-0 cursor-pointer transition-colors ${
-                  identifierShape === 'square' ? 'bg-neon-cyan/20 text-neon-cyan' : 'bg-surface text-muted hover:text-primary'
-                }`}
-              >Square 1:1</button>
-              <button
-                onClick={() => setIdentifierShape('wide')}
-                className={`px-3 py-1 text-xs border-0 cursor-pointer transition-colors ${
-                  identifierShape === 'wide' ? 'bg-neon-cyan/20 text-neon-cyan' : 'bg-surface text-muted hover:text-primary'
-                }`}
-              >Wide 3:1</button>
-            </div>
-          </div>
-          {headerPreview ? (
-            <div className="relative rounded overflow-hidden">
-              <img src={headerPreview} alt="Game identifier preview" className="w-full h-24 object-contain bg-raised" />
-              <button
-                onClick={() => handleHeaderSelect(null)}
-                className="absolute top-1 right-1 p-1 bg-black/60 rounded text-muted hover:text-neon-coral border-0 cursor-pointer"
-              >
-                <X size={14} />
-              </button>
-            </div>
-          ) : (
-            <label className="flex items-center justify-center h-20 border border-dashed border-border rounded cursor-pointer hover:border-neon-cyan/50 transition-colors">
-              <input
-                type="file"
-                accept="image/png,image/apng,image/jpeg,image/webp"
-                className="hidden"
-                onChange={e => handleHeaderSelect(e.target.files?.[0] || null)}
-              />
-              <span className="text-sm text-faint">Click to select game identifier image</span>
-            </label>
-          )}
-        </div>
+        <ImageSlot
+          title="Game identifier image" hint="The game's icon, thumbnail, side art or banner, depending on the card." preview={headerPreview} alt="Game identifier preview"
+          imgClass="h-24 object-contain bg-raised" onPick={handleHeaderSelect} onRemove={() => handleHeaderSelect(null)}
+        >
+          <Segments
+            label="Identifier shape" value={identifierShape} onChange={setIdentifierShape}
+            options={[{ value: 'square', label: 'Square 1:1' }, { value: 'wide', label: 'Wide 3:1' }]}
+          />
+        </ImageSlot>
       </div>
       {confirmDialog}
     </Dialog>

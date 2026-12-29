@@ -1,6 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
 import { api } from '../lib/api';
-import NeonCard from '../components/NeonCard';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel from '../components/parts/Panel';
+import Button from '../components/parts/Button';
+import { SearchInput } from '../components/parts/Field';
+import { Dialog } from '../components/parts/Dialog';
+import { chipClass } from '../lib/chipClass';
 import ArcaidPointsExplainer from '../components/ArcaidPointsExplainer';
 import { ARCAID_POINTS_TITLE } from '../lib/arcaidPointsText';
 
@@ -23,7 +29,7 @@ const SECTIONS = [
 
 function SectionHeading({ id, children }: { id: string; children: React.ReactNode }) {
   return (
-    <h2 id={id} className="font-display text-xl font-bold text-primary mt-10 mb-4 scroll-mt-6">
+    <h2 id={id} className="font-display text-xl font-bold text-primary mt-10 mb-4 scroll-mt-24 md:scroll-mt-6">
       {children}
     </h2>
   );
@@ -61,7 +67,7 @@ function Code({ children }: { children: React.ReactNode }) {
 
 function Tip({ children }: { children: React.ReactNode }) {
   return (
-    <div className="border border-neon-amber/30 bg-neon-amber/5 rounded-lg px-4 py-3 my-3">
+    <div className="my-3 rounded bg-raised/60 px-4 py-3">
       <span className="text-neon-amber font-display text-xs uppercase tracking-wider font-bold">Tip: </span>
       <span className="text-muted text-sm">{children}</span>
     </div>
@@ -136,8 +142,11 @@ export default function Help() {
   }, []);
 
   const scrollTo = (id: string) => {
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+    // The contents sheet holds the page still while it is open: close it, then go.
+    const go = () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+    if (!tocOpen) { go(); return; }
     setTocOpen(false);
+    setTimeout(go, 350);
   };
 
   // In-page search highlighting via the CSS Custom Highlight API — highlights
@@ -231,140 +240,79 @@ export default function Help() {
       sectionHits[s.id] = c;
     }
   }
+  const contents = (
+    <ul className="m-0 list-none space-y-0.5 p-0">
+      {SECTIONS.map((s) => (
+        <li key={s.id}>
+          <button
+            type="button"
+            onClick={() => scrollTo(s.id)}
+            aria-current={activeSection === s.id ? 'true' : undefined}
+            className={`part-focus flex w-full cursor-pointer items-center justify-between gap-2 rounded border-0 px-2 py-1.5 text-left text-sm transition-colors pointer-coarse:min-h-11 ${
+              activeSection === s.id ? 'bg-neon-cyan/10 font-medium text-neon-cyan' : 'bg-transparent text-muted hover:text-primary'
+            }`}
+          >
+            <span>{s.label}</span>
+            {q && (sectionHits[s.id] || 0) > 0 && <span className="text-[13px] tabular-nums text-neon-cyan">{sectionHits[s.id]}</span>}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
   const sectionsWithHits = SECTIONS.filter(s => (sectionHits[s.id] || 0) > 0);
 
   return (
-    <div className="flex gap-8">
-      {/* Mobile TOC toggle */}
-      <button
-        onClick={() => setTocOpen(!tocOpen)}
-        className="lg:hidden fixed bottom-4 right-4 z-50 bg-surface border border-neon-cyan/40 text-neon-cyan rounded-full w-12 h-12 flex items-center justify-center shadow-lg cursor-pointer"
-        title="Table of contents"
+    <PageShell width="admin">
+      <PageTitle title="Help & Guide" sub="Everything you need to know about managing your game room in Arcaid." />
+      <div className="mt-6 flex gap-8">
+      <Button
+        variant="secondary" size="sm" onClick={() => setTocOpen(true)}
+        className="!fixed bottom-4 right-4 z-20 !bg-surface shadow-lg lg:!hidden"
       >
-        <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16" />
-        </svg>
-      </button>
+        Contents
+      </Button>
+      <Dialog open={tocOpen} onOpenChange={setTocOpen} sheet label="Help" title="Contents">
+        {contents}
+      </Dialog>
 
-      {/* Mobile TOC overlay */}
-      {tocOpen && (
-        <div className="lg:hidden fixed inset-0 z-40 bg-black/60" onClick={() => setTocOpen(false)}>
-          <nav
-            className="absolute right-0 top-0 bottom-0 w-64 bg-surface border-l border-border p-6 overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <p className="font-display text-xs uppercase tracking-wider text-muted mb-4">Contents</p>
-            <ul className="space-y-1">
-              {SECTIONS.map((s) => (
-                <li key={s.id}>
-                  <button
-                    onClick={() => scrollTo(s.id)}
-                    className={`w-full text-left text-sm px-2 py-1.5 rounded cursor-pointer bg-transparent border-none transition-colors flex items-center justify-between gap-2 ${
-                      activeSection === s.id
-                        ? 'text-neon-cyan bg-neon-cyan/10'
-                        : 'text-muted hover:text-primary'
-                    }`}
-                  >
-                    <span>{s.label}</span>
-                    {q && (sectionHits[s.id] || 0) > 0 && (
-                      <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-neon-cyan/15 text-neon-cyan">{sectionHits[s.id]}</span>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </div>
-      )}
-
-      {/* Desktop sticky sidebar TOC */}
-      <nav className="hidden lg:block w-52 flex-shrink-0">
+      <nav aria-label="Contents" className="hidden w-52 flex-shrink-0 lg:block">
         <div className="sticky top-6">
-          <p className="font-display text-xs uppercase tracking-wider text-muted mb-4">Contents</p>
-          <ul className="space-y-0.5">
-            {SECTIONS.map((s) => (
-              <li key={s.id}>
-                <button
-                  onClick={() => scrollTo(s.id)}
-                  className={`w-full text-left text-sm px-2 py-1.5 rounded cursor-pointer bg-transparent border-none transition-colors flex items-center justify-between gap-2 ${
-                    activeSection === s.id
-                      ? 'text-neon-cyan bg-neon-cyan/10 font-medium'
-                      : 'text-muted hover:text-primary'
-                  }`}
-                >
-                  <span>{s.label}</span>
-                  {q && (sectionHits[s.id] || 0) > 0 && (
-                    <span className="text-xs font-mono px-1.5 py-0.5 rounded bg-neon-cyan/15 text-neon-cyan">{sectionHits[s.id]}</span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <p className="part-field__label mb-3">Contents</p>
+          {contents}
         </div>
       </nav>
 
       {/* Main content */}
       <div ref={contentRef} className="flex-1 min-w-0">
-        <h1 className="font-display text-2xl font-bold mb-2">Help &amp; Guide</h1>
-        <p className="text-muted text-sm mb-6">
-          Everything you need to know about managing your game room in Arcaid.
-        </p>
-
         {/* Search — highlights every match in-page + match navigation + jump-to */}
         <div className="mb-8" data-no-highlight>
-          <div className="relative">
-            <svg className="absolute left-3 top-1/2 -translate-y-1/2 text-faint pointer-events-none" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <circle cx="11" cy="11" r="7" strokeWidth="2" />
-              <path strokeLinecap="round" strokeWidth="2" d="M21 21l-4.3-4.3" />
-            </svg>
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); gotoMatch(e.shiftKey ? -1 : 1); } }}
-              placeholder="Search the guide…  (Enter / Shift+Enter jumps between matches)"
-              aria-label="Search the help guide"
-              className="w-full bg-raised border border-border rounded-lg pl-10 pr-9 py-2.5 text-sm text-primary placeholder:text-faint focus:outline-none focus:border-neon-cyan/50"
-            />
-            {query && (
-              <button
-                onClick={() => setQuery('')}
-                aria-label="Clear search"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-faint hover:text-primary bg-transparent border-none cursor-pointer text-sm"
-              >
-                ✕
-              </button>
-            )}
-          </div>
+          <SearchInput
+            id="help-search" label="Search the guide" className="max-w-xl" value={query}
+            hint="Enter goes to the next match, Shift+Enter to the one before."
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); gotoMatch(e.shiftKey ? -1 : 1); } }}
+          />
           {q && (
             <div className="mt-3">
               {(hlSupported ? matchCount > 0 : sectionsWithHits.length > 0) ? (
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
+                <div className="space-y-3 text-[13px]">
                   {hlSupported && (
-                    <div className="inline-flex items-center gap-2">
-                      <span className="text-muted">{matchCount} match{matchCount === 1 ? '' : 'es'}{sectionsWithHits.length > 1 ? ` in ${sectionsWithHits.length} sections` : ''}</span>
-                      <span className="inline-flex items-center border border-border rounded-md overflow-hidden">
-                        <button onClick={() => gotoMatch(-1)} aria-label="Previous match" className="px-2 py-0.5 text-muted hover:text-neon-cyan bg-transparent border-none cursor-pointer">‹</button>
-                        <span className="px-2 py-0.5 font-mono text-faint border-l border-r border-border">{activeMatch + 1}/{matchCount}</span>
-                        <button onClick={() => gotoMatch(1)} aria-label="Next match" className="px-2 py-0.5 text-muted hover:text-neon-cyan bg-transparent border-none cursor-pointer">›</button>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="text-muted" role="status">
+                        Match {activeMatch + 1} of {matchCount}{sectionsWithHits.length > 1 ? `, in ${sectionsWithHits.length} sections` : ''}
                       </span>
+                      <Button variant="secondary" size="xs" onClick={() => gotoMatch(-1)} aria-label="Previous match">Previous</Button>
+                      <Button variant="secondary" size="xs" onClick={() => gotoMatch(1)} aria-label="Next match">Next</Button>
                     </div>
                   )}
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-faint">Jump to:</span>
+                  <div role="group" aria-label="Sections with matches" className="flex flex-wrap items-center gap-2">
                     {sectionsWithHits.map((s) => (
-                      <button
-                        key={s.id}
-                        onClick={() => scrollTo(s.id)}
-                        className="text-xs px-2.5 py-1 rounded-full border border-neon-cyan/30 text-neon-cyan bg-neon-cyan/5 hover:bg-neon-cyan/10 cursor-pointer inline-flex items-center gap-1"
-                      >
-                        {s.label}<span className="opacity-70">{sectionHits[s.id]}</span>
-                      </button>
+                      <button key={s.id} type="button" onClick={() => scrollTo(s.id)} className={chipClass()}>{s.label} ({sectionHits[s.id]})</button>
                     ))}
                   </div>
                 </div>
               ) : (
-                <p className="text-faint text-sm px-1">No matches for “{query}”.</p>
+                <p className="text-sm text-muted">No matches for “{query}”.</p>
               )}
             </div>
           )}
@@ -374,7 +322,7 @@ export default function Help() {
         {/* 1. GETTING STARTED */}
         {/* ------------------------------------------------------------------ */}
         <SectionHeading id="getting-started">1. Getting Started</SectionHeading>
-        <NeonCard className="mb-4">
+        <Panel className="mb-4">
           <p className="text-primary text-sm mb-4">
             Navigate to the login URL provided by your Arcaid administrator. The URL follows the format:
           </p>
@@ -398,21 +346,21 @@ export default function Help() {
             After logging in you will land on the Dashboard. Your session persists until you
             log out or the token expires.
           </Tip>
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 2. DASHBOARD */}
         {/* ------------------------------------------------------------------ */}
         <SectionHeading id="dashboard">2. Dashboard</SectionHeading>
-        <NeonCard className="mb-4">
+        <Panel className="mb-4">
           <p className="text-primary text-sm mb-4">
             The Dashboard gives you a quick snapshot of your room's current state.
           </p>
 
           <SubHeading>System Status</SubHeading>
-          <p className="text-muted text-sm mb-2">A single card across the top showing live health, refreshed every 30 seconds:</p>
+          <p className="text-muted text-sm mb-2">Live health at a glance, refreshed every 30 seconds:</p>
           <ul className="list-disc list-inside text-sm text-primary space-y-1 mb-4">
-            <li><span className="text-neon-green font-medium">Discord</span> &mdash; Real gateway connection state (green pulse = connected, magenta = offline), plus <span className="text-primary">in server</span> / <span className="text-neon-amber">not in server</span> when a Guild ID is set. Shows <span className="text-muted">Discord disabled</span> if the bot is turned off for this room.</li>
+            <li><span className="text-neon-green font-medium">Discord</span> &mdash; Real gateway connection state (green = connected, red = offline), plus <span className="text-primary">in server</span> / <span className="text-neon-amber">not in server</span> when a Guild ID is set. Shows <span className="text-muted">Discord disabled</span> if the bot is turned off for this room.</li>
             <li><span className="text-neon-green font-medium">iScored Sync</span> &mdash; Background score-sync health with the time of the last successful sync (reads <span className="text-muted">Sync paused / degraded / idle</span> as appropriate). If an account keeps failing, a red line names the account, the consecutive-failure count, and the last error.</li>
             <li><span className="text-neon-cyan font-medium">Active Tournaments</span> &amp; <span className="text-neon-green font-medium">Active Players</span> &mdash; Counts of running tournaments and of unique players with scores.</li>
             <li><span className="text-neon-amber font-medium">Version</span> &mdash; The running app version (and build) so you can confirm what's deployed.</li>
@@ -433,7 +381,7 @@ export default function Help() {
           <p className="text-muted text-sm">
             The last 5 tournament winners with their game, score, and completion date.
           </p>
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 3. SETTINGS */}
@@ -449,7 +397,7 @@ export default function Help() {
         </p>
 
         {/* Room */}
-        <NeonCard title="Room" className="mb-4">
+        <Panel title="Room" className="mb-4">
           <p className="text-muted text-sm mb-3">
             Your room's <strong>Name</strong> and <strong>Address</strong> are shown here <strong>read-only</strong> &mdash; they're set
             by the super-admin when your room is created. To rename a room or change its URL, contact your server admin.
@@ -463,10 +411,10 @@ export default function Help() {
               </tbody>
             </table>
           </div>
-        </NeonCard>
+        </Panel>
 
         {/* Discord */}
-        <NeonCard title="Discord" className="mb-4">
+        <Panel title="Discord" className="mb-4">
           <div className={tableWrapClass}>
             <table className={tableClass}>
               <thead><tr><Th className="w-1/3">Setting</Th><Th>What It Does</Th></tr></thead>
@@ -484,10 +432,10 @@ export default function Help() {
             To get a Channel ID or Role ID: Enable <strong>Developer Mode</strong> in Discord
             (User Settings &rarr; Advanced &rarr; Developer Mode), then right-click the channel or role &rarr; Copy ID.
           </Tip>
-        </NeonCard>
+        </Panel>
 
         {/* iScored */}
-        <NeonCard title="iScored" className="mb-4">
+        <Panel title="iScored" className="mb-4">
           <div className={tableWrapClass}>
             <table className={tableClass}>
               <thead><tr><Th className="w-1/3">Setting</Th><Th>What It Does</Th></tr></thead>
@@ -505,10 +453,10 @@ export default function Help() {
             If you share the iScored board with another group, turn off <strong>Allow Arcaid to delete games on iScored</strong>.
             Turn off <strong>Lock finished games on iScored</strong> too if that group keeps playing a table after your round ends.
           </p>
-        </NeonCard>
+        </Panel>
 
         {/* The on/off switches */}
-        <NeonCard title="Switches" className="mb-4">
+        <Panel title="Switches" className="mb-4">
           <p className="text-muted text-sm mb-3">
             Each switch sits with the settings it controls. Discord and iScored show only their switches while they are off;
             press <strong>Show Discord settings</strong> or <strong>Show iScored settings</strong> to fill them in first.
@@ -527,10 +475,10 @@ export default function Help() {
           <Tip>
             Winner picks next game, cooldown, pick windows, timezone, and platform rules are configured <strong>per tournament</strong> on the Tournaments page &mdash; not here.
           </Tip>
-        </NeonCard>
+        </Panel>
 
         {/* Kiosk */}
-        <NeonCard title="Kiosk" className="mb-4">
+        <Panel title="Kiosk" className="mb-4">
           <div className={tableWrapClass}>
             <table className={tableClass}>
               <thead><tr><Th className="w-1/3">Setting</Th><Th>What It Does</Th></tr></thead>
@@ -540,10 +488,10 @@ export default function Help() {
               </tbody>
             </table>
           </div>
-        </NeonCard>
+        </Panel>
 
         {/* Theme */}
-        <NeonCard title="Theme" className="mb-4">
+        <Panel title="Theme" className="mb-4">
           <p className="text-primary text-sm mb-3">
             Choose from Arcaid's eleven themes: Arcaid (the default, in the logo&apos;s colours), Synthwave, Backglass,
             Forest, Nordic, Graphite, Retro terminal, High contrast, Light, Paper and Speegle.
@@ -552,10 +500,10 @@ export default function Help() {
             Set a <strong className="text-primary">Public Theme</strong> that every visitor sees, and optionally an
             <strong className="text-primary"> Admin Theme</strong> that only changes your own admin experience.
           </p>
-        </NeonCard>
+        </Panel>
 
         {/* Scoreboard Display */}
-        <NeonCard title="Leaderboard Display" className="mb-4">
+        <Panel title="Leaderboard Display" className="mb-4">
           <p className="text-primary text-sm mb-3">
             Controls the appearance of your public scoreboard. Uses a 2-level selection system.
           </p>
@@ -577,10 +525,10 @@ export default function Help() {
           <Tip>
             The new card system is the default. Older presets are still available under <strong>Show more styles</strong>.
           </Tip>
-        </NeonCard>
+        </Panel>
 
         {/* Branding */}
-        <NeonCard title="Leaderboard Branding" className="mb-4">
+        <Panel title="Leaderboard Branding" className="mb-4">
           <div className={tableWrapClass}>
             <table className={tableClass}>
               <thead><tr><Th className="w-1/3">Setting</Th><Th>What It Does</Th></tr></thead>
@@ -591,12 +539,12 @@ export default function Help() {
               </tbody>
             </table>
           </div>
-        </NeonCard>
+        </Panel>
 
         {/* Platforms moved to the Game Library page (per-room platforms + tags) */}
 
         {/* Users */}
-        <NeonCard title="Users" className="mb-4">
+        <Panel title="Users" className="mb-4">
           <SubHeading>Discord Admins</SubHeading>
           <p className="text-muted text-sm mb-3">
             Add Discord users who can log in via OAuth. Enter their Discord username or numeric ID.
@@ -619,10 +567,10 @@ export default function Help() {
           <p className="text-muted text-sm">
             The invited user visits the link, creates a username and password, and can immediately log in.
           </p>
-        </NeonCard>
+        </Panel>
 
         {/* Moved actions */}
-        <NeonCard title="Where did System Actions go?" className="mb-4">
+        <Panel title="Where did System Actions go?" className="mb-4">
           <div className="space-y-3">
             <p className="text-muted text-sm">
               <strong className="text-primary">Refresh Schedules</strong> (formerly "Reload Scheduler") now lives on the
@@ -635,13 +583,13 @@ export default function Help() {
               with a dry-run preview). If the name was also wrong on iScored, fix it there first so the old name doesn't re-import.
             </p>
           </div>
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 4. GAME LIBRARY */}
         {/* ------------------------------------------------------------------ */}
         <SectionHeading id="game-library">4. Game Library</SectionHeading>
-        <NeonCard className="mb-4">
+        <Panel className="mb-4">
           <p className="text-primary text-sm mb-4">
             Your Game Library is a view of Arcaid's <strong>shared global catalogue</strong> &mdash; the same catalogue every
             room draws from. Navigate to <strong>Game Library</strong> in the sidebar to search it, activate games, pin games,
@@ -700,13 +648,13 @@ export default function Help() {
           <p className="text-muted text-sm">
             Games come from the shared catalogue, so a room can't delete catalogue entries &mdash; use Tags to sort them, and activate the ones you want on your Leaderboard.
           </p>
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 5. TOURNAMENTS */}
         {/* ------------------------------------------------------------------ */}
         <SectionHeading id="tournaments">5. Tournaments</SectionHeading>
-        <NeonCard className="mb-4">
+        <Panel className="mb-4">
           <p className="text-primary text-sm mb-4">
             Navigate to <strong>Tournaments</strong> in the sidebar to create and manage tournament schedules.
           </p>
@@ -809,13 +757,13 @@ export default function Help() {
             <strong className="text-primary">Finished games still showing</strong> lists finished games that are still on the public
             leaderboard (per your Retain-Last-N cleanup rule), each with its own Delete.
           </p>
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 6. LEADERBOARD */}
         {/* ------------------------------------------------------------------ */}
         <SectionHeading id="leaderboard">6. Leaderboard</SectionHeading>
-        <NeonCard className="mb-4">
+        <Panel className="mb-4">
           <p className="text-primary text-sm mb-4">
             Navigate to <strong>Leaderboard</strong> in the sidebar for a live view of all active game scores and ranking groups.
           </p>
@@ -871,13 +819,13 @@ export default function Help() {
             minutes at the Medieval Madness machine.&rdquo; It shows for 20 seconds and goes away by itself. It is not posted to
             Discord, and somebody who opens a page later does not see it. The message is kept in <strong>Activity</strong>.
           </p>
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 7. RANKINGS */}
         {/* ------------------------------------------------------------------ */}
         <SectionHeading id="rankings">7. Rankings</SectionHeading>
-        <NeonCard className="mb-4">
+        <Panel className="mb-4">
           <p className="text-primary text-sm mb-4">
             Navigate to <strong>Rankings</strong> in the sidebar to set up cross-tournament player rankings.
             Rankings aggregate scores across multiple tournaments into a single overall leaderboard.
@@ -942,25 +890,25 @@ export default function Help() {
             Under <strong>On the scoreboard</strong>, choose how rankings look there &mdash; Match Leaderboard, Plaque,
             Compact List, Sidebar Block or Scrolling Ticker. Players can set a personal override without changing the room-wide default.
           </p>
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 8. STATS */}
         {/* ------------------------------------------------------------------ */}
         <SectionHeading id="stats">8. Stats &amp; Analytics</SectionHeading>
-        <NeonCard className="mb-4">
+        <Panel className="mb-4">
           <p className="text-primary text-sm mb-4">
             Navigate to <strong>Stats</strong> in the sidebar to browse player and game statistics.
           </p>
 
           <SubHeading>Player List</SubHeading>
           <p className="text-muted text-sm mb-3">
-            A table of all players with their total games played, best score, and average score.
-            Click any player name to view their detail page.
+            Every player with their games played, average score and best score.
+            Press a player to see their details.
           </p>
 
           <SubHeading>Player Detail</SubHeading>
-          <p className="text-muted text-sm mb-2">Shows four stat cards:</p>
+          <p className="text-muted text-sm mb-2">Shows:</p>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
             {[
               { label: 'Games Played', desc: 'Total number of games', color: 'text-neon-cyan' },
@@ -970,12 +918,12 @@ export default function Help() {
             ].map((s) => (
               <div key={s.label} className="bg-raised border border-border rounded-lg p-3 text-center">
                 <p className={`text-xs font-display uppercase tracking-wider ${s.color}`}>{s.label}</p>
-                <p className="text-xs text-faint mt-1">{s.desc}</p>
+                <p className="text-[13px] text-muted mt-1">{s.desc}</p>
               </div>
             ))}
           </div>
           <p className="text-muted text-sm mb-3">
-            Plus the player's best game and a list of recent scores.
+            Plus the average score, the player's best game and their recent scores.
           </p>
 
           <SubHeading>Game Lookup</SubHeading>
@@ -984,28 +932,28 @@ export default function Help() {
           </p>
           <ul className="list-disc list-inside text-sm text-primary space-y-1">
             <li><strong>Times Played</strong> &mdash; How many tournaments featured this game</li>
-            <li><strong>All-Time High</strong> &mdash; Highest score ever recorded</li>
-            <li><strong>Record Holder</strong> &mdash; Player with the all-time high</li>
+            <li><strong>Players</strong> &mdash; How many different players have a score on it</li>
+            <li><strong>All-Time High</strong> &mdash; Highest score ever recorded, and who holds it</li>
             <li><strong>Average Score</strong> &mdash; Mean score across all plays</li>
           </ul>
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 9. HISTORY */}
         {/* ------------------------------------------------------------------ */}
         <SectionHeading id="history">9. History</SectionHeading>
-        <NeonCard className="mb-4">
+        <Panel className="mb-4">
           <p className="text-primary text-sm mb-3">
             Navigate to <strong>History</strong> in the sidebar to view completed games.
           </p>
           <p className="text-muted text-sm mb-3">
-            The history table shows every completed game with its tournament, winner, winning score, and
-            completion date. Use the filters at the top to narrow by tournament or type.
+            It lists every finished game with its tournament, winner, winning score and
+            end date. Use the filters at the top to narrow by tournament or type.
           </p>
           <p className="text-muted text-sm">
             Results are paginated at <strong className="text-primary">20 per page</strong>.
           </p>
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 10. DISCORD COMMANDS */}
@@ -1019,7 +967,7 @@ export default function Help() {
         </p>
 
         {/* Player Commands */}
-        <NeonCard title="Player Commands" glowColor="cyan" className="mb-4">
+        <Panel title="Player Commands" className="mb-4">
           <p className="text-muted text-sm mb-3">Available to all members in your Discord server.</p>
           <div className={tableWrapClass}>
             <table className={tableClass}>
@@ -1045,10 +993,10 @@ export default function Help() {
               </tbody>
             </table>
           </div>
-        </NeonCard>
+        </Panel>
 
         {/* Admin Commands */}
-        <NeonCard title="Admin Commands" glowColor="magenta" className="mb-4">
+        <Panel title="Admin Commands" className="mb-4">
           <p className="text-muted text-sm mb-3">
             These commands need the Discord server <strong>Administrator</strong> permission. A server owner can also allow them for other roles in Discord: Server Settings &rarr; Integrations &rarr; Arcaid.
           </p>
@@ -1072,13 +1020,13 @@ export default function Help() {
               </tbody>
             </table>
           </div>
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 11. PUBLIC PAGES */}
         {/* ------------------------------------------------------------------ */}
         <SectionHeading id="public-pages">11. Public Pages</SectionHeading>
-        <NeonCard className="mb-4">
+        <Panel className="mb-4">
           <p className="text-primary text-sm mb-4">
             Your game room has several public pages that anyone can visit &mdash; no login required.
             Share these URLs with your community.
@@ -1134,13 +1082,13 @@ export default function Help() {
 
           <SubHeading>{ARCAID_POINTS_TITLE}</SubHeading>
           <ArcaidPointsExplainer />
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 12. STYLE CATALOGUE */}
         {/* ------------------------------------------------------------------ */}
         <SectionHeading id="styles">12. Style Catalogue</SectionHeading>
-        <NeonCard className="mb-4">
+        <Panel className="mb-4">
           <p className="text-primary text-sm mb-4">
             Navigate to <strong>Style Catalogue</strong> in the sidebar to browse and manage game card art.
           </p>
@@ -1173,13 +1121,13 @@ export default function Help() {
             Use <strong>Set as Library Default</strong> when applying a style to automatically use it for future
             activations of that game.
           </Tip>
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 13. GAME STATES */}
         {/* ------------------------------------------------------------------ */}
         <SectionHeading id="game-states">13. Game States</SectionHeading>
-        <NeonCard className="mb-4">
+        <Panel className="mb-4">
           <p className="text-primary text-sm mb-4">
             Navigate to <strong>Game States</strong> in the sidebar for an advanced escape hatch to manage individual
             game entries directly.
@@ -1203,13 +1151,13 @@ export default function Help() {
             All game state actions are logged to the Activity Log. Use with caution &mdash; these bypass normal
             tournament flow safeguards.
           </Tip>
-        </NeonCard>
+        </Panel>
 
         {/* ------------------------------------------------------------------ */}
         {/* 14. SETUP CHECKLIST */}
         {/* ------------------------------------------------------------------ */}
         <SectionHeading id="setup-checklist">14. Setup Checklist</SectionHeading>
-        <NeonCard glowColor="green" className="mb-8">
+        <Panel className="mb-8">
           <p className="text-primary text-sm mb-4">
             Quick reference when setting up a new room from scratch:
           </p>
@@ -1225,15 +1173,15 @@ export default function Help() {
             <CheckItem>Share the public scoreboard URL with your community</CheckItem>
             <CheckItem>Test: Run <Code>/ping</Code> or <Code>/list-active</Code> in Discord to verify bot connectivity</CheckItem>
           </ul>
-        </NeonCard>
+        </Panel>
 
         <div className="border-t border-border pt-4 pb-8 text-center space-y-1">
-          <p className="text-faint text-xs">
+          <p className="text-[13px] text-muted">
             For technical support, contact your Arcaid administrator.
           </p>
           {version && (
             <p
-              className="text-faint text-xs font-mono"
+              className="text-[13px] text-muted font-mono"
               title={version.builtAt ? `Built ${new Date(version.builtAt).toLocaleString()}` : undefined}
             >
               Arcaid v{version.version}{version.commit ? ` · ${version.commit.slice(0, 7)}` : ''}
@@ -1241,6 +1189,7 @@ export default function Help() {
           )}
         </div>
       </div>
-    </div>
+      </div>
+    </PageShell>
   );
 }

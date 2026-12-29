@@ -59,7 +59,8 @@ export function PanelGroup({ id, tone, title, sub, children }: {
  * (a device id, a table name) widens the whole column.
  */
 export default function Panel({ title, id, testId, panelRef, wide = false, className = '', children }: {
-    title: ReactNode;
+    /** The label. Absent only where a heading right above names the card (the Help page). */
+    title?: ReactNode;
     id?: string;
     testId?: string;
     panelRef?: Ref<HTMLElement>;
@@ -76,7 +77,7 @@ export default function Panel({ title, id, testId, panelRef, wide = false, class
             data-testid={testId}
             className={`${arcaid ? 'aw-panel' : 'part-panel'} min-w-0 scroll-mt-4${wide ? ' lg:col-span-2' : ''} ${className}`.trim()}
         >
-            <h3 className={`${arcaid ? 'aw-label' : 'part-label'} flex items-center gap-2`}>{title}</h3>
+            {title != null && <h3 className={`${arcaid ? 'aw-label' : 'part-label'} flex items-center gap-2`}>{title}</h3>}
             {children}
         </section>
     );
