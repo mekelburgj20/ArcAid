@@ -6,6 +6,25 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.355.0] - 2026-12-29 - The Rounds, Season and Integrity pop-ups in the new look
+
+The last part of the admin layout pass (G22).
+
+### Changed
+- **Rounds** (a Live Event's pop-up), **Season** and **Integrity** on Room Admin, Tournaments use the shared sections, rows, fields and tags.
+- Attempts and Evidence on Integrity are lists instead of wide tables, so a phone shows them without scrolling sideways.
+- What Void, Restore and Reinstate do is a short list that opens when asked for, in place of one long paragraph.
+- A game's state reads "Active now" or "Finished" instead of the stored word.
+
+### Added
+- `PopupSection`, `Tag` and the pop-up row classes in `tournamentFormParts.tsx`.
+
+### Fixed
+- Integrity said "No witness scores with evidence yet" when the evidence could not be read; it now says it could not be loaded.
+- Season said "No polls yet" and "No eligible tables match" when the read had failed; it now says so and offers Try again for the polls.
+- Rounds kept only a passing message when its players could not be loaded; it now says so in place, with Try again.
+- A linked player with no name on Rounds no longer shows as a raw user id.
+
 ## [2.354.0] - 2026-12-29 - The room admin Leaderboard page, and one button everywhere
 
 ### Changed

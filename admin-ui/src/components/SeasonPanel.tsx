@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, ExternalLink, X } from 'lucide-react';
 import { Dialog } from './parts/Dialog';
 import Button from './parts/Button';
+import { SearchInput, Select, TextInput } from './parts/Field';
+import { SkeletonRows } from './parts/Skeleton';
+import { Labelled, Tag, popupListClass, popupRowClass, type TagTone } from './tournamentFormParts';
+import { textButtonClass } from '../lib/chipClass';
 import { DateTimeField } from './EventSettingsFields';
 import { parseCadence } from './tournamentFormState';
 import { api } from '../lib/api';
@@ -133,14 +137,11 @@ interface EditorState {
 
 const MAX_CANDIDATES = 10;
 
-const inputClass = 'w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors';
-const labelClass = 'block text-xs font-display uppercase tracking-wider text-muted mb-1.5';
-
-const STATUS_META: Record<PollStatus, { label: string; tone: string }> = {
-    draft: { label: 'Draft', tone: 'bg-border/30 text-muted border-border' },
-    open: { label: 'Open', tone: 'bg-neon-green/15 text-neon-green border-neon-green/40' },
-    resolved: { label: 'Resolved', tone: 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/40' },
-    cancelled: { label: 'Cancelled', tone: 'bg-neon-coral/10 text-neon-coral border-neon-coral/40' },
+const STATUS_META: Record<PollStatus, { label: string; tone: TagTone }> = {
+    draft: { label: 'Draft', tone: 'plain' },
+    open: { label: 'Open', tone: 'green' },
+    resolved: { label: 'Resolved', tone: 'cyan' },
+    cancelled: { label: 'Cancelled', tone: 'red' },
 };
 
 /** SQLite `datetime('now')` ships without a zone; everything else is ISO UTC. */
@@ -194,9 +195,9 @@ function editorTimeError(ed: EditorState, tz: string, now: number = Date.now()):
         if (!closes) return 'Pick a close time.';
         const ms = Date.parse(closes);
         if (ed.originalClosesAt && ms >= parseServerTime(ed.originalClosesAt)) {
-            return 'An open poll can only close earlier — Discord cannot extend a poll.';
+            return 'An open poll can only close earlier. Discord cannot extend a poll.';
         }
-        if (ms <= now) return 'That time has already passed — use "Close now" instead.';
+        if (ms <= now) return 'That time has already passed. Use "Close now" instead.';
         return null;
     }
     if (ed.timeMode !== 'exact') return null;
@@ -245,6 +246,7 @@ function CandidatePicker({ roomId, tournamentId, chosen, onAdd }: {
     const [unplayed, setUnplayed] = useState(true);
     const [results, setResults] = useState<CandidateOption[]>([]);
     const [searching, setSearching] = useState(false);
+    const [searchFailed, setSearchFailed] = useState(false);
 
     useEffect(() => {
         let cancelled = false;
@@ -258,9 +260,9 @@ function CandidatePicker({ roomId, tournamentId, chosen, onAdd }: {
                 const res = await api.get<{ candidates: CandidateOption[] }>(
                     `/rooms/${roomId}/tournaments/${tournamentId}/season/candidates?${params.toString()}`,
                 );
-                if (!cancelled) setResults(res.candidates ?? []);
+                if (!cancelled) { setResults(res.candidates ?? []); setSearchFailed(false); }
             } catch {
-                if (!cancelled) setResults([]);
+                if (!cancelled) { setResults([]); setSearchFailed(true); }
             } finally {
                 if (!cancelled) setSearching(false);
             }
@@ -273,35 +275,35 @@ function CandidatePicker({ roomId, tournamentId, chosen, onAdd }: {
         chosen.some(c => (c.global_game_id ? c.global_game_id === r.global_game_id : c.game_name.toLowerCase() === r.name.toLowerCase()));
 
     return (
-        <div className="rounded border border-border/60 p-3 space-y-2">
-            <div className="flex flex-col sm:flex-row gap-2 sm:items-center">
-                <input
-                    type="search" value={q} onChange={e => setQ(e.target.value)}
-                    placeholder="Search the catalogue" aria-label="Search candidates"
-                    className={`${inputClass} sm:flex-1`}
+        <div className="mt-3 space-y-2">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                <SearchInput
+                    id="season-candidate-search" label="Search candidates" className="sm:flex-1"
+                    value={q} onChange={e => setQ(e.target.value)} placeholder="A table's name"
                 />
-                <label className="flex items-center gap-2 cursor-pointer text-sm text-muted whitespace-nowrap min-h-9">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 whitespace-nowrap text-sm text-muted">
                     <input type="checkbox" checked={unplayed} onChange={e => setUnplayed(e.target.checked)} className="accent-neon-cyan" />
                     Not yet played
                 </label>
             </div>
-            {full && <p className="text-xs text-neon-amber">That's {MAX_CANDIDATES} — Discord polls hold at most {MAX_CANDIDATES} answers.</p>}
+            {full && <p className="text-[13px] text-neon-amber">That is {MAX_CANDIDATES}, the most a Discord poll can hold.</p>}
             <ul className="max-h-56 overflow-y-auto divide-y divide-border/30" aria-label="Candidate search results">
-                {searching && results.length === 0 && <li className="py-2 text-xs text-muted">Searching…</li>}
-                {!searching && results.length === 0 && <li className="py-2 text-xs text-muted">No eligible tables match.</li>}
+                {searching && results.length === 0 && <li className="py-2 text-[13px] text-muted">Searching…</li>}
+                {!searching && searchFailed && <li role="alert" className="py-2 text-[13px] ink-danger">The search did not work. Change a letter to try again.</li>}
+                {!searching && !searchFailed && results.length === 0 && <li className="py-2 text-[13px] text-muted">No eligible tables match.</li>}
                 {results.map(r => {
                     const taken = isChosen(r);
                     return (
                         <li key={r.global_game_id} className="flex items-center gap-2 py-1.5">
                             <span className="min-w-0 flex-1 text-sm text-primary break-words">
                                 {r.name}
-                                {factsOf(r) && <span className="text-xs text-muted"> ({factsOf(r)})</span>}
+                                {factsOf(r) && <span className="text-[13px] text-muted"> ({factsOf(r)})</span>}
                                 {r.played_before && (
-                                    <span className="ml-2 text-xs uppercase tracking-wider text-neon-amber whitespace-nowrap">Played before</span>
+                                    <span className="ml-2"><Tag tone="amber">Played before</Tag></span>
                                 )}
                             </span>
                             <Button
-                                variant="secondary" size="sm" disabled={taken || full}
+                                variant="secondary" size="xs" disabled={taken || full}
                                 onClick={() => onAdd({ game_name: r.name, global_game_id: r.global_game_id, label: fullLabel(r) })}
                                 aria-label={`Add ${r.told_apart_by ? fullLabel(r) : r.name}`}
                             >
@@ -342,48 +344,43 @@ function PollEditor({ roomId, tournamentId, tz, defaultTieRule, editor, setEdito
     const timeError = editorTimeError(editor, tz);
 
     return (
-        <section className="rounded-lg border border-neon-cyan/40 bg-raised/40 p-3 sm:p-4 space-y-4" aria-label="Poll editor">
+        <section className="rounded-lg border border-neon-cyan/40 bg-raised/40 p-3 sm:p-4 space-y-5" aria-label="Poll editor">
             <div className="flex items-start justify-between gap-2">
                 <h3 className="font-display text-sm font-bold uppercase tracking-wider text-neon-cyan">
-                    {editor.pollId === null ? 'New poll' : locked ? 'Open poll — change close time' : 'Edit draft'}
+                    {editor.pollId === null ? 'New poll' : locked ? 'Open poll: change the close time' : 'Edit draft'}
                 </h3>
                 <Button variant="secondary" size="sm" onClick={onCancel} aria-label="Close editor"><X size={14} /></Button>
             </div>
             {locked && (
-                <p className="text-xs text-neon-amber">
+                <p className="text-[13px] text-neon-amber">
                     This poll is live on Discord, so its question, candidates and open time are frozen. It can only close earlier.
                     To change anything else, cancel it and repost.
                 </p>
             )}
 
-            <div>
-                <label className={labelClass} htmlFor="season-poll-question">Question <span className="normal-case tracking-normal text-muted">(blank = default)</span></label>
-                <input
-                    id="season-poll-question" type="text" value={editor.question} disabled={locked} maxLength={300}
-                    onChange={e => patch({ question: e.target.value })}
-                    placeholder="e.g. Which table should we play next week?"
-                    className={`${inputClass} disabled:opacity-60`}
-                />
-            </div>
+            <TextInput
+                id="season-poll-question" label="Question" optional hint="Leave it empty for the usual question."
+                value={editor.question} disabled={locked} maxLength={300}
+                onChange={e => patch({ question: e.target.value })}
+                placeholder="Which table should we play next week?"
+            />
 
             <div>
-                <p className={labelClass}>
-                    Candidates ({editor.candidates.length}/{MAX_CANDIDATES})
-                    <span className="normal-case tracking-normal text-muted"> — order = "first nominated" for ties</span>
-                </p>
+                <h4 className="text-sm font-semibold text-primary">Candidates ({editor.candidates.length} of {MAX_CANDIDATES})</h4>
+                <p className="mb-2 mt-1 text-[13px] text-muted">The order matters for a tie that goes to the table nominated first.</p>
                 {editor.candidates.length === 0 ? (
-                    <p className="text-xs text-muted mb-2">None yet. A poll needs at least two candidates before it can post.</p>
+                    <p className="mb-2 text-[13px] text-muted">None yet. A poll needs at least two candidates before it can post.</p>
                 ) : (
-                    <ol className="space-y-1 mb-2" aria-label="Chosen candidates">
+                    <ol className={popupListClass} aria-label="Chosen candidates">
                         {editor.candidates.map((c, i) => (
-                            <li key={`${c.global_game_id ?? c.game_name}-${i}`} className="flex items-center gap-2 rounded border border-border/50 px-2 py-1">
-                                <span className="font-mono text-xs text-muted w-5 text-right flex-shrink-0">{i + 1}</span>
+                            <li key={`${c.global_game_id ?? c.game_name}-${i}`} className="flex flex-wrap items-center gap-2 rounded bg-surface px-3 py-2">
+                                <span className="w-5 shrink-0 text-right text-[13px] tabular-nums text-muted">{i + 1}</span>
                                 <span className="min-w-0 flex-1 text-sm text-primary break-words">{c.label ?? c.game_name}</span>
                                 {!locked && (
                                     <span className="flex gap-1 flex-shrink-0">
-                                        <Button variant="secondary" size="sm" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${spokenName(c, editor.candidates)} up`}><ChevronUp size={14} /></Button>
-                                        <Button variant="secondary" size="sm" disabled={i === editor.candidates.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${spokenName(c, editor.candidates)} down`}><ChevronDown size={14} /></Button>
-                                        <Button variant="secondary" size="sm" onClick={() => patch({ candidates: editor.candidates.filter((_, k) => k !== i) })} aria-label={`Remove ${spokenName(c, editor.candidates)}`}><X size={14} /></Button>
+                                        <Button variant="secondary" size="xs" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${spokenName(c, editor.candidates)} up`}><ChevronUp size={14} /></Button>
+                                        <Button variant="secondary" size="xs" disabled={i === editor.candidates.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${spokenName(c, editor.candidates)} down`}><ChevronDown size={14} /></Button>
+                                        <Button variant="secondary" size="xs" onClick={() => patch({ candidates: editor.candidates.filter((_, k) => k !== i) })} aria-label={`Remove ${spokenName(c, editor.candidates)}`}><X size={14} /></Button>
                                     </span>
                                 )}
                             </li>
@@ -399,66 +396,57 @@ function PollEditor({ roomId, tournamentId, tz, defaultTieRule, editor, setEdito
             </div>
 
             <div>
-                <p className={labelClass}>Times <span className="normal-case tracking-normal text-muted">({zoneLabel(tz)})</span></p>
                 {locked ? (
                     <div className="max-w-sm">
-                        <p className="text-xs text-muted mb-1">Close at</p>
-                        <DateTimeField value={editor.closesLocal} onChange={v => patch({ closesLocal: v })} invalid={!!timeError} />
+                        <Labelled label="Closes" hint={`In ${zoneLabel(tz)}.`}>
+                            <DateTimeField label="Closes" value={editor.closesLocal} onChange={v => patch({ closesLocal: v })} invalid={!!timeError} />
+                        </Labelled>
                     </div>
                 ) : (
-                    <div className="space-y-2">
-                        <select
-                            value={editor.timeMode} aria-label="Poll times"
+                    <div className="space-y-3">
+                        <Select
+                            id="season-poll-times" label="Poll times" className="sm:max-w-sm"
+                            hint={`In ${zoneLabel(tz)}. The poll must close before the next rotation.`}
+                            value={editor.timeMode}
                             onChange={e => {
                                 const mode = e.target.value as EditorState['timeMode'];
                                 patch({ timeMode: mode });
                             }}
-                            className={`${inputClass} cursor-pointer sm:max-w-sm`}
                         >
                             {editor.pollId !== null && <option value="keep">Keep the current times</option>}
                             <option value="derived">Poll defaults (hours before the rotation)</option>
                             <option value="exact">Exact open and close times</option>
-                        </select>
+                        </Select>
                         {editor.timeMode === 'exact' && (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <div>
-                                    <p className="text-xs text-muted mb-1">Opens</p>
-                                    <DateTimeField value={editor.opensLocal} onChange={v => patch({ opensLocal: v })} invalid={!!timeError} />
-                                </div>
-                                <div>
-                                    <p className="text-xs text-muted mb-1">Closes</p>
-                                    <DateTimeField value={editor.closesLocal} onChange={v => patch({ closesLocal: v })} invalid={!!timeError} />
-                                </div>
+                                <Labelled label="Opens">
+                                    <DateTimeField label="Opens" value={editor.opensLocal} onChange={v => patch({ opensLocal: v })} invalid={!!timeError} />
+                                </Labelled>
+                                <Labelled label="Closes">
+                                    <DateTimeField label="Closes" value={editor.closesLocal} onChange={v => patch({ closesLocal: v })} invalid={!!timeError} />
+                                </Labelled>
                             </div>
                         )}
-                        <p className="text-xs text-muted">The poll must close before the next rotation; the server will say so if it doesn't.</p>
                     </div>
                 )}
-                {timeError && <p className="text-xs text-neon-coral mt-1" role="alert">{timeError}</p>}
+                {timeError && <p className="mt-1 text-[13px] ink-danger" role="alert">{timeError}</p>}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                    <label className={labelClass} htmlFor="season-poll-channel">Discord channel <span className="normal-case tracking-normal text-muted">(blank = tournament's)</span></label>
-                    <input
-                        id="season-poll-channel" type="text" inputMode="numeric" value={editor.channel} disabled={locked}
-                        onChange={e => patch({ channel: e.target.value })} placeholder="Channel ID"
-                        className={`${inputClass} disabled:opacity-60`}
-                    />
-                </div>
-                <div>
-                    <label className={labelClass} htmlFor="season-poll-tie">Poll Tie-breaker</label>
-                    <select
-                        id="season-poll-tie" value={editor.tieRule} disabled={locked}
-                        onChange={e => patch({ tieRule: e.target.value as EditorState['tieRule'] })}
-                        className={`${inputClass} cursor-pointer disabled:opacity-60`}
-                    >
-                        <option value="">Tournament default — {TIE_RULE_LABEL[defaultTieRule]}</option>
+                <TextInput
+                    id="season-poll-channel" label="Discord channel" optional hint="A channel ID. Leave it empty for the tournament's channel."
+                    inputMode="numeric" value={editor.channel} disabled={locked}
+                    onChange={e => patch({ channel: e.target.value })} placeholder="Channel ID"
+                />
+                <Select
+                    id="season-poll-tie" label="Poll Tie-breaker" value={editor.tieRule} disabled={locked}
+                    onChange={e => patch({ tieRule: e.target.value as EditorState['tieRule'] })}
+                >
+                        <option value="">Tournament default: {TIE_RULE_LABEL[defaultTieRule]}</option>
                         {(Object.keys(TIE_RULE_LABEL) as SeasonTieRule[]).map(r => (
                             <option key={r} value={r}>{TIE_RULE_LABEL[r]}</option>
                         ))}
-                    </select>
-                </div>
+                </Select>
             </div>
 
             <div className="flex flex-wrap gap-2 justify-end">
@@ -490,6 +478,8 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
 
     const [queue, setQueue] = useState<SeasonQueue | null>(null);
     const [loading, setLoading] = useState(true);
+    /** The last read of the polls failed: the ones on screen stay. */
+    const [loadFailed, setLoadFailed] = useState(false);
     const [busy, setBusy] = useState<string | null>(null);
     const [editor, setEditor] = useState<EditorState | null>(null);
     /** The editor as it opened, to tell whether anything in it changed. */
@@ -499,21 +489,22 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
     const refresh = useCallback(async () => {
         try {
             setQueue(await api.get<SeasonQueue>(`${base}/polls`));
-        } catch (err) {
-            toast((err as Error)?.message || 'Could not load the season', 'error');
+            setLoadFailed(false);
+        } catch {
+            setLoadFailed(true);
         }
-    }, [base, toast]);
+    }, [base]);
 
     // First load. Written out (not `refresh()`) so every setState sits in a
     // promise callback, never synchronously in the effect body.
     useEffect(() => {
         let alive = true;
         api.get<SeasonQueue>(`${base}/polls`)
-            .then(q => { if (alive) setQueue(q); })
-            .catch(err => { if (alive) toast((err as Error)?.message || 'Could not load the season', 'error'); })
+            .then(q => { if (alive) { setQueue(q); setLoadFailed(false); } })
+            .catch(() => { if (alive) setLoadFailed(true); })
             .finally(() => { if (alive) setLoading(false); });
         return () => { alive = false; };
-    }, [base, toast]);
+    }, [base]);
 
     // Live: the scheduler and the vote routes emit `season:poll` on `room:<id>`.
     useEffect(() => {
@@ -619,7 +610,7 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
                 ? 'Paused: no poll posts and the table does not rotate until you resume.'
                 : pollPicks
                 ? 'Polls post, close and queue their winner on their own. Use these controls only to change the plan.'
-                : 'Pick by poll is off for this season — its tables are chosen by the Game Rotation settings. Turn it on in Edit to run polls.'}
+                : 'Pick by poll is off for this season: its tables are chosen by the Game Rotation settings. Turn it on in Edit to run polls.'}
             footer={(
                 <>
                     <Button variant="secondary" onClick={() => void requestClose()} disabled={busy === 'editor'}>Close</Button>
@@ -642,13 +633,13 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
                         {finished ? `Season finished · ${tablesDone} of ${tableCount} tables` : `Week ${week} of ${tableCount}`}
                     </span>
                     {paused && !finished && (
-                        <span className="text-xs px-2 py-0.5 rounded border bg-neon-amber/15 text-neon-amber border-neon-amber/40">Paused</span>
+                        <Tag tone="amber">Paused</Tag>
                     )}
                     {finished && (
-                        <span className="text-xs px-2 py-0.5 rounded border bg-border/30 text-muted border-border">Finished</span>
+                        <Tag>Finished</Tag>
                     )}
                     {queue?.bound_reached && !finished && (
-                        <span className="text-xs px-2 py-0.5 rounded border bg-neon-cyan/10 text-neon-cyan border-neon-cyan/40">Every table chosen</span>
+                        <Tag tone="cyan">Every table chosen</Tag>
                     )}
                 </div>
                 )}
@@ -657,12 +648,20 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
                 )}
             </div>
 
+            {loadFailed && (
+                <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 text-sm ink-danger">
+                    <span>The polls could not be loaded.{queue ? ' What you see is from the last time they loaded.' : ''}</span>
+                    <Button variant="secondary" size="xs" onClick={() => void refresh()}>Try again</Button>
+                </div>
+            )}
             {!pollPicks ? null : loading ? (
-                <p className="text-sm text-muted py-6 text-center">Loading the poll queue…</p>
+                <SkeletonRows count={3} label="Loading the polls" />
+            ) : !queue ? (
+                null
             ) : (
                 <div className="space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                        <h3 className="font-display text-sm font-bold uppercase tracking-wider text-muted">Poll queue</h3>
+                        <h3 className="font-display text-sm font-bold uppercase tracking-wider text-primary">Poll queue</h3>
                         {!editor && (
                             <Button size="sm" onClick={() => openEditor(emptyEditor())}>New poll</Button>
                         )}
@@ -680,7 +679,7 @@ export default function SeasonPanel({ roomId, tournament, onClose, onChanged, to
                         <p className="text-sm text-muted py-4 text-center">No polls yet. Add the first one so the next table can be voted on.</p>
                     )}
 
-                    <ol className="space-y-3" aria-label="Poll queue">
+                    <ol className={popupListClass} aria-label="Poll queue">
                         {polls.map((poll, idx) => (
                             <PollCard
                                 key={poll.id} poll={poll} tz={tz} busy={busy}
@@ -731,38 +730,38 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
     const posted = formatWhen(poll.posted_at, tz);
 
     return (
-        <li className="rounded-lg border border-border bg-surface p-3 sm:p-4" data-testid={`poll-${poll.id}`}>
+        <li className={popupRowClass} data-testid={`poll-${poll.id}`}>
             <div className="flex flex-wrap items-center gap-2">
                 <span className="font-display text-sm font-bold text-primary">Week {poll.slot_no}</span>
-                <span className={`text-xs px-2 py-0.5 rounded border ${meta.tone}`}>{meta.label}</span>
+                <Tag tone={meta.tone}>{meta.label}</Tag>
                 {poll.tied && (
-                    <span className="text-xs px-2 py-0.5 rounded border bg-neon-amber/15 text-neon-amber border-neon-amber/40">Tie</span>
+                    <Tag tone="amber">Tie</Tag>
                 )}
                 {poll.discord_url && (
                     <a
                         href={poll.discord_url} target="_blank" rel="noopener noreferrer"
-                        className="ml-auto inline-flex items-center gap-1 text-xs text-neon-cyan hover:underline"
+                        className="ml-auto inline-flex items-center gap-1 text-[13px] text-neon-cyan hover:underline"
                     >
-                        Discord <ExternalLink size={12} />
+                        Discord <ExternalLink size={12} aria-hidden="true" />
                     </a>
                 )}
             </div>
             <p className="text-sm text-primary mt-1 break-words">{poll.question}</p>
-            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-xs text-muted">
+            <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 text-[13px] text-muted">
                 <dt className="text-muted">Opens</dt><dd>{opens ?? 'From the poll defaults when it is next in line'}</dd>
-                <dt className="text-muted">Closes</dt><dd>{closes ?? '—'}</dd>
+                <dt className="text-muted">Closes</dt><dd>{closes ?? 'Not set'}</dd>
                 {posted && (<><dt className="text-muted">Posted</dt><dd>{posted}</dd></>)}
                 {poll.tie_rule && (<><dt className="text-muted">Tie-breaker</dt><dd>{TIE_RULE_LABEL[poll.tie_rule]}</dd></>)}
             </dl>
 
             {poll.beyond_bound && (
-                <p className="text-xs text-neon-amber mt-2">
+                <p className="mt-2 text-[13px] text-neon-amber">
                     The season's table count is already reached, so this draft will not post. Raise the table count to use it.
                 </p>
             )}
 
             {candidates.length === 0 ? (
-                <p className="text-xs text-neon-magenta mt-2">No candidates yet — this poll cannot post until it has some.</p>
+                <p className="mt-2 text-[13px] text-neon-amber">No candidates yet. This poll cannot post until it has some.</p>
             ) : (
                 <ul className="mt-3 space-y-1.5" aria-label={`Week ${poll.slot_no} candidates`}>
                     {candidates.map(c => {
@@ -771,15 +770,15 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                         return (
                             <li key={c.position} className="text-sm">
                                 <div className="flex items-baseline gap-2">
-                                    <span className="font-mono text-xs text-muted w-5 text-right flex-shrink-0">{c.position}</span>
+                                    <span className="w-5 shrink-0 text-right text-[13px] tabular-nums text-muted">{c.position}</span>
                                     <span className={`min-w-0 flex-1 break-words ${winner ? 'text-neon-green font-medium' : 'text-primary'}`}>
                                         {c.label ?? c.game_name}
                                     </span>
-                                    <span className="tabular-nums text-xs text-muted flex-shrink-0">
+                                    <span className="tabular-nums text-[13px] text-muted shrink-0">
                                         {c.votes} vote{c.votes === 1 ? '' : 's'}
                                     </span>
                                 </div>
-                                <div className="ml-7 mt-0.5 h-1.5 rounded bg-raised overflow-hidden" aria-hidden="true">
+                                <div className="ml-7 mt-0.5 h-1.5 rounded bg-border/40 overflow-hidden" aria-hidden="true">
                                     <div className={`h-full ${winner ? 'bg-neon-green' : 'bg-neon-cyan/60'}`} style={{ width: `${pct}%` }} />
                                 </div>
                             </li>
@@ -788,7 +787,7 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                 </ul>
             )}
 
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
                 <span>{poll.total_votes} vote{poll.total_votes === 1 ? '' : 's'} in total</span>
                 {poll.result_game_name && (
                     <span>
@@ -797,13 +796,13 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                     </span>
                 )}
                 {poll.status === 'resolved' && !poll.result_game_name && !poll.tied && (
-                    <span className="text-neon-magenta">No eligible winner — the rotation will hold until a table is activated.</span>
+                    <span className="text-neon-amber">No eligible winner. The rotation waits until a table is started.</span>
                 )}
             </div>
 
             {poll.tied && poll.tied_positions.length > 0 && (
-                <div className="mt-3 rounded border border-neon-amber/40 bg-neon-amber/5 p-2">
-                    <p className="text-xs text-neon-amber">
+                <div className="mt-3 rounded border border-neon-amber/40 bg-neon-amber/5 p-3">
+                    <p className="text-[13px] text-neon-amber">
                         Tie between {poll.tied_positions.map(nameAt).join(', ')}.
                         {!poll.result_game_name
                             ? poll.choose_starts_now
@@ -836,16 +835,16 @@ function PollCard({ poll, tz, busy, prev, next, onEdit, onAction, onReorder, onC
                 <div className="mt-2">
                     <button
                         type="button" onClick={() => setShowVoters(v => !v)} aria-expanded={showVoters}
-                        className="text-xs text-neon-cyan hover:underline cursor-pointer min-h-9"
+                        className={textButtonClass}
                     >
                         {showVoters ? 'Hide voters' : `Show voters (${poll.voters.length})`}
                     </button>
                     {showVoters && (
-                        <ul className="mt-1 divide-y divide-border/30 text-xs" aria-label={`Week ${poll.slot_no} voters`}>
+                        <ul className="mt-1 divide-y divide-border/30 text-[13px]" aria-label={`Week ${poll.slot_no} voters`}>
                             {poll.voters.map(v => (
                                 <li key={v.user_id} className="flex flex-wrap items-baseline gap-x-2 py-1">
                                     <span className="text-primary break-words">{nameOrPlayer(v.display_name, v.user_id)}</span>
-                                    <span className="text-muted break-words">→ {nameAt(v.position)}</span>
+                                    <span className="text-muted break-words">voted for {nameAt(v.position)}</span>
                                     <span className="ml-auto text-muted">{v.source === 'discord' ? 'Discord' : 'Web'}</span>
                                 </li>
                             ))}

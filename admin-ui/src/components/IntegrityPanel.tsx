@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Dialog } from './parts/Dialog';
 import Button from './parts/Button';
+import { Select, TextInput } from './parts/Field';
+import { SkeletonRows } from './parts/Skeleton';
+import { PopupSection, popupListClass, popupRowClass } from './tournamentFormParts';
 import { useConfirm } from '../hooks/useConfirm';
 import { api } from '../lib/api';
 import { INTEGRITY_MODE_LABEL, normalizeIntegrityMode, type IntegrityMode } from '../lib/integrityForm';
@@ -86,6 +89,10 @@ export type AttemptRow = {
     restorable?: boolean;
 };
 
+const GAME_STATUS_LABEL: Record<string, string> = {
+    QUEUED: 'Queued', ACTIVE: 'Active now', COMPLETED: 'Finished', ARCHIVED: 'Archived', SCHEDULED: 'Scheduled',
+};
+
 /** Plain-English attempt status, as a runner reads it. */
 const ATTEMPT_STATUS_LABEL: Record<AttemptRow['status'], string> = {
     counted: 'started, no score yet',
@@ -134,10 +141,11 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
             .then(r => {
                 if (cancelled) return;
                 setRows(r.attempts ?? []);
+                setFailed(false);
                 setPracticeGames(typeof r.practiceGames === 'number' ? r.practiceGames : null);
                 setPaused(Array.isArray(r.paused) ? r.paused : []);
             })
-            .catch(() => { if (!cancelled) { setRows([]); setFailed(true); } });
+            .catch(() => { if (!cancelled) setFailed(true); });
         return () => { cancelled = true; };
     }, [base, reloadKey]);
 
@@ -216,26 +224,31 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
         games.find(g => g.gameId === gameId)?.name ?? fallback ?? 'Unknown game';
 
     return (
-        <section className="mb-6" data-testid="attempts-section">
-            <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">Attempts</h3>
-            <p className="text-xs text-muted mb-3">
+        <PopupSection title="Attempts" testId="attempts-section" sub={(
+            <>
                 Each player gets {maxAttempts} game start{maxAttempts === 1 ? '' : 's'} per table, counted by Arcaid Witness (Castcade when the game starts, a cabinet when it reports the game).
-                Void gives an attempt back (a crashed companion, an honest mistake); a scored attempt can be voided too, optionally deleting its score.
-                Restore takes a void back, if the player still has an attempt left for it; a score deleted with the void stays deleted.
-                Reinstate counts an over-the-limit play once room exists.
-                A score whose game start was never reported is listed here, uses no attempt and does not count.
+                <details className="mt-1">
+                    <summary className="cursor-pointer text-neon-cyan">What Void, Restore and Reinstate do</summary>
+                    <ul className="mt-1 list-disc space-y-1 pl-5">
+                        <li>Void gives an attempt back (a crashed companion, an honest mistake). A scored attempt can be voided too, and its score deleted if you tick that.</li>
+                        <li>Restore takes a void back, if the player still has an attempt left for it. A score deleted with the void stays deleted.</li>
+                        <li>Reinstate counts a play that was over the limit, once the player has room.</li>
+                        <li>A score whose game start was never reported is listed here. It uses no attempt and does not count.</li>
+                    </ul>
+                </details>
                 {practiceGames != null && (
-                    <>
-                        {' '}Practice mode is on: a player may pause their attempts on a table
+                    <p className="mt-1">
+                        Practice mode is on: a player may pause their attempts on a table
                         {practiceGames === 0 ? ' for as many practice games as they like' : ` for up to ${practiceGames} practice game${practiceGames === 1 ? '' : 's'}`}.
                         A practice game uses no attempt and never reaches this board; voiding one gives it back.
-                    </>
+                    </p>
                 )}
-            </p>
+            </>
+        )}>
             {paused.length > 0 && (
                 <div className="mb-3 rounded border border-neon-amber/50 bg-neon-amber/5 px-3 py-2" data-testid="attempts-paused-now">
-                    <p className="text-xs text-neon-amber mb-1">In practice mode now (games they start do not count)</p>
-                    <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+                    <p className="mb-1 text-[13px] text-neon-amber">In practice mode now (games they start do not count)</p>
+                    <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[13px]">
                         {paused.map(p => (
                             <li key={`${p.gameId}:${p.userId}`} data-testid="attempts-paused-player">
                                 <span className="text-primary">{p.playerLabel}</span>{' '}
@@ -248,56 +261,54 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
                     </ul>
                 </div>
             )}
+            {failed && (
+                <div role="alert" className="mb-3 flex flex-wrap items-center gap-3 text-sm ink-danger">
+                    <span>Could not load attempts.</span>
+                    <Button variant="secondary" size="xs" onClick={() => setReloadKey(k => k + 1)}>Try again</Button>
+                </div>
+            )}
             {rows === null ? (
-                <p className="text-xs text-muted">Loading…</p>
-            ) : failed ? (
-                <p className="text-xs text-neon-coral" role="alert">Could not load attempts.</p>
+                failed ? null : <SkeletonRows count={2} label="Loading the attempts" />
             ) : byGame.size === 0 ? (
-                <p className="text-xs text-muted">No game starts recorded yet.</p>
+                <p className="text-sm text-muted">No game starts recorded yet.</p>
             ) : (
-                <div className="space-y-4">
+                <div className="space-y-5">
                     {[...byGame.entries()].map(([gameId, list]) => (
                         <div key={gameId} data-testid={`attempts-game-${gameId}`}>
-                            <p className="text-sm text-primary mb-1">{nameOf(gameId, list[0]?.gameName ?? null)}</p>
+                            <h4 className="mb-2 text-sm font-semibold text-primary wrap-anywhere">{nameOf(gameId, list[0]?.gameName ?? null)}</h4>
                             <ul className="flex flex-wrap gap-1.5 mb-2" data-testid={`attempts-summary-${gameId}`}
                                 aria-label="Attempts left per player">
                                 {summarizeAttempts(list, maxAttempts).map(p => (
                                     <li key={p.userId} data-testid="attempts-summary-player"
-                                        className="rounded border border-border/60 bg-raised px-2 py-0.5 text-xs">
+                                        className="rounded border border-border/60 bg-raised px-2 py-1 text-[13px]">
                                         <span className="text-primary">{p.label}</span>{' '}
                                         <span className="text-muted">{p.used} of {maxAttempts} used · </span>
                                         <span className={p.left === 0 ? 'text-neon-magenta' : 'text-neon-cyan'}>{p.left} left</span>
                                     </li>
                                 ))}
                             </ul>
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-xs">
-                                    <thead>
-                                        <tr className="text-left text-muted font-display uppercase tracking-wider">
-                                            <th className="py-1 pr-2">Player</th>
-                                            <th className="py-1 pr-2">Attempt</th>
-                                            <th className="py-1 pr-2">Status</th>
-                                            <th className="py-1 pr-2">Started</th>
-                                            <th className="py-1 pr-2 text-right">Score</th>
-                                            <th className="py-1"></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
+                            <ul className={popupListClass} aria-label="Attempts">
                                         {list.map(r => (
-                                            <tr key={r.id} className="border-t border-border/60 align-top" data-testid={`attempt-row-${r.id}`}>
-                                                <td className="py-1.5 pr-2 text-primary break-words">{r.playerLabel}</td>
-                                                <td className="py-1.5 pr-2 text-muted whitespace-nowrap">
-                                                    {r.status === 'practice'
-                                                        ? `practice ${r.attemptNo}${practiceGames ? ` of ${practiceGames}` : ''}`
-                                                        : r.status === 'unreported' ? 'not counted' : `${r.attemptNo} of ${maxAttempts}`}
-                                                </td>
-                                                <td className={`py-1.5 pr-2 ${r.status === 'scored' ? 'text-neon-cyan' : r.status === 'void' ? 'text-muted' : r.status === 'counted' || r.status === 'practice' ? 'text-muted' : 'text-neon-magenta'}`}>
-                                                    {ATTEMPT_STATUS_LABEL[r.status] ?? r.status}
-                                                    {r.late && r.status !== 'void' && r.status !== 'unreported' && <span className="block text-xs text-muted">reported late</span>}
-                                                </td>
-                                                <td className="py-1.5 pr-2 text-muted whitespace-nowrap">{formatWhen(new Date(r.startedTs * 1000).toISOString())}</td>
-                                                <td className="py-1.5 pr-2 text-right font-display text-primary whitespace-nowrap">{r.score != null ? formatScore(r.score) : '—'}</td>
-                                                <td className="py-1.5 text-right">
+                                            <li key={r.id} className={popupRowClass} data-testid={`attempt-row-${r.id}`}>
+                                                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                                                    <div className="min-w-0 flex-1 basis-56">
+                                                        <div className="flex flex-wrap items-baseline gap-x-3">
+                                                            <span className="text-sm text-primary wrap-anywhere">{r.playerLabel}</span>
+                                                            <span className="font-display text-sm text-primary tabular-nums">{r.score != null ? formatScore(r.score) : 'no score'}</span>
+                                                        </div>
+                                                        <p className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-muted">
+                                                            <span>
+                                                                {r.status === 'practice'
+                                                                    ? `practice ${r.attemptNo}${practiceGames ? ` of ${practiceGames}` : ''}`
+                                                                    : r.status === 'unreported' ? 'not counted' : `${r.attemptNo} of ${maxAttempts}`}
+                                                            </span>
+                                                            <span className={r.status === 'scored' ? 'text-neon-cyan' : r.status === 'over_limit' || r.status === 'unreported' ? 'text-neon-magenta' : ''}>
+                                                                {ATTEMPT_STATUS_LABEL[r.status] ?? r.status}
+                                                            </span>
+                                                            {r.late && r.status !== 'void' && r.status !== 'unreported' && <span>reported late</span>}
+                                                            <span>{formatWhen(new Date(r.startedTs * 1000).toISOString())}</span>
+                                                        </p>
+                                                    </div>
                                                     <div className="flex flex-wrap justify-end gap-1">
                                                         {r.status === 'over_limit' && (
                                                             <Button variant="secondary" size="xs"
@@ -336,21 +347,22 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
                                                             </Button>
                                                         )}
                                                     </div>
+                                                </div>
                                                     {confirming === r.id && (
-                                                        <div className="mt-1 text-left space-y-1" data-testid={`attempt-void-confirm-${r.id}`}>
-                                                            <p className="text-xs text-muted">Give this scored attempt back?</p>
-                                                            <label className="flex items-center gap-1.5 text-xs text-primary">
+                                                        <div className="mt-3 space-y-2 border-t border-border/60 pt-3" data-testid={`attempt-void-confirm-${r.id}`}>
+                                                            <p className="text-sm text-primary">Give this scored attempt back?</p>
+                                                            <label className="flex min-h-9 items-center gap-2 text-sm text-primary pointer-coarse:min-h-11">
                                                                 <input type="checkbox" checked={alsoDelete}
                                                                     onChange={e => setAlsoDelete(e.target.checked)} />
                                                                 Also delete its score
                                                             </label>
-                                                            <div className="flex justify-end gap-1">
+                                                            <div className="flex gap-2">
                                                                 <Button variant="secondary" size="xs"
                                                                     disabled={busy === r.id}
                                                                     onClick={() => { setConfirming(null); setAlsoDelete(false); }}>
                                                                     Cancel
                                                                 </Button>
-                                                                <Button variant="secondary" size="xs"
+                                                                <Button variant={alsoDelete ? 'danger' : 'primary'} size="xs"
                                                                     disabled={busy === r.id}
                                                                     onClick={() => void voidAttempt(r, alsoDelete)}
                                                                     aria-label={`Confirm void of attempt ${r.attemptNo} for ${r.playerLabel}`}>
@@ -359,17 +371,14 @@ function AttemptsSection({ base, maxAttempts, games, toast }: {
                                                             </div>
                                                         </div>
                                                     )}
-                                                </td>
-                                            </tr>
+                                            </li>
                                         ))}
-                                    </tbody>
-                                </table>
-                            </div>
+                            </ul>
                         </div>
                     ))}
                 </div>
             )}
-        </section>
+        </PopupSection>
     );
 }
 
@@ -574,7 +583,7 @@ function VerdictChip({ verdict, midnight = false }: { verdict: EvidenceRow['verd
 function Measurement({ label, value }: { label: string; value: string | number | null | undefined }) {
     if (value == null || value === '') return null;
     return (
-        <div className="flex gap-2 text-xs">
+        <div className="flex gap-2 text-[13px]">
             <span className="text-muted w-32 shrink-0">{label}</span>
             <span className="text-primary font-mono break-all">{String(value)}</span>
         </div>
@@ -599,9 +608,9 @@ function MidnightDetails({ row }: { row: EvidenceFacts }) {
     const ended = parseServerDate(row.playedAt);
     return (
         <div className="mt-4" data-testid={`evidence-midnight-details-${row.id}`}>
-            <p className="text-xs font-display uppercase tracking-wider text-muted mb-1.5">Midnight Madness</p>
+            <p className="mb-1.5 text-[13px] font-semibold text-primary">Midnight Madness</p>
             {result && (
-                <p className={`text-xs mb-1 ${isMidnightBy(result) ? 'text-neon-purple' : 'text-primary'}`}>{MIDNIGHT_RESULT_TEXT[result]}</p>
+                <p className={`mb-1 text-[13px] ${isMidnightBy(result) ? 'text-neon-purple' : 'text-primary'}`}>{MIDNIGHT_RESULT_TEXT[result]}</p>
             )}
             <div className="space-y-0.5">
                 <Measurement label="Machine's counter" value={counterText(midnight)} />
@@ -624,18 +633,18 @@ export function EvidenceDetails({ row }: { row: EvidenceFacts }) {
     const stock = b('stock');
     const accel = b('accel');
     return (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-3 rounded border border-border/60 bg-raised/40">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-3 border-t border-border/60 pt-3">
             <div>
-                <p className="text-xs font-display uppercase tracking-wider text-muted mb-1.5">Rule checks</p>
+                <p className="mb-1.5 text-[13px] font-semibold text-primary">Rule checks</p>
                 {row.checks.length === 0 ? (
-                    <p className="text-xs text-muted">No rules were evaluated for this score.</p>
+                    <p className="text-[13px] text-muted">No rules were evaluated for this score.</p>
                 ) : (
                     <ul className="space-y-0.5">
                         {row.checks.map(c => (
-                            <li key={c.rule} className="text-xs flex gap-2">
-                                <span className={`w-14 shrink-0 font-display uppercase tracking-wide ${CHECK_TONE[c.status] ?? 'text-muted'}`}>{c.status}</span>
+                            <li key={c.rule} className="flex gap-2 text-[13px]">
+                                <span className={`w-14 shrink-0 ${CHECK_TONE[c.status] ?? 'text-muted'}`}>{c.status}</span>
                                 <span className="text-primary">{RULE_LABEL[c.rule] ?? c.rule}</span>
-                                {c.detail && <span className="text-muted">— {c.detail}</span>}
+                                {c.detail && <span className="text-muted">{c.detail}</span>}
                             </li>
                         ))}
                     </ul>
@@ -643,9 +652,9 @@ export function EvidenceDetails({ row }: { row: EvidenceFacts }) {
                 <MidnightDetails row={row} />
             </div>
             <div>
-                <p className="text-xs font-display uppercase tracking-wider text-muted mb-1.5">Measured</p>
+                <p className="mb-1.5 text-[13px] font-semibold text-primary">Measured</p>
                 {!ev ? (
-                    <p className="text-xs text-muted">No evidence came with this score (a cabinet Witness, or an older Castcade).</p>
+                    <p className="text-[13px] text-muted">No evidence came with this score (a cabinet Witness, or an older Castcade).</p>
                 ) : (
                     <div className="space-y-0.5">
                         <Measurement label="VPS table" value={ev.vpsTable} />
@@ -669,7 +678,7 @@ export function EvidenceDetails({ row }: { row: EvidenceFacts }) {
                         )}
                         <Measurement label="Score" value={describePlausibility(ev.scorePlausibility)} />
                         {ev.scorePlausibility?.flag && (
-                            <p className="flex gap-2 text-xs" data-testid="plausibility-flag">
+                            <p className="flex gap-2 text-[13px]" data-testid="plausibility-flag">
                                 <span className="w-32 shrink-0" aria-hidden="true" />
                                 <span className="text-flagged/90">{ev.scorePlausibility.flag}</span>
                             </p>
@@ -693,6 +702,8 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
     const [games, setGames] = useState<IntegrityGame[]>([]);
     const [tables, setTables] = useState<Record<string, CatalogueTable[] | null>>({});
     const [evidence, setEvidence] = useState<EvidenceRow[]>([]);
+    /** The evidence could not be read (it never reads as none). */
+    const [evidenceFailed, setEvidenceFailed] = useState(false);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [savingGame, setSavingGame] = useState<string | null>(null);
@@ -714,7 +725,7 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
             try {
                 const [integrity, ev] = await Promise.all([
                     api.get<IntegrityResponse>(`${base}/integrity`),
-                    api.get<{ evidence: EvidenceRow[] }>(`${base}/evidence?limit=50`).catch(() => ({ evidence: [] as EvidenceRow[] })),
+                    api.get<{ evidence: EvidenceRow[] }>(`${base}/evidence?limit=50`).catch(() => null),
                 ]);
                 if (cancelled) return;
                 setMode(normalizeIntegrityMode(integrity.mode));
@@ -722,7 +733,8 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                 setMaxAttempts(typeof integrity.maxAttempts === 'number' && integrity.maxAttempts >= 1 ? integrity.maxAttempts : null);
                 setRefuseMidnight(integrity.refuseMidnight === true);
                 setRomDrafts(Object.fromEntries(integrity.games.map(g => [g.gameId, g.requiredRom ?? ''])));
-                setEvidence(ev.evidence ?? []);
+                setEvidence(ev?.evidence ?? []);
+                setEvidenceFailed(ev === null);
                 // One table list per catalogue game, shared by games that resolve
                 // to the same one. null = fetched and nothing / failed.
                 const ids = [...new Set(integrity.games.map(g => g.globalGameId).filter((id): id is string => !!id))];
@@ -773,22 +785,19 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
         onClose();
     };
 
-    const selectClass = 'w-full px-2 py-1.5 bg-raised border border-border rounded text-primary text-xs focus:outline-none focus:border-neon-cyan transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
-    const inputClass = 'w-full px-2 py-1.5 bg-raised border border-border rounded text-primary placeholder-faint text-xs font-mono focus:outline-none focus:border-neon-cyan transition-colors disabled:opacity-50';
-
     return (
         <Dialog
             open
             onOpenChange={next => { if (!next) void requestClose(); }}
             size="lg"
             label="Integrity"
-            title={`${tournament.name} — Integrity`}
+            title={tournament.name}
             description={(
                 <>
                     <span className={`font-display uppercase tracking-wider ${mode === 'sanctioned' ? 'text-neon-amber' : 'text-neon-cyan'}`} data-testid="integrity-mode">
                         {INTEGRITY_MODE_LABEL[mode]}
                     </span>
-                    {' — '}
+                    {': '}
                     {mode === 'sanctioned'
                         ? 'typed scores are refused, and a Castcade score that fails a rule is held out of this tournament and lands on the player\'s Global Scoreboard. Change the mode and rules on Edit.'
                         : `${refuseMidnight ? 'every score except a midnight game' : 'every score'} lands on the board; a Castcade score that fits a "Flag on these" line ticked on Edit is flagged there. Change the mode and rules on Edit.`}
@@ -801,36 +810,38 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
             )}
             footer={<Button variant="secondary" onClick={() => void requestClose()}>Close</Button>}
         >
-            {error && <p className="text-xs text-neon-coral mb-3" role="alert">{error}</p>}
+            {error && <p className="mb-3 text-sm ink-danger" role="alert">{error}</p>}
             {loading ? (
-                <p className="text-sm text-muted">Loading…</p>
-            ) : (
+                <SkeletonRows count={3} label="Loading the integrity settings" />
+            ) : error ? null : (
                 <>
                     {/* Section A — required tables */}
-                    <section className="mb-6">
-                        <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">Required tables</h3>
-                        <p className="text-xs text-muted mb-3">
+                    <PopupSection title="Required tables" sub={(
+                        <>
                             The one catalogue table each game must be played on in Sanctioned play. In Open play a score from another table still counts, and is flagged while the "Not the named table" rule is ticked.
                             A required ROM is optional and only matters for a game whose tables ship with more than one.
-                        </p>
+                        </>
+                    )}>
                         {games.length === 0 ? (
-                            <p className="text-xs text-muted">This tournament has no games yet.</p>
+                            <p className="text-sm text-muted">This tournament has no games yet.</p>
                         ) : (
-                            <div className="space-y-2">
+                            <ul className={popupListClass} aria-label="Required tables">
                                 {games.map(g => {
                                     const list = g.globalGameId ? tables[g.globalGameId] : undefined;
                                     const linked = !!g.globalGameId;
                                     const known = (list ?? []).some(t => t.vpsTableId === g.requiredVpsTableId);
                                     return (
-                                        <div key={g.gameId} className="grid grid-cols-1 md:grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,0.8fr)] gap-2 items-center p-2 rounded border border-border/60" data-testid={`integrity-game-${g.gameId}`}>
+                                        <li key={g.gameId} className={`${popupRowClass} grid grid-cols-1 items-start gap-3 md:grid-cols-[minmax(0,1.2fr)_minmax(0,2fr)_minmax(0,1fr)]`} data-testid={`integrity-game-${g.gameId}`}>
                                             <div className="min-w-0">
-                                                <div className="text-sm text-primary break-words">{g.name}</div>
-                                                <div className="text-xs text-muted font-display uppercase tracking-wide">{g.status}</div>
+                                                <div className="text-sm font-semibold text-primary wrap-anywhere">{g.name}</div>
+                                                <div className="text-[13px] text-muted">{GAME_STATUS_LABEL[g.status] ?? g.status}</div>
                                             </div>
-                                            <div>
-                                                <select
+                                                <Select
+                                                    id={`integrity-table-${g.gameId}`}
+                                                    label="Required table"
+                                                    hint={linked && list === null ? 'Catalogue tables could not be loaded.'
+                                                        : linked && list && list.length === 0 ? 'No tables imported for this game yet.' : undefined}
                                                     aria-label={`Required table for ${g.name}`}
-                                                    className={selectClass}
                                                     value={g.requiredVpsTableId ?? ''}
                                                     disabled={!linked || savingGame === g.gameId}
                                                     onChange={e => void patchGame(g.gameId, { required_vps_table_id: e.target.value || null },
@@ -843,15 +854,13 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                     {g.requiredVpsTableId && !known && (
                                                         <option value={g.requiredVpsTableId}>{g.requiredVpsTableId} (not in the catalogue list)</option>
                                                     )}
-                                                </select>
-                                                {linked && list === null && <p className="text-xs text-muted mt-0.5">Catalogue tables could not be loaded.</p>}
-                                                {linked && list && list.length === 0 && <p className="text-xs text-muted mt-0.5">No tables imported for this game yet.</p>}
-                                            </div>
-                                            <input
-                                                type="text"
+                                                </Select>
+                                            <TextInput
+                                                id={`integrity-rom-${g.gameId}`}
+                                                label="ROM"
+                                                optional
                                                 aria-label={`Required ROM for ${g.name}`}
-                                                placeholder="ROM (optional)"
-                                                className={inputClass}
+                                                placeholder="Any ROM"
                                                 value={romDrafts[g.gameId] ?? ''}
                                                 disabled={savingGame === g.gameId}
                                                 onChange={e => setRomDrafts(prev => ({ ...prev, [g.gameId]: e.target.value }))}
@@ -862,12 +871,12 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                     void patchGame(g.gameId, { required_rom: next || null }, next ? 'Required ROM saved' : 'Required ROM cleared');
                                                 }}
                                             />
-                                        </div>
+                                        </li>
                                     );
                                 })}
-                            </div>
+                            </ul>
                         )}
-                    </section>
+                    </PopupSection>
 
                     {/* Section A2 — Limited attempts (ADR 0029), only when the tournament has a limit */}
                     {maxAttempts != null && (
@@ -875,44 +884,34 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                     )}
 
                     {/* Section B — evidence */}
-                    <section>
-                        <h3 className="text-xs font-display uppercase tracking-wider text-muted mb-2">Evidence</h3>
-                        <p className="text-xs text-muted mb-3">
-                            The latest {evidence.length} Castcade-witnessed scores for this tournament, newest first, with what the rules said. Expand a row for the per-rule result and the measurements.
-                        </p>
-                        {evidence.length === 0 ? (
-                            <p className="text-xs text-muted">No witness scores with evidence yet.</p>
+                    <PopupSection
+                        title="Evidence"
+                        sub="The latest Castcade-witnessed scores for this tournament, newest first, with what the rules said. Open a score for each rule's result and the measurements."
+                    >
+                        {evidenceFailed ? (
+                            <p role="alert" className="text-sm ink-danger">The evidence could not be loaded. Close this and open it again.</p>
+                        ) : evidence.length === 0 ? (
+                            <p className="text-sm text-muted">No witness scores with evidence yet.</p>
                         ) : (
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-xs">
-                                    <thead>
-                                        <tr className="text-left text-muted font-display uppercase tracking-wider">
-                                            <th className="py-1 pr-2">When</th>
-                                            <th className="py-1 pr-2">Player</th>
-                                            <th className="py-1 pr-2">Table</th>
-                                            <th className="py-1 pr-2 text-right">Score</th>
-                                            <th className="py-1 pr-2">Verdict</th>
-                                            <th className="py-1 pr-2">Outcome</th>
-                                            <th className="py-1"></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
+                            <ul className={popupListClass} aria-label="Evidence">
                                         {evidence.map(row => {
                                             const open = expanded === row.id;
-                                            return [
-                                                <tr key={row.id} className="border-t border-border/60 align-top" data-testid={`evidence-row-${row.id}`}>
-                                                    <td className="py-1.5 pr-2 whitespace-nowrap text-muted" title={row.playedAt}>
-                                                        {formatWhen(row.playedAt)}
-                                                        <span className="block text-xs text-muted">{relativeTimeFrom(row.playedAt)}</span>
-                                                    </td>
-                                                    {/* v2.167.0 — the resolved name, never the raw id (feedback: no raw user ids). */}
-                                                    <td className="py-1.5 pr-2 text-primary break-words">{row.playerLabel || 'Unknown player'}</td>
-                                                    <td className="py-1.5 pr-2 text-primary">
-                                                        {row.tableName}
-                                                        {row.rom && <span className="block text-xs text-muted font-mono">{row.rom}</span>}
-                                                    </td>
-                                                    <td className="py-1.5 pr-2 text-right font-display text-primary whitespace-nowrap">{formatScore(row.score)}</td>
-                                                    <td className="py-1.5 pr-2">
+                                            return (
+                                                <li key={row.id} className={popupRowClass} data-testid={`evidence-row-${row.id}`}>
+                                                  <div className="flex items-start justify-between gap-3">
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex flex-wrap items-baseline gap-x-3">
+                                                            {/* v2.167.0 — the resolved name, never the raw id (feedback: no raw user ids). */}
+                                                            <span className="text-sm text-primary wrap-anywhere">{row.playerLabel || 'Unknown player'}</span>
+                                                            <span className="font-display text-sm text-primary tabular-nums">{formatScore(row.score)}</span>
+                                                        </div>
+                                                        <p className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-muted">
+                                                            <span className="wrap-anywhere">{row.tableName}</span>
+                                                            {row.rom && <span className="font-mono">{row.rom}</span>}
+                                                            <span title={row.playedAt}>{formatWhen(row.playedAt)} ({relativeTimeFrom(row.playedAt)})</span>
+                                                            <span>{outcomeLabel(row)}</span>
+                                                        </p>
+                                                        <div className="mt-1.5">
                                                         <VerdictChip verdict={row.verdict} midnight={isMidnightBy(row.midnightResult)} />
                                                         {/* W123: the midnight rule. Never a verdict; "not checked" only on its own titles. */}
                                                         {isMidnightBy(row.midnightResult) && (
@@ -966,28 +965,20 @@ export default function IntegrityPanel({ roomId, tournament, onClose, toast }: I
                                                                 {row.reasons.map(r => <li key={r}>{r}</li>)}
                                                             </ul>
                                                         )}
-                                                    </td>
-                                                    <td className="py-1.5 pr-2 text-muted whitespace-nowrap">{outcomeLabel(row)}</td>
-                                                    <td className="py-1.5 text-right">
-                                                        <button type="button" onClick={() => setExpanded(open ? null : row.id)}
-                                                            aria-label={open ? 'Hide details' : 'Show details'} aria-expanded={open}
-                                                            className="p-1 rounded text-muted hover:text-neon-cyan cursor-pointer">
-                                                            {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                                                        </button>
-                                                    </td>
-                                                </tr>,
-                                                open ? (
-                                                    <tr key={`${row.id}-details`}>
-                                                        <td colSpan={7} className="pb-3"><EvidenceDetails row={row} /></td>
-                                                    </tr>
-                                                ) : null,
-                                            ];
+                                                        </div>
+                                                    </div>
+                                                    <Button variant="secondary" size="xs" onClick={() => setExpanded(open ? null : row.id)}
+                                                        aria-label={open ? 'Hide details' : 'Show details'} aria-expanded={open}>
+                                                        Details {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+                                                    </Button>
+                                                  </div>
+                                                  {open && <EvidenceDetails row={row} />}
+                                                </li>
+                                            );
                                         })}
-                                    </tbody>
-                                </table>
-                            </div>
+                            </ul>
                         )}
-                    </section>
+                    </PopupSection>
                 </>
             )}
             {confirmDialog}

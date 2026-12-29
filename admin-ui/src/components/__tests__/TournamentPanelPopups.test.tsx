@@ -112,7 +112,7 @@ describe('SeasonPanel', () => {
 });
 
 describe('IntegrityPanel', () => {
-    const NAME = 'Dunesday — Integrity';
+    const NAME = 'Dunesday';
     const open = async () => {
         answers({
             '/integrity': { mode: 'open', games: [{ gameId: 'g1', name: 'Taxi', status: 'ACTIVE', requiredVpsTableId: null, requiredRom: null, requiredFingerprint: null, globalGameId: null }] },
