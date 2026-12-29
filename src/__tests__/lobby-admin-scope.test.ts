@@ -2,6 +2,8 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { setupTestDb, createTestRoom } from './helpers.js';
 import { AnnouncementService } from '../services/AnnouncementService.js';
 import { CommunityShelfService } from '../services/CommunityShelfService.js';
+import { LobbyFeedService } from '../services/LobbyFeedService.js';
+import { GameRoomSettingsService } from '../services/GameRoomSettingsService.js';
 import { createSession, refreshAccessToken } from '../api/auth.js';
 import { getDatabase } from '../database/database.js';
 
@@ -69,5 +71,22 @@ describe('Lobby announcements and shelf', () => {
         expect(live).not.toBeNull();
         await db.run('UPDATE sessions SET expires_at = ?', minutes(-1));
         expect(await refreshAccessToken(live!.refreshToken)).toBeNull();
+    });
+});
+
+describe('Lobby feed switches', () => {
+    beforeEach(async () => { await setupTestDb(); });
+
+    it('a kind the room switched off is not posted; an unset room posts everything', async () => {
+        const room = await createTestRoom('lobby-switches');
+        const post = (type: string) => LobbyFeedService.emit({ gameRoomId: room, type, title: type });
+        expect(await post('tournament_active')).toBeGreaterThan(0);
+
+        await GameRoomSettingsService.set(room, 'LOBBY_FEED_SETTINGS', JSON.stringify({ enabledTypes: ['tournament_results'] }));
+        expect(await post('tournament_active')).toBe(0);
+        expect(await post('player_milestone')).toBe(0);
+        expect(await post('tournament_results')).toBeGreaterThan(0);
+        // A pick prompt asks a player to act: it has no switch.
+        expect(await post('pick_prompt')).toBeGreaterThan(0);
     });
 });

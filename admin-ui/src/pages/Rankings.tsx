@@ -2,10 +2,16 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useRoom } from '../contexts/RoomContext';
 import { useToast } from '../components/Toast';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel from '../components/parts/Panel';
+import Button from '../components/parts/Button';
+import { Select, TextInput } from '../components/parts/Field';
+import { ListRow, ListRows } from '../components/parts/ListRow';
+import { SkeletonRows } from '../components/parts/Skeleton';
+import { FormSwitch } from '../components/tournamentFormParts';
 import ConfirmModal from '../components/ConfirmModal';
-import LoadingState from '../components/LoadingState';
+import { nameOrPlayer } from '../lib/nameOrId';
 import { RANK_METHODS, type RankMethod } from '../lib/rankMethods';
 
 interface RankingGroup {
@@ -47,17 +53,18 @@ interface OverallRanking {
   breakdown: Array<{ game_name: string; game_rank: number; points: number }>;
 }
 
-const inputClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors";
+/** The form opens above the list, so opening it brings it into view. */
+const scrollToForm = (el: HTMLDivElement | null) => el?.scrollIntoView?.({ block: 'nearest' });
 
 /** v2.13.9 — ranking-card display styles. Persisted to game_room_settings
  *  under SCOREBOARD_RANKINGS_STYLE; the renderer in RankingGroupCard branches
  *  on this. Same option set is mirrored in components/displaySettings/model.ts. */
 const RANKINGS_STYLE_OPTIONS: { value: 'match' | 'plaque' | 'compact' | 'sidebar' | 'ticker'; label: string; description: string }[] = [
-  { value: 'match', label: 'Match Leaderboard', description: 'Mirror the leaderboard card style. Legacy default.' },
-  { value: 'plaque', label: 'Plaque', description: 'Tall, narrow hall-of-fame frame. Reads as its own object.' },
-  { value: 'compact', label: 'Compact List', description: 'Text-only, no card chrome. Quietest option.' },
-  { value: 'sidebar', label: 'Sidebar Block', description: 'Narrow column, abbreviated scores. Best beside the grid.' },
-  { value: 'ticker', label: 'Scrolling Ticker', description: 'Full-width marquee strip cycling every group’s top standings, shown at the very top of the scoreboard above the room header (the position setting doesn’t apply). Click a group to open its full standings page. No card background styles (it’s a text strip, not a card).' },
+  { value: 'match', label: 'Match Leaderboard', description: 'The same card style as the leaderboards.' },
+  { value: 'plaque', label: 'Plaque', description: 'A tall, narrow hall-of-fame frame.' },
+  { value: 'compact', label: 'Compact List', description: 'Text only, no card around it.' },
+  { value: 'sidebar', label: 'Sidebar Block', description: 'A narrow column with short scores, best beside the cards.' },
+  { value: 'ticker', label: 'Scrolling Ticker', description: 'A strip across the top of the scoreboard that cycles through every group’s leaders. The position setting does not apply.' },
 ];
 
 export default function Rankings() {
@@ -66,6 +73,7 @@ export default function Rankings() {
   const [groups, setGroups] = useState<RankingGroup[]>([]);
   const [tournaments, setTournaments] = useState<Tournament[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<RankingGroup | null>(null);
@@ -96,13 +104,14 @@ export default function Rankings() {
   ])
     .then(([groupsData, tournamentsData, settingsData]) => {
       setGroups(groupsData);
+      setFailed(false);
       setTournaments(tournamentsData);
       const persistedStyle = settingsData.SCOREBOARD_RANKINGS_STYLE;
       if (persistedStyle && RANKINGS_STYLE_OPTIONS.some(o => o.value === persistedStyle)) {
         setRankingsStyle(persistedStyle);
       }
     })
-    .catch(() => { toast('Failed to load ranking groups', 'error'); })
+    .catch(() => setFailed(true))
     .finally(() => setLoading(false));
 
   useEffect(() => {
@@ -250,298 +259,177 @@ export default function Rankings() {
     );
   };
 
-  if (loading) return <LoadingState message="Loading ranking groups..." />;
+  const heading = (
+    <PageTitle
+      title="Overall Rankings"
+      sub="Player standings across several tournaments, shown on the scoreboard."
+      actions={!loading && !failed && <Button size="sm" onClick={() => { resetForm(); setShowForm(true); }}>+ New Ranking Group</Button>}
+    />
+  );
+  if (loading || failed) {
+    return (
+      <PageShell width="admin">
+        {heading}
+        <div className="mt-6">
+          {loading
+            ? <SkeletonRows count={4} label="Loading ranking groups" />
+            : <p className="text-sm ink-danger" role="alert">Could not load the ranking groups. Reload the page to try again.</p>}
+        </div>
+      </PageShell>
+    );
+  }
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="font-display text-2xl font-bold">Overall Rankings</h1>
-        <NeonButton onClick={() => { resetForm(); setShowForm(true); }}>
-          + New Ranking Group
-        </NeonButton>
-      </div>
-
-      {/* Display Style — v2.13.9 — sets SCOREBOARD_RANKINGS_STYLE room default.
-          Per-user override available in the Display Preferences modal. */}
-      <NeonCard className="mb-6">
-        <div className="mb-3">
-          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-muted mb-1">Display Style</h3>
-          <p className="text-xs text-faint">
-            How ranking cards render on the public leaderboard. Each option still inherits the active theme's colors and fonts.
-            Players can override this for themselves in Display Preferences.
-          </p>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-          {RANKINGS_STYLE_OPTIONS.map(opt => {
-            const isActive = rankingsStyle === opt.value;
-            return (
-              <button
-                key={opt.value}
-                onClick={() => handleSetStyle(opt.value)}
-                disabled={styleSaving}
-                className={`px-3 py-3 rounded-lg border text-left text-xs transition-all cursor-pointer disabled:opacity-50 ${
-                  isActive
-                    ? 'border-neon-cyan bg-neon-cyan/10 text-neon-cyan'
-                    : 'border-border text-muted hover:border-primary/40 hover:text-primary'
-                }`}
-              >
-                <div className="font-semibold text-sm mb-0.5">{opt.label}</div>
-                <div className="text-xs opacity-70 leading-snug">{opt.description}</div>
-              </button>
-            );
-          })}
-        </div>
-      </NeonCard>
-
-      {/* Create/Edit Form */}
+    <PageShell width="admin">
+      {heading}
+      <div className="mt-6 grid gap-5">
       {showForm && (
-        <NeonCard glowColor="cyan" className="mb-6">
-          <h3 className="font-display text-sm font-bold uppercase tracking-wider text-muted mb-4">
-            {editingId ? 'Edit Ranking Group' : 'New Ranking Group'}
-          </h3>
-
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="text-xs text-faint block mb-1">Name</label>
-                <input
-                  type="text"
-                  value={formName}
-                  onChange={e => setFormName(e.target.value)}
-                  placeholder="e.g. Daily Grind Overall"
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className="text-xs text-faint block mb-1">Description (optional)</label>
-                <input
-                  type="text"
-                  value={formDescription}
-                  onChange={e => setFormDescription(e.target.value)}
-                  placeholder="Overall standings across all Daily Grind tournaments"
-                  className={inputClass}
-                />
-              </div>
+        <div key={editingId ?? 'new'} ref={scrollToForm} className="scroll-mt-24">
+        <Panel title={editingId ? 'Edit ranking group' : 'New ranking group'}>
+          <div className="space-y-5">
+            <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
+              <TextInput id="ranking-name" label="Name" value={formName} onChange={e => setFormName(e.target.value)} placeholder="e.g. Daily Grind Overall" />
+              <TextInput id="ranking-description" label="Description" optional value={formDescription} onChange={e => setFormDescription(e.target.value)} placeholder="Overall standings across all Daily Grind tournaments" />
             </div>
-
-            {/* Rank Method */}
-            <div>
-              <label className="text-xs text-faint block mb-1">Ranking Method</label>
-              <select
-                value={formMethod}
-                onChange={e => setFormMethod(e.target.value as RankMethod)}
-                className={inputClass}
-              >
-                {Object.entries(RANK_METHODS).map(([key, { label }]) => (
-                  <option key={key} value={key}>{label}</option>
-                ))}
-              </select>
-              <p className="text-xs text-muted mt-1">{RANK_METHODS[formMethod].description}</p>
-            </div>
+            <Select id="ranking-method" label="Ranking Method" hint={RANK_METHODS[formMethod].description} value={formMethod} onChange={e => setFormMethod(e.target.value as RankMethod)}>
+              {Object.entries(RANK_METHODS).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
+            </Select>
 
             {formManagedBy && (
-              <p className="text-xs text-neon-amber border border-neon-amber/40 bg-neon-amber/10 rounded px-3 py-2" data-testid="ranking-managed-by">
+              <p className="rounded bg-raised/60 px-3 py-2 text-sm text-neon-amber" data-testid="ranking-managed-by">
                 Managed by {formManagedBy.name}. Best N games follows the season's table count; change it on the tournament.
               </p>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="ranking-best-n" className="text-xs text-faint block mb-1">Best N Games</label>
-                <input
-                  id="ranking-best-n"
-                  type="number"
-                  value={formBestN}
-                  onChange={e => setFormBestN(Number(e.target.value))}
-                  min={1}
-                  max={BEST_N_MAX}
-                  disabled={!!formManagedBy}
-                  className={`${inputClass} disabled:opacity-60 disabled:cursor-not-allowed`}
-                />
-                <p className="text-xs text-muted mt-1">Number of top-scoring games counted toward each player's total.</p>
-              </div>
-              {formMethod === 'best_game_linear' && (
-                <div>
-                  <label htmlFor="ranking-points-top" className="text-xs text-faint block mb-1">Points for 1st</label>
-                  <input
-                    id="ranking-points-top"
-                    type="number"
-                    value={formPointsTop}
-                    onChange={e => setFormPointsTop(Number(e.target.value))}
-                    min={1}
-                    max={1000}
-                    className={inputClass}
-                  />
-                  <p className="text-xs text-muted mt-1">1st place earns this many points, 2nd one less, and so on (1–1000).</p>
-                </div>
-              )}
-              <div>
-                <label className="text-xs text-faint block mb-1">Minimum Games{formMethod === 'average_rank' ? ' (required for Average Rank)' : ''}</label>
-                <input
-                  type="number"
-                  value={formMinGames}
-                  onChange={e => setFormMinGames(Number(e.target.value))}
-                  min={1}
-                  max={100}
-                  className={inputClass}
-                />
-                <p className="text-xs text-muted mt-1">
-                  {formMethod === 'average_rank'
-                    ? 'Players must have played at least this many games to be included in the rankings.'
-                    : 'Only Average Rank uses this.'}
-                </p>
-              </div>
-            </div>
-
-            <label className="flex items-start gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={formIncludeArchived}
-                onChange={e => setFormIncludeArchived(e.target.checked)}
-                className="accent-neon-cyan mt-0.5"
+            <div className="grid gap-x-6 gap-y-5 md:grid-cols-2">
+              <TextInput
+                id="ranking-best-n" label="Best N Games" type="number" min={1} max={BEST_N_MAX}
+                value={formBestN} onChange={e => setFormBestN(Number(e.target.value))} disabled={!!formManagedBy}
+                hint="How many of a player's best games count toward their total."
               />
-              <span>
-                <span className="text-sm text-primary block">Include archived games</span>
-                <span className="text-xs text-muted">Count games that cleanup has archived, not just active and completed ones. Seasons turn this on so earlier weeks keep their points.</span>
-              </span>
-            </label>
-
-            {/* Tournament Selection */}
-            <div>
-              <label className="text-xs text-faint block mb-2">Included Tournaments</label>
-              <div className="space-y-1 max-h-48 overflow-y-auto border border-border rounded p-2 bg-deep">
-                {tournaments.map(t => (
-                  <label
-                    key={t.id}
-                    className={`flex items-center gap-2 px-2 py-1.5 rounded cursor-pointer transition-colors ${
-                      formTournamentIds.includes(t.id) ? 'bg-neon-cyan/10 text-neon-cyan' : 'text-muted hover:bg-raised'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={formTournamentIds.includes(t.id)}
-                      onChange={() => toggleTournament(t.id)}
-                      className="accent-neon-cyan"
-                    />
-                    <span className="text-sm">{t.name}</span>
-                    <span className="text-xs text-faint ml-auto">{t.type}</span>
-                    {!t.is_active && <span className="text-xs text-neon-amber">(inactive)</span>}
-                  </label>
-                ))}
-                {tournaments.length === 0 && (
-                  <p className="text-xs text-faint text-center py-2">No tournaments found</p>
-                )}
-              </div>
-              {formTournamentIds.length > 0 && (
-                <p className="text-xs text-muted mt-1">{formTournamentIds.length} tournament{formTournamentIds.length !== 1 ? 's' : ''} selected</p>
+              {formMethod === 'best_game_linear' && (
+                <TextInput
+                  id="ranking-points-top" label="Points for 1st" type="number" min={1} max={1000}
+                  value={formPointsTop} onChange={e => setFormPointsTop(Number(e.target.value))}
+                  hint="1 to 1000. 2nd place earns one less, and so on."
+                />
+              )}
+              {formMethod === 'average_rank' && (
+                <TextInput
+                  id="ranking-min-games" label="Minimum Games" type="number" min={1} max={100}
+                  value={formMinGames} onChange={e => setFormMinGames(Number(e.target.value))}
+                  hint="A player needs at least this many games to be ranked."
+                />
               )}
             </div>
 
-            <div className="flex justify-end gap-3">
-              <NeonButton variant="ghost" onClick={resetForm}>Cancel</NeonButton>
-              <NeonButton onClick={handleSave} disabled={saving}>
-                {saving ? 'Saving...' : (editingId ? 'Update' : 'Create')}
-              </NeonButton>
-            </div>
-          </div>
-        </NeonCard>
-      )}
+            <FormSwitch
+              label="Include archived games"
+              help="Count games that cleanup has archived too. Seasons turn this on so earlier weeks keep their points."
+              checked={formIncludeArchived}
+              onChange={setFormIncludeArchived}
+            />
 
-      {/* Groups List */}
-      {groups.length === 0 && !showForm ? (
-        <NeonCard>
-          <div className="text-center py-12">
-            <p className="text-muted mb-2">No ranking groups configured yet.</p>
-            <p className="text-xs text-faint">Create a ranking group to compute overall player standings across tournaments.</p>
-          </div>
-        </NeonCard>
-      ) : (
-        <div className="space-y-4">
-          {groups.map(group => (
-            <NeonCard key={group.id} glowColor={group.is_active ? 'cyan' : 'none'}>
-              <div className="flex items-start justify-between gap-4">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2 mb-1">
-                    <h3 className="font-display font-bold text-base text-primary">{group.name}</h3>
-                    {!group.is_active && (
-                      <span className="text-xs bg-raised border border-border rounded px-1.5 py-0.5 text-faint">Inactive</span>
-                    )}
-                  </div>
-                  {group.description && (
-                    <p className="text-sm text-muted mb-2">{group.description}</p>
-                  )}
-                  <div className="flex flex-wrap gap-3 text-xs text-faint">
-                    <span>Method: <span className="text-muted">{RANK_METHODS[group.rank_method].label}</span></span>
-                    <span>Best {group.best_n} games</span>
-                    {group.rank_method === 'best_game_linear' && <span>1st = {group.points_top ?? POINTS_TOP_DEFAULT} pts</span>}
-                    {group.include_archived && <span>Includes archived</span>}
-                    {group.managed_by_season && <span className="text-neon-amber">Managed by {group.managed_by_season.name}</span>}
-                    {group.rank_method === 'average_rank' && <span>Min {group.min_games} games</span>}
-                    <span>{group.tournament_ids.length} tournament{group.tournament_ids.length !== 1 ? 's' : ''}</span>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <NeonButton variant="ghost" onClick={() => loadRankings(group.id)}>
-                    {expandedGroup === group.id ? 'Hide' : 'View'}
-                  </NeonButton>
-                  <NeonButton variant="secondary" onClick={() => handleRecompute(group.id)} disabled={recomputing === group.id}>
-                    {recomputing === group.id ? '...' : 'Recompute'}
-                  </NeonButton>
-                  <NeonButton variant="ghost" onClick={() => startEdit(group)}>Edit</NeonButton>
-                  <NeonButton variant="danger" onClick={() => setDeleteTarget(group)}>Delete</NeonButton>
-                </div>
-              </div>
-
-              {/* Expanded Rankings */}
-              {expandedGroup === group.id && rankings[group.id] && (
-                <div className="mt-4 border-t border-border pt-4">
-                  {rankings[group.id].length === 0 ? (
-                    <p className="text-sm text-faint text-center py-4">No rankings yet — players need to submit scores to the included tournaments.</p>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="border-b border-border text-left">
-                            <th className="py-2 pr-3 text-faint font-normal w-12">#</th>
-                            <th className="py-2 pr-3 text-faint font-normal">Player</th>
-                            <th className="py-2 pr-3 text-faint font-normal text-right">
-                              {group.rank_method === 'average_rank' ? 'Avg Rank' : 'Points'}
-                            </th>
-                            <th className="py-2 text-faint font-normal text-right">Games</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {rankings[group.id].map(r => (
-                            <tr key={`${r.discord_user_id ?? ''}:${r.iscored_username}`} className="border-b border-border/30 last:border-0">
-                              <td className={`py-2 pr-3 font-display font-bold ${
-                                r.rank === 1 ? 'text-neon-amber' :
-                                r.rank === 2 ? 'text-neon-cyan' :
-                                r.rank === 3 ? 'text-neon-green' :
-                                'text-faint'
-                              }`}>
-                                {r.rank}
-                              </td>
-                              <td className="py-2 pr-3 text-primary">{r.display_name || r.iscored_username}</td>
-                              <td className={`py-2 pr-3 text-right font-display font-bold ${
-                                r.rank === 1 ? 'text-neon-amber' : 'text-primary'
-                              }`}>
-                                {group.rank_method === 'average_rank'
-                                  ? r.total_points.toFixed(2)
-                                  : r.total_points.toLocaleString()}
-                              </td>
-                              <td className="py-2 text-right text-muted">{r.games_played}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
+            <fieldset className="mx-0 min-w-0 border-0 p-0">
+              <legend className="part-field__label mb-2 p-0">Included tournaments ({formTournamentIds.length})</legend>
+              {tournaments.length === 0 ? (
+                <p className="text-sm text-muted">This room has no tournaments yet.</p>
+              ) : (
+                <div className="grid max-h-80 gap-1 overflow-y-auto rounded bg-raised/60 p-2 md:grid-cols-2">
+                  {tournaments.map(t => (
+                    <label key={t.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded px-2 py-1.5 text-sm hover:bg-raised">
+                      <input type="checkbox" checked={formTournamentIds.includes(t.id)} onChange={() => toggleTournament(t.id)} className="part-focus h-4 w-4 shrink-0 accent-neon-cyan" />
+                      <span className="min-w-0 flex-1 text-primary wrap-anywhere">{t.name}</span>
+                      {!t.is_active && <span className="text-[13px] text-neon-amber">Inactive</span>}
+                      <span className="text-[13px] text-muted">{t.type}</span>
+                    </label>
+                  ))}
                 </div>
               )}
-            </NeonCard>
-          ))}
+            </fieldset>
+
+            <div className="flex flex-wrap justify-end gap-3">
+              <Button variant="secondary" size="sm" onClick={resetForm}>Cancel</Button>
+              <Button size="sm" onClick={handleSave} disabled={saving}>{saving ? 'Saving...' : (editingId ? 'Update' : 'Create')}</Button>
+            </div>
+          </div>
+        </Panel>
         </div>
       )}
+
+      <Panel title={`Ranking groups (${groups.length})`}>
+        {groups.length === 0 ? (
+          <p className="text-sm text-muted">No ranking groups yet. Create one to rank players across tournaments.</p>
+        ) : (
+          <ul className="m-0 list-none space-y-2 p-0" aria-label="Ranking groups">
+            {groups.map(group => {
+              const open = expandedGroup === group.id;
+              const facts = [
+                RANK_METHODS[group.rank_method].label,
+                `best ${group.best_n} game${group.best_n === 1 ? '' : 's'}`,
+                group.rank_method === 'best_game_linear' && `1st = ${group.points_top ?? POINTS_TOP_DEFAULT} points`,
+                group.rank_method === 'average_rank' && `at least ${group.min_games} game${group.min_games === 1 ? '' : 's'}`,
+                `${group.tournament_ids.length} tournament${group.tournament_ids.length !== 1 ? 's' : ''}`,
+                group.include_archived && 'archived games count',
+              ].filter(Boolean).join(' · ');
+              return (
+                <li key={group.id} className="min-w-0 rounded bg-raised/60 px-3 py-3">
+                  <div className="flex flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between 2xl:gap-6">
+                    <div className="min-w-0">
+                      <h4 className="text-sm font-semibold text-primary wrap-anywhere">
+                        {group.name}{!group.is_active && <span className="ml-2 text-[13px] font-normal text-neon-amber">Inactive</span>}
+                      </h4>
+                      {group.description && <p className="mt-0.5 text-sm text-muted wrap-anywhere">{group.description}</p>}
+                      <p className="mt-1 text-[13px] text-muted">{facts}</p>
+                      {group.managed_by_season && <p className="mt-1 text-[13px] text-neon-amber wrap-anywhere">Managed by {group.managed_by_season.name}</p>}
+                    </div>
+                    <div role="group" aria-label={`Actions for ${group.name}`} className="flex flex-wrap gap-2 2xl:shrink-0">
+                      <Button variant="secondary" size="xs" aria-expanded={open} onClick={() => loadRankings(group.id)}>{open ? 'Hide' : 'View'}</Button>
+                      <Button variant="secondary" size="xs" onClick={() => handleRecompute(group.id)} disabled={recomputing === group.id}>
+                        {recomputing === group.id ? 'Recomputing...' : 'Recompute'}
+                      </Button>
+                      <Button variant="secondary" size="xs" onClick={() => startEdit(group)}>Edit</Button>
+                      <Button variant="danger" size="xs" onClick={() => setDeleteTarget(group)}>Delete</Button>
+                    </div>
+                  </div>
+
+                  {open && rankings[group.id] && (
+                    <div className="mt-4 border-t border-border/60 pt-3">
+                      {rankings[group.id].length === 0 ? (
+                        <p className="text-sm text-muted">No rankings yet. They show once players post scores to the included tournaments.</p>
+                      ) : (
+                        <ListRows label={`Standings for ${group.name}`}>
+                          {rankings[group.id].map(r => (
+                            <ListRow
+                              key={`${r.discord_user_id ?? ''}:${r.iscored_username}`}
+                              lead={r.rank}
+                              name={nameOrPlayer(r.display_name || r.iscored_username, r.discord_user_id ?? '')}
+                              caption={`${r.games_played} game${r.games_played === 1 ? '' : 's'}`}
+                              value={group.rank_method === 'average_rank' ? `${r.total_points.toFixed(2)} average` : `${r.total_points.toLocaleString()} points`}
+                            />
+                          ))}
+                        </ListRows>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </Panel>
+
+      <Panel title="On the scoreboard">
+        <Select
+          id="rankings-style" label="Display style" className="max-w-md"
+          hint={RANKINGS_STYLE_OPTIONS.find(o => o.value === rankingsStyle)?.description}
+          value={rankingsStyle} disabled={styleSaving} onChange={e => handleSetStyle(e.target.value)}
+        >
+          {RANKINGS_STYLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </Select>
+        <p className="mt-3 text-[13px] text-muted">Saved as you choose. Players can pick their own in Display Preferences.</p>
+      </Panel>
+      </div>
 
       {/* Delete Confirmation */}
       {deleteTarget && (
@@ -553,6 +441,6 @@ export default function Rankings() {
           onCancel={() => setDeleteTarget(null)}
         />
       )}
-    </div>
+    </PageShell>
   );
 }
