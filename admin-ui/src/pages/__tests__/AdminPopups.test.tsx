@@ -62,7 +62,7 @@ describe('Backups', () => {
     '/admin/backups/config': { enabled: false, cron: '', retentionCount: null, retentionDays: null },
     '/admin/iscored-snapshots': [SNAP],
   }); });
-  const rowOf = async (text: string) => (await screen.findByText(text)).closest('tr') as HTMLElement;
+  const rowOf = async (text: string) => (await screen.findByText(text)).closest('li') as HTMLElement;
 
   it('restores only once the backup name is typed', async () => {
     show(<Backups />);
@@ -194,7 +194,7 @@ describe('bans and suspensions', () => {
       reporter_display_name: 'Ann', reporter_username: null, score_source: 'global', game_room_id: null, room_name: null,
     }] });
     show(<Reports />);
-    fireEvent.click(await screen.findByRole('button', { name: /^Scores/ }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Scores' }));
     const open = async () => { fireEvent.click(await screen.findByRole('button', { name: 'Ban Player' })); return dialog('Ban this player?'); };
     let box = await open();
     fireEvent.change(within(box).getByLabelText(/Reason/), { target: { value: 'old' } });
@@ -225,7 +225,7 @@ describe('bans and suspensions', () => {
       room_suspended_at: null, reporter_display_name: 'Ann', reporter_username: null, target_display_name: null, target_username: null,
     }] : []));
     show(<Reports />);
-    if (tab) fireEvent.click(await screen.findByRole('button', { name: tab }));
+    if (tab) fireEvent.click(await screen.findByRole('tab', { name: tab }));
     const open = async () => { fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${opener}$`, 'i') })); return dialog(title); };
     press(await open(), 'Cancel');
     await gone();

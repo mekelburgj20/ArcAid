@@ -22,7 +22,7 @@ describe('Reports: Resolved by', () => {
       json: () => Promise.resolve(url.includes('status=resolved') ? ROWS : []),
     })) as unknown as typeof fetch);
     render(<MemoryRouter><Reports /></MemoryRouter>);
-    fireEvent.click(await screen.findByRole('button', { name: tab }));
+    fireEvent.click(await screen.findByRole('tab', { name: tab }));
     fireEvent.click(await screen.findByLabelText('Show resolved'));
     expect(await screen.findByText(/Resolved by Krob/)).toBeInTheDocument();
     expect(screen.getByText(/Resolved by admin/)).toBeInTheDocument();

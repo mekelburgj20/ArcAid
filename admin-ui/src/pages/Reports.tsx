@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, ExternalLink, Ban, Trash2, ShieldAlert, ShieldCheck, UserX } from 'lucide-react';
 import { api } from '../lib/api';
 import { useDepsChanged } from '../hooks/useDepsChanged';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel from '../components/parts/Panel';
+import Switch from '../components/parts/Switch';
+import { RailTabs } from '../components/parts/Tabs';
+import { tabPanelProps } from '../components/parts/tabPanel';
+import { SkeletonRows } from '../components/parts/Skeleton';
 import ConfirmModal from '../components/ConfirmModal';
 import { Dialog } from '../components/parts/Dialog';
-import Button from '../components/parts/Button';
+import Button, { ButtonLink } from '../components/parts/Button';
 import { TextInput } from '../components/parts/Field';
-import LoadingState from '../components/LoadingState';
 import { useToast } from '../components/Toast';
 import { parseServerDate, relativeTimeFrom } from '../lib/format';
 import { nameOrId } from '../lib/nameOrId';
@@ -187,12 +190,12 @@ function scoreScopeLabel(r: ScoreReportRow): string {
   return r.score_source === 'room_history' ? (r.room_name || 'Unknown room') : 'Global';
 }
 
-const TABS: Array<{ key: ReportTab; label: string }> = [
-  { key: 'rooms', label: 'Rooms' },
-  { key: 'names', label: 'Player Names' },
-  { key: 'scores', label: 'Scores' },
-  { key: 'comments', label: 'Comments' },
-  { key: 'bans', label: 'Bans' },
+const TABS: Array<{ id: ReportTab; label: string }> = [
+  { id: 'rooms', label: 'Rooms' },
+  { id: 'names', label: 'Player Names' },
+  { id: 'scores', label: 'Scores' },
+  { id: 'comments', label: 'Comments' },
+  { id: 'bans', label: 'Bans' },
 ];
 
 type ConfirmAction =
@@ -218,6 +221,9 @@ export default function Reports() {
   const [bans, setBans] = useState<BanRow[]>([]);
 
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  // Rooms and Player Names share one list: only the newest read may fill it.
+  const readSeq = useRef(0);
   // One action at a time: every action button waits for the running one, whose end clears this and the question.
   const [actingOn, setActingOn] = useState<string | number | null>(null);
   const [resolutionNotes, setResolutionNotes] = useState<Record<string, string>>({});
@@ -254,16 +260,19 @@ export default function Reports() {
 
   // The tab's read sets state in its promise callbacks (X8.2). Another tab
   // is loading from the render that switches to it; a reload after an
-  // action shows the loading state again.
+  // action keeps the list on screen until the answer arrives.
   const readReports = useCallback(() => {
+    const seq = ++readSeq.current;
+    const newest = () => seq === readSeq.current;
     let read: Promise<void>;
     if (tab === 'bans') {
-      read = api.get<BanRow[]>('/admin/bans').then(list => setBans(list || []));
+      read = api.get<BanRow[]>('/admin/bans').then(list => { if (newest()) setBans(list || []); });
     } else if (tab === 'comments') {
       read = Promise.all([
         api.get<CommentReportRow[]>('/admin/comment-reports?status=pending'),
         api.get<CommentReportRow[]>('/admin/comment-reports?status=resolved'),
       ]).then(([pending, resolved]) => {
+        if (!newest()) return;
         setCommentPending(pending || []);
         setCommentResolved(resolved || []);
       });
@@ -272,6 +281,7 @@ export default function Reports() {
         api.get<ContentReportRow[]>(`/admin/reports?type=${contentType}&status=pending`),
         api.get<ContentReportRow[]>(`/admin/reports?type=${contentType}&status=resolved`),
       ]).then(([pending, resolved]) => {
+        if (!newest()) return;
         setContentPending(pending || []);
         setContentResolved(resolved || []);
       });
@@ -280,19 +290,17 @@ export default function Reports() {
         api.get<ScoreReportRow[]>('/admin/score-reports?status=pending'),
         api.get<ScoreReportRow[]>('/admin/score-reports?status=resolved'),
       ]).then(([pending, resolved]) => {
+        if (!newest()) return;
         setScorePending(pending || []);
         setScoreResolved(resolved || []);
       });
     }
     return read
-      .catch(() => { toast('Could not load reports', 'error'); })
-      .finally(() => setLoading(false));
-  }, [tab, contentType, toast]);
-  const refresh = () => {
-    setLoading(true);
-    return readReports();
-  };
-  const tabChanged = useDepsChanged([tab, contentType, toast]);
+      .then(() => { if (newest()) setFailed(false); })
+      .catch(() => { if (newest()) setFailed(true); })
+      .finally(() => { if (newest()) setLoading(false); });
+  }, [tab, contentType]);
+  const tabChanged = useDepsChanged([tab]);
   if (tabChanged) setLoading(true);
 
   useEffect(() => { readReports(); }, [readReports]);
@@ -302,7 +310,7 @@ export default function Reports() {
     try {
       await api.post(`/admin/reports/${id}/dismiss`, {});
       toast('Report dismissed', 'success');
-      await refresh();
+      await readReports();
     } catch {
       toast('Failed to dismiss report', 'error');
     } finally {
@@ -321,7 +329,7 @@ export default function Reports() {
       await api.post(`/admin/reports/${id}/resolve`, { resolution });
       toast('Report resolved', 'success');
       setResolutionNotes((prev) => { const next = { ...prev }; delete next[id]; return next; });
-      await refresh();
+      await readReports();
     } catch {
       toast('Failed to resolve report', 'error');
     } finally {
@@ -339,12 +347,12 @@ export default function Reports() {
       await api.post(`/admin/score-reports/${reportId}/${action}`, body || {});
       toast(
         action === 'dismiss' ? 'Report dismissed'
-          : action === 'soft-delete' ? 'Score soft-deleted'
+          : action === 'soft-delete' ? 'Score hidden'
           : action === 'hard-delete' ? 'Score permanently deleted'
           : 'Player banned',
         'success',
       );
-      await refresh();
+      await readReports();
     } catch (err) {
       // m6 (S22 Phase 1 adversarial review) — surface the server's actual
       // message (e.g. "Cannot ban an iScored-synced name...") instead of a
@@ -365,7 +373,7 @@ export default function Reports() {
     try {
       await api.post(`/admin/rooms/${report.game_room_id}/suspend`, { reason: suspendReason.trim() || undefined });
       toast('Room suspended', 'success');
-      await refresh();
+      await readReports();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to suspend room', 'error');
     } finally {
@@ -436,7 +444,7 @@ export default function Reports() {
     try {
       await api.post(`/admin/comment-reports/${id}/dismiss`, {});
       toast('Report dismissed', 'success');
-      await refresh();
+      await readReports();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to dismiss report', 'error');
     } finally {
@@ -450,7 +458,7 @@ export default function Reports() {
     try {
       await api.post(`/admin/comment-reports/${report.id}/remove`, {});
       toast('Comment removed', 'success');
-      await refresh();
+      await readReports();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to remove comment', 'error');
     } finally {
@@ -465,7 +473,7 @@ export default function Reports() {
     try {
       const result = await api.post<LiftResult>(`/admin/bans/${ban.id}/lift`, {});
       toast(banLiftedText(result), 'success');
-      await refresh();
+      await readReports();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to lift ban', 'error');
     } finally {
@@ -491,7 +499,7 @@ export default function Reports() {
       setBanFormDuration('');
       setBanFormReason('');
       setBanFormContentAction('hide');
-      await refresh();
+      await readReports();
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to ban identity', 'error');
     } finally {
@@ -499,519 +507,223 @@ export default function Reports() {
     }
   };
 
-  if (loading) return <LoadingState message="Loading reports…" />;
-
   const contentRows = showResolved ? contentResolved : contentPending;
   const scoreRows = showResolved ? scoreResolved : scorePending;
   const commentRows = showResolved ? commentResolved : commentPending;
+  const busy = actingOn !== null;
+  const status = loading ? <SkeletonRows count={3} label="Loading reports" />
+    : failed ? <p className="text-sm ink-danger" role="alert">Could not load this list. Reload the page to try again.</p>
+    : null;
+  const resolvedLine = (r: { resolved_by: string | null; resolved_by_name: string | null; resolution: string | null; resolved_at: string | null }) =>
+    showResolved && <Line>Resolved by {resolverLabel(r)} ({r.resolution}) · {r.resolved_at && timeAgo(r.resolved_at)}</Line>;
+  const list = (empty: string, rows: ReactNode[]) => (
+    <Panel title={showResolved ? 'Resolved' : 'Pending'}>
+      {status ?? (rows.length === 0
+        ? <p className="text-sm text-muted">{showResolved ? 'No resolved reports yet.' : empty}</p>
+        : <ul className="m-0 list-none space-y-2 p-0" aria-label={showResolved ? 'Resolved reports' : 'Pending reports'}>{rows}</ul>)}
+    </Panel>
+  );
 
   return (
-    <div>
-      <h1 className="font-display text-2xl font-bold mb-4">Reports</h1>
-      <p className="text-muted text-sm mb-6">
-        Player-filed reports on rooms, names, and scores, plus the identity ban list. Dismiss a report that needs no
-        action, or resolve it with a note once you've taken action (Suspend room, Reset display name, Ban identity, etc.).
-      </p>
-
-      <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
-        <div className="flex gap-1 bg-raised border border-border rounded-lg p-1">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              onClick={() => setTab(t.key)}
-              className={`px-4 py-1.5 rounded text-sm font-medium transition-colors cursor-pointer border-0 ${
-                tab === t.key ? 'bg-lead/10 ink-lead' : 'bg-transparent text-muted hover:text-primary'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+    <PageShell width="admin">
+      <PageTitle title="Reports" sub="What players reported, and who is banned. Dismiss a report that needs nothing; resolve one with a note once you have acted." />
+      <div className="mt-6 mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div className="min-w-0 flex-1 basis-80"><RailTabs label="Reports" idPrefix="reports" tabs={TABS} value={tab} onChange={id => setTab(id as ReportTab)} /></div>
         {tab !== 'bans' && (
-          <label className="flex items-center gap-2 text-sm text-muted cursor-pointer">
-            <input type="checkbox" checked={showResolved} onChange={(e) => setShowResolved(e.target.checked)} />
-            Show resolved
-          </label>
+          <div className="flex items-center gap-3">
+            <span className="text-sm text-muted">Show resolved</span>
+            <Switch label="Show resolved" checked={showResolved} onChange={setShowResolved} />
+          </div>
         )}
       </div>
 
-      {tab === 'bans' ? (
-        <div className="space-y-6">
-          <NeonCard title="Ban an identity" glowColor="amber">
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs text-faint block mb-1">Discord ID or google:&lt;sub&gt;</label>
-                <input
-                  type="text"
-                  value={banFormId}
+      <div {...tabPanelProps('reports', tab)} className="grid gap-5">
+      {tab === 'bans' ? (<>
+          <Panel title="Ban an identity">
+            <form className="space-y-5" onSubmit={e => { e.preventDefault(); void handleAddBan(); }}>
+              <div className="grid gap-x-6 gap-y-5 lg:grid-cols-3">
+                <TextInput
+                  id="ban-identity" label="Login ID" value={banFormId} placeholder="123456789012345678"
+                  hint="A Discord ID, or google: followed by the Google ID. A name that only came from iScored has no login to ban: delete its scores instead."
                   onChange={(e) => setBanFormId(e.target.value)}
-                  placeholder="123456789012345678"
-                  className="w-full bg-raised border border-border rounded px-3 py-2 text-sm text-primary placeholder-faint focus:outline-none focus:border-neon-cyan/50"
                 />
-                <p className="text-xs text-faint mt-1">
-                  iScored-synced names (iscored:*) can't be banned — they have no login identity. Use Soft/Hard
-                  Delete on the Scores tab instead.
-                </p>
+                <TextInput
+                  id="ban-form-days" label="Days" optional type="number" min={1} value={banFormDuration} placeholder="Permanent"
+                  onChange={(e) => setBanFormDuration(e.target.value)}
+                />
+                <TextInput
+                  id="ban-form-reason" label="Reason" optional value={banFormReason} maxLength={500}
+                  onChange={(e) => setBanFormReason(e.target.value)}
+                />
               </div>
-              <div className="flex gap-3 flex-wrap">
-                <div className="flex-1 min-w-[140px]">
-                  <label className="text-xs text-faint block mb-1">Duration (days, optional)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={banFormDuration}
-                    onChange={(e) => setBanFormDuration(e.target.value)}
-                    placeholder="Permanent"
-                    className="w-full bg-raised border border-border rounded px-3 py-2 text-sm text-primary placeholder-faint focus:outline-none focus:border-neon-cyan/50"
-                  />
+              <fieldset className="mx-0 min-w-0 border-0 p-0">
+                <legend className="part-field__label">Their scores in rooms, and their comments</legend>
+                <p className="mt-1 text-[13px] text-muted">Whichever you pick, their scores are off the Global Scoreboard until the ban ends.</p>
+                <div className="mt-2 space-y-1">
+                  {([
+                    ['hide', 'Hide their existing content', BAN_HIDE_TEXT],
+                    ['delete', 'Delete', BAN_DELETE_TEXT],
+                    ['leave', 'Leave visible', 'No change: their existing scores in rooms and their comments stay up.'],
+                  ] as const).map(([value, label, about]) => (
+                    <label key={value} className="flex min-h-11 cursor-pointer items-start gap-3 py-1.5 text-sm">
+                      <input type="radio" name="banFormContentAction" className="mt-1" checked={banFormContentAction === value} onChange={() => setBanFormContentAction(value)} />
+                      <span className="min-w-0">
+                        <span className="font-semibold text-primary">{label}</span>
+                        <span className="block text-[13px] text-muted">{about}</span>
+                      </span>
+                    </label>
+                  ))}
                 </div>
-                <div className="flex-[2] min-w-[200px]">
-                  <label className="text-xs text-faint block mb-1">Reason (optional)</label>
-                  <input
-                    type="text"
-                    value={banFormReason}
-                    onChange={(e) => setBanFormReason(e.target.value)}
-                    maxLength={500}
-                    className="w-full bg-raised border border-border rounded px-3 py-2 text-sm text-primary placeholder-faint focus:outline-none focus:border-neon-cyan/50"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs text-faint block mb-1">Their existing scores in rooms, and their comments. Whichever you pick, their scores are off the Global Scoreboard until the ban ends.</label>
-                <div className="space-y-1.5">
-                  <label className="flex items-start gap-2 text-sm cursor-pointer">
-                    <input
-                      type="radio"
-                      name="banFormContentAction"
-                      className="mt-1"
-                      checked={banFormContentAction === 'hide'}
-                      onChange={() => setBanFormContentAction('hide')}
-                    />
-                    <span>
-                      <span className="text-primary">Hide their existing content</span>
-                      <span className="block text-xs text-faint">{BAN_HIDE_TEXT}</span>
-                    </span>
-                  </label>
-                  <label className="flex items-start gap-2 text-sm cursor-pointer">
-                    <input
-                      type="radio"
-                      name="banFormContentAction"
-                      className="mt-1"
-                      checked={banFormContentAction === 'delete'}
-                      onChange={() => setBanFormContentAction('delete')}
-                    />
-                    <span>
-                      <span className="text-primary">Delete</span>
-                      <span className="block text-xs text-faint">{BAN_DELETE_TEXT}</span>
-                    </span>
-                  </label>
-                  <label className="flex items-start gap-2 text-sm cursor-pointer">
-                    <input
-                      type="radio"
-                      name="banFormContentAction"
-                      className="mt-1"
-                      checked={banFormContentAction === 'leave'}
-                      onChange={() => setBanFormContentAction('leave')}
-                    />
-                    <span>
-                      <span className="text-primary">Leave visible</span>
-                      <span className="block text-xs text-faint">No change — their existing scores in rooms and their comments stay up.</span>
-                    </span>
-                  </label>
-                </div>
-              </div>
-              <NeonButton variant="danger" onClick={handleAddBan} disabled={addingBan || !banFormId.trim()}>
-                <Ban size={14} className="inline -mt-0.5 mr-1" />
-                {addingBan ? 'Banning...' : 'Ban Identity'}
-              </NeonButton>
-            </div>
-          </NeonCard>
+              </fieldset>
+              <Button type="submit" variant="danger" size="sm" disabled={addingBan || !banFormId.trim()}>{addingBan ? 'Banning...' : 'Ban Identity'}</Button>
+            </form>
+          </Panel>
 
-          <NeonCard title="All bans" glowColor="cyan">
-            {bans.length === 0 ? (
-              <p className="text-faint text-sm">No bans yet.</p>
+          <Panel title="All bans">
+            {status ?? (bans.length === 0 ? (
+              <p className="text-sm text-muted">No bans yet.</p>
             ) : (
-              <div className="space-y-2">
+              <ul className="m-0 list-none space-y-2 p-0" aria-label="Bans">
                 {bans.map((b) => {
-                  const status = banStatus(b);
+                  const state = banStatus(b);
+                  const who = nameOrId(b.discord_user_display_name, b.discord_user_username, b.discord_user_id);
                   return (
-                    <div key={b.id} className="bg-raised border border-border rounded px-4 py-3 flex items-start justify-between gap-4 flex-wrap">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-primary" title={b.discord_user_id}>
-                          {nameOrId(b.discord_user_display_name, b.discord_user_username, b.discord_user_id)}
-                        </p>
-                        <p className="text-xs text-faint mt-0.5">
-                          <span className="px-1.5 py-0.5 rounded bg-surface border border-border mr-1.5">{banScopeLabel(b)}</span>
-                          Banned by {nameOrId(b.banned_by_display_name, b.banned_by_username, b.banned_by)} · {timeAgo(b.banned_at)}
-                          {b.expires_at ? ` · expires ${parseServerDate(b.expires_at)?.toLocaleDateString() ?? ""}` : ' · permanent'}
-                        </p>
-                        {b.reason && <p className="text-sm text-muted mt-1">"{b.reason}"</p>}
-                        {status === 'lifted' && (
-                          <p className="text-xs text-faint mt-1">
-                            Lifted by {nameOrId(b.lifted_by_display_name, b.lifted_by_username, b.lifted_by || 'admin')}
-                          </p>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 flex-shrink-0">
-                        <span
-                          className={`text-xs px-2 py-0.5 rounded border ${
-                            status === 'active'
-                              ? 'bg-neon-magenta/10 text-neon-magenta border-neon-magenta/30'
-                              : status === 'expired'
-                                ? 'bg-raised text-faint border-border'
-                                : 'bg-neon-green/10 text-neon-green border-neon-green/30'
-                          }`}
-                        >
-                          {status === 'active' ? 'Active' : status === 'expired' ? 'Expired' : 'Lifted'}
-                        </span>
-                        {status === 'active' && (
-                          <NeonButton
-                            variant="ghost"
-                            className="text-xs px-3 py-1.5"
-                            onClick={() => setConfirmTarget({ kind: 'lift-ban', ban: b })}
-                            disabled={actingOn !== null}
-                          >
-                            <ShieldCheck size={13} className="inline -mt-0.5 mr-1" />
-                            Lift
-                          </NeonButton>
-                        )}
-                      </div>
-                    </div>
+                    <ReportRow
+                      key={b.id} name={who} title={<span title={b.discord_user_id}>{who}</span>}
+                      actions={state === 'active' && (
+                        <Button variant="secondary" size="xs" onClick={() => setConfirmTarget({ kind: 'lift-ban', ban: b })} disabled={busy}>Lift</Button>
+                      )}
+                    >
+                      <Line>
+                        <span className={state === 'active' ? 'ink-danger' : undefined}>{state === 'active' ? 'Active' : state === 'expired' ? 'Expired' : 'Lifted'}</span>
+                        {' · '}{banScopeLabel(b)}
+                        {b.expires_at ? ` · ${state === 'expired' ? 'ended' : 'until'} ${parseServerDate(b.expires_at)?.toLocaleDateString() ?? ''}` : ' · permanent'}
+                      </Line>
+                      <Line>Banned by {nameOrId(b.banned_by_display_name, b.banned_by_username, b.banned_by)} · {timeAgo(b.banned_at)}</Line>
+                      {b.reason && <Quote>{b.reason}</Quote>}
+                      {state === 'lifted' && <Line>Lifted by {nameOrId(b.lifted_by_display_name, b.lifted_by_username, b.lifted_by || 'admin')}</Line>}
+                    </ReportRow>
                   );
                 })}
-              </div>
+              </ul>
+            ))}
+          </Panel>
+      </>) : tab === 'comments' ? list('No pending comment reports.', commentRows.map((r) => {
+        const game = r.game_name || 'Unknown game';
+        return (
+          <ReportRow
+            key={r.id} name={game} title={game}
+            actions={!showResolved && (<>
+              <Button variant="secondary" size="xs" onClick={() => handleDismissComment(r.id)} disabled={busy}>Dismiss</Button>
+              {r.comment_body && (
+                <Button variant="danger" size="xs" onClick={() => setConfirmTarget({ kind: 'remove-comment', report: r })} disabled={busy}>Remove</Button>
+              )}
+            </>)}
+          >
+            <Line>
+              {r.comment_type === 'tip' ? 'Tip' : 'Comment'} by {r.comment_display_name || r.comment_user_id || 'Unknown'}
+              {r.room_name && <> in {r.room_name}</>}
+              {r.room_name && r.room_slug && <> <RoomLink slug={r.room_slug} /></>}
+            </Line>
+            <Line>
+              Reported by <span title={r.reporter_discord_id}>{nameOrId(r.reporter_display_name, r.reporter_username, r.reporter_discord_id)}</span> · {timeAgo(r.created_at)}
+            </Line>
+            {(r.reported_body ?? r.comment_body) && <Quote>{r.reported_body ?? r.comment_body}</Quote>}
+            {r.reported_body && r.comment_body && r.comment_body !== r.reported_body && (<>
+              <Line>Its author edited it after this report{r.comment_edited_at && <> · {timeAgo(r.comment_edited_at)}</>}. It now reads:</Line>
+              <Quote>{r.comment_body}</Quote>
+            </>)}
+            {!r.comment_body && (
+              <Line>{r.comment_deleted_at ? `Its author deleted it ${timeAgo(r.comment_deleted_at)}. Nobody can see it.` : 'Comment no longer exists.'}</Line>
             )}
-          </NeonCard>
-        </div>
-      ) : tab === 'comments' ? (
-        <NeonCard title={showResolved ? 'Resolved' : 'Pending'} glowColor={showResolved ? 'cyan' : 'amber'}>
-          {commentRows.length === 0 ? (
-            <p className="text-faint text-sm">{showResolved ? 'No resolved reports yet.' : 'No pending comment reports.'}</p>
-          ) : (
-            <div className="space-y-3">
-              {commentRows.map((r) => (
-                <div key={r.id} className="bg-raised border border-border rounded px-4 py-3">
-                  <div className="flex items-start justify-between gap-4 flex-wrap">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-primary">
-                        {r.game_name || 'Unknown game'}
-                        {r.comment_type && (
-                          <span className="ml-2 text-xs px-2 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan border border-neon-cyan/30">
-                            {r.comment_type === 'tip' ? 'Tip' : 'Comment'}
-                          </span>
-                        )}
-                      </p>
-                      {r.room_name && (
-                        <p className="text-xs text-faint mt-0.5">
-                          in room: {r.room_name}
-                          {r.room_slug && (
-                            <Link
-                              to={`/${r.room_slug}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="ml-1 text-xs text-neon-cyan hover:underline inline-flex items-center gap-1"
-                            >
-                              /{r.room_slug} <ExternalLink size={11} />
-                            </Link>
-                          )}
-                        </p>
-                      )}
-                      <p className="text-xs text-faint mt-0.5">
-                        By {r.comment_display_name || r.comment_user_id || 'Unknown'} · reported by{' '}
-                        <span title={r.reporter_discord_id}>{nameOrId(r.reporter_display_name, r.reporter_username, r.reporter_discord_id)}</span>
-                        {' '}· {timeAgo(r.created_at)}
-                      </p>
-                      {(r.reported_body ?? r.comment_body) && (
-                        <p className="text-sm text-muted mt-1.5 bg-surface border border-border rounded px-2 py-1.5 whitespace-pre-wrap break-words">"{r.reported_body ?? r.comment_body}"</p>
-                      )}
-                      {r.reported_body && r.comment_body && r.comment_body !== r.reported_body && (
-                        <>
-                          <p className="text-xs text-faint mt-1.5">
-                            Its author edited it after this report{r.comment_edited_at && <> · {timeAgo(r.comment_edited_at)}</>}. It now reads:
-                          </p>
-                          <p className="text-sm text-muted mt-1 bg-surface border border-border rounded px-2 py-1.5 whitespace-pre-wrap break-words">"{r.comment_body}"</p>
-                        </>
-                      )}
-                      {!r.comment_body && (
-                        <p className="text-xs text-faint mt-1.5 italic">
-                          {r.comment_deleted_at ? `Its author deleted it ${timeAgo(r.comment_deleted_at)}. Nobody can see it.` : 'Comment no longer exists.'}
-                        </p>
-                      )}
-                      {r.reason && <p className="text-sm text-muted mt-1.5">Reason: "{r.reason}"</p>}
-                      {showResolved && (
-                        <p className="text-xs text-faint mt-1.5">
-                          Resolved by {resolverLabel(r)} ({r.resolution}) · {r.resolved_at && timeAgo(r.resolved_at)}
-                        </p>
-                      )}
-                    </div>
-                    {!showResolved && (
-                      <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
-                        <NeonButton
-                          variant="ghost"
-                          className="text-xs px-3 py-1.5"
-                          onClick={() => handleDismissComment(r.id)}
-                          disabled={actingOn !== null}
-                        >
-                          Dismiss
-                        </NeonButton>
-                        {r.comment_body && (
-                          <NeonButton
-                            variant="danger"
-                            className="text-xs px-3 py-1.5"
-                            onClick={() => setConfirmTarget({ kind: 'remove-comment', report: r })}
-                            disabled={actingOn !== null}
-                          >
-                            <Trash2 size={13} className="inline -mt-0.5 mr-1" />
-                            Remove
-                          </NeonButton>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </NeonCard>
-      ) : contentType ? (
-        <NeonCard title={showResolved ? 'Resolved' : 'Pending'} glowColor={showResolved ? 'cyan' : 'amber'}>
-          {contentRows.length === 0 ? (
-            <p className="text-faint text-sm">
-              {showResolved ? 'No resolved reports yet.' : `No pending ${tab === 'rooms' ? 'room' : 'name'} reports.`}
-            </p>
-          ) : (
-            <div className="space-y-3">
-              {contentRows.map((r) => (
-                <div key={r.id} className="bg-raised border border-border rounded px-4 py-3">
-                  <div className="flex items-start justify-between gap-4 flex-wrap">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-primary">
-                        {tab === 'rooms' ? (r.room_name || r.target_name || 'Unknown room') : targetHeadline(r)}
-                        {tab === 'rooms' && r.room_slug && (
-                          <Link
-                            to={`/${r.room_slug}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="ml-2 text-xs text-neon-cyan hover:underline inline-flex items-center gap-1"
-                          >
-                            /{r.room_slug} <ExternalLink size={11} />
-                          </Link>
-                        )}
-                        {tab === 'rooms' && r.room_suspended_at && (
-                          <span className="ml-2 text-xs px-2 py-0.5 rounded bg-neon-coral/10 text-neon-coral border border-neon-coral/30 inline-flex items-center gap-1">
-                            <ShieldAlert size={11} /> SUSPENDED
-                          </span>
-                        )}
-                      </p>
-                      {tab === 'names' && r.room_name && (
-                        <p className="text-xs text-faint mt-0.5">in room: {r.room_name}</p>
-                      )}
-                      {tab === 'names' && targetCurrentIdentity(r) && (
-                        <p className="text-xs text-faint mt-0.5">Currently: {targetCurrentIdentity(r)}</p>
-                      )}
-                      <p className="text-xs text-faint mt-0.5">
-                        Reported by {reporterLabel(r)} · {timeAgo(r.created_at)}
-                      </p>
-                      {r.reason && <p className="text-sm text-muted mt-1.5">"{r.reason}"</p>}
-                      {resetResults[r.id] && (
-                        <p className="text-xs text-neon-green mt-1.5">{resetResults[r.id]}</p>
-                      )}
-                      {showResolved && (
-                        <p className="text-xs text-faint mt-1.5">
-                          Resolved by {resolverLabel(r)} ({r.resolution}) · {r.resolved_at && timeAgo(r.resolved_at)}
-                        </p>
-                      )}
-                    </div>
-                    {!showResolved && (
-                      <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
-                        {tab === 'rooms' && r.game_room_id && (
-                          <Link
-                            to="/admin/rooms"
-                            className="text-xs text-muted hover:text-primary border border-border rounded px-3 py-1.5 no-underline"
-                          >
-                            Manage rooms
-                          </Link>
-                        )}
-                        {tab === 'rooms' && r.game_room_id && !r.room_suspended_at && (
-                          <NeonButton
-                            variant="danger"
-                            className="text-xs px-3 py-1.5"
-                            onClick={() => openSuspendRoomModal(r)}
-                            disabled={actingOn !== null}
-                          >
-                            <ShieldAlert size={13} className="inline -mt-0.5 mr-1" />
-                            Suspend room
-                          </NeonButton>
-                        )}
-                        {tab === 'names' && r.target_user_id && (
-                          <>
-                            <NeonButton
-                              variant="secondary"
-                              className="text-xs px-3 py-1.5"
-                              onClick={() => setConfirmTarget({ kind: 'reset-name', report: r })}
-                              disabled={actingOn !== null}
-                            >
-                              Reset display name
-                            </NeonButton>
-                            {/* m8 fix (S22 Phase 2 adversarial review) — an
-                                iscored:* synthetic id has no login identity to
-                                ban (same guard the server enforces on both
-                                ban routes); hide the action entirely rather
-                                than let the admin hit a 400. */}
-                            {!r.target_user_id.startsWith('iscored:') && (
-                              <NeonButton
-                                variant="danger"
-                                className="text-xs px-3 py-1.5"
-                                onClick={() => openBanIdentityModal(r)}
-                                disabled={actingOn !== null}
-                              >
-                                <UserX size={13} className="inline -mt-0.5 mr-1" />
-                                Ban identity
-                              </NeonButton>
-                            )}
-                          </>
-                        )}
-                        <NeonButton
-                          variant="ghost"
-                          className="text-xs px-3 py-1.5"
-                          onClick={() => handleDismissContent(r.id)}
-                          disabled={actingOn !== null}
-                        >
-                          Dismiss
-                        </NeonButton>
-                      </div>
-                    )}
-                  </div>
-                  {!showResolved && (
-                    <div className="flex items-center gap-2 mt-2">
-                      <input
-                        type="text"
-                        placeholder="Resolution note…"
-                        value={resolutionNotes[r.id] || ''}
-                        onChange={(e) => setResolutionNotes((prev) => ({ ...prev, [r.id]: e.target.value }))}
-                        className="flex-1 bg-surface border border-border rounded px-2 py-1 text-xs text-primary placeholder-faint focus:outline-none focus:border-neon-cyan/50"
-                      />
-                      <NeonButton
-                        className="text-xs px-3 py-1.5"
-                        onClick={() => handleResolveContent(r.id)}
-                        disabled={actingOn !== null}
-                      >
-                        <Check size={13} className="inline -mt-0.5 mr-1" />
-                        Resolve
-                      </NeonButton>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </NeonCard>
-      ) : (
-        <NeonCard title={showResolved ? 'Resolved' : 'Pending'} glowColor={showResolved ? 'cyan' : 'amber'}>
-          {scoreRows.length === 0 ? (
-            <p className="text-faint text-sm">{showResolved ? 'No resolved reports yet.' : 'No pending score reports.'}</p>
-          ) : (
-            <div className="space-y-3">
-              {scoreRows.map((r) => (
-                <div key={r.id} className="bg-raised border border-border rounded px-4 py-3">
-                  <div className="flex items-start justify-between gap-4 flex-wrap">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-primary flex items-center gap-2 flex-wrap">
-                        <span>
-                          {r.game_name || 'Unknown game'} — {r.iscored_username || r.player_id || 'Unknown player'}
-                          {typeof r.score === 'number' && <span className="text-faint"> · {r.score.toLocaleString()}</span>}
-                        </span>
-                        {/* S23.6 scope chip — a score report is now either
-                            against the Global Scoreboard or against one room. */}
-                        <span className={`text-xs px-1.5 py-0.5 rounded font-normal ${
-                          r.score_source === 'room_history'
-                            ? 'bg-neon-purple/10 text-neon-purple'
-                            : 'bg-neon-cyan/10 text-neon-cyan'
-                        }`}>
-                          {scoreScopeLabel(r)}
-                        </span>
-                      </p>
-                      <p className="text-xs text-faint mt-0.5">
-                        Reported by <span title={r.reporter_discord_id}>{nameOrId(r.reporter_display_name, r.reporter_username, r.reporter_discord_id)}</span> · {timeAgo(r.created_at)}
-                        {r.score_deleted_at && <span className="text-neon-coral"> · score already deleted</span>}
-                      </p>
-                      {r.reason && <p className="text-sm text-muted mt-1.5">"{r.reason}"</p>}
-                      {showResolved && (
-                        <p className="text-xs text-faint mt-1.5">
-                          Resolved by {resolverLabel(r)} ({r.resolution}) · {r.resolved_at && timeAgo(r.resolved_at)}
-                        </p>
-                      )}
-                    </div>
-                    {!showResolved && (
-                      <div className="flex items-center gap-2 flex-shrink-0 flex-wrap justify-end">
-                        <NeonButton
-                          variant="ghost"
-                          className="text-xs px-3 py-1.5"
-                          onClick={() => handleScoreAction(r.id, 'dismiss')}
-                          disabled={actingOn !== null}
-                        >
-                          Dismiss
-                        </NeonButton>
-                        {/* S23.6 — `global_scores` supports a soft-delete
-                            tombstone, `score_history` does not: a room score is
-                            removed outright (with the sync-suppression tombstone
-                            so it can't come back). Offering "Soft Delete" there
-                            would be a lie, so room rows get one Delete button. */}
-                        {r.score_source === 'room_history' ? (
-                          <NeonButton
-                            variant="danger"
-                            className="text-xs px-3 py-1.5"
-                            onClick={() => setConfirmTarget({ kind: 'hard-delete', report: r })}
-                            disabled={actingOn !== null}
-                          >
-                            <Trash2 size={13} className="inline -mt-0.5 mr-1" />
-                            Delete Score
-                          </NeonButton>
-                        ) : (
-                          <>
-                            <NeonButton
-                              variant="secondary"
-                              className="text-xs px-3 py-1.5"
-                              onClick={() => handleScoreAction(r.id, 'soft-delete')}
-                              disabled={actingOn !== null}
-                            >
-                              Soft Delete
-                            </NeonButton>
-                            <NeonButton
-                              variant="danger"
-                              className="text-xs px-3 py-1.5"
-                              onClick={() => setConfirmTarget({ kind: 'hard-delete', report: r })}
-                              disabled={actingOn !== null}
-                            >
-                              <Trash2 size={13} className="inline -mt-0.5 mr-1" />
-                              Hard Delete
-                            </NeonButton>
-                          </>
-                        )}
-                        <NeonButton
-                          variant="danger"
-                          className="text-xs px-3 py-1.5"
-                          onClick={() => openScoreBanModal(r)}
-                          disabled={actingOn !== null}
-                        >
-                          <Ban size={13} className="inline -mt-0.5 mr-1" />
-                          Ban Player
-                        </NeonButton>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </NeonCard>
-      )}
+            {r.reason && <Line>Reason: "{r.reason}"</Line>}
+            {resolvedLine(r)}
+          </ReportRow>
+        );
+      })) : contentType ? list(`No pending ${tab === 'rooms' ? 'room' : 'name'} reports.`, contentRows.map((r) => {
+        const what = tab === 'rooms' ? (r.room_name || r.target_name || 'Unknown room') : targetHeadline(r);
+        return (
+          <ReportRow
+            key={r.id} name={what} title={what}
+            actions={!showResolved && (<>
+              {tab === 'rooms' && r.game_room_id && <ButtonLink variant="secondary" size="xs" to="/admin/rooms">Manage rooms</ButtonLink>}
+              {tab === 'rooms' && r.game_room_id && !r.room_suspended_at && (
+                <Button variant="danger" size="xs" onClick={() => openSuspendRoomModal(r)} disabled={busy}>Suspend room</Button>
+              )}
+              {tab === 'names' && r.target_user_id && (<>
+                <Button variant="secondary" size="xs" onClick={() => setConfirmTarget({ kind: 'reset-name', report: r })} disabled={busy}>Reset display name</Button>
+                {/* An iscored:* id has no login to ban; the server refuses it too (m8). */}
+                {!r.target_user_id.startsWith('iscored:') && (
+                  <Button variant="danger" size="xs" onClick={() => openBanIdentityModal(r)} disabled={busy}>Ban identity</Button>
+                )}
+              </>)}
+              <Button variant="secondary" size="xs" onClick={() => handleDismissContent(r.id)} disabled={busy}>Dismiss</Button>
+            </>)}
+            footer={!showResolved && (
+              <form
+                className="mt-3 flex flex-wrap items-end gap-2"
+                onSubmit={e => { e.preventDefault(); void handleResolveContent(r.id); }}
+              >
+                <TextInput
+                  id={`resolution-${r.id}`} label="Resolution note" className="min-w-52 max-w-xl flex-1" placeholder="What you did"
+                  value={resolutionNotes[r.id] || ''}
+                  onChange={(e) => setResolutionNotes((prev) => ({ ...prev, [r.id]: e.target.value }))}
+                />
+                <Button type="submit" variant="secondary" disabled={busy}>Resolve</Button>
+              </form>
+            )}
+          >
+            {tab === 'rooms' && (r.room_slug || r.room_suspended_at) && (
+              <Line>
+                {r.room_slug && <RoomLink slug={r.room_slug} />}
+                {r.room_suspended_at && <span className="ink-danger">{r.room_slug && ' · '}Suspended</span>}
+              </Line>
+            )}
+            {tab === 'names' && r.room_name && <Line>In {r.room_name}</Line>}
+            {tab === 'names' && targetCurrentIdentity(r) && <Line>Currently: {targetCurrentIdentity(r)}</Line>}
+            <Line>Reported by {reporterLabel(r)} · {timeAgo(r.created_at)}</Line>
+            {r.reason && <Quote>{r.reason}</Quote>}
+            {resetResults[r.id] && <p className="mt-1 text-[13px] text-primary" role="status">{resetResults[r.id]}</p>}
+            {resolvedLine(r)}
+          </ReportRow>
+        );
+      })) : list('No pending score reports.', scoreRows.map((r) => {
+        const what = `${r.game_name || 'Unknown game'} — ${r.iscored_username || r.player_id || 'Unknown player'}`;
+        return (
+          <ReportRow
+            key={r.id} name={what} title={<>{what}{typeof r.score === 'number' && <span className="font-normal text-muted"> · {r.score.toLocaleString()}</span>}</>}
+            actions={!showResolved && (<>
+              <Button variant="secondary" size="xs" onClick={() => handleScoreAction(r.id, 'dismiss')} disabled={busy}>Dismiss</Button>
+              {/* S23.6: a Global score can be hidden (its row stays); a room's score can only be
+                  removed outright, so it gets one Delete button. */}
+              {r.score_source === 'room_history' ? (
+                <Button variant="danger" size="xs" onClick={() => setConfirmTarget({ kind: 'hard-delete', report: r })} disabled={busy}>Delete Score</Button>
+              ) : (<>
+                <Button variant="secondary" size="xs" onClick={() => handleScoreAction(r.id, 'soft-delete')} disabled={busy}>Hide Score</Button>
+                <Button variant="danger" size="xs" onClick={() => setConfirmTarget({ kind: 'hard-delete', report: r })} disabled={busy}>Delete Score</Button>
+              </>)}
+              <Button variant="danger" size="xs" onClick={() => openScoreBanModal(r)} disabled={busy}>Ban Player</Button>
+            </>)}
+          >
+            <Line>
+              {r.score_source === 'room_history' ? 'Room score: ' : ''}<span>{scoreScopeLabel(r)}</span>
+              {r.score_deleted_at && <span className="ink-danger"> · score already deleted</span>}
+            </Line>
+            <Line>
+              Reported by <span title={r.reporter_discord_id}>{nameOrId(r.reporter_display_name, r.reporter_username, r.reporter_discord_id)}</span> · {timeAgo(r.created_at)}
+            </Line>
+            {r.reason && <Quote>{r.reason}</Quote>}
+            {resolvedLine(r)}
+          </ReportRow>
+        );
+      }))}
+      </div>
 
       {confirmTarget?.kind === 'hard-delete' && (
         <ConfirmModal
           title="Permanently delete this score?"
           message="This removes the score and its photo permanently. This cannot be undone."
-          confirmLabel="Hard Delete"
+          confirmLabel="Delete Score"
           onConfirm={() => handleScoreAction(confirmTarget.report.id, 'hard-delete')}
           onCancel={() => setConfirmTarget(null)}
         />
@@ -1110,9 +822,38 @@ export default function Reports() {
           onCancel={() => setConfirmTarget(null)}
         />
       )}
-    </div>
+    </PageShell>
   );
 }
+
+/** One report or ban: what it is about, its lines, and what can be done. */
+function ReportRow({ name, title, actions, footer, children }: {
+  /** Names the actions group. */
+  name: string; title: ReactNode; actions?: ReactNode; footer?: ReactNode; children: ReactNode;
+}) {
+  return (
+    <li className="min-w-0 rounded bg-raised/60 px-3 py-3">
+      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-primary wrap-anywhere">{title}</p>
+          {children}
+        </div>
+        {actions && <div role="group" aria-label={`Actions for ${name}`} className="flex flex-wrap gap-2 xl:shrink-0">{actions}</div>}
+      </div>
+      {footer}
+    </li>
+  );
+}
+
+const Line = ({ children }: { children: ReactNode }) => <p className="mt-0.5 text-[13px] text-muted wrap-anywhere">{children}</p>;
+
+const Quote = ({ children }: { children: ReactNode }) => (
+  <p className="my-1.5 border-l-2 border-border pl-3 text-sm whitespace-pre-wrap text-primary wrap-anywhere">"{children}"</p>
+);
+
+const RoomLink = ({ slug }: { slug: string }) => (
+  <Link to={`/${slug}`} target="_blank" rel="noreferrer" className="text-neon-cyan underline">/{slug}</Link>
+);
 
 /** The ban question with its two optional fields: a player from a score report, an identity from a name report. */
 function BanDialog({ busy, label, title, description, durationDays, onDurationDays, reason, onReason, onCancel, onConfirm }: {

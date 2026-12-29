@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
-import NeonCard from '../components/NeonCard';
-import LoadingState from '../components/LoadingState';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel from '../components/parts/Panel';
+import StatTiles from '../components/parts/StatTiles';
+import { ButtonLink } from '../components/parts/Button';
+import { SkeletonRows } from '../components/parts/Skeleton';
 
 interface Room {
   id: string;
@@ -10,81 +13,63 @@ interface Room {
   name: string;
   description: string;
   is_public: boolean;
+  suspended_at?: string | null;
 }
 
 export default function SuperAdminDashboard() {
   const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     api.get<Room[]>('/admin/rooms')
       .then(setRooms)
-      .catch(() => setRooms([]))
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading) return <LoadingState message="Loading dashboard..." />;
-
+  const listed = rooms.filter(r => r.is_public).length;
   return (
-    <div>
-      <h1 className="font-display text-2xl font-bold mb-6">Super Admin Dashboard</h1>
-
-      <NeonCard glowColor="cyan" className="mb-6" title="Overview">
-        <div className="flex gap-8 flex-wrap">
-          <div className="flex items-center gap-2">
-            <span className="text-muted text-sm">Game Rooms:</span>
-            <span className="font-display font-bold text-neon-cyan text-lg">{rooms.length}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-muted text-sm">Public:</span>
-            <span className="font-display font-bold text-neon-green text-lg">{rooms.filter(r => r.is_public).length}</span>
-          </div>
-        </div>
-      </NeonCard>
-
-      <h2 className="font-display text-sm font-bold uppercase tracking-wider text-muted mb-3">Game Rooms</h2>
-      {rooms.length === 0 ? (
-        <NeonCard className="text-center py-8">
-          <p className="text-muted mb-3">No game rooms yet.</p>
-          <Link to="/admin/rooms" className="text-neon-cyan hover:underline text-sm">Create your first game room</Link>
-        </NeonCard>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {rooms.map(room => (
-            <NeonCard key={room.id} glowColor={room.is_public ? 'cyan' : 'none'}>
-              <div className="flex items-center justify-between mb-2">
-                <h3 className="font-bold text-lg">{room.name}</h3>
-                <span className={`text-xs px-2 py-0.5 rounded ${room.is_public ? 'bg-neon-green/10 text-neon-green border border-neon-green/30' : 'bg-raised text-faint border border-border'}`}>
-                  {room.is_public ? 'Public' : 'Unlisted'}
-                </span>
-              </div>
-              <p className="text-muted text-sm mb-1 font-mono">/{room.slug}</p>
-              {room.description && <p className="text-muted text-sm mb-3">{room.description}</p>}
-              <div className="flex gap-2 pt-3 border-t border-border flex-wrap">
-                <Link
-                  to={`/${room.slug}/admin/dashboard`}
-                  className="text-neon-cyan text-xs hover:underline no-underline"
-                >
-                  Open Admin
-                </Link>
-                <Link
-                  to={`/${room.slug}/admin/activity`}
-                  className="text-neon-amber text-xs hover:underline no-underline"
-                  title="Per-room activity log (scores, devices, admin actions, bot problems, tournament lifecycle)"
-                >
-                  Activity Log
-                </Link>
-                <Link
-                  to={`/${room.slug}/`}
-                  className="text-muted text-xs hover:underline no-underline"
-                >
-                  View Scoreboard
-                </Link>
-              </div>
-            </NeonCard>
-          ))}
-        </div>
-      )}
-    </div>
+    <PageShell width="admin">
+      <PageTitle title="Super Admin" sub="Every game room on Arcaid." actions={<ButtonLink to="/admin/rooms" size="sm">Manage rooms</ButtonLink>} />
+      <div className="mt-6 grid gap-5">
+        {loading ? (
+          <Panel title="Game rooms"><SkeletonRows count={4} label="Loading rooms" /></Panel>
+        ) : failed ? (
+          <Panel title="Game rooms"><p className="text-sm ink-danger" role="alert">Could not load the rooms. Reload the page to try again.</p></Panel>
+        ) : (<>
+          <Panel title="Overview">
+            <StatTiles tiles={[
+              { label: 'Game rooms', value: rooms.length },
+              { label: 'Public', value: listed },
+              { label: 'Unlisted', value: rooms.length - listed },
+            ]} />
+          </Panel>
+          <Panel title="Game rooms">
+            {rooms.length === 0 ? (
+              <p className="text-sm text-muted">No game rooms yet. Press Manage rooms to create the first one.</p>
+            ) : (
+              <ul className="m-0 grid list-none gap-2 p-0 2xl:grid-cols-2" aria-label="Game rooms">
+                {rooms.map(room => (
+                  <li key={room.id} className="min-w-0 rounded bg-raised/60 px-3 py-3">
+                    <p className="text-sm font-semibold text-primary wrap-anywhere">{room.name}</p>
+                    <p className="mt-0.5 text-[13px] text-muted wrap-anywhere">
+                      /{room.slug} · {room.is_public ? 'Public' : 'Unlisted'}
+                      {room.suspended_at && <span className="ink-danger"> · Suspended</span>}
+                    </p>
+                    {room.description && <p className="mt-1 text-[13px] text-muted wrap-anywhere">{room.description}</p>}
+                    <div role="group" aria-label={`Actions for ${room.name}`} className="mt-3 flex flex-wrap gap-2">
+                      <ButtonLink variant="secondary" size="xs" to={`/${room.slug}/admin/dashboard`}>Open admin</ButtonLink>
+                      <ButtonLink variant="secondary" size="xs" to={`/${room.slug}/admin/activity`}>Activity</ButtonLink>
+                      <ButtonLink variant="secondary" size="xs" to={`/${room.slug}/`}>View scoreboard</ButtonLink>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </>)}
+      </div>
+    </PageShell>
   );
 }

@@ -6,6 +6,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.352.0] - 2026-12-29 - The super admin's Dashboard, Game Rooms, Backups and Reports in the new look
+
+### Changed
+- **Super admin pages (G22):** Dashboard, Game Rooms, Backups and Reports are on the shared admin page, panels, fields and buttons, and fit a phone.
+- **Dashboard:** counts of rooms as tiles; a suspended room is marked.
+- **Game Rooms:** each room is a row with worded buttons (Open admin, View scoreboard, Copy welcome message, Edit, Suspend, Delete). A suspended room shows its reason. Edit brings the form into view.
+- **Backups:** the two limits are called "Backups to keep" and "Days to keep". A snapshot that is not complete says so.
+- **Reports:** the list stays on screen while an action runs. "Soft Delete" and "Hard Delete" on a score are now "Hide Score" and "Delete Score".
+
+### Fixed
+- **Backups:** when the schedule could not be loaded, the page showed an empty form, and saving it would have switched automatic backups off. It now shows an error and no form.
+- **Reports:** a slow answer for Rooms could fill the Player Names tab, and the other way round.
+- A list that could not be loaded says so on all four pages, instead of looking empty.
+
 ## [2.351.0] - 2026-12-29 - Style Catalogue, Activity and Help in the new look
 
 ### Changed
