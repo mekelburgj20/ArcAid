@@ -190,7 +190,7 @@ export default function SuperAdminLayout() {
       </aside>
 
       {/* Main Content. `relative` keeps it above the carpet floor. */}
-      <main className="relative flex-1 min-w-0 md:ml-60 p-4 md:p-6 pt-[calc(4rem+env(safe-area-inset-top,0px))] md:pt-6">
+      <main className="relative flex-1 min-w-0 md:ml-60 p-4 md:p-6 pt-[calc(5rem+env(safe-area-inset-top,0px))] md:pt-6">
         <Outlet />
       </main>
     </div>

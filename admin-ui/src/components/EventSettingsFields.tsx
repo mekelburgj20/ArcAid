@@ -104,11 +104,11 @@ export function DateTimeField({ value, onChange, disabled, invalid, label }: {
     };
 
     return (
-        <div className="flex gap-1 items-center">
+        <div className="flex flex-wrap items-center gap-1 sm:flex-nowrap">
             <input
                 type="date" value={datePart} disabled={disabled}
                 onChange={e => emit(e.target.value, hh, mm)}
-                className={`${cls} min-w-0 flex-[1.6]`}
+                className={`${cls} min-w-0 basis-full sm:flex-[1.6]`}
                 aria-label={label ? `${label} date` : undefined}
             />
             <select

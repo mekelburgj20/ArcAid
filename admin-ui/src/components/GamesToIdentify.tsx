@@ -38,7 +38,7 @@ export default function GamesToIdentify({ roomId, summary }: { roomId: string; s
   if (summary) {
     if (n === 0) return null;
     return (
-      <Panel className="mb-6" title="Which game is this?">
+      <Panel title="Which game is this?">
         <p className="text-sm text-muted">
           {n === 1 ? 'One of your games shares its name' : `${n} of your games share a name`} with more than one game in
           the catalogue. New scores reach the Global Scoreboard once you say which game it is.{' '}

@@ -891,7 +891,7 @@ export default function Help() {
             <li>Set <strong>Best N Games</strong> &mdash; Only the top N scores count toward the ranking (default: 25)</li>
             <li>Set <strong>Minimum Games</strong> &mdash; For Average Rank only: a player must have played at least this many games to qualify (default: 1)</li>
             <li>Select which <strong>Tournaments</strong> to include (check the boxes)</li>
-            <li>Click <strong>Save</strong></li>
+            <li>Click <strong>Create</strong></li>
           </ol>
 
           <SubHeading>Ranking Methods</SubHeading>
@@ -939,8 +939,8 @@ export default function Help() {
 
           <SubHeading>Display Style</SubHeading>
           <p className="text-muted text-sm">
-            At the top of the page, choose how ranking cards render on the public scoreboard &mdash; Match Leaderboard, Plaque,
-            Compact List, or Sidebar Block. Admins can set a personal override without changing the room-wide default.
+            Under <strong>On the scoreboard</strong>, choose how rankings look there &mdash; Match Leaderboard, Plaque,
+            Compact List, Sidebar Block or Scrolling Ticker. Players can set a personal override without changing the room-wide default.
           </p>
         </NeonCard>
 

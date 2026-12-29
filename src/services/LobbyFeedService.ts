@@ -54,6 +54,13 @@ const announcedKeys = (s: AnnouncedScore): string[] =>
     [s.submitted_by_user_id, s.discord_user_id, `name:${(s.iscored_username ?? '').toLowerCase()}`]
         .filter(Boolean).map(who => `${who}|${s.score}`);
 
+/**
+ * System posts whose switch (Room Admin -> Lobby, "What the feed posts") is
+ * read here, once for every caller. The score posts and the quiet-game
+ * challenge read theirs before they do the work that leads to a post.
+ */
+const SWITCHED_AT_EMIT: ReadonlySet<string> = new Set(['tournament_active', 'tournament_results', 'player_milestone']);
+
 export class LobbyFeedService {
     /**
      * The lines on one table that announce a score in `gone` and none in `kept`
@@ -79,8 +86,13 @@ export class LobbyFeedService {
 
     /**
      * Insert a feed event. Also emits via WebSocket if available.
+     * Returns the new row's id, or 0 when the room switched this kind off.
      */
     static async emit(params: LobbyFeedEmitParams): Promise<number> {
+        if (params.source !== 'admin' && SWITCHED_AT_EMIT.has(params.type)) {
+            const enabled = await this.getEnabledTypes(params.gameRoomId);
+            if (enabled && !enabled.includes(params.type)) return 0;
+        }
         const db = await getDatabase();
         const result = await db.run(
             `INSERT INTO lobby_feed_events
