@@ -11,12 +11,11 @@ import PageShell from '../components/parts/PageShell';
 import PageTitle from '../components/parts/PageTitle';
 import Panel, { PanelGroup } from '../components/parts/Panel';
 import { SkeletonRows } from '../components/parts/Skeleton';
-import Switch from '../components/parts/Switch';
 import type { JumpItem } from '../components/parts/JumpList';
-import { SettingSwitchRow } from '../components/SettingRow';
 import TournamentBadge from '../components/TournamentBadge';
 import CardStyleEditorSheet from '../components/scoreboard/CardStyleEditorSheet';
 import TournamentFormFields from '../components/TournamentForm';
+import { FormSection, FormSwitch } from '../components/tournamentFormParts';
 import { useTournamentForm, getPlatformRuleConflicts, defaultFormStateFor } from '../components/tournamentFormState';
 import { useRoomTimezone } from '../hooks/useRoomTimezone';
 import { toPayload, tournamentToFormState, lockedRoundNumbers, isSeasonTournament, isPollTournament, type Tournament } from '../lib/tournamentFormPayload';
@@ -807,22 +806,20 @@ export default function Tournaments() {
               roomTimezone={roomTz}
             />
             {createForm.state.format === 'event' && (
-              <SettingSwitchRow
-                className="mb-5"
-                label="Also create it on AtGames"
-                help={createForm.state.maxAttempts != null
-                  ? 'Not available with limited attempts: AtGames cannot report game starts, so its scores are refused on a limited event.'
-                  : "Saving also creates the AtGames private tournament and shows the join code players type on their cabinet. It uses this room's AtGames account (Room Settings), and every table needs an AtGames match."}
-              >
-                <Switch
+              <FormSection title="AtGames">
+                <FormSwitch
                   label="Also create it on AtGames"
+                  help={createForm.state.maxAttempts != null
+                    ? 'Not available with limited attempts: AtGames cannot report game starts, so its scores are refused on a limited event.'
+                    : "Saving also creates the AtGames private tournament and shows the join code players type on their cabinet. It uses this room's AtGames account (Room Settings), and every table needs an AtGames match."}
                   checked={createOnAtGames && createForm.state.maxAttempts == null}
                   disabled={createForm.state.maxAttempts != null}
                   onChange={setCreateOnAtGames}
                 />
-              </SettingSwitchRow>
+              </FormSection>
             )}
             <Button
+              className="mt-7"
               onClick={handleCreate}
               disabled={
                 !createForm.state.name.trim()

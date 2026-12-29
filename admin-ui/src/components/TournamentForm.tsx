@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import ScheduleBuilder from './ScheduleBuilder';
 import EventSettingsFields from './EventSettingsFields';
 import { InfoTip } from './Tooltip';
+import { Select, TextArea, TextInput } from './parts/Field';
+import { FormErrors, FormInset, FormSection, FormSwitch, Labelled, Segments } from './tournamentFormParts';
 import TournamentAnnounceRoutes from './TournamentAnnounceRoutes';
 import { DEFAULT_TIMEZONE } from '../lib/timezone';
 import { getSeasonErrors, type SeasonFormState } from '../lib/seasonForm';
@@ -99,11 +101,11 @@ export function NumberStepper({ value, onChange, min = 0, max, disabled, ariaLab
   return (
     <div className="flex items-center gap-0">
       <button type="button" onClick={() => stepBy(-1)} disabled={disabled} aria-label={ariaLabel ? `Decrease ${ariaLabel}` : undefined}
-        className="px-3 py-2 bg-raised border border-border rounded-l text-muted hover:text-neon-cyan hover:border-neon-cyan transition-colors text-sm font-bold disabled:opacity-50 disabled:pointer-events-none">−</button>
+        className="part-focus min-h-11 min-w-11 cursor-pointer rounded-l border border-border bg-raised text-base font-bold text-muted transition-colors hover:border-neon-cyan hover:text-neon-cyan disabled:pointer-events-none disabled:opacity-50">−</button>
       <input type="number" min={min} max={max} value={draft ?? String(value)} onChange={handleChange} onBlur={commit} disabled={disabled} aria-label={ariaLabel}
-        className="w-14 text-center px-1 py-2 bg-raised border-y border-border text-primary text-sm focus:outline-none focus:border-neon-cyan transition-colors disabled:opacity-50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
+        className="min-h-11 w-16 border-x-0 border-y border-border bg-deep px-1 text-center text-[15px] text-primary transition-colors focus-visible:relative focus-visible:z-10 disabled:opacity-50 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
       <button type="button" onClick={() => stepBy(1)} disabled={disabled} aria-label={ariaLabel ? `Increase ${ariaLabel}` : undefined}
-        className="px-3 py-2 bg-raised border border-border rounded-r text-muted hover:text-neon-cyan hover:border-neon-cyan transition-colors text-sm font-bold disabled:opacity-50 disabled:pointer-events-none">+</button>
+        className="part-focus min-h-11 min-w-11 cursor-pointer rounded-r border border-border bg-raised text-base font-bold text-muted transition-colors hover:border-neon-cyan hover:text-neon-cyan disabled:pointer-events-none disabled:opacity-50">+</button>
     </div>
   );
 }
@@ -123,29 +125,31 @@ function AxisEditor({ axis, options, label, emptyText, onToggle }: {
   return (
     <div className="space-y-3">
       <div>
-        <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-          Must be available on <span className="text-faint">(game must list at least one)</span>
-        </label>
+        <p className="mb-2 text-sm font-semibold text-primary">
+          Must be available on <span className="text-[13px] font-normal text-muted">(game must list at least one)</span>
+        </p>
         <div className="flex flex-wrap gap-2 items-center">
           {options.map(id => (
             <button key={`req-${id}`} type="button" onClick={() => onToggle('required', id)}
-              className={`px-3 py-1 rounded text-xs border cursor-pointer transition-colors ${
+              aria-pressed={axis.required.includes(id)}
+              className={`part-focus min-h-9 cursor-pointer rounded border px-3 py-1 text-[13px] transition-colors pointer-coarse:min-h-11 ${
                 axis.required.includes(id)
                   ? 'bg-neon-cyan/20 border-neon-cyan text-neon-cyan'
                   : 'bg-raised border-border text-muted hover:border-neon-cyan/50'
               }`}>{label(id)}</button>
           ))}
-          {options.length === 0 && <span className="text-faint text-xs">{emptyText}</span>}
+          {options.length === 0 && <span className="text-[13px] text-muted">{emptyText}</span>}
         </div>
       </div>
       <div>
-        <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-          Not allowed on <span className="text-faint">(blocks score submissions, not game selection)</span>
-        </label>
+        <p className="mb-2 text-sm font-semibold text-primary">
+          Not allowed on <span className="text-[13px] font-normal text-muted">(blocks score submissions, not game selection)</span>
+        </p>
         <div className="flex flex-wrap gap-2">
           {options.map(id => (
             <button key={`exc-${id}`} type="button" onClick={() => onToggle('excluded', id)}
-              className={`px-3 py-1 rounded text-xs border cursor-pointer transition-colors ${
+              aria-pressed={axis.excluded.includes(id)}
+              className={`part-focus min-h-9 cursor-pointer rounded border px-3 py-1 text-[13px] transition-colors pointer-coarse:min-h-11 ${
                 axis.excluded.includes(id)
                   ? 'bg-neon-magenta/20 border-neon-magenta text-neon-magenta'
                   : 'bg-raised border-border text-muted hover:border-neon-magenta/50'
@@ -162,6 +166,7 @@ function PlatformRulesEditor({ platforms, rules, onChange }: {
   rules: PlatformRules;
   onChange: (r: PlatformRules) => void;
 }) {
+  const id = useId();
   const conflicts = getPlatformRuleConflicts(rules);
   const engineOptions = useMemo(() => engineOptionsFor(platforms, rules), [platforms, rules]);
   const deviceOptions = useMemo(() => deviceOptionsFor(platforms, rules), [platforms, rules]);
@@ -175,9 +180,9 @@ function PlatformRulesEditor({ platforms, rules, onChange }: {
 
   return (
     <div className="space-y-5">
-      <div className="rounded border border-border/60 p-3 space-y-3">
-        <p className="text-xs font-display uppercase tracking-wider text-neon-cyan/80">
-          Engines <span className="normal-case tracking-normal text-faint">— what the score was played on (VPX, FX, a real machine)</span>
+      <div className="space-y-3 rounded bg-raised/60 p-4">
+        <p className="text-sm font-semibold text-neon-cyan">
+          Engines <span className="text-[13px] font-normal text-muted">what the score was played on (VPX, FX, a real machine)</span>
         </p>
         <AxisEditor
           axis={rules.engines}
@@ -187,9 +192,9 @@ function PlatformRulesEditor({ platforms, rules, onChange }: {
           onToggle={toggle('engines')}
         />
       </div>
-      <div className="rounded border border-border/60 p-3 space-y-3">
-        <p className="text-xs font-display uppercase tracking-wider text-neon-cyan/80">
-          Devices <span className="normal-case tracking-normal text-faint">— the hardware it ran on (PC, AtGames cabinet, VR headset)</span>
+      <div className="space-y-3 rounded bg-raised/60 p-4">
+        <p className="text-sm font-semibold text-neon-cyan">
+          Devices <span className="text-[13px] font-normal text-muted">the hardware it ran on (PC, AtGames cabinet, VR headset)</span>
         </p>
         <AxisEditor
           axis={rules.devices}
@@ -200,29 +205,30 @@ function PlatformRulesEditor({ platforms, rules, onChange }: {
         />
       </div>
       {conflicts.length > 0 && (
-        <p className="text-xs text-neon-coral">
-          {conflicts.join(', ')} can't be both required and not allowed — every submission would be rejected.
+        <p className="text-[13px] ink-danger" role="alert">
+          {conflicts.join(', ')} can't be both required and not allowed: every submission would be rejected.
         </p>
       )}
-      <div>
-        <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-          Restriction note <span className="text-faint">(shown in announcements)</span>
-        </label>
-        <input type="text" placeholder="e.g. Must be played on VPX only"
-          value={rules.restrictedText}
-          onChange={e => onChange({ ...rules, restrictedText: e.target.value })}
-          className="w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors" />
-      </div>
+      <TextInput
+        id={`${id}-restriction-note`}
+        label="Restriction note"
+        hint="Shown in announcements."
+        placeholder="e.g. Must be played on VPX only"
+        value={rules.restrictedText}
+        onChange={e => onChange({ ...rules, restrictedText: e.target.value })}
+      />
     </div>
   );
 }
 
 function CleanupRuleEditor({ value, onChange, roomTimezone = DEFAULT_TIMEZONE }: { value: CleanupRule; onChange: (v: CleanupRule) => void; roomTimezone?: string }) {
-  const selectClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary text-sm focus:outline-none focus:border-neon-cyan transition-colors cursor-pointer";
+  const id = useId();
 
   return (
-    <div className="space-y-3">
-      <select
+    <div className="space-y-5">
+      <Select
+        id={`${id}-cleanup`}
+        label={<>When finished games leave<InfoTip text="When finished games leave the Arcaid board: as soon as the round ends, after a number of newer ones, or at set times (e.g. weekly). They are deleted from iScored at the same moment, unless you choose 'Never delete from iScored'." /></>}
         value={value.mode}
         onChange={e => {
           const mode = e.target.value as CleanupRule['mode'];
@@ -231,24 +237,21 @@ function CleanupRuleEditor({ value, onChange, roomTimezone = DEFAULT_TIMEZONE }:
           else onChange({ mode: 'scheduled', cron: value.cron ?? '0 22 * * 3', timezone: value.timezone });
         }}
         aria-label="Completed Game Cleanup"
-        className={selectClass}
       >
         <option value="immediate">Hide immediately on rotation</option>
         <option value="retain">Keep last N visible</option>
         <option value="scheduled">Hide on a schedule</option>
         <option value="never">Never delete from iScored</option>
-      </select>
+      </Select>
       {value.mode === 'never' && (
         <p className="text-sm text-muted">
           Finished games leave the Arcaid board when the round ends and stay on iScored for good. Use this when the iScored board is shared.
         </p>
       )}
       {value.mode === 'retain' && (
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-muted whitespace-nowrap">Keep visible:</span>
-          <NumberStepper value={value.count ?? 0} onChange={c => onChange({ ...value, count: c })} min={0} />
-          <span className="text-sm text-faint">completed game(s)</span>
-        </div>
+        <Labelled label="Finished games to keep">
+          <NumberStepper value={value.count ?? 0} onChange={c => onChange({ ...value, count: c })} min={0} ariaLabel="Finished games to keep" />
+        </Labelled>
       )}
       {value.mode === 'scheduled' && (
         <ScheduleBuilder
@@ -272,44 +275,27 @@ function SeasonSection({ season, onChange }: {
   season: SeasonFormState;
   onChange: (s: SeasonFormState) => void;
 }) {
-  const labelClass = "block text-xs font-display uppercase tracking-wider text-muted mb-1.5";
   const patch = (p: Partial<SeasonFormState>) => onChange({ ...season, ...p });
   const errors = getSeasonErrors(season);
 
   return (
-    <div className="mb-4 rounded border border-border/60 p-3" data-testid="season-section">
-      <label className="flex items-center gap-2 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={season.enabled}
-          onChange={e => patch({ enabled: e.target.checked })}
-          className="accent-neon-cyan"
-          aria-label="Run as a Season"
-        />
-        <span className="text-sm text-primary font-medium">Run as a Season</span>
-        <InfoTip text="A Season is a fixed number of tables, one per rotation. Each table's finishing places earn Countdown points that add up to season standings, scored by the season's ranking group on the Rankings page (50 for 1st by default, editable there)." />
-      </label>
-      {!season.enabled && (
-        <p className="text-xs text-faint mt-1.5 ml-6">Off — this tournament rotates forever.</p>
-      )}
+    <FormSection title="Season" testId="season-section">
+      <FormSwitch
+        label="Run as a Season"
+        tip="A Season is a fixed number of tables, one per rotation. Each table's finishing places earn Countdown points that add up to season standings, scored by the season's ranking group on the Rankings page (50 for 1st by default, editable there)."
+        help={season.enabled ? undefined : 'Off: this tournament rotates forever.'}
+        checked={season.enabled}
+        onChange={enabled => patch({ enabled })}
+      />
       {season.enabled && (
-        <div className="mt-3 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className={labelClass}>
-                Tables in the season <InfoTip text="How many tables the season runs. After the last one it stops rotating and announces the final standings." />
-              </label>
-              <NumberStepper value={season.tableCount} onChange={v => patch({ tableCount: v })} min={1} max={200} ariaLabel="Tables in the season" />
-            </div>
-          </div>
-          {errors.length > 0 && (
-            <ul className="text-xs text-neon-coral space-y-0.5" role="alert">
-              {errors.map(e => <li key={e}>{e}</li>)}
-            </ul>
-          )}
-        </div>
+        <FormInset>
+          <Labelled label="Tables in the season" tip="How many tables the season runs. After the last one it stops rotating and announces the final standings.">
+            <NumberStepper value={season.tableCount} onChange={v => patch({ tableCount: v })} min={1} max={200} ariaLabel="Tables in the season" />
+          </Labelled>
+          <FormErrors errors={errors} />
+        </FormInset>
       )}
-    </div>
+    </FormSection>
   );
 }
 
@@ -323,49 +309,36 @@ function PollSettings({ poll, onChange, schedule }: {
   onChange: (p: PollFormState) => void;
   schedule: { cron: string; timezone: string };
 }) {
-  const selectClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary text-sm focus:outline-none focus:border-neon-cyan transition-colors cursor-pointer";
-  const labelClass = "block text-xs font-display uppercase tracking-wider text-muted mb-1.5";
+  const id = useId();
   const patch = (p: Partial<PollFormState>) => onChange({ ...poll, ...p });
   const errors = getPollErrors(poll, schedule.cron);
   const echo = describePollTimes(schedule.cron, schedule.timezone, poll.opensBeforeH, poll.closesBeforeH);
 
   return (
-    <div className="ml-6 mt-2 space-y-4 rounded border border-border/60 p-3" data-testid="poll-settings">
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className={labelClass}>
-            Poll opens (hours before rotation) <InfoTip text="When each poll opens, counted back from the rotation that starts the table it picks. 96 = Monday for a Friday rotation." />
-          </label>
+    <FormInset testId="poll-settings">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <Labelled label="Poll opens (hours before rotation)" tip="When each poll opens, counted back from the rotation that starts the table it picks. 96 = Monday for a Friday rotation.">
           <NumberStepper value={poll.opensBeforeH} onChange={v => patch({ opensBeforeH: v })} min={2} max={POLL_MAX_OFFSET_H} ariaLabel="Poll opens hours before rotation" />
-        </div>
-        <div>
-          <label className={labelClass}>
-            Poll closes (hours before rotation) <InfoTip text="When voting ends. At least 1 hour (Discord's minimum), and before the table starts so a tie can be settled in time." />
-          </label>
+        </Labelled>
+        <Labelled label="Poll closes (hours before rotation)" tip="When voting ends. At least 1 hour (Discord's minimum), and before the table starts so a tie can be settled in time.">
           <NumberStepper value={poll.closesBeforeH} onChange={v => patch({ closesBeforeH: v })} min={1} max={POLL_MAX_OFFSET_H} ariaLabel="Poll closes hours before rotation" />
-        </div>
+        </Labelled>
       </div>
-      <p className="text-xs text-muted" data-testid="poll-echo">
+      <p className="text-[13px] text-muted" data-testid="poll-echo">
         {echo ?? `Each poll opens ${poll.opensBeforeH} h and closes ${poll.closesBeforeH} h before its rotation.`}
       </p>
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className={labelClass} htmlFor="poll-tie-rule">
-            Poll Tie-breaker <InfoTip text="What happens when two or more tables tie for the most votes. Admin decides: nothing is queued and the rotation waits until an admin picks one of the tied tables on the Polls panel." />
-          </label>
-          <select id="poll-tie-rule" value={poll.tieRule} onChange={e => patch({ tieRule: e.target.value as PollTieRule })} className={selectClass}>
-            {(Object.keys(TIE_RULE_LABEL) as PollTieRule[]).map(r => (
-              <option key={r} value={r}>{TIE_RULE_LABEL[r]}</option>
-            ))}
-          </select>
-        </div>
-      </div>
-      {errors.length > 0 && (
-        <ul className="text-xs text-neon-coral space-y-0.5" role="alert">
-          {errors.map(e => <li key={e}>{e}</li>)}
-        </ul>
-      )}
-    </div>
+      <Select
+        id={`${id}-tie-rule`}
+        label={<>Poll Tie-breaker<InfoTip text="What happens when two or more tables tie for the most votes. Admin decides: nothing is queued and the rotation waits until an admin picks one of the tied tables on the Polls panel." /></>}
+        value={poll.tieRule}
+        onChange={e => patch({ tieRule: e.target.value as PollTieRule })}
+      >
+        {(Object.keys(TIE_RULE_LABEL) as PollTieRule[]).map(r => (
+          <option key={r} value={r}>{TIE_RULE_LABEL[r]}</option>
+        ))}
+      </Select>
+      <FormErrors errors={errors} />
+    </FormInset>
   );
 }
 
@@ -379,34 +352,26 @@ function EntryField({ mode, link, request, onChange }: {
   mode: 'members' | 'invited'; link: boolean; request: boolean;
   onChange: (next: { mode?: 'members' | 'invited'; link?: boolean; request?: boolean }) => void;
 }) {
+  const name = useId();
   const radio = (value: 'members' | 'invited', label: string, hint: string) => (
-    <label className="flex items-start gap-2 text-sm text-primary cursor-pointer">
-      <input type="radio" name="tournament-entry" className="mt-1" checked={mode === value} onChange={() => onChange({ mode: value })} />
-      <span>{label}<span className="block text-xs text-faint">{hint}</span></span>
+    <label className="flex min-h-11 items-start gap-3 text-sm text-primary cursor-pointer">
+      <input type="radio" name={name} className="mt-1 accent-neon-cyan" checked={mode === value} onChange={() => onChange({ mode: value })} />
+      <span className="font-semibold">{label}<span className="mt-0.5 block text-[13px] font-normal text-muted">{hint}</span></span>
     </label>
   );
   return (
-    <div className="mb-4" data-testid="entry-field">
-      <span className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-        Entry <InfoTip text="Who may play. Room members: everyone in the room is in. Invited players: only the roster; anyone else's plays go to their Global Scoreboard." />
-      </span>
-      <div className="space-y-2">
+    <FormSection testId="entry-field" title="Entry" help="Who may play. Room members: everyone in the room is in. Invited players: only the roster; anyone else's plays go to their Global Scoreboard.">
+      <div className="space-y-3" role="radiogroup" aria-label="Entry">
         {radio('members', 'Room members', 'Everyone in the room is in. No sign-up step.')}
         {radio('invited', 'Invited players', 'Only players on the roster. Add them on the Roster panel after saving.')}
       </div>
       {mode === 'invited' && (
-        <div className="mt-3 ml-6 space-y-2">
-          <label className="flex items-start gap-2 text-sm text-primary cursor-pointer">
-            <input type="checkbox" className="mt-0.5" checked={link} onChange={e => onChange({ link: e.target.checked })} />
-            <span>Invite link<span className="block text-xs text-faint">Anyone with the link joins the room and goes on the roster.</span></span>
-          </label>
-          <label className="flex items-start gap-2 text-sm text-primary cursor-pointer">
-            <input type="checkbox" className="mt-0.5" checked={request} onChange={e => onChange({ request: e.target.checked })} />
-            <span>Players can request to join<span className="block text-xs text-faint">You approve or decline each request on the Roster panel.</span></span>
-          </label>
-        </div>
+        <FormInset>
+          <FormSwitch label="Invite link" help="Anyone with the link joins the room and goes on the roster." checked={link} onChange={v => onChange({ link: v })} />
+          <FormSwitch label="Players can request to join" help="You approve or decline each request on the Roster panel." checked={request} onChange={v => onChange({ request: v })} />
+        </FormInset>
       )}
-    </div>
+    </FormSection>
   );
 }
 
@@ -422,13 +387,16 @@ function LimitedAttemptsField({ value, onChange, requireStart, onRequireStartCha
   /** W126 — null = players cannot pause, 0 = unlimited practice games, else games per player per table. */
   practiceGames: number | null; onPracticeGamesChange: (v: number | null) => void;
 }) {
+  const id = useId();
   return (
-    <div className="mb-4" data-testid="limited-attempts">
-      <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5" htmlFor="tournament-max-attempts">
-        Limited attempts <InfoTip text="Each player gets this many game starts per table. Every start counts, however it ends. Scores come only from Arcaid Witness: Castcade live mode on a PC, the Witness app on an AtGames cabinet. Phone and Discord entry are off for this tournament." />
-      </label>
-      <input
-        id="tournament-max-attempts"
+    <FormSection testId="limited-attempts" title="Limited attempts" help="Each player gets this many game starts per table. Every start counts, however it ends. Scores come only from Arcaid Witness: Castcade live mode on a PC, the Witness app on an AtGames cabinet. Phone and Discord entry are off for this tournament.">
+      <TextInput
+        id={`${id}-max-attempts`}
+        className="sm:max-w-xs"
+        label="Game starts per table"
+        hint={value == null
+          ? 'Blank = unlimited: players may play as often as they like and the best score counts.'
+          : `Each player gets ${value} game start${value === 1 ? '' : 's'} per table. Scores come only from Arcaid Witness.`}
         type="number"
         inputMode="numeric"
         min={1}
@@ -445,84 +413,58 @@ function LimitedAttemptsField({ value, onChange, requireStart, onRequireStartCha
           const n = Number(raw);
           if (Number.isInteger(n) && n >= 1 && n <= 999) onChange(n);
         }}
-        className="w-32 px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors"
       />
-      <p className="text-xs text-faint mt-1">
-        {value == null
-          ? 'Blank = unlimited: players may play as often as they like and the best score counts.'
-          : `Each player gets ${value} game start${value === 1 ? '' : 's'} per table. Scores come only from Arcaid Witness.`}
-      </p>
       {value != null && (
-        <label className="flex items-start gap-2 mt-3 text-sm text-primary cursor-pointer" data-testid="require-attempt-start">
-          <input
-            type="checkbox"
-            className="mt-0.5"
-            checked={requireStart}
-            onChange={e => onRequireStartChange(e.target.checked)}
-          />
-          <span>
-            Players press "Start attempts" first
-            <span className="block text-xs text-faint mt-0.5">
-              {requireStart
-                ? 'Until a player presses Start attempts on a table (on its game page), their plays there go to the Global Scoreboard and use no attempt. Good for long rounds: warm up, then start.'
-                : 'Off: every play that ends while the table is open counts and uses an attempt. Plays before the table opens never count.'}
-            </span>
-          </span>
-        </label>
+        <FormSwitch
+          testId="require-attempt-start"
+          label={'Players press "Start attempts" first'}
+          help={requireStart
+            ? 'Until a player presses Start attempts on a table (on its game page), their plays there go to the Global Scoreboard and use no attempt. Good for long rounds: warm up, then start.'
+            : 'Off: every play that ends while the table is open counts and uses an attempt. Plays before the table opens never count.'}
+          checked={requireStart}
+          onChange={onRequireStartChange}
+        />
       )}
       {/* W126 (ADR 0043) — Practice mode. Off unless the host turns it on. */}
       {value != null && (
-        <div className="mt-3" data-testid="practice-games">
-          <label className="flex items-start gap-2 text-sm text-primary cursor-pointer">
-            <input
-              type="checkbox"
-              className="mt-0.5"
-              checked={practiceGames != null}
-              onChange={e => onPracticeGamesChange(e.target.checked ? 0 : null)}
-            />
-            <span>
-              Players can pause their attempts to practice
-              <span className="block text-xs text-faint mt-0.5">
-                {practiceGames != null
-                  ? 'A player presses "Pause to practice" on a table. Games they start while paused use no attempt, stay off this tournament\'s board and go to the Global Scoreboard. A game already running when they pause still counts.'
-                  : 'Off: every game a player starts on an open table uses an attempt.'}
-              </span>
-            </span>
-          </label>
+        <div className="space-y-5" data-testid="practice-games">
+          <FormSwitch
+            label="Players can pause their attempts to practice"
+            help={practiceGames != null
+              ? 'A player presses "Pause to practice" on a table. Games they start while paused use no attempt, stay off this tournament\'s board and go to the Global Scoreboard. A game already running when they pause still counts.'
+              : 'Off: every game a player starts on an open table uses an attempt.'}
+            checked={practiceGames != null}
+            onChange={on => onPracticeGamesChange(on ? 0 : null)}
+          />
           {practiceGames != null && (
-            <div className="mt-2 ml-6">
-              <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5" htmlFor="tournament-practice-games">
-                Practice games per table
-              </label>
-              <input
-                id="tournament-practice-games"
+            <FormInset>
+              <TextInput
+                id={`${id}-practice-games`}
+                className="sm:max-w-xs"
+                label="Practice games per table"
+                hint={practiceGames === 0
+                  ? '0 = unlimited: a player may practice as much as they like while paused.'
+                  : `Each player gets ${practiceGames} practice game${practiceGames === 1 ? '' : 's'} on each table, for as long as that table is open. When the last one starts, their attempts count again.`}
                 type="number"
                 inputMode="numeric"
                 min={0}
                 max={999}
                 step={1}
-                aria-label="Practice games per table"
                 value={practiceGames}
                 onChange={e => {
                   // A whole number 0-999; anything else is ignored (the field
-                  // keeps its last valid value). Blank is not "off": the box above is.
+                  // keeps its last valid value). Blank is not "off": the switch above is.
                   const raw = e.target.value;
                   if (raw.trim() === '') return;
                   const n = Number(raw);
                   if (Number.isInteger(n) && n >= 0 && n <= 999) onPracticeGamesChange(n);
                 }}
-                className="w-32 px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:border-neon-cyan focus-visible:outline focus-visible:outline-2 focus-visible:outline-neon-cyan transition-colors"
               />
-              <p className="text-xs text-faint mt-1">
-                {practiceGames === 0
-                  ? '0 = unlimited: a player may practice as much as they like while paused.'
-                  : `Each player gets ${practiceGames} practice game${practiceGames === 1 ? '' : 's'} on each table, for as long as that table is open. When the last one starts, their attempts count again.`}
-              </p>
-            </div>
+            </FormInset>
           )}
         </div>
       )}
-    </div>
+    </FormSection>
   );
 }
 
@@ -531,27 +473,23 @@ function LimitedAttemptsField({ value, onChange, requireStart, onRequireStartCha
  * whose game the Arcaid Witness saw START before the round opened (gearing up).
  */
 function WitnessFlagModeField({ value, onChange }: { value: 'prevent' | 'flag'; onChange: (v: 'prevent' | 'flag') => void }) {
+  const id = useId();
   return (
-    <div className="mb-4" data-testid="witness-flag-mode">
-      <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5" htmlFor="tournament-witness-flag-mode">
-        Games started before the round <InfoTip text="The Arcaid Witness sees when a game started. A game started before its round opened (gearing up) can be left out of the standings, or counted with a warning. Only games the Witness timed can be caught: AtGames cabinet tables with a ROM, and PC tables imported into Castcade. A no-ROM cabinet table or a PC table that was not imported reports one reading at exit and is never flagged." />
-      </label>
-      <select
-        id="tournament-witness-flag-mode"
+    <FormSection testId="witness-flag-mode" title="Early starts">
+      <Select
+        id={`${id}-witness-flag-mode`}
+        label={<>Games started before the round<InfoTip text="The Arcaid Witness sees when a game started. A game started before its round opened (gearing up) can be left out of the standings, or counted with a warning. Only games the Witness timed can be caught: AtGames cabinet tables with a ROM, and PC tables imported into Castcade. A no-ROM cabinet table or a PC table that was not imported reports one reading at exit and is never flagged." /></>}
         aria-label="Games started before the round"
+        hint={value === 'prevent'
+          ? "A game started early is shown as not counted; the player's best game started inside the round counts instead."
+          : 'A game started early counts and shows a warning. Use this if a cabinet clock is known to be wrong.'}
         value={value}
         onChange={e => onChange(e.target.value === 'flag' ? 'flag' : 'prevent')}
-        className="px-3 py-2 bg-raised border border-border rounded text-primary text-sm focus:outline-none focus:border-neon-cyan transition-colors"
       >
         <option value="prevent">Don't count them (recommended)</option>
         <option value="flag">Count them, with a warning</option>
-      </select>
-      <p className="text-xs text-faint mt-1">
-        {value === 'prevent'
-          ? "A game started early is shown as not counted; the player's best game started inside the round counts instead."
-          : 'A game started early counts and shows a warning. Use this if a cabinet clock is known to be wrong.'}
-      </p>
-    </div>
+      </Select>
+    </FormSection>
   );
 }
 
@@ -561,22 +499,16 @@ function WitnessFlagModeField({ value, onChange }: { value: 'prevent' | 'flag'; 
  */
 function MidnightField({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
   return (
-    <div className="mb-4" data-testid="refuse-midnight">
-      <span className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-        Midnight Madness <InfoTip text="Congo, Dirty Harry, Johnny Mnemonic, Junk Yard, NBA Fastbreak and WHO dunnit can start a bonus multiball when the machine's clock, which is the player's PC or cabinet clock, passes midnight during a game. Arcaid Witness marks a game when the machine counted the bonus, or when it was in play at the device's midnight and the machine did not say the bonus never ran. A game that cannot be checked always counts. Scores typed by hand are never checked." />
-      </span>
-      <label className="flex items-start gap-2 text-sm text-primary cursor-pointer">
-        <input type="checkbox" className="mt-0.5" checked={value} onChange={e => onChange(e.target.checked)} />
-        <span>
-          Deny Midnight Madness
-          <span className="block text-xs text-faint mt-0.5">
-            {value
-              ? "Midnight Madness games don't count here. They still use an attempt."
-              : 'Off: Midnight Madness games count, with a mark.'}
-          </span>
-        </span>
-      </label>
-    </div>
+    <FormSection testId="refuse-midnight" title="Midnight Madness" help="Congo, Dirty Harry, Johnny Mnemonic, Junk Yard, NBA Fastbreak and WHO dunnit can start a bonus multiball when the machine's clock, which is the player's PC or cabinet clock, passes midnight during a game. Arcaid Witness marks a game when the machine counted the bonus, or when it was in play at the device's midnight and the machine did not say the bonus never ran. A game that cannot be checked always counts. Scores typed by hand are never checked.">
+      <FormSwitch
+        label="Deny Midnight Madness"
+        help={value
+          ? "Midnight Madness games don't count here. They still use an attempt."
+          : 'Off: Midnight Madness games count, with a mark.'}
+        checked={value}
+        onChange={onChange}
+      />
+    </FormSection>
   );
 }
 
@@ -596,8 +528,7 @@ function IntegritySection({ mode, rules, onModeChange, onRulesChange }: {
   onModeChange: (m: IntegrityMode) => void;
   onRulesChange: (r: SanctionedRulesForm) => void;
 }) {
-  const inputClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors";
-  const labelClass = "block text-xs font-display uppercase tracking-wider text-muted mb-1.5";
+  const id = useId();
   const patch = (p: Partial<SanctionedRulesForm>) => onRulesChange({ ...rules, ...p });
   const errors = getIntegrityErrors(rules);
   const open = mode === 'open';
@@ -607,11 +538,11 @@ function IntegritySection({ mode, rules, onModeChange, onRulesChange }: {
     sanctionedLabel: string, openLabel: string, tip: string, disabled = false) => {
     const label = open ? openLabel : sanctionedLabel;
     return (
-    <label className="flex items-center gap-2 cursor-pointer">
+    <label className="flex min-h-9 items-center gap-2.5 cursor-pointer pointer-coarse:min-h-11">
       <input type="checkbox" checked={rules[key]} disabled={disabled} aria-label={label}
         onChange={e => patch({ [key]: e.target.checked } as Partial<SanctionedRulesForm>)}
         className="accent-neon-cyan disabled:opacity-50" />
-      <span className="text-sm text-muted">{label}</span>
+      <span className="text-sm text-primary">{label}</span>
       <InfoTip text={tip} />
     </label>
     );
@@ -619,38 +550,30 @@ function IntegritySection({ mode, rules, onModeChange, onRulesChange }: {
 
   /** A number rule's own switch: off is 0 on the wire, which the server skips. */
   const limit = (key: 'minTiltSensitivity' | 'maxAccelGain', label: string, tip: string) => (
-    <label className="flex items-center gap-2 cursor-pointer mb-1.5">
+    <label className="mb-1.5 flex min-h-9 items-center gap-2.5 cursor-pointer pointer-coarse:min-h-11">
       <input type="checkbox" checked={rules[key] > 0} aria-label={label}
         onChange={e => patch({ [key]: e.target.checked ? defaultSanctionedRules[key] : 0 } as Partial<SanctionedRulesForm>)}
         className="accent-neon-cyan" />
-      <span className="text-sm text-muted">{label}</span>
+      <span className="text-sm text-primary">{label}</span>
       <InfoTip text={tip} />
     </label>
   );
 
   return (
-    <div className="mb-4" data-testid="integrity-section">
-      <label className={labelClass.replace('mb-1.5', 'mb-2')}>
-        Integrity <InfoTip text="How strictly a Castcade-reported score has to match this tournament's conditions before it lands on its board. Conditions are measured on the player's PC and sent with every score in both modes; only Sanctioned play holds a failing score out, and it refuses typed scores. In Open play a failing score counts and is marked Flagged. Room boards never filter or re-rank on a verdict." />
-      </label>
-      <div className="inline-flex rounded border border-border overflow-hidden">
-        {(['open', 'sanctioned'] as const).map(m => (
-          <button
-            key={m}
-            type="button"
-            onClick={() => onModeChange(m)}
-            aria-pressed={mode === m}
-            className={`px-4 py-2 text-sm transition-colors cursor-pointer ${
-              mode === m ? 'bg-lead/10 ink-lead' : 'bg-raised text-muted hover:text-primary'
-            }`}
-          >{INTEGRITY_MODE_LABEL[m]}</button>
-        ))}
+    <FormSection testId="integrity-section" title="Integrity" help="How strictly a Castcade-reported score has to match this tournament's conditions before it lands on its board. Conditions are measured on the player's PC and sent with every score in both modes; only Sanctioned play holds a failing score out, and it refuses typed scores. In Open play a failing score counts and is marked Flagged. Room boards never filter or re-rank on a verdict.">
+      <div>
+        <Segments
+          label="Integrity"
+          options={(['open', 'sanctioned'] as const).map(m => ({ value: m, label: INTEGRITY_MODE_LABEL[m] }))}
+          value={mode}
+          onChange={onModeChange}
+        />
+        <p className="mt-2 text-[13px] text-muted">{INTEGRITY_MODE_HELP[mode]}</p>
       </div>
-      <p className="text-xs text-faint mt-1.5">{INTEGRITY_MODE_HELP[mode]}</p>
 
-        <div className="mt-3 rounded border border-border/60 p-3 space-y-4" data-testid="integrity-rules">
-          {open && <h4 className="text-sm text-primary">Flag on these</h4>}
-          <p className="text-xs text-faint">
+        <FormInset testId="integrity-rules">
+          {open && <h5 className="text-sm font-semibold text-primary">Flag on these</h5>}
+          <p className="text-[13px] text-muted">
             {open
               ? 'A Castcade score that fits a ticked line still counts, and is marked Flagged on the board. Untick a line to stop flagging on it. Cabinet scores and typed scores are never flagged by these rules. A change applies to new scores only.'
               : 'These rules apply to every game in the tournament.'}
@@ -688,29 +611,29 @@ function IntegritySection({ mode, rules, onModeChange, onRulesChange }: {
               )}
             </div>
           </div>
-          <div>
-            <label className={labelClass} htmlFor="integrity-adjustments-allowed">
-              Allowed adjustments <InfoTip text="Machine adjustment labels (as the ROM names them) that may differ from factory without failing the factory-adjustments rule. Comma-separated, case-insensitive." />
-            </label>
-            <input id="integrity-adjustments-allowed" type="text" placeholder="e.g. Free Play, Balls Per Game" aria-label="Allowed adjustments"
-              value={rules.adjustmentsAllowed} onChange={e => patch({ adjustmentsAllowed: e.target.value })}
-              className={inputClass} disabled={!rules.requireFactoryAdjustments} />
-          </div>
-          <div>
-            <label className={labelClass} htmlFor="integrity-blessed-hashes">
-              Blessed build hashes <InfoTip text="SHA-256 of a VPX older than 10.8.0, a VPinMAME older than 3.6.0, or a build that reports no version, that you accept for this tournament. One per line; the Castcade Status page shows a player's build hash." />
-            </label>
-            <textarea id="integrity-blessed-hashes" rows={2} placeholder="One SHA-256 (64 hex characters) per line" aria-label="Blessed build hashes"
-              value={rules.blessedBuildHashes} onChange={e => patch({ blessedBuildHashes: e.target.value })}
-              className={`${inputClass} font-mono text-xs`} disabled={!rules.requireKnownBuild} spellCheck={false} />
-          </div>
-          {errors.length > 0 && (
-            <ul className="text-xs text-neon-coral space-y-0.5" role="alert">
-              {errors.map(e => <li key={e}>{e}</li>)}
-            </ul>
-          )}
-        </div>
-    </div>
+          <TextInput
+            id={`${id}-adjustments-allowed`}
+            label={<>Allowed adjustments<InfoTip text="Machine adjustment labels (as the ROM names them) that may differ from factory without failing the factory-adjustments rule. Comma-separated, case-insensitive." /></>}
+            aria-label="Allowed adjustments"
+            placeholder="e.g. Free Play, Balls Per Game"
+            value={rules.adjustmentsAllowed}
+            onChange={e => patch({ adjustmentsAllowed: e.target.value })}
+            disabled={!rules.requireFactoryAdjustments}
+          />
+          <TextArea
+            id={`${id}-blessed-hashes`}
+            rows={2}
+            label={<>Blessed build hashes<InfoTip text="SHA-256 of a VPX older than 10.8.0, a VPinMAME older than 3.6.0, or a build that reports no version, that you accept for this tournament. One per line; the Castcade Status page shows a player's build hash." /></>}
+            aria-label="Blessed build hashes"
+            placeholder="One SHA-256 (64 hex characters) per line"
+            value={rules.blessedBuildHashes}
+            onChange={e => patch({ blessedBuildHashes: e.target.value })}
+            disabled={!rules.requireKnownBuild}
+            spellCheck={false}
+          />
+          <FormErrors errors={errors} />
+        </FormInset>
+    </FormSection>
   );
 }
 
@@ -748,8 +671,7 @@ interface TournamentFormFieldsProps {
 }
 
 export default function TournamentFormFields({ state, set, platforms, roomId, lockedRounds, roomTimezone = DEFAULT_TIMEZONE, formatLocked = false }: TournamentFormFieldsProps) {
-  const inputClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors";
-  const selectClass = `${inputClass} cursor-pointer`;
+  const id = useId();
 
   const isEvent = state.format === 'event';
   // Pick by poll forces these on the server (TournamentService, ADR 0026) —
@@ -770,61 +692,33 @@ export default function TournamentFormFields({ state, set, platforms, roomId, lo
 
   return (
     <>
-      <div className="mb-4">
-        <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-          Format <InfoTip text="Rotation runs forever: one game at a time, rotating on a schedule, the winner picking next. Event is a single night: rounds with exact start and end times, an optional check-in list, and a final result. Scores outside a round's window are refused." />
-        </label>
-        <div className="inline-flex rounded border border-border overflow-hidden">
-          {(['rotation', 'event'] as const).map(fmt => (
-            <button
-              key={fmt}
-              type="button"
-              onClick={() => set('format', fmt)}
-              disabled={formatLocked && state.format !== fmt}
-              aria-pressed={state.format === fmt}
-              className={`px-4 py-2 text-sm transition-colors ${
-                state.format === fmt
-                  ? 'bg-neon-cyan/20 text-neon-cyan'
-                  : formatLocked
-                    ? 'bg-raised text-faint cursor-not-allowed'
-                    : 'bg-raised text-muted hover:text-primary cursor-pointer'
-              }`}
-            >{fmt === 'rotation' ? 'Rotation' : 'Event'}</button>
-          ))}
-        </div>
-        <p className="text-xs text-faint mt-1.5">
-          {formatLocked && <>The format can't be changed after a tournament is created. To switch, create a new tournament. </>}
-          {isEvent
-            ? 'Time-boxed rounds on the server clock. Scores before a round opens or after it closes are refused.'
-            : 'Runs continuously — the winner picks the next game and the schedule rotates it.'}
-        </p>
-      </div>
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-4">
-        <div>
-          <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-            Name <InfoTip text="Display name for this tournament, shown in Discord and the admin UI." />
-          </label>
-          <input type="text" placeholder="e.g. The Daily Grind" value={state.name} onChange={e => set('name', e.target.value)} className={inputClass} />
-        </div>
-        <div>
-          <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-            Tag <InfoTip text="Short code used as the iScored game tag prefix (e.g. DG, WG-VPXS). Must be unique per tournament." />
-          </label>
-          <input type="text" placeholder="e.g. DG, WG-VPXS" value={state.tag} onChange={e => set('tag', e.target.value)} className={`${inputClass} font-mono`} />
-        </div>
-        <div>
-          <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-            Mode <InfoTip text="Pinball uses table/grind terminology. Video Game uses game/tournament terminology." />
-          </label>
-          <select value={state.mode} onChange={e => set('mode', e.target.value)} className={selectClass}>
-            <option value="pinball">Pinball</option>
-            <option value="videogame">Video Game</option>
-          </select>
-        </div>
-        <div>
-          <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-            Announcements <InfoTip text="Where this tournament's Discord announcements go. 'Room defaults' follows the room's Announcement channels; 'Don't post' keeps this tournament off Discord entirely — the right choice for a test run in a live room; 'Customize per category' picks a channel (or Don't post) for each kind of post." />
-          </label>
+      <Labelled
+        label="Format"
+        tip="Rotation runs forever: one game at a time, rotating on a schedule, the winner picking next. Event is a single night: rounds with exact start and end times, an optional check-in list, and a final result. Scores outside a round's window are refused."
+        hint={(
+          <>
+            {formatLocked && <>The format can't be changed after a tournament is created. To switch, create a new tournament. </>}
+            {isEvent
+              ? 'Time-boxed rounds on the server clock. Scores before a round opens or after it closes are refused.'
+              : 'Runs continuously: the winner picks the next game and the schedule rotates it.'}
+          </>
+        )}
+      >
+        <Segments
+          label="Format"
+          options={[{ value: 'rotation', label: 'Rotation' }, { value: 'event', label: 'Event' }]}
+          value={isEvent ? 'event' : 'rotation'}
+          onChange={fmt => set('format', fmt)}
+          lockOthers={formatLocked}
+        />
+      </Labelled>
+      <div className="mt-6 grid grid-cols-1 gap-x-8 gap-y-5 md:grid-cols-2">
+        <TextInput id={`${id}-name`} label="Name" hint="Shown on the scoreboard and in Discord." placeholder="e.g. The Daily Grind" value={state.name} onChange={e => set('name', e.target.value)} />
+        <TextInput id={`${id}-tag`} label="Tag" hint="A short code, also the iScored game tag. One per tournament." placeholder="e.g. DG, WG-VPXS" value={state.tag} onChange={e => set('tag', e.target.value)} />
+        <Select id={`${id}-mode`} label="Mode" hint="Pinball says table and grind; Video Game says game and tournament." value={state.mode} onChange={e => set('mode', e.target.value)}>
+          <option value="pinball">Pinball</option>
+          <option value="videogame">Video Game</option>
+        </Select>
           {/* v2.140.0 — an EMPTY channel falls back to the room's announcement
               channel, so before this select there was no way to run a QUIET
               tournament in a room that has one: the owner's AtGames test event
@@ -835,7 +729,9 @@ export default function TournamentFormFields({ state, set, platforms, roomId, lo
               which beats the catch-all; a legacy specific catch-all channel
               shows as Customize with a caption. announceMode overrides the
               derivation only while the admin is mid-edit. */}
-          <select
+          <Select
+            id={`${id}-announcements`}
+            label={<>Announcements<InfoTip text="Where this tournament's Discord announcements go. 'Room defaults' follows the room's Announcement channels; 'Don't post' keeps this tournament off Discord entirely, the right choice for a test run in a live room; 'Customize per category' picks a channel (or Don't post) for each kind of post." /></>}
             aria-label="Announcements"
             data-testid="tournament-announce-mode"
             value={currentAnnounceMode}
@@ -846,13 +742,11 @@ export default function TournamentFormFields({ state, set, platforms, roomId, lo
               else if (v === 'none') { set('channel', 'none'); set('announceRoutes', {}); }
               else if (state.channel === 'none') set('channel', '');
             }}
-            className={selectClass}
           >
             <option value="default">Room defaults</option>
             <option value="none">Don't post to Discord</option>
             <option value="custom">Customize per category</option>
-          </select>
-        </div>
+          </Select>
       </div>
       {currentAnnounceMode === 'custom' && (
         <TournamentAnnounceRoutes
@@ -862,21 +756,18 @@ export default function TournamentFormFields({ state, set, platforms, roomId, lo
           onChange={routes => set('announceRoutes', routes)}
         />
       )}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
-        <div>
-          <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5 whitespace-nowrap">
-            Lineup Position <InfoTip text="Controls ordering on iScored. 0 = top of lineup. All games for a tournament (active + locked) are grouped together. Lower numbers appear higher." />
-          </label>
-          <NumberStepper value={state.displayOrder} onChange={v => set('displayOrder', v)} min={0} />
-        </div>
+      <div className="mt-5 grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
+        <Labelled label="Lineup Position" tip="Controls ordering on iScored. 0 = top of lineup. All games for a tournament (active + locked) are grouped together. Lower numbers appear higher.">
+          <NumberStepper value={state.displayOrder} onChange={v => set('displayOrder', v)} min={0} ariaLabel="Lineup Position" />
+        </Labelled>
         {!isEvent && (
-          <div>
-            <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5 whitespace-nowrap">
-              Active Slots <InfoTip text="How many games can be active simultaneously. Each slot rotates independently with its own winner picking the next game." />
-            </label>
+          <Labelled
+            label="Active Slots"
+            tip="How many games can be active simultaneously. Each slot rotates independently with its own winner picking the next game."
+            hint={pollOn ? 'Fixed at 1 while Pick by poll is on.' : undefined}
+          >
             <NumberStepper value={pollOn ? 1 : state.maxActiveGames} onChange={v => set('maxActiveGames', v)} min={1} disabled={pollOn} ariaLabel="Active Slots" />
-            {pollOn && <p className="text-xs text-faint mt-1">Fixed at 1 while Pick by poll is on.</p>}
-          </div>
+          </Labelled>
         )}
       </div>
 
@@ -893,94 +784,72 @@ export default function TournamentFormFields({ state, set, platforms, roomId, lo
       )}
 
       {!isEvent && (
-      <div className="mb-4">
-        <label className="block text-xs font-display uppercase tracking-wider text-muted mb-2">
-          Game Rotation <InfoTip text="Controls how games are selected after a game completes." />
-        </label>
-        <div className="space-y-2">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" checked={pollOn ? false : state.winnerPicks} disabled={pollOn} aria-label="Winner picks next game" onChange={e => set('winnerPicks', e.target.checked)} className="accent-neon-cyan disabled:opacity-50" />
-            <span className="text-sm text-muted">Winner picks next game</span>
-            <InfoTip text="When enabled, the winner of a completed game gets a pick window to choose the next game. Runner-up gets a window if the winner doesn't pick." />
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" checked={pollOn ? false : state.autoPick} disabled={pollOn} aria-label="Auto-pick if no selection" onChange={e => set('autoPick', e.target.checked)} className="accent-neon-cyan disabled:opacity-50" />
-            <span className="text-sm text-muted">Auto-pick if no selection</span>
-            <InfoTip text="When enabled, the system automatically picks and activates a random eligible game if no one picks. If winner picks is disabled, auto-pick happens immediately after rotation." />
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input type="checkbox" checked={state.poll.enabled} aria-label="Pick by poll" onChange={e => set('poll', { ...state.poll, enabled: e.target.checked })} className="accent-neon-cyan" />
-            <span className="text-sm text-muted">Pick by poll</span>
-            <InfoTip text="The community picks each next table in a poll Arcaid posts to Discord and the room page. You curate the candidates on the Polls panel (Tournaments page); the winner is queued when the poll closes." />
-          </label>
-          {pollOn && (
-            <>
-              <p className="text-xs text-faint ml-6">{POLL_LOCK_NOTE}</p>
-              <PollSettings poll={state.poll} onChange={p => set('poll', p)} schedule={state.schedule} />
-            </>
-          )}
+        <FormSection title="Game Rotation" help="Controls how games are selected after a game completes.">
+          <FormSwitch
+            label="Winner picks next game"
+            tip="When enabled, the winner of a completed game gets a pick window to choose the next game. Runner-up gets a window if the winner doesn't pick."
+            checked={pollOn ? false : state.winnerPicks} disabled={pollOn} onChange={v => set('winnerPicks', v)}
+          />
+          <FormSwitch
+            label="Auto-pick if no selection"
+            tip="When enabled, the system automatically picks and activates a random eligible game if no one picks. If winner picks is disabled, auto-pick happens immediately after rotation."
+            checked={pollOn ? false : state.autoPick} disabled={pollOn} onChange={v => set('autoPick', v)}
+          />
+          <FormSwitch
+            label="Pick by poll"
+            tip="The community picks each next table in a poll Arcaid posts to Discord and the room page. You curate the candidates on the Polls panel (Tournaments page); the winner is queued when the poll closes."
+            help={pollOn ? POLL_LOCK_NOTE : undefined}
+            checked={state.poll.enabled} onChange={v => set('poll', { ...state.poll, enabled: v })}
+          />
+          {pollOn && <PollSettings poll={state.poll} onChange={p => set('poll', p)} schedule={state.schedule} />}
           {!pollOn && !state.winnerPicks && state.autoPick && (
-            <p className="text-xs text-neon-amber ml-6">Games will be auto-picked immediately after completion.</p>
+            <p className="text-[13px] text-neon-amber">Games will be auto-picked immediately after completion.</p>
           )}
           {!pollOn && !state.winnerPicks && !state.autoPick && (
-            <p className="text-xs text-neon-magenta ml-6">An admin must manually activate games after completion.</p>
+            <p className="text-[13px] text-neon-amber">An admin must manually activate games after completion.</p>
           )}
           {!pollOn && state.winnerPicks && (
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input type="checkbox" checked={state.allowDynasty} onChange={e => set('allowDynasty', e.target.checked)} className="accent-neon-cyan" />
-              <span className="text-sm text-muted">Allow Dynasty (a back-to-back winner keeps pick rights)</span>
-              <InfoTip text="When off, a winner who also won the previous round can't pick again — their pick passes on (they can still nominate or forfeit via /pick-game)." />
-            </label>
+            <FormSwitch
+              label="Allow Dynasty"
+              tip="When off, a winner who also won the previous round can't pick again: their pick passes on (they can still nominate or forfeit via /pick-game)."
+              help="A back-to-back winner keeps pick rights."
+              checked={state.allowDynasty} onChange={v => set('allowDynasty', v)}
+            />
           )}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-3">
-            <div>
-              <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-                Cooldown Days <InfoTip text="How many days before a game can be picked again for this tournament. Only that exact game waits: Pro, Premium, LE, Deluxe and Remake each count as their own game." />
-              </label>
+          {!pollOn && state.winnerPicks && (
+            <FormSwitch
+              label="Cooldown exceptions"
+              help="Players can ask you to let a queued game play once before its cooldown ends. You allow or deny each request. When off, a game in cooldown can still be queued; it waits until the cooldown ends."
+              checked={state.cooldownExceptions} onChange={v => set('cooldownExceptions', v)}
+            />
+          )}
+          <div className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+            <Labelled
+              label="Cooldown Days"
+              tip="How many days before a game can be picked again for this tournament. Only that exact game waits: Pro, Premium, LE, Deluxe and Remake each count as their own game."
+              hint={pollOn ? 'Fixed at 0 while Pick by poll is on.' : undefined}
+            >
               <NumberStepper value={pollOn ? 0 : state.eligibilityDays} onChange={v => set('eligibilityDays', v)} min={pollOn ? 0 : 1} disabled={pollOn} ariaLabel="Cooldown Days" />
-              {pollOn && <p className="text-xs text-faint mt-1">Fixed at 0 while Pick by poll is on.</p>}
-            </div>
+            </Labelled>
             {!pollOn && state.winnerPicks && (
               <>
-                <div>
-                  <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-                    Winner Window (min) <InfoTip text="Minutes the winner has to pick the next game before it passes to runner-up." />
-                  </label>
-                  <NumberStepper value={state.winnerPickWindowMin} onChange={v => set('winnerPickWindowMin', v)} min={1} />
-                </div>
-                <div>
-                  <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">
-                    Runner-up Window (min) <InfoTip text="Minutes the runner-up has to pick after the winner times out." />
-                  </label>
-                  <NumberStepper value={state.runnerupPickWindowMin} onChange={v => set('runnerupPickWindowMin', v)} min={1} />
-                </div>
+                <Labelled label="Winner Window (min)" tip="Minutes the winner has to pick the next game before it passes to runner-up.">
+                  <NumberStepper value={state.winnerPickWindowMin} onChange={v => set('winnerPickWindowMin', v)} min={1} ariaLabel="Winner Window (min)" />
+                </Labelled>
+                <Labelled label="Runner-up Window (min)" tip="Minutes the runner-up has to pick after the winner times out.">
+                  <NumberStepper value={state.runnerupPickWindowMin} onChange={v => set('runnerupPickWindowMin', v)} min={1} ariaLabel="Runner-up Window (min)" />
+                </Labelled>
               </>
             )}
           </div>
-          {!pollOn && state.winnerPicks && (
-            <label className="flex items-start gap-2 cursor-pointer mt-3">
-              <input type="checkbox" checked={state.cooldownExceptions} onChange={e => set('cooldownExceptions', e.target.checked)} className="accent-neon-cyan mt-1" />
-              <span className="text-sm text-muted">
-                Cooldown exceptions
-                <span className="block text-xs text-faint">
-                  Players can ask you to let a queued game play once before its cooldown ends. You allow or deny each
-                  request. When off, a game in cooldown can still be queued; it waits until the cooldown ends.
-                </span>
-              </span>
-            </label>
-          )}
-        </div>
-      </div>
+        </FormSection>
       )}
       {!isEvent && (
         <SeasonSection season={state.season} onChange={s => set('season', s)} />
       )}
-      <div className="mb-4">
-        <label className="block text-xs font-display uppercase tracking-wider text-muted mb-2">
-          Platform Rules <InfoTip text="Two independent controls. Engines are what produced the score (VPX, FX, a real machine); devices are the hardware it ran on (PC, AtGames cabinet, VR headset). 'Must be available on' decides which games can be picked; 'Not allowed on' blocks score submissions. Both sets of rules apply together." />
-        </label>
+      <FormSection title="Platform Rules" help="Two independent controls. Engines are what produced the score (VPX, FX, a real machine); devices are the hardware it ran on (PC, AtGames cabinet, VR headset). 'Must be available on' decides which games can be picked; 'Not allowed on' blocks score submissions. Both sets of rules apply together.">
         <PlatformRulesEditor platforms={platforms} rules={state.platformRules} onChange={r => set('platformRules', r)} />
-      </div>
+      </FormSection>
       <IntegritySection
         mode={state.integrityMode}
         rules={state.sanctionedRules}
@@ -1011,18 +880,12 @@ export default function TournamentFormFields({ state, set, platforms, roomId, lo
       )}
       {!isEvent && (
         <>
-          <div className="mb-4">
-            <label className="block text-xs font-display uppercase tracking-wider text-muted mb-2">
-              Schedule <InfoTip text="When maintenance runs: locks the current game, scrapes scores, picks the next game, and announces results." />
-            </label>
+          <FormSection title="Schedule" help="When maintenance runs: locks the current game, scrapes scores, picks the next game, and announces results.">
             <ScheduleBuilder value={state.schedule} onChange={s => set('schedule', s)} />
-          </div>
-          <div className="mb-4">
-            <label className="block text-xs font-display uppercase tracking-wider text-muted mb-2">
-              Completed Game Cleanup <InfoTip text="When finished games leave the Arcaid board: as soon as the round ends, after a number of newer ones, or at set times (e.g. weekly). They are deleted from iScored at the same moment, unless you choose 'Never delete from iScored'." />
-            </label>
+          </FormSection>
+          <FormSection title="Completed Game Cleanup">
             <CleanupRuleEditor value={state.cleanupRule} onChange={r => set('cleanupRule', r)} roomTimezone={roomTimezone} />
-          </div>
+          </FormSection>
         </>
       )}
     </>

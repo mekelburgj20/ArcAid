@@ -180,14 +180,14 @@ describe('TournamentFormFields — Allow Dynasty checkbox', () => {
     expect(defaultFormState.allowDynasty).toBe(true);
     render(<Harness platforms={WHO_DUNNIT} />);
     const checkbox = screen.getByLabelText(/Allow Dynasty/) as HTMLInputElement;
-    expect(checkbox.checked).toBe(true);
+    expect(checkbox).toBeChecked();
   });
 
   it('toggling it off flips state.allowDynasty', () => {
     render(<Harness platforms={WHO_DUNNIT} />);
     const checkbox = screen.getByLabelText(/Allow Dynasty/) as HTMLInputElement;
     fireEvent.click(checkbox);
-    expect(checkbox.checked).toBe(false);
+    expect(checkbox).not.toBeChecked();
   });
 
   it('is hidden entirely when "Winner picks next game" is off — nothing to configure', () => {

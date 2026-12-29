@@ -44,7 +44,7 @@ const box = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 describe('TournamentForm — Pick by poll (Game Rotation)', () => {
   it('is off by default and the rotation fields are editable', () => {
     render(<Harness />);
-    expect(box('Pick by poll').checked).toBe(false);
+    expect(box('Pick by poll')).not.toBeChecked();
     expect(box('Winner picks next game').disabled).toBe(false);
     expect(box('Active Slots').disabled).toBe(false);
     expect(box('Active Slots').value).toBe('3');
@@ -59,9 +59,9 @@ describe('TournamentForm — Pick by poll (Game Rotation)', () => {
     fireEvent.click(box('Pick by poll'));
 
     expect(box('Winner picks next game').disabled).toBe(true);
-    expect(box('Winner picks next game').checked).toBe(false);
+    expect(box('Winner picks next game')).not.toBeChecked();
     expect(box('Auto-pick if no selection').disabled).toBe(true);
-    expect(box('Auto-pick if no selection').checked).toBe(false);
+    expect(box('Auto-pick if no selection')).not.toBeChecked();
     expect(box('Active Slots').disabled).toBe(true);
     expect(box('Active Slots').value).toBe('1');
     expect(box('Cooldown Days').disabled).toBe(true);
@@ -95,7 +95,7 @@ describe('TournamentForm — Pick by poll (Game Rotation)', () => {
     expect(box('Active Slots').value).toBe('3');
     expect(box('Cooldown Days').disabled).toBe(false);
     expect(box('Cooldown Days').value).toBe('45');
-    expect(box('Winner picks next game').checked).toBe(true);
+    expect(box('Winner picks next game')).toBeChecked();
     expect(payload()).toMatchObject({ poll_picks: false, eligibility_days: 45, winner_picks: true });
   });
 

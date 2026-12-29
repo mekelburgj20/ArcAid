@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.346.0] - 2026-12-29 - The tournament form in the new look
+
+### Changed
+- **The form that creates and edits a tournament is laid out in plain sections** (G22): a heading and a line for each, no boxes inside boxes. On/off settings are switches, every field says in a sentence what it does, and the text is larger. The rules to tick under Integrity stay tick boxes.
+- An event's rounds each have a heading with their own Remove button, and the start and end sit side by side where there is room.
+- The weekday buttons fit one row on a phone, and the buttons and steppers are big enough to tap.
+- "Also create it on AtGames" has a section of its own.
+
 ## [2.345.0] - 2026-12-29 - Reading a setting's help no longer changes it
 
 ### Fixed

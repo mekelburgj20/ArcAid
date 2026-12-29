@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useId } from 'react';
+import { Select } from './parts/Field';
 import { DEFAULT_TIMEZONE, TIMEZONES, zoneLabel } from '../lib/timezone';
 
 type Frequency = 'daily' | 'weekly' | 'monthly';
@@ -100,33 +101,30 @@ export default function ScheduleBuilder({ value, onChange }: ScheduleBuilderProp
     onChange({ cron, timezone });
   }, [frequency, hour, minute, dayOfWeek, dayOfMonth, timezone]);
 
-  const inputClass = 'bg-raised border border-border rounded px-3 py-2 text-primary text-sm focus:outline-none focus:border-neon-cyan transition-colors';
-  const selectClass = `${inputClass} cursor-pointer`;
+  const id = useId();
 
   return (
     <div className="space-y-4">
       {/* Frequency row */}
-      <div className="flex flex-wrap gap-4 items-end">
-        <div>
-          <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">Repeats</label>
-          <select value={frequency} onChange={e => setFrequency(e.target.value as Frequency)} className={selectClass}>
-            <option value="daily">Daily</option>
-            <option value="weekly">Weekly</option>
-            <option value="monthly">Monthly</option>
-          </select>
-        </div>
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-5">
+        <Select id={`${id}-repeats`} label="Repeats" value={frequency} onChange={e => setFrequency(e.target.value as Frequency)}>
+          <option value="daily">Daily</option>
+          <option value="weekly">Weekly</option>
+          <option value="monthly">Monthly</option>
+        </Select>
 
-        {/* Day of week (weekly only) */}
+        {/* Day of week (weekly only): seven columns, so a phone fits them all. */}
         {frequency === 'weekly' && (
-          <div>
-            <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">Day</label>
-            <div className="flex gap-1">
+          <div className="part-field w-full sm:w-auto">
+            <span className="part-field__label">Day</span>
+            <div className="grid grid-cols-7 gap-1" role="group" aria-label="Day">
               {DAYS_OF_WEEK.map(d => (
                 <button
                   key={d.value}
                   type="button"
                   onClick={() => setDayOfWeek(d.value)}
-                  className={`w-9 h-9 rounded text-xs font-medium transition-all border cursor-pointer ${
+                  aria-pressed={dayOfWeek === d.value}
+                  className={`part-focus min-h-11 min-w-0 cursor-pointer rounded border text-[13px] font-medium transition-colors sm:w-11 ${
                     dayOfWeek === d.value
                       ? 'bg-neon-cyan/20 border-neon-cyan text-neon-cyan'
                       : 'bg-raised border-border text-muted hover:border-neon-cyan/50'
@@ -141,54 +139,40 @@ export default function ScheduleBuilder({ value, onChange }: ScheduleBuilderProp
 
         {/* Day of month (monthly only) */}
         {frequency === 'monthly' && (
-          <div>
-            <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">Day of Month</label>
-            <select value={dayOfMonth} onChange={e => { const v = e.target.value; setDayOfMonth(v === 'L' ? 'L' : parseInt(v)); }} className={selectClass}>
-              {Array.from({ length: 31 }, (_, i) => i + 1).map(d => (
-                <option key={d} value={d}>{ordinal(d)}</option>
-              ))}
-              <option value="L">Last day</option>
-            </select>
-          </div>
+          <Select id={`${id}-dom`} label="Day of Month" value={dayOfMonth} onChange={e => { const v = e.target.value; setDayOfMonth(v === 'L' ? 'L' : parseInt(v)); }}>
+            {Array.from({ length: 31 }, (_, i) => i + 1).map(d => (
+              <option key={d} value={d}>{ordinal(d)}</option>
+            ))}
+            <option value="L">Last day</option>
+          </Select>
         )}
 
-        {/* Time */}
-        <div>
-          <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">Time</label>
-          <div className="flex gap-1 items-center">
-            <select value={hour} onChange={e => setHour(parseInt(e.target.value))} className={`${selectClass} w-16`}>
-              {Array.from({ length: 24 }, (_, i) => i).map(h => (
-                <option key={h} value={h}>{h.toString().padStart(2, '0')}</option>
-              ))}
-            </select>
-            <span className="text-muted font-bold">:</span>
-            <select value={minute} onChange={e => setMinute(parseInt(e.target.value))} className={`${selectClass} w-16`}>
-              {[0, 1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map(m => (
-                <option key={m} value={m}>{m.toString().padStart(2, '0')}</option>
-              ))}
-            </select>
-          </div>
-        </div>
+        <Select id={`${id}-hour`} label="Hour" className="w-24" value={hour} onChange={e => setHour(parseInt(e.target.value))}>
+          {Array.from({ length: 24 }, (_, i) => i).map(h => (
+            <option key={h} value={h}>{h.toString().padStart(2, '0')}</option>
+          ))}
+        </Select>
+        <Select id={`${id}-minute`} label="Minute" className="w-24" value={minute} onChange={e => setMinute(parseInt(e.target.value))}>
+          {[0, 1, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55].map(m => (
+            <option key={m} value={m}>{m.toString().padStart(2, '0')}</option>
+          ))}
+        </Select>
 
-        {/* Timezone */}
-        <div>
-          <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1.5">Timezone</label>
-          <select value={timezone} onChange={e => setTimezone(e.target.value)} className={selectClass}>
+        <Select id={`${id}-timezone`} label="Timezone" className="min-w-0 max-w-full" value={timezone} onChange={e => setTimezone(e.target.value)}>
             {/* A stored zone outside the list must still display as itself. */}
             {!TIMEZONES.includes(timezone) && <option value={timezone}>{timezone.replace(/_/g, ' ')}</option>}
             {TIMEZONES.map(tz => (
               <option key={tz} value={tz}>{tz.replace(/_/g, ' ')}</option>
             ))}
-          </select>
-        </div>
+        </Select>
       </div>
 
       {/* Preview */}
-      <div className="flex items-center gap-3 text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <span className="text-neon-green">
           {formatSchedulePreview(frequency, hour, minute, dayOfWeek, dayOfMonth, timezone)}
         </span>
-        <code className="text-faint text-xs font-mono">{buildCron(frequency, hour, minute, dayOfWeek, dayOfMonth)}</code>
+        <code className="text-muted text-xs font-mono">{buildCron(frequency, hour, minute, dayOfWeek, dayOfMonth)}</code>
       </div>
     </div>
   );

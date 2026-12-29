@@ -1,6 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useDepsChanged } from '../hooks/useDepsChanged';
 import { InfoTip } from './Tooltip';
+import Button from './parts/Button';
+import { Select, TextInput } from './parts/Field';
+import { FormSection, FormSwitch, Labelled } from './tournamentFormParts';
 import { TIMEZONES } from '../lib/timezone';
 import { api } from '../lib/api';
 import { zoneLabel } from '../lib/timezone';
@@ -50,11 +53,10 @@ export type { EventFormState };
  * only when every table is the same game, or when the saved event uses one.
  */
 
-const inputClass = 'w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors';
+const inputClass = 'part-focus w-full min-h-11 px-3 py-2 bg-deep border border-border rounded text-primary placeholder-faint text-[15px] transition-colors';
 const selectClass = `${inputClass} cursor-pointer`;
 
-const fieldLabelClass = 'block text-xs font-display uppercase tracking-wider text-faint mb-1';
-const labelClass = 'block text-xs font-display uppercase tracking-wider text-muted mb-1.5';
+const fieldLabelClass = 'mb-1.5 text-[13px] font-semibold text-muted';
 
 /** "18 h", "1 h 30 min", "25 min" — the read-only duration caption under a round. Null when the window is incomplete or not positive. */
 function formatLasts(minutes: number | null): string | null {
@@ -248,13 +250,13 @@ function GameNameInput({ roomId, value, gameId, onChange, onChooseGame, invalid 
                 </ul>
             )}
             {unknown && (
-                <p className="text-xs text-neon-coral mt-1">
+                <p className="mt-1.5 text-[13px] ink-danger">
                     Not a catalogue game. Pick one from the list{hits.length === 0 ? ' (try fewer letters)' : ''}.
                 </p>
             )}
             {choices.length > 1 && (
                 <label className="block mt-2">
-                    <span className={`block text-xs mb-1 ${chosen ? 'text-muted' : 'text-neon-coral'}`}>
+                    <span className={`mb-1.5 block text-[13px] ${chosen ? 'text-muted' : 'ink-danger'}`}>
                         {choices.length} games are called {match!.name}. Which one?
                     </span>
                     <select
@@ -315,6 +317,7 @@ export default function EventSettingsFields({ state, onChange, roomId, lockedRou
         setTouched(prev => (prev.has(roundNo) ? prev : new Set(prev).add(roundNo)));
     const errorFor = (roundNo: number) => (touched.has(roundNo) ? errors[roundNo] : undefined);
 
+    const id = useId();
     const isLocked = (roundNo: number) => lockedRounds.includes(roundNo);
     const totalTables = state.rounds.reduce((n, r) => n + r.gameNames.length, 0);
 
@@ -401,37 +404,38 @@ export default function EventSettingsFields({ state, onChange, roomId, lockedRou
 
     return (
         <>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                <div>
-                    <label className={labelClass}>
-                        Timezone <InfoTip text="Round times below are entered in this timezone. Stored as UTC, so a schedule stays correct across daylight-saving changes." />
-                    </label>
-                    <select value={state.timezone} onChange={e => set('timezone', e.target.value)} className={selectClass}>
+            <FormSection title="When" help="Round times are entered in this timezone and stored as UTC, so a schedule stays correct across daylight-saving changes.">
+                <div className="grid grid-cols-1 gap-x-8 gap-y-5 md:grid-cols-2">
+                    <Select id={`${id}-timezone`} label="Timezone" value={state.timezone} onChange={e => set('timezone', e.target.value)}>
                         {TIMEZONES.map(tz => <option key={tz} value={tz}>{tz.replace(/_/g, ' ')}</option>)}
-                    </select>
+                    </Select>
+                    <Labelled
+                        label={`Check-in opens (${zoneLabel(state.timezone)})`}
+                        hint="Blank = as soon as the event is saved. Check-in always closes when round 1 starts; after that only an admin can add a player."
+                    >
+                        <DateTimeField
+                            value={state.checkinOpensLocal}
+                            onChange={v => set('checkinOpensLocal', v)}
+                            label="Check-in opens"
+                        />
+                    </Labelled>
                 </div>
-                <div>
-                    <label className={labelClass}>
-                        Check-in opens ({zoneLabel(state.timezone)}) <InfoTip text="Leave blank to open check-in as soon as the event is saved. Check-in always CLOSES when round 1 starts — after that only an admin can add a player." />
-                    </label>
-                    <DateTimeField
-                        value={state.checkinOpensLocal}
-                        onChange={v => set('checkinOpensLocal', v)}
-                    />
-                </div>
-            </div>
+                <FormSwitch
+                    label="Require check-in before round 1"
+                    help="Only players who checked in before round 1 started can post a score; an admin can add others by hand. Off: anyone in the room can play."
+                    checked={state.checkinRequired}
+                    onChange={v => set('checkinRequired', v)}
+                />
+            </FormSection>
 
-            <div className="mb-4" data-testid="event-scoring">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div className="md:col-span-3">
-                        <label className={labelClass} htmlFor="event-ranking">
-                            Ranking <InfoTip text="How the tables become one result. A points method ranks each table on its own (equal scores share the place) and gives each place points, so a high-scoring table cannot drown out the others. The raw-score methods add up the scores themselves, so they are offered only when every table is the same game." />
-                        </label>
-                        <select
-                            id="event-ranking"
+            <FormSection testId="event-scoring" title="Scoring">
+                    <div>
+                        <Select
+                            id={`${id}-ranking`}
+                            label={<>Ranking<InfoTip text="How the tables become one result. A points method ranks each table on its own (equal scores share the place) and gives each place points, so a high-scoring table cannot drown out the others. The raw-score methods add up the scores themselves, so they are offered only when every table is the same game." /></>}
+                            hint={methodInfo?.description}
                             value={method}
                             onChange={e => set('aggregateMethod', e.target.value as EventAggregateMethod)}
-                            className={selectClass}
                         >
                             <optgroup label="Points for each table's places">
                                 {RANK_METHOD_IDS.map(m => <option key={m} value={m}>{RANK_METHODS[m].label}</option>)}
@@ -441,132 +445,91 @@ export default function EventSettingsFields({ state, onChange, roomId, lockedRou
                                     {rawOffered.map(m => <option key={m} value={m}>{RAW_EVENT_METHODS[m].label}</option>)}
                                 </optgroup>
                             )}
-                        </select>
-                        {methodInfo && <p className="text-xs text-muted mt-1">{methodInfo.description}</p>}
+                        </Select>
                         {rawMixed && (
-                            <p className="text-xs text-neon-amber mt-1" data-testid="event-raw-mixed">
+                            <p className="mt-2 text-[13px] text-neon-amber" data-testid="event-raw-mixed">
                                 These tables are different games, and raw scores from different games do not compare fairly. A points method ranks each table on its own.
                             </p>
                         )}
                     </div>
+                <div className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
                     {isRankMethod(method) && (
-                        <div>
-                            <label className={labelClass} htmlFor="event-best-n">
-                                Tables that count <InfoTip text={method === 'average_rank'
-                                    ? "Average only each player's best places, this many of them. Blank or 0 = every table they played."
-                                    : "Add up only each player's best tables, this many of them. Blank or 0 = every table counts."} />
-                            </label>
-                            <input
-                                id="event-best-n" type="number" min={0} max={MAX_EVENT_TABLES}
-                                value={state.bestN > 0 ? state.bestN : ''} placeholder="All"
-                                onChange={e => set('bestN', wholeNumber(e.target.value, 0, MAX_EVENT_TABLES, 0))}
-                                className={inputClass}
-                            />
-                        </div>
+                        <TextInput
+                            id={`${id}-best-n`} type="number" min={0} max={MAX_EVENT_TABLES}
+                            label="Tables that count"
+                            hint={method === 'average_rank'
+                                ? "Average only each player's best places, this many of them. Blank or 0 = every table they played."
+                                : "Add up only each player's best tables, this many of them. Blank or 0 = every table counts."}
+                            value={state.bestN > 0 ? state.bestN : ''} placeholder="All"
+                            onChange={e => set('bestN', wholeNumber(e.target.value, 0, MAX_EVENT_TABLES, 0))}
+                        />
                     )}
                     {method === 'average_rank' && (
-                        <div>
-                            <label className={labelClass} htmlFor="event-min-tables">
-                                Minimum tables <InfoTip text="A player must play at least this many tables to be ranked; anyone with fewer is listed under the standings. Blank or 0 = they must play every table." />
-                            </label>
-                            <input
-                                id="event-min-tables" type="number" min={0} max={MAX_EVENT_TABLES}
-                                value={state.minTables > 0 ? state.minTables : ''} placeholder="Every table"
-                                onChange={e => set('minTables', wholeNumber(e.target.value, 0, MAX_EVENT_TABLES, 0))}
-                                className={inputClass}
-                            />
-                        </div>
+                        <TextInput
+                            id={`${id}-min-tables`} type="number" min={0} max={MAX_EVENT_TABLES}
+                            label="Minimum tables"
+                            hint="A player must play at least this many tables to be ranked; anyone with fewer is listed under the standings. Blank or 0 = they must play every table."
+                            value={state.minTables > 0 ? state.minTables : ''} placeholder="Every table"
+                            onChange={e => set('minTables', wholeNumber(e.target.value, 0, MAX_EVENT_TABLES, 0))}
+                        />
                     )}
                     {method === 'best_game_linear' && (
-                        <div>
-                            <label className={labelClass} htmlFor="event-points-top">
-                                Top value <InfoTip text="Points for 1st place on a table. 2nd gets one less, 3rd two less, and so on down to 0." />
-                            </label>
-                            <input
-                                id="event-points-top" type="number" min={0} max={1000}
-                                value={state.pointsTop > 0 ? state.pointsTop : ''} placeholder={String(DEFAULT_POINTS_TOP)}
-                                onChange={e => set('pointsTop', wholeNumber(e.target.value, 0, 1000, 0))}
-                                className={inputClass}
-                            />
-                        </div>
-                    )}
-                    <div>
-                        <label className={labelClass} htmlFor="event-tie-break">
-                            Tie-breaker <InfoTip text="When two players end on the same total. Shared place: they share it, as on the Rankings page. Best single finish: whoever placed higher on any one table wins; if that ties too, their next-best finish decides." />
-                        </label>
-                        <select
-                            id="event-tie-break"
-                            value={state.tieBreak}
-                            onChange={e => set('tieBreak', e.target.value === 'best_finish' ? 'best_finish' : 'none')}
-                            className={selectClass}
-                        >
-                            <option value="none">Shared place</option>
-                            <option value="best_finish">Best single finish</option>
-                        </select>
-                    </div>
-                </div>
-            </div>
-
-            <div className="mb-4 space-y-2">
-                <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                        type="checkbox" checked={state.checkinRequired}
-                        onChange={e => set('checkinRequired', e.target.checked)}
-                        className="accent-neon-cyan"
-                    />
-                    <span className="text-sm text-muted">Require check-in before round 1</span>
-                    <InfoTip text="When on, only players who checked in before round 1 started can post a score — everyone else is refused with a clear message, and an admin can add them by hand. When off, anyone in the room can play." />
-                </label>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
-                <div>
-                    <label className={labelClass}>
-                        Late-submit grace (seconds) <InfoTip text="How long after a round's end a score is still accepted. AtGames cabinets only upload a score when the player fully exits the table, so hosts running 'exit at the buzzer' rules want 120–180. A phone-submit frenzy can keep 60." />
-                    </label>
-                    <input
-                        type="number" min={0} max={600} value={state.endGraceSec}
-                        onChange={e => set('endGraceSec', Math.max(0, Math.min(600, Number(e.target.value) || 0)))}
-                        className={inputClass}
-                    />
-                </div>
-                <div>
-                    <label className={labelClass}>
-                        Flag scores faster than (seconds) <InfoTip text="0 = off. Scores posted sooner than this after a round opens get a 'fast' badge on the board, so you can eyeball the impossible ones. It is a HINT for you, never an automatic rejection — Arcaid sees submission time, not play time." />
-                    </label>
-                    <input
-                        type="number" min={0} max={86400} value={state.minElapsedSec}
-                        onChange={e => set('minElapsedSec', Math.max(0, Number(e.target.value) || 0))}
-                        className={inputClass}
-                    />
-                </div>
-            </div>
-
-            <div className="mb-4">
-                <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
-                    <label className="block text-xs font-display uppercase tracking-wider text-muted">
-                        Rounds · times in {zoneLabel(state.timezone)} <InfoTip text="A round is one time window with one or more tables. Every table in a round opens and closes together, and rounds run one after another. Scores only count inside the window, on the server's clock." />
-                    </label>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                        <input
-                            type="checkbox" checked={state.sameTablesForAllRounds}
-                            onChange={e => {
-                                const on = e.target.checked;
-                                const first = state.rounds[0]?.gameNames ?? [''];
-                                const firstIds = state.rounds[0]?.gameIds ?? [];
-                                onChange({
-                                    ...state,
-                                    sameTablesForAllRounds: on,
-                                    rounds: on
-                                        ? state.rounds.map(r => (isLocked(r.roundNo) ? r : { ...r, gameNames: [...first], gameIds: [...firstIds] }))
-                                        : state.rounds,
-                                });
-                            }}
-                            className="accent-neon-cyan"
+                        <TextInput
+                            id={`${id}-points-top`} type="number" min={0} max={1000}
+                            label="Top value"
+                            hint="Points for 1st place on a table. 2nd gets one less, 3rd two less, and so on down to 0."
+                            value={state.pointsTop > 0 ? state.pointsTop : ''} placeholder={String(DEFAULT_POINTS_TOP)}
+                            onChange={e => set('pointsTop', wholeNumber(e.target.value, 0, 1000, 0))}
                         />
-                        <span className="text-xs text-muted">Same tables for all rounds</span>
-                    </label>
+                    )}
+                    <Select
+                        id={`${id}-tie-break`}
+                        label="Tie-breaker"
+                        hint={state.tieBreak === 'best_finish'
+                            ? 'Whoever placed higher on any one table wins; if that ties too, their next-best finish decides.'
+                            : 'Players on the same total share the place, as on the Rankings page.'}
+                        value={state.tieBreak}
+                        onChange={e => set('tieBreak', e.target.value === 'best_finish' ? 'best_finish' : 'none')}
+                    >
+                        <option value="none">Shared place</option>
+                        <option value="best_finish">Best single finish</option>
+                    </Select>
+                    <TextInput
+                        id={`${id}-end-grace`} type="number" min={0} max={600}
+                        label="Late-submit grace (seconds)"
+                        hint="How long after a round ends a score is still accepted. A cabinet uploads only when the player leaves the table, so 120 to 180 suits cabinets; 60 is enough for phones."
+                        value={state.endGraceSec}
+                        onChange={e => set('endGraceSec', Math.max(0, Math.min(600, Number(e.target.value) || 0)))}
+                    />
+                    <TextInput
+                        id={`${id}-min-elapsed`} type="number" min={0} max={86400}
+                        label="Flag scores faster than (seconds)"
+                        hint="A score posted sooner than this after a round opens gets a 'fast' badge. It is a hint for you, never a rejection. 0 = off."
+                        value={state.minElapsedSec}
+                        onChange={e => set('minElapsedSec', Math.max(0, Number(e.target.value) || 0))}
+                    />
                 </div>
+            </FormSection>
+
+            <FormSection
+                title={`Rounds · times in ${zoneLabel(state.timezone)}`}
+                help="A round is one time window with one or more tables. Every table in a round opens and closes together, and rounds run one after another. Scores only count inside the window, on the server's clock."
+            >
+                <FormSwitch
+                    label="Same tables for all rounds"
+                    checked={state.sameTablesForAllRounds}
+                    onChange={on => {
+                        const first = state.rounds[0]?.gameNames ?? [''];
+                        const firstIds = state.rounds[0]?.gameIds ?? [];
+                        onChange({
+                            ...state,
+                            sameTablesForAllRounds: on,
+                            rounds: on
+                                ? state.rounds.map(r => (isLocked(r.roundNo) ? r : { ...r, gameNames: [...first], gameIds: [...firstIds] }))
+                                : state.rounds,
+                        });
+                    }}
+                />
 
                 <div className="space-y-2">
                     {state.rounds.map(round => {
@@ -578,11 +541,17 @@ export default function EventSettingsFields({ state, onChange, roomId, lockedRou
                             <div
                                 key={round.roundNo}
                                 data-testid="event-round-draft"
-                                className={`p-3 rounded border ${error ? 'border-neon-coral/60' : 'border-border'} bg-surface`}
+                                className={`rounded border bg-raised/60 p-4 ${error ? 'border-neon-coral/60' : 'border-transparent'}`}
                             >
-                                <div className="grid grid-cols-1 md:grid-cols-[3rem_1fr_1fr_2.5rem] gap-2 items-end">
-                                    <div className="text-xs font-display uppercase tracking-wider text-muted pb-2">
-                                        R{round.roundNo}
+                                <div className="grid grid-cols-1 gap-x-6 gap-y-4 lg:grid-cols-2">
+                                    <div className="flex min-h-9 items-center justify-between gap-3 lg:col-span-2">
+                                        <h5 className="text-sm font-semibold text-primary">Round {round.roundNo}</h5>
+                                        {!locked && state.rounds.length > 1 && (
+                                            <Button
+                                                variant="danger" size="xs" onClick={() => removeRound(round.roundNo)}
+                                                aria-label={`Remove round ${round.roundNo}`}
+                                            >Remove</Button>
+                                        )}
                                     </div>
                                     <div>
                                         <div className={fieldLabelClass}>Starts ({zoneLabel(state.timezone)})</div>
@@ -602,19 +571,9 @@ export default function EventSettingsFields({ state, onChange, roomId, lockedRou
                                             label={`Round ${round.roundNo} end`}
                                         />
                                     </div>
-                                    <div>
-                                        {!locked && state.rounds.length > 1 && (
-                                            <button
-                                                type="button" onClick={() => removeRound(round.roundNo)}
-                                                title={`Remove round ${round.roundNo}`}
-                                                aria-label={`Remove round ${round.roundNo}`}
-                                                className="px-2 py-2 rounded border border-border text-muted hover:text-neon-coral hover:border-neon-coral transition-colors text-sm"
-                                            >×</button>
-                                        )}
-                                    </div>
                                 </div>
 
-                                <div className="mt-2 md:pl-[3.5rem]">
+                                <div className="mt-4">
                                     <div className={fieldLabelClass}>{several ? `Tables (${round.gameNames.length})` : 'Table'}</div>
                                     <ul className="space-y-2">
                                         {round.gameNames.map((gameName, i) => (
@@ -633,36 +592,31 @@ export default function EventSettingsFields({ state, onChange, roomId, lockedRou
                                                     )}
                                                 </div>
                                                 {!locked && several && (
-                                                    <button
-                                                        type="button" onClick={() => removeTable(round.roundNo, i)}
-                                                        title={`Remove ${gameName.trim() || 'this table'} from round ${round.roundNo}`}
+                                                    <Button
+                                                        variant="danger" size="sm" className="shrink-0" onClick={() => removeTable(round.roundNo, i)}
                                                         aria-label={`Remove table ${i + 1} from round ${round.roundNo}`}
-                                                        className="shrink-0 px-2 py-2 rounded border border-border text-muted hover:text-neon-coral hover:border-neon-coral transition-colors text-sm"
-                                                    >×</button>
+                                                    >Remove</Button>
                                                 )}
                                             </li>
                                         ))}
                                     </ul>
                                     {!locked && round.gameNames.length < MAX_TABLES_PER_ROUND && totalTables < MAX_EVENT_TABLES && (
-                                        <button
-                                            type="button" onClick={() => addTable(round.roundNo)}
-                                            className="mt-2 px-3 py-1.5 rounded border border-border text-muted hover:text-neon-cyan hover:border-neon-cyan transition-colors text-xs"
-                                        >+ Add table</button>
+                                        <Button variant="secondary" size="sm" className="mt-3" onClick={() => addTable(round.roundNo)}>+ Add table</Button>
                                     )}
                                 </div>
 
-                                <div className="mt-1.5 flex items-center gap-3 flex-wrap">
+                                <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
                                     {lasts && (
-                                        <span className="text-xs text-faint">
+                                        <span className="text-muted">
                                             Lasts {lasts}{several ? ' · every table in this round shares this window' : ''}
                                         </span>
                                     )}
                                     {locked && (
-                                        <span className="text-xs text-neon-amber">
-                                            This round has already started — its tables and window are fixed.
+                                        <span className="text-neon-amber">
+                                            This round has already started: its tables and window are fixed.
                                         </span>
                                     )}
-                                    {error && <span className="text-xs text-neon-coral">{error}</span>}
+                                    {error && <span className="ink-danger">{error}</span>}
                                 </div>
                             </div>
                         );
@@ -670,12 +624,9 @@ export default function EventSettingsFields({ state, onChange, roomId, lockedRou
                 </div>
 
                 {state.rounds.length < MAX_ROUNDS && totalTables < MAX_EVENT_TABLES && (
-                    <button
-                        type="button" onClick={addRound}
-                        className="mt-2 px-3 py-1.5 rounded border border-border text-muted hover:text-neon-cyan hover:border-neon-cyan transition-colors text-xs"
-                    >+ Add round</button>
+                    <Button variant="secondary" size="sm" onClick={addRound}>+ Add round</Button>
                 )}
-            </div>
+            </FormSection>
         </>
     );
 }
