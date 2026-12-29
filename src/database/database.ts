@@ -4381,6 +4381,12 @@ async function doInitDatabase(): Promise<Database> {
             const { mergeOldWizardRows } = await import('./migrations/mergeOldWizardRows.js');
             await mergeOldWizardRows(db);
         } },
+        // C27: seven Zaccaria Pinball tables leave the eight rows of other makers they were
+        // filed on (the owner approved the split on 2026-12-28).
+        { name: '279_split_zaccaria_mixups', repair: async (db) => {
+            const { splitZaccariaMixups } = await import('./migrations/splitZaccariaMixups.js');
+            await splitZaccariaMixups(db);
+        } },
     ];
 
     const recordSql = 'INSERT OR IGNORE INTO schema_migrations (name) VALUES (?)';

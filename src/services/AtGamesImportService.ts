@@ -202,6 +202,11 @@ export class AtGamesImportService {
                         original_work: !attribution?.manufacturer,
                         // `manufacturer` is deliberately ABSENT from this input
                         // — see the fillMissingManufacturer call below.
+                        // A Zaccaria pack holds only Zaccaria Pinball tables, so
+                        // its tables refuse another maker's machine of the same
+                        // name. The other brands do not say as much: "Williams"
+                        // packs hold Bally machines, "Gottlieb" ones Alvin G.'s.
+                        only_maker: attribution?.manufacturer === 'Zaccaria' ? 'Zaccaria' : null,
                         status: 'approved',
                         imported_from: 'atgames',
                     });
