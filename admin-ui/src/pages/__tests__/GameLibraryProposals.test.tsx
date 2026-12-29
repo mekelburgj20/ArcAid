@@ -70,7 +70,7 @@ async function open() {
 describe('Game Library list', () => {
   it('shows an arcade game under Video Games with its own type, and hides it from Pinball', async () => {
     await open();
-    const row = screen.getByText('Pac-Man').closest('tr')!;
+    const row = screen.getByText('Pac-Man').closest('li')!;
     expect(within(row).getAllByText('Arcade').length).toBe(2); // type and platform
     fireEvent.click(screen.getByLabelText('Pinball'));
     expect(screen.queryByText('Medieval Madness')).toBeNull();
@@ -89,7 +89,7 @@ describe('ratings (C23.4.2)', () => {
     ratings = { games: { dg: { avg_rating: 4.5, rating_count: 2 } }, userGames: { dg: 4 }, ratings: {}, userRatings: {} };
     apiMock.post.mockResolvedValue({ avg_rating: 3, rating_count: 1, user_rating: 3 });
     await open();
-    const [williams, gottlieb] = screen.getAllByText('Domino').map(n => n.closest('tr')!); // by year
+    const [williams, gottlieb] = screen.getAllByText('Domino').map(n => n.closest('li')!); // by year
     expect(gottlieb.querySelector('a[href="/games/dg#ratings"]')).toHaveTextContent('4.5');
     expect(williams.querySelector('a[href*="#ratings"]')).toBeNull();
 
@@ -126,7 +126,7 @@ describe('Bulk untag', () => {
   it('cancel removes nothing; Untag asks once and cannot be closed while it runs', async () => {
     library = LIBRARY.map(g => ({ ...g, room_tags: ['WMS'] }));
     await open();
-    fireEvent.click(within(screen.getByText('Pac-Man').closest('tr')!).getByRole('checkbox'));
+    fireEvent.click(within(screen.getByText('Pac-Man').closest('li')!).getByRole('checkbox'));
     const openUntag = async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Untag…' }));
       return screen.findByRole('dialog', { name: 'Bulk Untag' });
@@ -208,7 +208,7 @@ describe('bulk actions (G53)', () => {
     apiMock.post.mockReturnValue(done);
     await open();
     for (const name of ['Pac-Man', 'Medieval Madness']) {
-      fireEvent.click(within(screen.getByText(name).closest('tr')!).getByRole('checkbox'));
+      fireEvent.click(within(screen.getByText(name).closest('li')!).getByRole('checkbox'));
     }
     const bar = screen.getByText('2 selected').parentElement!;
     fireEvent.click(within(bar).getByRole('button', { name: opener }));

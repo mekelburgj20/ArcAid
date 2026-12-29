@@ -43,12 +43,12 @@ export default function RoomProposals({ roomId, refresh }: { roomId: string; ref
   }, [roomId, refresh]);
 
   if (failed) {
-    return <p className="text-sm ink-danger mb-4">Could not load the games this room sent. Reload the page to try again.</p>;
+    return <p className="text-sm ink-danger lg:col-span-2">Could not load the games this room sent. Reload the page to try again.</p>;
   }
   if (proposals.length === 0) return null;
 
   return (
-    <Panel title="Games this room sent" className="mb-6">
+    <Panel wide title="Games this room sent">
       <p className="text-sm text-muted mb-3">
         An Arcaid admin looks at each of these. A video or arcade game added by hand can be used meanwhile;
         a pinball table joins the library once it is approved.
