@@ -6,6 +6,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.347.0] - 2026-12-29 - The Game Library as rows
+
+### Changed
+- **The Game Library lists its games as rows that wrap** (G22), so a phone no longer scrolls sideways to reach Activate, Pin, Tag and Style. The order is a "Sort by" menu instead of column headings.
+- **Importing games or old scores has a section of its own**, with the templates beside it, and the preview opens there.
+- Rows an import will leave out are a readable list with the reason under each, and an empty search says so.
+- The bar for selected games wraps on a phone, and the page leaves room under it.
+
+### Fixed
+- The import buttons can be reached and pressed from the keyboard.
+
 ## [2.346.0] - 2026-12-29 - The tournament form in the new look
 
 ### Changed

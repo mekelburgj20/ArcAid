@@ -129,7 +129,7 @@ export default function AddGamePanel({ roomId, onReady, onSent, onActivate, onPi
   };
 
   return (
-    <Panel title="Add a game" className="mb-6" testId="add-game">
+    <Panel wide title="Add a game" testId="add-game">
       {step.at === 'search' && (
         <>
           <form onSubmit={search} className="flex flex-col sm:flex-row sm:items-end gap-3 max-w-2xl" role="search" aria-label="Find a game to add">

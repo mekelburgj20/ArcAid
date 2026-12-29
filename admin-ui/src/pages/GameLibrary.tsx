@@ -4,9 +4,11 @@ import Papa from 'papaparse';
 import { api } from '../lib/api';
 import { useOptionalRoom } from '../contexts/RoomContext';
 import { useToast } from '../components/Toast';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
-import LoadingState from '../components/LoadingState';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel, { PanelGroup } from '../components/parts/Panel';
+import { SkeletonRows } from '../components/parts/Skeleton';
+import type { JumpItem } from '../components/parts/JumpList';
 import StarRating from '../components/StarRating';
 import RatingBadge from '../components/RatingBadge';
 import CardStyleEditorSheet from '../components/scoreboard/CardStyleEditorSheet';
@@ -27,7 +29,7 @@ import {
   catalogueTypeLabel, parseCatalogueType, type CatalogueType,
 } from '../lib/catalogueType';
 import { useGameInfo, versionLabel } from '../components/picks/gameInfo';
-import { Select, TextInput } from '../components/parts/Field';
+import { SearchInput, Select, TextInput } from '../components/parts/Field';
 import { Dialog } from '../components/parts/Dialog';
 import Button from '../components/parts/Button';
 import { rankName } from '../lib/searchRank';
@@ -62,7 +64,24 @@ interface GameRow {
 
 const ROWS_PER_PAGE = 100;
 
-const inputClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors";
+const JUMP: JumpItem[] = [
+  { id: 'library-games', title: 'Games', tone: 'cyan' },
+  { id: 'library-import', title: 'Import', tone: 'violet' },
+];
+
+/** The list's order, as one menu: `key:direction`. */
+const SORTS = [
+  ['name:asc', 'Name, A to Z'], ['name:desc', 'Name, Z to A'],
+  ['mode:asc', 'Type, A to Z'], ['mode:desc', 'Type, Z to A'],
+  ['platforms:asc', 'Platform, A to Z'], ['platforms:desc', 'Platform, Z to A'],
+  ['rating:desc', 'Highest rated'], ['rating:asc', 'Lowest rated'],
+] as const;
+
+/** A toggle in a wrapping row: a platform, an existing tag, a page number. */
+const chipClass = (on = false) =>
+  `part-focus min-h-9 cursor-pointer rounded border px-3 py-1 text-[13px] transition-colors pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:opacity-50 ${
+    on ? 'border-neon-cyan bg-neon-cyan/15 text-neon-cyan' : 'border-border bg-raised text-muted hover:text-primary'
+  }`;
 
 function parsePlatforms(raw: string): string[] {
   if (!raw) return [];
@@ -154,19 +173,19 @@ function TagDialog({ game, existingTags, onAdd, onRemove, onClose }: {
       {tags.length > 0 ? (
         <div className="flex flex-wrap gap-1 mb-3">
           {tags.map(t => (
-            <span key={t} className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded bg-neon-amber/10 text-neon-amber border border-neon-amber/40">
+            <span key={t} className="inline-flex items-center gap-1 min-h-9 rounded border border-neon-amber/40 bg-neon-amber/10 pl-3 text-[13px] text-neon-amber">
               {getPlatformDisplay(t)}
               <button
                 type="button"
                 onClick={() => onRemove(t)}
-                className="hover:text-primary -mr-0.5"
+                className="part-focus min-h-9 min-w-9 cursor-pointer rounded text-base hover:text-primary pointer-coarse:min-h-11 pointer-coarse:min-w-11"
                 aria-label={`Remove tag ${t}`}
               >×</button>
             </span>
           ))}
         </div>
       ) : (
-        <p className="text-xs text-faint mb-3">No tags yet.</p>
+        <p className="mb-3 text-[13px] text-muted">No tags yet.</p>
       )}
       <div className="flex items-end gap-2">
         <TextInput
@@ -184,14 +203,14 @@ function TagDialog({ game, existingTags, onAdd, onRemove, onClose }: {
       </div>
       {suggestions.length > 0 && (
         <div className="mt-3">
-          <p className="text-xs text-faint mb-1">Existing tags in this room:</p>
-          <div className="flex flex-wrap gap-1">
+          <p className="mb-2 text-[13px] text-muted">Existing tags in this room:</p>
+          <div className="flex flex-wrap gap-2">
             {suggestions.map(t => (
               <button
                 key={t}
                 type="button"
                 onClick={() => setInput(t)}
-                className="text-xs px-2 py-0.5 rounded border border-border text-muted hover:text-primary hover:border-border/80 transition-colors"
+                className={chipClass()}
               >
                 {getPlatformDisplay(t)}
               </button>
@@ -298,15 +317,15 @@ function BulkTagDialog({ count, existingTags, mode = 'tag', onApply, onClose }: 
       />
       {existingTags.length > 0 && (
         <div className="mt-3">
-          <p className="text-xs text-faint mb-1">Existing tags in this room:</p>
-          <div className="flex flex-wrap gap-1">
+          <p className="mb-2 text-[13px] text-muted">Existing tags in this room:</p>
+          <div className="flex flex-wrap gap-2">
             {existingTags.map(t => (
               <button
                 key={t}
                 type="button"
                 onClick={() => setInput(t)}
                 disabled={applying}
-                className="text-xs px-2 py-0.5 rounded border border-border text-muted hover:text-primary hover:border-border/80 transition-colors"
+                className={chipClass()}
               >
                 {getPlatformDisplay(t)}
               </button>
@@ -332,7 +351,7 @@ function Pagination({ page, totalPages, onPageChange, total, pageStart, pageEnd 
   pageEnd: number;
 }) {
   if (totalPages <= 1) {
-    return <p className="text-faint text-xs mt-3">{total} game{total !== 1 ? 's' : ''}</p>;
+    return <p className="mt-4 text-[13px] text-muted">{total} game{total !== 1 ? 's' : ''}</p>;
   }
 
   const pageNums: Array<number | 'ellipsis'> = [];
@@ -350,53 +369,52 @@ function Pagination({ page, totalPages, onPageChange, total, pageStart, pageEnd 
     }
   }
 
-  const btnClass = (active: boolean, disabled: boolean) =>
-    `text-xs px-2.5 py-1 rounded border transition-colors ${
-      disabled ? 'border-border/40 text-faint cursor-not-allowed'
-      : active ? 'bg-neon-cyan/15 border-neon-cyan text-neon-cyan'
-      : 'border-border text-muted hover:text-primary hover:border-border/80'
-    }`;
-
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 mt-3">
-      <p className="text-faint text-xs">
+    <nav aria-label="Pages" className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <p className="text-[13px] text-muted">
         Showing {pageStart + 1}–{pageEnd} of {total}
       </p>
-      <div className="flex items-center gap-1">
-        <button onClick={() => onPageChange(page - 1)} disabled={page <= 1} className={btnClass(false, page <= 1)}>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" onClick={() => onPageChange(page - 1)} disabled={page <= 1} className={chipClass()}>
           Prev
         </button>
         {withGaps.map((p, i) =>
           p === 'ellipsis' ? (
-            <span key={`e${i}`} className="px-1.5 text-faint text-xs">…</span>
+            <span key={`e${i}`} className="px-1 text-[13px] text-muted">…</span>
           ) : (
-            <button key={p} onClick={() => onPageChange(p)} className={btnClass(p === page, false)}>
+            <button key={p} type="button" onClick={() => onPageChange(p)} aria-current={p === page ? 'page' : undefined} className={chipClass(p === page)}>
               {p}
             </button>
           )
         )}
-        <button onClick={() => onPageChange(page + 1)} disabled={page >= totalPages} className={btnClass(false, page >= totalPages)}>
+        <button type="button" onClick={() => onPageChange(page + 1)} disabled={page >= totalPages} className={chipClass()}>
           Next
         </button>
       </div>
-    </div>
+    </nav>
   );
 }
 
-function SortHeader({ label, sortKey, currentKey, currentDir, onSort }: {
-  label: string; sortKey: SortKey; currentKey: SortKey; currentDir: SortDir; onSort: (k: SortKey) => void;
+/** Choosing a file: the button opens the hidden file input beside it, so it works from the keyboard. */
+function FileButton({ id, label, busy, onChange }: {
+  id: string; label: string; busy: boolean; onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }) {
-  const active = currentKey === sortKey;
+  const ref = useRef<HTMLInputElement>(null);
   return (
-    <button
-      onClick={() => onSort(sortKey)}
-      className="flex items-center gap-1 text-xs font-display font-bold uppercase tracking-wider text-muted hover:text-primary transition-colors cursor-pointer"
-    >
-      {label}
-      <span className={`text-xs ${active ? 'text-neon-cyan' : 'text-faint'}`}>
-        {active ? (currentDir === 'asc' ? '▲' : '▼') : '▲▼'}
-      </span>
-    </button>
+    <>
+      <input ref={ref} type="file" accept=".csv" onChange={onChange} className="hidden" id={id} disabled={busy} />
+      <Button size="sm" onClick={() => ref.current?.click()} disabled={busy}>{busy ? 'Importing...' : label}</Button>
+    </>
+  );
+}
+
+/** A count over what it counts, for the import previews. */
+function Count({ n, label, className }: { n: number; label: string; className: string }) {
+  return (
+    <div className="rounded bg-raised/60 px-3 py-2">
+      <div className={`font-display text-lg ${className}`}>{n}</div>
+      <div className="text-[13px] text-muted">{label}</div>
+    </div>
   );
 }
 
@@ -997,15 +1015,6 @@ export default function GameLibrary() {
   const pageStart = (currentPage - 1) * ROWS_PER_PAGE;
   const pageRows = sortedGames.slice(pageStart, pageStart + ROWS_PER_PAGE);
 
-  const handleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir(d => d === 'asc' ? 'desc' : 'asc');
-    } else {
-      setSortKey(key);
-      setSortDir('asc');
-    }
-  };
-
   // Bulk-tag handler — single API call (server-side INSERT OR IGNORE per id).
   const handleBulkTag = async (tag: string) => {
     if (!room || selectedIds.size === 0 || !tag.trim()) return;
@@ -1117,116 +1126,25 @@ export default function GameLibrary() {
     clearSelection();
   };
 
-  if (loading) return <LoadingState message="Loading game library..." />;
+  const sub = "The tables and games this room can play, from Arcaid's shared catalogue.";
+  if (loading) {
+    return (
+      <PageShell width="admin">
+        <PageTitle title="Game Library" sub={sub} />
+        <div className="mt-6"><SkeletonRows count={8} label="Loading the game library" /></div>
+      </PageShell>
+    );
+  }
 
   return (
-    <div>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-        <h1 className="font-display text-2xl font-bold">Game Library</h1>
-        <div className="flex flex-wrap gap-2 items-center">
-          <NeonButton onClick={() => setShowAddForm(!showAddForm)}>
-            {showAddForm ? 'Close' : 'Add Game'}
-          </NeonButton>
-          <label htmlFor="csv-upload" className="cursor-pointer">
-            <input type="file" accept=".csv" onChange={handleFileUpload} className="hidden" id="csv-upload" disabled={importing} />
-            <span className={`
-              inline-flex items-center justify-center gap-2 px-4 py-2 rounded border text-sm font-medium
-              transition-all duration-200 cursor-pointer
-              bg-raised text-muted border-border hover:text-primary hover:border-border-glow
-              ${importing ? 'opacity-40 cursor-not-allowed' : ''}
-            `}>
-              {importing ? 'Importing...' : 'Import CSV'}
-            </span>
-          </label>
-          {/* S23.4 — bulk historical score import, deliberately next to the
-              library CSV import since it's the same parse-preview-commit ritual. */}
-          {room && (
-            <label htmlFor="score-csv-upload" className="cursor-pointer">
-              <input type="file" accept=".csv" onChange={handleScoreFileUpload} className="hidden" id="score-csv-upload" disabled={scoreImporting} />
-              <span className={`
-                inline-flex items-center justify-center gap-2 px-4 py-2 rounded border text-sm font-medium
-                transition-all duration-200 cursor-pointer
-                bg-raised text-muted border-border hover:text-primary hover:border-border-glow
-                ${scoreImporting ? 'opacity-40 cursor-not-allowed' : ''}
-              `}>
-                {scoreImporting ? 'Importing...' : 'Import Scores'}
-              </span>
-            </label>
-          )}
-          <div className="flex-1" />
-          <NeonButton variant="ghost" onClick={downloadTemplate}>CSV Template</NeonButton>
-          {room && (
-            <NeonButton variant="ghost" onClick={downloadScoreTemplate}>Scores Template</NeonButton>
-          )}
-        </div>
-      </div>
-
-      {/* S23.4 — score-import preview. Nothing is written until Import is
-          clicked; `needs_review` and `error` rows are excluded from the commit. */}
-      {scorePreview && (
-        <NeonCard glowColor="cyan" className="mb-4 border-l-2 border-l-neon-cyan" title={`Score Import Preview · ${scorePreview.summary.total} rows`}>
-          <div className="grid grid-cols-3 gap-3 mb-4 text-center text-xs">
-            <div>
-              <div className="text-neon-green font-display text-lg">{scorePreview.summary.ok}</div>
-              <div className="text-faint">ready to import</div>
-            </div>
-            <div>
-              <div className="text-neon-amber font-display text-lg">{scorePreview.summary.needs_review}</div>
-              <div className="text-faint">ambiguous game name</div>
-            </div>
-            <div>
-              <div className="text-red-400 font-display text-lg">{scorePreview.summary.error}</div>
-              <div className="text-faint">not importable</div>
-            </div>
-          </div>
-
-          {(scorePreview.summary.needs_review > 0 || scorePreview.summary.error > 0) && (
-            <div className="mb-4 max-h-64 overflow-y-auto border border-border rounded">
-              <table className="w-full text-xs">
-                <thead className="bg-raised sticky top-0">
-                  <tr className="text-faint text-left">
-                    <th className="px-2 py-1.5 font-medium">Row</th>
-                    <th className="px-2 py-1.5 font-medium">Game</th>
-                    <th className="px-2 py-1.5 font-medium">Player</th>
-                    <th className="px-2 py-1.5 font-medium">Problem</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {scorePreview.rows.filter(r => r.bucket !== 'ok').map(r => (
-                    <tr key={r.index} className="border-t border-border">
-                      <td className="px-2 py-1.5 text-faint">{r.index + 1}</td>
-                      <td className="px-2 py-1.5 text-primary">{r.input.game_name}</td>
-                      <td className="px-2 py-1.5 text-muted">{r.input.player_name}</td>
-                      <td className={`px-2 py-1.5 ${r.bucket === 'error' ? 'text-red-400' : 'text-neon-amber'}`}>
-                        {r.error || (r.bucket === 'needs_review' ? 'Ambiguous game name' : 'Not importable')}
-                        {r.candidates && r.candidates.length > 0 && (
-                          <span className="text-faint">
-                            {' — '}{r.candidates.map(c => `${c.name}${c.manufacturer ? ` (${c.manufacturer}${c.year ? ` ${c.year}` : ''})` : ''}`).join(' · ')}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <p className="text-faint text-xs mb-3">
-            Imported scores are recorded as historical room scores. They appear on this room's
-            scores and game pages, are <span className="text-muted">not</span> attached to any
-            running tournament, and are not posted to the global Arcaid scoreboard.
-          </p>
-
-          <div className="flex justify-end gap-2">
-            <NeonButton variant="ghost" onClick={() => setScorePreview(null)} disabled={scoreCommitting}>Cancel</NeonButton>
-            <NeonButton onClick={commitScorePreview} disabled={scoreCommitting || scorePreview.summary.ok === 0}>
-              {scoreCommitting ? 'Importing…' : `Import ${scorePreview.summary.ok} score${scorePreview.summary.ok !== 1 ? 's' : ''}`}
-            </NeonButton>
-          </div>
-        </NeonCard>
-      )}
-
+    <PageShell width="admin">
+      <PageTitle
+        title="Game Library"
+        sub={sub}
+        actions={room && <Button size="sm" onClick={() => setShowAddForm(!showAddForm)}>{showAddForm ? 'Close' : 'Add Game'}</Button>}
+      />
+      <PageShell width="admin" jump={JUMP} className={`mt-6${room && selectedIds.size > 0 ? ' pb-32' : ''}`}>
+        <PanelGroup id="library-games" tone="cyan" title="Games" sub="Find a game, then activate it in a tournament, pin it, tag it or style its card.">
       {showAddForm && room && (
         <AddGamePanel
           roomId={room.roomId}
@@ -1241,22 +1159,264 @@ export default function GameLibrary() {
 
       {room && <RoomProposals roomId={room.roomId} refresh={proposalsVersion} />}
 
+          <Panel wide title={`Games (${sortedGames.length})`}>
+            <div className="grid gap-x-6 gap-y-5 lg:grid-cols-[minmax(0,1fr)_15rem]">
+              <SearchInput
+                id="library-search"
+                label="Search"
+                placeholder="Search games..."
+                hint="Name, manufacturer, year, designer, theme, table author, other names, platform or tag. For a range of years type 2001-2020."
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                onClear={() => setSearch('')}
+              />
+              <Select
+                id="library-sort"
+                label="Sort by"
+                value={`${sortKey}:${sortDir}`}
+                onChange={e => {
+                  const [key, dir] = e.target.value.split(':') as [SortKey, SortDir];
+                  setSortKey(key);
+                  setSortDir(dir);
+                }}
+              >
+                {SORTS.filter(([v]) => room || !v.startsWith('rating')).map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+              </Select>
+            </div>
+            {(parsedSearch.minYear !== null || parsedSearch.text !== search.trim()) && (
+              <p className="mt-2 text-[13px] text-neon-cyan">
+                {parsedSearch.minYear !== null && <span>Years {parsedSearch.minYear} to {parsedSearch.maxYear}</span>}
+                {parsedSearch.minYear !== null && parsedSearch.text && ' · '}
+                {parsedSearch.text && <span>matching "<span className="text-primary">{parsedSearch.text}</span>"</span>}
+              </p>
+            )}
+            <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1">
+              <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-primary pointer-coarse:min-h-11">
+                <input type="checkbox" checked={showPinball} onChange={e => setShowPinball(e.target.checked)} className="accent-neon-cyan" />
+                Pinball
+              </label>
+              <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm text-primary pointer-coarse:min-h-11">
+                <input type="checkbox" checked={showVideoGame} onChange={e => setShowVideoGame(e.target.checked)} className="accent-neon-cyan" />
+                Video Games
+              </label>
+            </div>
+            {(allPlatforms.length > 0 || room) && (
+              <div className="mt-3">
+                <p className="mb-2 text-[13px] font-semibold text-muted" id="library-platforms">Platforms</p>
+                <div className="flex flex-wrap items-center gap-2" role="group" aria-labelledby="library-platforms">
+                  {allPlatforms.map(p => (
+                    <button key={p} type="button" onClick={() => togglePlatform(p)} aria-pressed={platformFilter.has(p)} className={chipClass(platformFilter.has(p))}>
+                      {getPlatformDisplay(p)}
+                    </button>
+                  ))}
+                  {platformFilter.size > 0 && <Button variant="secondary" size="xs" onClick={() => setPlatformFilter(new Set())}>Clear platforms</Button>}
+                  {room && !showAddPlatform && <Button variant="secondary" size="xs" onClick={() => setShowAddPlatform(true)}>+ Add a platform</Button>}
+                </div>
+                {showAddPlatform && (
+                  <div className="mt-5 flex flex-wrap items-end gap-2">
+                    <TextInput
+                      id="library-new-platform"
+                      label="New platform"
+                      className="min-w-0 max-w-xs flex-1"
+                      value={newPlatformName}
+                      onChange={e => setNewPlatformName(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter') addPlatform(); if (e.key === 'Escape') { setShowAddPlatform(false); setNewPlatformName(''); } }}
+                      placeholder="e.g. VPXS"
+                      autoFocus
+                    />
+                    <Button className="min-h-11" onClick={addPlatform}>Add</Button>
+                    <Button className="min-h-11" variant="secondary" onClick={() => { setShowAddPlatform(false); setNewPlatformName(''); }}>Cancel</Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {pageRows.length === 0 ? (
+              <p className="mt-6 text-sm text-muted">{games.length === 0 ? 'No games in the catalogue.' : 'No game matches. Change the search or the filters.'}</p>
+            ) : (
+              <>
+                {room && (
+                  <label className="mt-5 flex min-h-9 w-fit cursor-pointer items-center gap-3 px-3 text-[13px] text-muted pointer-coarse:min-h-11">
+                    <input
+                      type="checkbox"
+                      checked={pageRows.every(r => r.id && selectedIds.has(r.id))}
+                      onChange={() => togglePageSelectAll(pageRows)}
+                      className="cursor-pointer accent-neon-cyan"
+                    />
+                    Select all on this page
+                  </label>
+                )}
+                <ul className={`m-0 list-none space-y-2 p-0 ${room ? 'mt-2' : 'mt-5'}`} aria-label="Games">
+                  {pageRows.map(g => {
+                    const isSelected = !!g.id && selectedIds.has(g.id);
+                    const matchReason = parsedSearch.text ? getMatchReason(g, parsedSearch.text) : null;
+                    const gameId = g.id;
+                    const cr = gameId ? communityRatings[gameId] : undefined;
+                    return (
+                      <li
+                        key={g.id ?? `${g.name}|${g.manufacturer ?? ''}|${g.year ?? ''}`}
+                        className={`flex min-w-0 gap-3 rounded px-3 py-3 ${isSelected ? 'bg-neon-cyan/10' : 'bg-raised/60'}`}
+                      >
+                        {room && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${g.name}`}
+                            checked={isSelected}
+                            onChange={() => g.id && toggleSelected(g.id)}
+                            disabled={!g.id}
+                            className="mt-1 shrink-0 cursor-pointer self-start accent-neon-cyan"
+                          />
+                        )}
+                        <div className="flex min-w-0 flex-1 flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
+                          <div className="min-w-0">
+                            {g.id ? (
+                              <button
+                                type="button"
+                                onClick={() => setInfoTarget(g)}
+                                title="View catalogue details"
+                                className="part-focus cursor-pointer rounded border-0 bg-transparent p-0 text-left text-sm font-semibold text-primary wrap-anywhere hover:text-neon-cyan hover:underline"
+                              >
+                                {g.name}
+                              </button>
+                            ) : (
+                              <div className="text-sm font-semibold wrap-anywhere">{g.name}</div>
+                            )}
+                            <div className="mt-0.5 text-[13px] text-muted wrap-anywhere">
+                              {[catalogueTypeLabel(g.type), [g.manufacturer, g.year].filter(Boolean).join(', '), g.catalogue_style_id && 'Card styled'].filter(Boolean).join(' · ')}
+                            </div>
+                            {matchReason && (
+                              <div className="mt-0.5 text-[13px] text-neon-amber wrap-anywhere">
+                                matched {matchReason.field}: "{matchReason.value}"
+                              </div>
+                            )}
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                              <PlatformChips platforms={parsePlatforms(g.platforms)} roomTags={g.room_tags} />
+                              {(g.availability?.length ?? 0) > 0 && <AvailabilityChips facts={g.availability} variants={g.atgames_variants} />}
+                            </div>
+                          </div>
+                          {room && (
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 2xl:shrink-0 2xl:justify-end">
+                              {gameId && (
+                                <div className="flex items-center gap-1.5">
+                                  <StarRating rating={userRatings[gameId] || 0} onRate={(r) => handleRate(gameId, r)} />
+                                  {cr && cr.rating_count > 0 && (
+                                    <RatingBadge
+                                      avg={cr.avg_rating}
+                                      count={cr.rating_count}
+                                      to={sharedNames.has(g.name.toLowerCase()) ? `/games/${gameId}#ratings` : `/${room.roomSlug}/games/${encodeURIComponent(g.name)}#ratings`}
+                                    />
+                                  )}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap gap-2" role="group" aria-label={`Actions for ${g.name}`}>
+                                <Button variant="secondary" size="xs" onClick={() => { setActivateTable(''); setActivateTarget({ name: g.name, id: g.id }); }}>Activate</Button>
+                                <Button variant="secondary" size="xs" onClick={() => { setPinTarget({ name: g.name, id: g.id }); setPinOnIScored(true); }}>Pin</Button>
+                                <Button variant="secondary" size="xs" onClick={() => setTagTarget(g)}>Tag</Button>
+                                <Button
+                                  variant="secondary"
+                                  size="xs"
+                                  onClick={async () => {
+                                    let framing = { bgZoom: null, bgPosX: null, bgPosY: null } as
+                                      { bgZoom: number | null; bgPosX: number | null; bgPosY: number | null };
+                                    try {
+                                      const st = await api.get<{ bgZoom: number | null; bgPosX: number | null; bgPosY: number | null }>(
+                                        `${prefix}/game_library/${encodeURIComponent(g.name)}/style`);
+                                      framing = { bgZoom: st.bgZoom ?? null, bgPosX: st.bgPosX ?? null, bgPosY: st.bgPosY ?? null };
+                                    } catch { /* no library row yet -> unframed */ }
+                                    setStyleTarget({ row: g, ...framing });
+                                  }}
+                                >
+                                  Style
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <Pagination
+                  page={currentPage}
+                  totalPages={totalPages}
+                  onPageChange={setPage}
+                  total={sortedGames.length}
+                  pageStart={pageStart}
+                  pageEnd={Math.min(pageStart + ROWS_PER_PAGE, sortedGames.length)}
+                />
+              </>
+            )}
+          </Panel>
+        </PanelGroup>
+
+        <PanelGroup id="library-import" tone="violet" title="Import" sub="Add many at once from a spreadsheet saved as CSV. You see what will happen before anything is saved.">
+          <Panel title="Games">
+            <p className="mb-4 text-sm text-muted">Games Arcaid already knows are matched. New ones are sent to the catalogue.</p>
+            <div className="flex flex-wrap gap-2">
+              <FileButton id="csv-upload" label="Import CSV" busy={importing} onChange={handleFileUpload} />
+              <Button variant="secondary" size="sm" onClick={downloadTemplate}>CSV Template</Button>
+            </div>
+          </Panel>
+          {/* S23.4 — bulk historical score import: the same parse-preview-commit ritual. */}
+          {room && (
+            <Panel title="Old scores">
+              <p className="mb-4 text-sm text-muted">Scores from before the room used Arcaid. They join the room's scores, not a running tournament.</p>
+              <div className="flex flex-wrap gap-2">
+                <FileButton id="score-csv-upload" label="Import Scores" busy={scoreImporting} onChange={handleScoreFileUpload} />
+                <Button variant="secondary" size="sm" onClick={downloadScoreTemplate}>Scores Template</Button>
+              </div>
+            </Panel>
+          )}
+      {/* S23.4 — score-import preview. Nothing is written until Import is
+          clicked; `needs_review` and `error` rows are excluded from the commit. */}
+      {scorePreview && (
+        <Panel wide title={`Score import preview (${scorePreview.summary.total} rows)`}>
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Count n={scorePreview.summary.ok} label="ready to import" className="text-neon-green" />
+            <Count n={scorePreview.summary.needs_review} label="ambiguous game name" className="text-neon-amber" />
+            <Count n={scorePreview.summary.error} label="not importable" className="ink-danger" />
+          </div>
+
+          {(scorePreview.summary.needs_review > 0 || scorePreview.summary.error > 0) && (
+            <ul className="m-0 mb-4 max-h-80 list-none space-y-2 overflow-y-auto p-0" aria-label="Rows that will not be imported">
+              {scorePreview.rows.filter(r => r.bucket !== 'ok').map(r => (
+                <li key={r.index} className="rounded bg-raised/60 px-3 py-2 text-[13px] text-muted wrap-anywhere">
+                  <span className="text-sm font-semibold text-primary">{r.input.game_name}</span> · {r.input.player_name} · row {r.index + 1}
+                  <span className={`block ${r.bucket === 'error' ? 'ink-danger' : 'text-neon-amber'}`}>
+                    {r.error || (r.bucket === 'needs_review' ? 'Ambiguous game name' : 'Not importable')}
+                  </span>
+                  {r.candidates && r.candidates.length > 0 && (
+                    <span className="block">
+                      Could be: {r.candidates.map(c => `${c.name}${c.manufacturer ? ` (${c.manufacturer}${c.year ? ` ${c.year}` : ''})` : ''}`).join(' · ')}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <p className="mb-4 text-[13px] text-muted">
+            Imported scores are recorded as historical room scores. They appear on this room's
+            scores and game pages, are not attached to any
+            running tournament, and are not posted to the global Arcaid scoreboard.
+          </p>
+
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={commitScorePreview} disabled={scoreCommitting || scorePreview.summary.ok === 0}>
+              {scoreCommitting ? 'Importing…' : `Import ${scorePreview.summary.ok} score${scorePreview.summary.ok !== 1 ? 's' : ''}`}
+            </Button>
+            <Button variant="secondary" onClick={() => setScorePreview(null)} disabled={scoreCommitting}>Cancel</Button>
+          </div>
+        </Panel>
+      )}
+
       {/* v2.5.0: CSV preview panel — categorized rows + per-row decision UI. */}
       {csvPreview && (
-        <NeonCard glowColor="cyan" className="mb-4 border-l-2 border-l-neon-cyan" title={`CSV Preview · ${csvPreview.summary.total} rows`}>
-          <div className="grid grid-cols-3 gap-3 mb-4 text-sm">
-            <div className="bg-raised/50 px-3 py-2 rounded">
-              <div className="text-faint text-xs uppercase tracking-wider">Auto-link</div>
-              <div className="text-neon-green font-display text-lg">{csvPreview.summary.auto_link}</div>
-            </div>
-            <div className="bg-raised/50 px-3 py-2 rounded">
-              <div className="text-faint text-xs uppercase tracking-wider">Auto-submit</div>
-              <div className="text-neon-cyan font-display text-lg">{csvPreview.summary.auto_submit}</div>
-            </div>
-            <div className="bg-raised/50 px-3 py-2 rounded">
-              <div className="text-faint text-xs uppercase tracking-wider">Needs review</div>
-              <div className="text-neon-amber font-display text-lg">{csvPreview.summary.needs_review}</div>
-            </div>
+        <Panel wide title={`Game import preview (${csvPreview.summary.total} rows)`}>
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <Count n={csvPreview.summary.auto_link} label="already in the catalogue" className="text-neon-green" />
+            <Count n={csvPreview.summary.auto_submit} label="new, will be sent in" className="text-neon-cyan" />
+            <Count n={csvPreview.summary.needs_review} label="need your decision" className="text-neon-amber" />
           </div>
 
           {csvPreview.summary.waiting > 0 && (
@@ -1281,38 +1441,35 @@ export default function GameLibrary() {
 
           {csvPreview.summary.needs_review > 0 && (
             <div className="mb-4">
-              <p className="text-xs text-muted mb-2">Pick a decision for each ambiguous row:</p>
+              <p className="mb-2 text-sm text-muted">Pick a decision for each ambiguous row:</p>
               <div className="space-y-2">
                 {csvPreview.rows.filter(r => r.bucket === 'needs_review').map(r => {
                   const decision = csvDecisions[r.index];
                   return (
-                    <div key={r.index} className="bg-raised/50 px-3 py-2 rounded text-sm">
+                    <div key={r.index} className="rounded bg-raised/60 px-3 py-3 text-sm">
                       <div className="font-medium text-primary mb-2">{r.input.name}</div>
-                      <div className="text-xs text-faint mb-2">Possible duplicates already in catalogue:</div>
-                      <div className="space-y-1 mb-2">
+                      <div className="mb-1 text-[13px] text-muted">Possible duplicates already in the catalogue:</div>
+                      <div className="mb-3 space-y-1">
                         {r.candidates.possible.map(p => (
-                          <div key={p.id} className="px-2 py-1 rounded border border-border text-xs text-muted">
+                          <div key={p.id} className="text-[13px] text-primary wrap-anywhere">
                             {p.name}
-                            {(p.manufacturer || p.year) && <span className="text-faint ml-2">({[p.manufacturer, p.year].filter(Boolean).join(', ')})</span>}
+                            {(p.manufacturer || p.year) && <span className="ml-2 text-muted">({[p.manufacturer, p.year].filter(Boolean).join(', ')})</span>}
                           </div>
                         ))}
                       </div>
-                      <div className="flex gap-1.5 flex-wrap">
+                      <div className="flex flex-wrap gap-2">
                         <button
                           type="button"
                           onClick={() => setCsvDecisions(prev => ({ ...prev, [r.index]: { decision: 'submit_to_global' } }))}
-                          className={`text-xs px-2 py-1 rounded border transition-colors ${
-                            decision?.decision === 'submit_to_global'
-                              ? 'bg-neon-cyan/15 border-neon-cyan text-neon-cyan'
-                              : 'border-border text-muted hover:text-primary hover:border-border/80'
-                          }`}
+                          aria-pressed={decision?.decision === 'submit_to_global'}
+                          className={chipClass(decision?.decision === 'submit_to_global')}
                         >
                           Submit as new (pending)
                         </button>
                         <button
                           type="button"
                           onClick={() => setCsvDecisions(prev => { const n = { ...prev }; delete n[r.index]; return n; })}
-                          className="text-xs px-2 py-1 rounded border border-border text-faint hover:text-muted transition-colors"
+                          className={chipClass()}
                         >
                           Skip
                         </button>
@@ -1325,265 +1482,28 @@ export default function GameLibrary() {
           )}
 
           <div className="flex gap-2 flex-wrap">
-            <NeonButton onClick={commitCsvPreview} disabled={csvCommitting}>
+            <Button onClick={commitCsvPreview} disabled={csvCommitting}>
               {csvCommitting ? 'Importing…' : `Import ${Object.keys(csvDecisions).length} rows`}
-            </NeonButton>
-            <NeonButton variant="ghost" onClick={() => { setCsvPreview(null); setCsvDecisions({}); }} disabled={csvCommitting}>
+            </Button>
+            <Button variant="secondary" onClick={() => { setCsvPreview(null); setCsvDecisions({}); }} disabled={csvCommitting}>
               Cancel
-            </NeonButton>
+            </Button>
           </div>
-        </NeonCard>
+        </Panel>
       )}
 
-      <NeonCard>
-        <div className="flex flex-wrap items-end gap-3 sm:gap-4 mb-4">
-          <div className="flex flex-col">
-            <input
-              type="text" placeholder="Search games..." value={search} onChange={e => setSearch(e.target.value)}
-              className={`${inputClass} max-w-sm`}
-              title="Substring match across name, manufacturer, year, designers, themes, table authors, aliases, platforms, and room tags. Use a year range like 2001-2020."
-            />
-            <p className="text-xs text-faint mt-1">
-              Searches name, manufacturer, year, designers, themes, table authors, aliases, platforms, and room tags. Year range: <code className="px-1 py-px rounded bg-raised text-muted">2001-2020</code>.
-            </p>
-            {(parsedSearch.minYear !== null || parsedSearch.text !== search.trim()) && (
-              <p className="text-xs text-neon-cyan mt-1">
-                {parsedSearch.minYear !== null && (
-                  <span>Year {parsedSearch.minYear}–{parsedSearch.maxYear}</span>
-                )}
-                {parsedSearch.minYear !== null && parsedSearch.text && <span className="text-faint"> · </span>}
-                {parsedSearch.text && (
-                  <span>matching "<span className="text-primary">{parsedSearch.text}</span>"</span>
-                )}
-              </p>
-            )}
-          </div>
-          <label className="flex items-center gap-1.5 text-sm text-muted cursor-pointer">
-            <input type="checkbox" checked={showPinball} onChange={e => setShowPinball(e.target.checked)} className="accent-neon-amber" />
-            Pinball
-          </label>
-          <label className="flex items-center gap-1.5 text-sm text-muted cursor-pointer">
-            <input type="checkbox" checked={showVideoGame} onChange={e => setShowVideoGame(e.target.checked)} className="accent-neon-cyan" />
-            Video Games
-          </label>
-        </div>
-        {(allPlatforms.length > 0 || room) && (
-          <div className="flex items-center gap-2 mb-4 flex-wrap">
-            <span className="text-xs font-display uppercase tracking-wider text-muted">Platforms:</span>
-            {allPlatforms.map(p => (
-              <button
-                key={p}
-                onClick={() => togglePlatform(p)}
-                className={`text-xs px-2 py-0.5 rounded border transition-colors ${
-                  platformFilter.has(p)
-                    ? 'bg-neon-cyan/20 text-neon-cyan border-neon-cyan/60'
-                    : 'bg-transparent text-muted border-border hover:border-neon-cyan/40 hover:text-primary'
-                }`}
-              >
-                {getPlatformDisplay(p)}
-              </button>
-            ))}
-            {platformFilter.size > 0 && (
-              <button onClick={() => setPlatformFilter(new Set())} className="text-xs text-faint hover:text-primary underline">
-                Clear
-              </button>
-            )}
-            {room && !showAddPlatform && (
-              <button
-                onClick={() => setShowAddPlatform(true)}
-                className="text-xs px-1.5 py-0.5 rounded border border-dashed border-border hover:border-neon-cyan/40 text-faint hover:text-neon-cyan transition-colors"
-                title="Add platform"
-              >
-                +
-              </button>
-            )}
-            {showAddPlatform && (
-              <div className="flex items-center gap-1">
-                <input
-                  type="text"
-                  value={newPlatformName}
-                  onChange={e => setNewPlatformName(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter') addPlatform(); if (e.key === 'Escape') { setShowAddPlatform(false); setNewPlatformName(''); } }}
-                  placeholder="e.g. VPXS"
-                  className="text-xs px-2 py-0.5 rounded border border-border bg-deep text-primary w-20 focus:border-neon-cyan/60 outline-none"
-                  autoFocus
-                />
-                <button onClick={addPlatform} className="text-xs text-neon-cyan hover:text-neon-cyan/80">Add</button>
-                <button onClick={() => { setShowAddPlatform(false); setNewPlatformName(''); }} className="text-xs text-faint hover:text-primary">Cancel</button>
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-border">
-                {room && (
-                  <th className="px-3 py-3 text-left w-8">
-                    <input
-                      type="checkbox"
-                      aria-label="Select all on this page"
-                      checked={pageRows.length > 0 && pageRows.every(r => r.id && selectedIds.has(r.id))}
-                      onChange={() => togglePageSelectAll(pageRows)}
-                      className="accent-neon-cyan cursor-pointer"
-                    />
-                  </th>
-                )}
-                <th className="px-4 py-3 text-left">
-                  <SortHeader label="Game" sortKey="name" currentKey={sortKey} currentDir={sortDir} onSort={handleSort} />
-                </th>
-                <th className="px-4 py-3 text-left">
-                  <SortHeader label="Type" sortKey="mode" currentKey={sortKey} currentDir={sortDir} onSort={handleSort} />
-                </th>
-                <th className="px-4 py-3 text-left">
-                  <SortHeader label="Platforms" sortKey="platforms" currentKey={sortKey} currentDir={sortDir} onSort={handleSort} />
-                </th>
-                {room && (
-                  <th className="px-4 py-3 text-left">
-                    <SortHeader label="Rating" sortKey="rating" currentKey={sortKey} currentDir={sortDir} onSort={handleSort} />
-                  </th>
-                )}
-                <th className="px-4 py-3 text-right text-xs font-display font-bold uppercase tracking-wider text-muted"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {pageRows.length === 0 ? (
-                <tr>
-                  <td colSpan={room ? 6 : 4} className="px-4 py-8 text-center text-muted">
-                    No games in the catalogue.
-                  </td>
-                </tr>
-              ) : (
-                pageRows.map((g) => {
-                  const isSelected = !!g.id && selectedIds.has(g.id);
-                  const matchReason = parsedSearch.text ? getMatchReason(g, parsedSearch.text) : null;
-                  return (
-                    <tr key={g.id ?? `${g.name}|${g.manufacturer ?? ''}|${g.year ?? ''}`} className={`border-b border-border/50 transition-colors ${isSelected ? 'bg-neon-cyan/5' : 'hover:bg-raised/50'}`}>
-                      {room && (
-                        <td className="px-3 py-3">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => g.id && toggleSelected(g.id)}
-                            disabled={!g.id}
-                            className="accent-neon-cyan cursor-pointer"
-                          />
-                        </td>
-                      )}
-                      <td className="px-4 py-3">
-                        {g.id ? (
-                          <button
-                            onClick={() => setInfoTarget(g)}
-                            title="View catalogue details"
-                            className="font-medium text-left bg-transparent border-0 p-0 cursor-pointer text-primary hover:text-neon-cyan hover:underline transition-colors"
-                          >
-                            {g.name}
-                          </button>
-                        ) : (
-                          <div className="font-medium">{g.name}</div>
-                        )}
-                        {(g.manufacturer || g.year) && (
-                          <div className="text-xs text-faint mt-0.5">
-                            {[g.manufacturer, g.year].filter(Boolean).join(', ')}
-                          </div>
-                        )}
-                        {matchReason && (
-                          <div className="text-xs text-neon-amber/70 mt-0.5 italic">
-                            matched {matchReason.field}: "{matchReason.value}"
-                          </div>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`text-xs px-2 py-0.5 rounded ${(g.mode || 'pinball') === 'pinball' ? 'bg-neon-amber/15 text-neon-amber' : 'bg-neon-cyan/15 text-neon-cyan'}`}>
-                          {catalogueTypeLabel(g.type)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <PlatformChips platforms={parsePlatforms(g.platforms)} roomTags={g.room_tags} />
-                        {(g.availability?.length ?? 0) > 0 && (
-                          <div className="mt-1">
-                            <AvailabilityChips facts={g.availability} variants={g.atgames_variants} />
-                          </div>
-                        )}
-                      </td>
-                      {room && (
-                        <td className="px-4 py-3">
-                          {g.id && (() => {
-                            const gameId = g.id;
-                            const cr = communityRatings[gameId];
-                            const ur = userRatings[gameId] || 0;
-                            return (
-                              <div className="flex items-center gap-1.5">
-                                <StarRating rating={ur} onRate={(r) => handleRate(gameId, r)} />
-                                {cr && cr.rating_count > 0 && (
-                                  <RatingBadge
-                                    avg={cr.avg_rating}
-                                    count={cr.rating_count}
-                                    to={sharedNames.has(g.name.toLowerCase()) ? `/games/${gameId}#ratings` : `/${room.roomSlug}/games/${encodeURIComponent(g.name)}#ratings`}
-                                  />
-                                )}
-                              </div>
-                            );
-                          })()}
-                        </td>
-                      )}
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex justify-end gap-1 flex-wrap">
-                          {room && <NeonButton variant="ghost" onClick={() => { setActivateTable(''); setActivateTarget({ name: g.name, id: g.id }); }} className="text-xs px-2 py-1">Activate</NeonButton>}
-                          {room && <NeonButton variant="ghost" onClick={() => { setPinTarget({ name: g.name, id: g.id }); setPinOnIScored(true); }} className="text-xs px-2 py-1">Pin</NeonButton>}
-                          {room && <NeonButton variant="ghost" onClick={() => setTagTarget(g)} className="text-xs px-2 py-1">Tag</NeonButton>}
-                          {room && (
-                            <NeonButton
-                              variant={g.catalogue_style_id ? 'secondary' : 'ghost'}
-                              onClick={async () => {
-                                let framing = { bgZoom: null, bgPosX: null, bgPosY: null } as
-                                  { bgZoom: number | null; bgPosX: number | null; bgPosY: number | null };
-                                try {
-                                  const st = await api.get<{ bgZoom: number | null; bgPosX: number | null; bgPosY: number | null }>(
-                                    `${prefix}/game_library/${encodeURIComponent(g.name)}/style`);
-                                  framing = { bgZoom: st.bgZoom ?? null, bgPosX: st.bgPosX ?? null, bgPosY: st.bgPosY ?? null };
-                                } catch { /* no library row yet -> unframed */ }
-                                setStyleTarget({ row: g, ...framing });
-                              }}
-                              className="text-xs px-2 py-1"
-                            >
-                              Style
-                            </NeonButton>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-        {sortedGames.length > 0 && (
-          <Pagination
-            page={currentPage}
-            totalPages={totalPages}
-            onPageChange={setPage}
-            total={sortedGames.length}
-            pageStart={pageStart}
-            pageEnd={Math.min(pageStart + ROWS_PER_PAGE, sortedGames.length)}
-          />
-        )}
-      </NeonCard>
+        </PanelGroup>
+      </PageShell>
 
       {/* Sticky bulk-action bar — appears whenever ≥1 row is selected. */}
       {room && selectedIds.size > 0 && (
-        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 bg-surface border border-neon-cyan/50 rounded-lg shadow-lg px-4 py-2 flex items-center gap-2">
-          <span className="text-xs text-primary">
-            {selectedIds.size} selected
-          </span>
-          <span className="text-faint">·</span>
-          <NeonButton variant="ghost" onClick={() => setBulkTagOpen(true)} className="text-xs px-2 py-1">Tag…</NeonButton>
-          <NeonButton variant="ghost" onClick={() => setBulkUntagOpen(true)} className="text-xs px-2 py-1">Untag…</NeonButton>
-          <NeonButton variant="ghost" onClick={() => setBulkActivateOpen(true)} className="text-xs px-2 py-1">Activate…</NeonButton>
-          <NeonButton variant="ghost" onClick={() => setBulkPinOpen(true)} className="text-xs px-2 py-1">Pin</NeonButton>
-          <button onClick={clearSelection} className="text-xs text-faint hover:text-primary underline ml-2">Clear</button>
+        <div className="fixed bottom-4 left-1/2 z-40 flex w-max max-w-[calc(100vw-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded border border-neon-cyan/50 bg-surface px-4 py-3 shadow-lg">
+          <span className="text-sm text-primary">{selectedIds.size} selected</span>
+          <Button variant="secondary" size="xs" onClick={() => setBulkTagOpen(true)}>Tag…</Button>
+          <Button variant="secondary" size="xs" onClick={() => setBulkUntagOpen(true)}>Untag…</Button>
+          <Button variant="secondary" size="xs" onClick={() => setBulkActivateOpen(true)}>Activate…</Button>
+          <Button variant="secondary" size="xs" onClick={() => setBulkPinOpen(true)}>Pin</Button>
+          <Button variant="secondary" size="xs" onClick={clearSelection}>Clear</Button>
         </div>
       )}
 
@@ -1658,7 +1578,7 @@ export default function GameLibrary() {
                 {bulkRunning === t.id ? 'Activating...' : t.name}
               </Button>
             ))}
-            {tournaments.length === 0 && <p className="text-faint text-sm">No active tournaments.</p>}
+            {tournaments.length === 0 && <p className="text-sm text-muted">No active tournaments.</p>}
           </div>
         </Dialog>
       )}
@@ -1696,7 +1616,7 @@ export default function GameLibrary() {
             />
             <span className="text-sm text-primary">
               Also create on iScored
-              <span className="block text-xs text-faint">
+              <span className="block text-[13px] text-muted">
                 Skipped automatically if iScored isn't configured.
               </span>
             </span>
@@ -1745,7 +1665,7 @@ export default function GameLibrary() {
                 {activatingFor === t.id ? 'Activating...' : t.name}
               </Button>
             ))}
-            {tournaments.length === 0 && <p className="text-faint text-sm">No active tournaments.</p>}
+            {tournaments.length === 0 && <p className="text-sm text-muted">No active tournaments.</p>}
           </div>
         </Dialog>
       )}
@@ -1781,7 +1701,7 @@ export default function GameLibrary() {
             />
             <span className="text-sm text-primary">
               Also create on iScored
-              <span className="block text-xs text-faint">
+              <span className="block text-[13px] text-muted">
                 Scores entered in Arcaid are sent to that iScored board; scores entered on iScored do not come back.
                 Skipped automatically if iScored isn't configured.
               </span>
@@ -1814,6 +1734,6 @@ export default function GameLibrary() {
           onClose={() => setStyleTarget(null)}
         />
       )}
-    </div>
+    </PageShell>
   );
 }
