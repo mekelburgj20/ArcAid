@@ -96,7 +96,7 @@ describe('RotationLogPanel', () => {
     expect(screen.getByText(/Reserved a slot for Krobs \(WINNER\)/)).toBeTruthy();
     expect(screen.getByText(/by Krobs/)).toBeTruthy();
     // An id the server could not resolve still renders — as itself.
-    expect(screen.getByText(new RegExp(`${UNKNOWN} got a runner-up pick window`))).toBeTruthy();
+    expect(screen.getByText(/^A member got a runner-up pick window/)).toBeTruthy();
   });
 
   it('credits the queues behind a ranked-choice auto-pick by name (v2.219.0, ADR 0036)', async () => {

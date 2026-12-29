@@ -33,6 +33,7 @@ import { SearchInput, Select, TextInput } from '../components/parts/Field';
 import { Dialog } from '../components/parts/Dialog';
 import Button from '../components/parts/Button';
 import { rankName } from '../lib/searchRank';
+import { chipClass } from '../lib/chipClass';
 
 interface GameRow {
   id?: string;
@@ -76,12 +77,6 @@ const SORTS = [
   ['platforms:asc', 'Platform, A to Z'], ['platforms:desc', 'Platform, Z to A'],
   ['rating:desc', 'Highest rated'], ['rating:asc', 'Lowest rated'],
 ] as const;
-
-/** A toggle in a wrapping row: a platform, an existing tag, a page number. */
-const chipClass = (on = false) =>
-  `part-focus min-h-9 cursor-pointer rounded border px-3 py-1 text-[13px] transition-colors pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:opacity-50 ${
-    on ? 'border-neon-cyan bg-neon-cyan/15 text-neon-cyan' : 'border-border bg-raised text-muted hover:text-primary'
-  }`;
 
 function parsePlatforms(raw: string): string[] {
   if (!raw) return [];
