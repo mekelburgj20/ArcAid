@@ -54,7 +54,7 @@ afterEach(() => { vi.unstubAllGlobals(); });
 /** Opens the pop-up the `button` in `rowText`'s row leads to. */
 async function openFrom(rowText: string, button: string, dialogName: string) {
   render(<Tournaments />);
-  const row = (await screen.findAllByText(rowText)).map(el => el.closest('tr')).find(tr => tr && within(tr).queryByRole('button', { name: button }))!;
+  const row = (await screen.findAllByText(rowText)).map(el => el.closest('li')).find(li => li && within(li).queryByRole('button', { name: button }))!;
   fireEvent.click(within(row).getByRole('button', { name: button }));
   return screen.findByRole('dialog', { name: dialogName });
 }

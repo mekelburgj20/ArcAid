@@ -56,7 +56,7 @@ beforeEach(() => {
 
 function rowFor(name: string): HTMLElement {
   const cell = screen.getAllByText(name)[0]!;
-  return cell.closest('tr') ?? cell.closest('li') ?? cell.parentElement!.parentElement!;
+  return cell.closest('li')!;
 }
 
 describe('Tournaments page — Season / Poll chips and buttons', () => {

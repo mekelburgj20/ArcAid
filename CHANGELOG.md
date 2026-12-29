@@ -6,6 +6,16 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.344.0] - 2026-12-28 - The Tournaments page, without the sideways scroll
+
+### Changed
+- **Room Admin -> Tournaments has the new admin layout (G22):** Running, Finished, Games and New tournament are groups with a jump list, and each tournament or game is a row that wraps. On a phone every button is on the screen; before, Edit and Delete were three screens to the right.
+- A row names its facts (Schedule, Slots, Position, Last run, Next run), and an event's row names the round's tables.
+- "Retained Completed Games" is now "Finished games still showing".
+- "Also create it on AtGames" is a switch.
+- Sync iScored Lineup and Refresh Schedules are both at the top of the page.
+- Help describes the page as it is now.
+
 ## [2.343.0] - 2026-12-28 - The room admin's pages about people
 
 ### Changed
