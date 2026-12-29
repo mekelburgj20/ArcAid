@@ -6,6 +6,21 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.353.0] - 2026-12-29 - The catalogue pages, Game Names, Witness releases and Logs in the new look
+
+### Changed
+- **Global Catalogue (G22):** four groups with a jump list: To review, Imports, Clean up, Games. Rows, fields and buttons are the shared ones, and the page fits a phone. "Dedup Audit" is now "IPDB links", in plain words; "Find in the list" on a report goes to the list.
+- **Game Names, Witness releases and logs, Logs:** on the shared admin page. A release is a row with its channel and Delete button. The log box scrolls by itself, not the whole page.
+- A failed approve, reject or delete in the catalogue is a message, and the list stays on screen.
+
+### Fixed
+- **Game Names:** when the list could not be loaded, the page said every name matches a catalogue game. It now says it could not load.
+- **Global Catalogue:** reports that could not be loaded read as "all clear". A slow answer to an earlier search could replace the newer one, and Open and Resolved reports could fill each other's list.
+- **Logs:** a failed read replaced the log on screen (and in the download) with an error line. The log stays, with a note above it.
+
+### Removed
+- `NeonCard` and `DataTable`: no page uses them any more.
+
 ## [2.352.0] - 2026-12-29 - The super admin's Dashboard, Game Rooms, Backups and Reports in the new look
 
 ### Changed

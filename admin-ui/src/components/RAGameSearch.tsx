@@ -339,8 +339,8 @@ export default function RAGameSearch({
                                     <div className="h-9 w-9 shrink-0 rounded bg-surface" />
                                 )}
                                 <div className="min-w-0 flex-1">
-                                    <div className="truncate text-sm font-medium text-primary">{row.title}</div>
-                                    <div className="truncate text-xs text-muted">
+                                    <div className="text-sm font-medium text-primary wrap-anywhere">{row.title}</div>
+                                    <div className="text-xs text-muted">
                                         {row.consoleName || `Console ${row.consoleId}`}
                                         {row.numLeaderboards != null && (
                                             <>
@@ -350,7 +350,7 @@ export default function RAGameSearch({
                                         )}
                                     </div>
                                     {hint && (
-                                        <div className="truncate text-xs text-faint" data-testid="ra-eligibility-hint">
+                                        <div className="text-xs text-faint" data-testid="ra-eligibility-hint">
                                             {hint}
                                         </div>
                                     )}

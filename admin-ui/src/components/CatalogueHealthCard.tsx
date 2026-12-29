@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../lib/api';
-import NeonCard from './NeonCard';
-import NeonButton from './NeonButton';
+import Panel from './parts/Panel';
+import Button from './parts/Button';
 import RoomGameLinkChooser from './RoomGameLinkChooser';
 import UnusedCatalogueRows from './UnusedCatalogueRows';
 import { ChevronDown, ChevronRight, RefreshCw } from 'lucide-react';
@@ -39,9 +39,9 @@ function idsOf(r: HealthRow): string {
 function Change({ now, before }: { now: number; before: number | undefined }) {
   if (before === undefined) return null;
   const d = now - before;
-  if (d === 0) return <span className="text-xs text-faint">same as last night</span>;
+  if (d === 0) return <span className="text-[13px] text-muted">same as last night</span>;
   return (
-    <span className={`text-xs ${d > 0 ? 'ink-danger' : 'text-neon-cyan'}`}>
+    <span className={`text-[13px] ${d > 0 ? 'ink-danger' : 'text-neon-cyan'}`}>
       {d > 0 ? `+${d}` : `${d}`} since last night
     </span>
   );
@@ -72,17 +72,17 @@ export default function CatalogueHealthCard() {
   });
 
   return (
-    <NeonCard className="mb-6" title="Catalogue health">
-      <p className="text-sm text-muted mb-3">
+    <Panel wide title="Catalogue health">
+      <p className="mt-0 mb-3 max-w-[90ch] text-sm text-muted">
         Each line is one way the catalogue falls short of one row per real game, anchored on a source id
         (VPS first for pinball). All but the last should fall to zero. Every night after the catalogue syncs the
         counts are stored, and a rise sends the operator alert.
       </p>
       <div className="flex items-center gap-3 flex-wrap mb-3">
-        <NeonButton variant="secondary" onClick={load} disabled={loading} className="flex items-center gap-2">
-          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+        <Button variant="secondary" size="sm" onClick={load} disabled={loading}>
+          <RefreshCw size={14} aria-hidden="true" className={loading ? 'animate-spin' : ''} />
           {report ? 'Check again' : 'Check the catalogue'}
-        </NeonButton>
+        </Button>
         {report && (
           <span className="text-sm text-muted">
             {report.approvedRows} approved rows ·{' '}
@@ -94,26 +94,26 @@ export default function CatalogueHealthCard() {
       </div>
 
       {error && (
-        <div role="alert" className="mb-3 p-3 rounded bg-red-900/30 border border-red-700 text-red-300 text-sm">{error}</div>
+        <p role="alert" className="mt-0 mb-3 text-sm ink-danger">{error}</p>
       )}
 
       {report && (
-        <ul className="space-y-2" data-testid="catalogue-health">
+        <ul className="m-0 list-none space-y-2 p-0" data-testid="catalogue-health">
           {report.checks.map(c => {
             const text = CHECK_TEXT[c.key];
             const isOpen = open.has(c.key);
             const nothingInIt = c.count === 0 && !c.linked?.length;
             return (
-              <li key={c.key} className="rounded border border-border bg-raised/40 p-3">
+              <li key={c.key} className="rounded bg-raised/60 px-3 py-3">
                 <button
                   type="button"
                   onClick={() => toggle(c.key)}
                   aria-expanded={isOpen}
                   disabled={nothingInIt}
-                  className="w-full text-left flex items-start gap-2 disabled:cursor-default"
+                  className="part-focus flex w-full cursor-pointer items-start gap-2 rounded text-left disabled:cursor-default pointer-coarse:min-h-11"
                 >
                   {!nothingInIt
-                    ? (isOpen ? <ChevronDown size={16} className="mt-0.5 shrink-0" /> : <ChevronRight size={16} className="mt-0.5 shrink-0" />)
+                    ? (isOpen ? <ChevronDown size={16} className="mt-0.5 shrink-0" aria-hidden="true" /> : <ChevronRight size={16} className="mt-0.5 shrink-0" aria-hidden="true" />)
                     : <span className="w-4 shrink-0" />}
                   <span className="flex-1 min-w-0">
                     <span className="flex items-baseline gap-x-3 gap-y-1 flex-wrap">
@@ -123,13 +123,13 @@ export default function CatalogueHealthCard() {
                       </span>
                       <Change now={c.count} before={report.previous?.counts[c.key]} />
                     </span>
-                    <span className="block text-xs text-muted mt-0.5">{text.about}</span>
+                    <span className="mt-0.5 block text-[13px] text-muted">{text.about}</span>
                   </span>
                 </button>
                 {isOpen && (
-                  <div className="mt-2 pl-6">
+                  <div className="mt-3 sm:pl-6">
                     {c.items.length < c.count && (
-                      <p className="text-xs text-faint mb-1">The first {c.items.length} of {c.count}.</p>
+                      <p className="mt-0 mb-1 text-[13px] text-muted">The first {c.items.length} of {c.count}.</p>
                     )}
                     {c.key === 'room_games_tied' && (
                       <RoomGameLinkChooser tied={c.items} linked={c.linked ?? []} onChanged={load} />
@@ -137,19 +137,19 @@ export default function CatalogueHealthCard() {
                     {c.key === 'no_id_unused' && (
                       <UnusedCatalogueRows items={c.items.flatMap(i => i.rows)} onChanged={load} />
                     )}
-                    {c.key !== 'room_games_tied' && c.key !== 'no_id_unused' && <ul className="space-y-1.5">
+                    {c.key !== 'room_games_tied' && c.key !== 'no_id_unused' && <ul className="m-0 list-none space-y-1.5 p-0">
                       {c.items.map((item, i) => (
                         <li key={item.label ?? item.rows[0]?.id ?? i} className="text-sm">
                           {item.label && item.rows.length > 1 && (
-                            <div className="text-xs text-faint">{item.label}</div>
+                            <div className="text-[13px] text-muted">{item.label}</div>
                           )}
                           {item.rows.map(r => (
                             <div key={r.id} className="flex flex-wrap gap-x-2">
-                              <a href={`/games/${r.id}`} target="_blank" rel="noreferrer" className="text-neon-cyan hover:underline">
+                              <a href={`/games/${r.id}`} target="_blank" rel="noreferrer" className="text-neon-cyan hover:underline wrap-anywhere">
                                 {r.name}
                               </a>
                               <span className="text-muted">{makerYear(r)}</span>
-                              <span className="text-xs text-faint self-center">
+                              <span className="self-center text-[13px] text-muted wrap-anywhere">
                                 {idsOf(r)} · {r.imported_from ? `from ${r.imported_from}` : 'no source'}
                               </span>
                             </div>
@@ -164,6 +164,6 @@ export default function CatalogueHealthCard() {
           })}
         </ul>
       )}
-    </NeonCard>
+    </Panel>
   );
 }
