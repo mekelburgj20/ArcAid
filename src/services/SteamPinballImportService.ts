@@ -1,6 +1,6 @@
 import https from 'https';
 import zlib from 'zlib';
-import { GlobalGameService, GlobalGameInput, isHomebrewRow } from './GlobalGameService.js';
+import { GlobalGameService, GlobalGameInput, isHomebrewRow, namesOtherMaker } from './GlobalGameService.js';
 import { SyncLogService } from './SyncLogService.js';
 import { logInfo, logError, logWarn } from '../utils/logger.js';
 import { getDatabase } from '../database/database.js';
@@ -550,7 +550,7 @@ export class SteamPinballImportService {
         const platforms = [...fold.engines, ...fold.dropped];
 
         // "X" vs "X Pinball" suffix dedup pre-pass — see findSuffixVariantMatch.
-        const altName = await this.findSuffixVariantMatch(name);
+        const altName = await this.findSuffixVariantMatch(name, product.credit?.manufacturer);
         const upsertName = altName || name;
 
         const input: GlobalGameInput = {
@@ -562,6 +562,8 @@ export class SteamPinballImportService {
             image_url: headerImage,
             // Never onto a fan-made VPX / FP table of the same name.
             commercial_release: true,
+            // Nor onto another maker's machine of the same name.
+            only_maker: product.credit?.manufacturer ?? null,
             // C9 (v2.199.0): the source stamp decides how the upsert MERGES
             // onto a row another importer owns. Without it `isCrossSource`
             // is false and the write is a same-source OVERWRITE: the row's
@@ -602,18 +604,19 @@ export class SteamPinballImportService {
      *    another game every night. NOT for a bare name: Steam's "Jurassic
      *    Park" / "Back to the Future" are Zen's "X Pinball" rows, and the bare
      *    names are Data East machines;
-     *  - a fan-made row (`isHomebrewRow`) never answers, exact or variant.
+     *  - a fan-made row (`isHomebrewRow`) never answers, exact or variant, nor
+     *    does another maker's (`onlyMaker`, for a product with one maker).
      *
      * Case-insensitive match. Returns null when no variant exists.
      */
-    private static async findSuffixVariantMatch(name: string): Promise<string | null> {
+    private static async findSuffixVariantMatch(name: string, onlyMaker?: string): Promise<string | null> {
         const db = await getDatabase();
         const commercialRowNamed = async (n: string): Promise<string | null> => {
             const rows = await db.all<Array<{ name: string; manufacturer: string | null; opdb_id: string | null; atgames_id: number | null }>>(
                 'SELECT name, manufacturer, opdb_id, atgames_id FROM global_games WHERE LOWER(name) = LOWER(?) AND type = ?',
                 n, 'pinball',
             );
-            return rows.find(r => !isHomebrewRow(r))?.name ?? null;
+            return rows.find(r => !isHomebrewRow(r) && !namesOtherMaker(r, onlyMaker))?.name ?? null;
         };
 
         const variants: string[] = [];

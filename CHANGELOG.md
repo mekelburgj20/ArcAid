@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.355.2] - 2026-12-29 - Zaccaria tables have their own entries
+
+### Fixed
+- **Seven Zaccaria Pinball tables are no longer mixed into another maker's machine (C27):** Space Shuttle, Nautilus, Clown, Supersonic, Top Hand, Caveman and Wizard. Each has its own catalogue entry with its AtGames and Steam links and picture. The Williams, Taito, Playmatic, Bally and Gottlieb machines of those names keep their VPX files and scores, show their own pictures again, and are no longer offered as AtGames or Zaccaria tables (migration 279).
+- **A room game moves only when its tournament takes nothing but AtGames or Zaccaria Pinball tables.** Every other room game and every VPX score stays where it was.
+- **It cannot happen again:** a Zaccaria table from AtGames or Steam never lands on a machine that names another maker.
+
 ## [2.355.1] - 2026-12-29 - Easier taps on Picks
 
 ### Fixed

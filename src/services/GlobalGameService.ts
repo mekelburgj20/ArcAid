@@ -129,6 +129,13 @@ function claimsMaker(row: { manufacturer?: string | null; field_sources?: string
     }
 }
 
+/** True when the row names a maker and it is not `onlyMaker` (`only_maker`). */
+export function namesOtherMaker(row: { manufacturer?: string | null }, onlyMaker: string | null | undefined): boolean {
+    const only = canonicalManufacturer(onlyMaker);
+    const own = canonicalManufacturer(row.manufacturer);
+    return !!only && !!own && own !== only;
+}
+
 /**
  * Translates a `source=...` admin filter into a SQL WHERE clause + params.
  * Mutates the passed arrays. The clause matches the row-level evidence
@@ -332,6 +339,14 @@ export interface GlobalGameInput {
      * Rider" is not the VPX "Knight Rider" (Original, 2021).
      */
     commercial_release?: boolean;
+    /**
+     * The maker, from a store that can only mean this one (Zaccaria Pinball).
+     * It is never stored and never widens a match; it only refuses a
+     * same-named row that names ANOTHER maker (`namesOtherMaker`): Magic
+     * Pixel's Zaccaria "Supersonic" is not Bally's. Do not send a store's
+     * "Williams" or "Gottlieb": those packs hold Bally and Alvin G. machines.
+     */
+    only_maker?: string | null;
     score_eligibility?: string | null;
     ra_leaderboard_count?: number | null;
     ra_imported_by?: string | null;
@@ -907,6 +922,9 @@ export class GlobalGameService {
             nameMatches = nameMatches.filter(g => !isHomebrewRow(g));
         }
 
+        // Another maker's machine of the same name (see `only_maker`).
+        nameMatches = nameMatches.filter(g => !namesOtherMaker(g, input.only_maker));
+
         // Alias FALLBACK, deliberately subordinate. Consulted only when the
         // normalized name matched nothing at all — never merged into a
         // non-empty candidate set, because adding candidates there could only
@@ -924,7 +942,8 @@ export class GlobalGameService {
             const aliasMatches = (await this.findByAlias(lookupName))
                 .filter(g => g.type === inputType)
                 .filter(g => !input.original_work || !claimsMaker(g))
-                .filter(g => !input.commercial_release || !isHomebrewRow(g));
+                .filter(g => !input.commercial_release || !isHomebrewRow(g))
+                .filter(g => !namesOtherMaker(g, input.only_maker));
             if (aliasMatches.length > 0) {
                 logInfo(
                     `dedup: name "${input.name}" matched ${aliasMatches.length} row(s) by ALIAS ` +
