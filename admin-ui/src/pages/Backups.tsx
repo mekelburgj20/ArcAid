@@ -324,12 +324,12 @@ export default function Backups() {
                     hint="Five parts. 0 3 * * * is every day at 03:00." onChange={e => handleChange('cron', e.target.value)}
                   />
                   <TextInput
-                    id="backup-count" label="Keep at most" type="number" min={0} value={config.retentionCount ?? ''} placeholder="No limit"
-                    hint="Backups. The oldest go first." onChange={e => handleChange('retentionCount', e.target.value)}
+                    id="backup-count" label="Backups to keep" type="number" min={0} value={config.retentionCount ?? ''} placeholder="No limit"
+                    hint="The oldest go first." onChange={e => handleChange('retentionCount', e.target.value)}
                   />
                   <TextInput
-                    id="backup-days" label="Delete after" type="number" min={0} value={config.retentionDays ?? ''} placeholder="Never"
-                    hint="Days." onChange={e => handleChange('retentionDays', e.target.value)}
+                    id="backup-days" label="Days to keep" type="number" min={0} value={config.retentionDays ?? ''} placeholder="No limit"
+                    hint="Older backups are deleted." onChange={e => handleChange('retentionDays', e.target.value)}
                   />
                 </div>
                 <Button type="submit" size="sm" disabled={savingConfig}>{savingConfig ? 'Saving...' : 'Save schedule'}</Button>

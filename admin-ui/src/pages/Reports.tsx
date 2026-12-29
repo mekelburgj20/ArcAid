@@ -528,7 +528,7 @@ export default function Reports() {
     <PageShell width="admin">
       <PageTitle title="Reports" sub="What players reported, and who is banned. Dismiss a report that needs nothing; resolve one with a note once you have acted." />
       <div className="mt-6 mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <RailTabs label="Reports" idPrefix="reports" tabs={TABS} value={tab} onChange={id => setTab(id as ReportTab)} />
+        <div className="min-w-0 flex-1 basis-80"><RailTabs label="Reports" idPrefix="reports" tabs={TABS} value={tab} onChange={id => setTab(id as ReportTab)} /></div>
         {tab !== 'bans' && (
           <div className="flex items-center gap-3">
             <span className="text-sm text-muted">Show resolved</span>
@@ -543,8 +543,8 @@ export default function Reports() {
             <form className="space-y-5" onSubmit={e => { e.preventDefault(); void handleAddBan(); }}>
               <div className="grid gap-x-6 gap-y-5 lg:grid-cols-3">
                 <TextInput
-                  id="ban-identity" label="Discord ID or google:<id>" value={banFormId} placeholder="123456789012345678"
-                  hint="A name that only came from iScored has no login to ban: delete its scores instead."
+                  id="ban-identity" label="Login ID" value={banFormId} placeholder="123456789012345678"
+                  hint="A Discord ID, or google: followed by the Google ID. A name that only came from iScored has no login to ban: delete its scores instead."
                   onChange={(e) => setBanFormId(e.target.value)}
                 />
                 <TextInput
