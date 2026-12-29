@@ -34,6 +34,11 @@ function detectType(url: string): string {
     return 'link';
 }
 
+/** What an edit may change. Anything else in the request is ignored. */
+const EDITABLE_FIELDS = [
+    'url', 'title', 'type', 'thumbnail', 'description', 'sort_order',
+] as const satisfies readonly (keyof CreateShelfItemParams)[];
+
 export class CommunityShelfService {
     static async create(gameRoomId: string, params: CreateShelfItemParams): Promise<ShelfItem> {
         const db = await getDatabase();
@@ -51,29 +56,33 @@ export class CommunityShelfService {
         return (await db.get('SELECT * FROM community_shelf_items WHERE id = ?', id)) as ShelfItem;
     }
 
-    static async update(id: string, params: Partial<CreateShelfItemParams>): Promise<ShelfItem | null> {
+    /** Edits one of THIS room's rows; null when the room has no such row. */
+    static async update(gameRoomId: string, id: string, params: Partial<CreateShelfItemParams>): Promise<ShelfItem | null> {
         const db = await getDatabase();
         const sets: string[] = [];
         const values: any[] = [];
-        for (const [key, val] of Object.entries(params)) {
-            sets.push(`${key} = ?`);
-            values.push(val ?? null);
+        for (const field of EDITABLE_FIELDS) {
+            if (params[field] === undefined) continue;
+            sets.push(`${field} = ?`);
+            values.push(params[field] ?? null);
         }
-        if (sets.length === 0) return this.getById(id);
+        if (sets.length === 0) return this.getById(gameRoomId, id);
         sets.push("updated_at = datetime('now')");
-        values.push(id);
-        await db.run(`UPDATE community_shelf_items SET ${sets.join(', ')} WHERE id = ?`, ...values);
-        return this.getById(id);
+        values.push(id, gameRoomId);
+        await db.run(`UPDATE community_shelf_items SET ${sets.join(', ')} WHERE id = ? AND game_room_id = ?`, ...values);
+        return this.getById(gameRoomId, id);
     }
 
-    static async delete(id: string): Promise<void> {
+    /** False when this room has no such row. */
+    static async delete(gameRoomId: string, id: string): Promise<boolean> {
         const db = await getDatabase();
-        await db.run('DELETE FROM community_shelf_items WHERE id = ?', id);
+        const result = await db.run('DELETE FROM community_shelf_items WHERE id = ? AND game_room_id = ?', id, gameRoomId);
+        return (result.changes ?? 0) > 0;
     }
 
-    static async getById(id: string): Promise<ShelfItem | null> {
+    static async getById(gameRoomId: string, id: string): Promise<ShelfItem | null> {
         const db = await getDatabase();
-        return db.get('SELECT * FROM community_shelf_items WHERE id = ?', id) as Promise<ShelfItem | null>;
+        return (await db.get<ShelfItem>('SELECT * FROM community_shelf_items WHERE id = ? AND game_room_id = ?', id, gameRoomId)) ?? null;
     }
 
     static async getAll(gameRoomId: string): Promise<ShelfItem[]> {

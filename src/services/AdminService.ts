@@ -218,7 +218,7 @@ export class AdminService {
         return db.all(
             `SELECT id, token, display_name, discord_user_id, created_by, expires_at, created_at
              FROM admin_invites
-             WHERE game_room_id = ? AND accepted_at IS NULL AND expires_at > datetime('now')
+             WHERE game_room_id = ? AND accepted_at IS NULL AND datetime(expires_at) > datetime('now')
              ORDER BY created_at DESC`,
             gameRoomId
         );

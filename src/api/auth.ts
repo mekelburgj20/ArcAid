@@ -126,7 +126,7 @@ export async function refreshAccessToken(
 ): Promise<{ token: string; refreshToken: string } | null> {
     const db = await getDatabase();
     const session = await db.get(
-        `SELECT * FROM sessions WHERE refresh_token = ? AND expires_at > datetime('now')`,
+        `SELECT * FROM sessions WHERE refresh_token = ? AND datetime(expires_at) > datetime('now')`,
         hashToken(refreshToken),
     );
     if (!session) return null;
@@ -214,7 +214,7 @@ export async function refreshAccessToken(
 
 export async function cleanExpiredSessions(): Promise<number> {
     const db = await getDatabase();
-    const result = await db.run(`DELETE FROM sessions WHERE expires_at < datetime('now')`);
+    const result = await db.run(`DELETE FROM sessions WHERE datetime(expires_at) < datetime('now')`);
     return result.changes ?? 0;
 }
 
