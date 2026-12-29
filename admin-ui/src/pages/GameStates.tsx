@@ -4,15 +4,21 @@ import { useRoom } from '../contexts/RoomContext';
 import { useRoomTimezone } from '../hooks/useRoomTimezone';
 import { useDepsChanged } from '../hooks/useDepsChanged';
 import { formatInZone } from '../lib/timezone';
-import NeonCard from '../components/NeonCard';
+import { useToast } from '../components/Toast';
+import { chipClass } from '../lib/chipClass';
+import { nameOrPlayer } from '../lib/nameOrId';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel, { PanelGroup } from '../components/parts/Panel';
+import { SkeletonRows } from '../components/parts/Skeleton';
+import type { JumpItem } from '../components/parts/JumpList';
 import { ConfirmDialog, Dialog } from '../components/parts/Dialog';
 import Button from '../components/parts/Button';
-import LoadingState from '../components/LoadingState';
 import GamesToIdentify from '../components/GamesToIdentify';
 import AdminPickOnBehalf from '../components/AdminPickOnBehalf';
 import RotationLogPanel from '../components/RotationLogPanel';
 import { deletionSentence, iscoredGameLabel, joinGameNames } from '../lib/iscoredReconcile';
-import { AlertTriangle, Trash2, XCircle, RefreshCw, Play, Lock, EyeOff, Plus, Zap, Recycle, Link2Off, TicketCheck } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 
 interface GameState {
   id: string;
@@ -76,15 +82,24 @@ type StatusFilter = 'ALL' | 'ACTIVE' | 'SCHEDULED' | 'QUEUED' | 'COMPLETED' | 'A
 // (post-cleanup historical anchors). ARCHIVED has its own chip so the page
 // can still surface them, but the default rescue-page view stays focused.
 
-const STATUS_BADGES: Record<string, { color: string }> = {
-  ACTIVE:    { color: 'bg-neon-green/20 text-neon-green border-neon-green/30' },
+const STATUS_BADGES: Record<string, { label: string; color: string }> = {
+  ACTIVE:    { label: 'Active', color: 'bg-neon-green/15 text-neon-green border-neon-green/40' },
   // v2.135.0 (ADR 0017) — a pre-created Live Event round. Distinct from QUEUED:
   // it is not in anyone's pick queue and the engine, not a player, opens it.
-  SCHEDULED: { color: 'bg-neon-cyan/20 text-neon-cyan border-neon-cyan/30' },
-  QUEUED:    { color: 'bg-neon-amber/20 text-neon-amber border-neon-amber/30' },
-  COMPLETED: { color: 'bg-muted/20 text-muted border-border' },
-  ARCHIVED:  { color: 'bg-faint/15 text-faint border-faint/30' },
+  SCHEDULED: { label: 'Scheduled', color: 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/40' },
+  QUEUED:    { label: 'Queued', color: 'bg-neon-amber/15 text-neon-amber border-neon-amber/40' },
+  COMPLETED: { label: 'Completed', color: 'bg-raised text-muted border-border' },
+  ARCHIVED:  { label: 'Archived', color: 'bg-raised text-muted border-border' },
 };
+const FILTERS: StatusFilter[] = ['ALL', 'ACTIVE', 'SCHEDULED', 'QUEUED', 'COMPLETED', 'ARCHIVED'];
+
+const PICKER_LABEL: Record<string, string> = { WINNER: 'winner', RUNNER_UP: 'runner-up' };
+
+const JUMP: JumpItem[] = [
+  { id: 'states-games', title: 'Games', tone: 'cyan' },
+  { id: 'states-rotation', title: 'Rotation', tone: 'pink' },
+  { id: 'states-iscored', title: 'iScored', tone: 'violet' },
+];
 
 /** Admin timestamps render in the ROOM's zone, labelled (`ROOM_TIMEZONE`). */
 function formatDate(iso: string | null, timeZone: string): string {
@@ -98,7 +113,7 @@ export default function GameStates() {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<StatusFilter>('ALL');
   const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const { toast } = useToast();
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
     description: string;
@@ -125,7 +140,7 @@ export default function GameStates() {
   // State is set in the promise callbacks, after the read answers (X8.2).
   const fetchGames = () => api.get<GameState[]>(`/rooms/${room.roomId}/admin/game-states`)
     .then(data => setGames(data))
-    .catch(() => setMessage({ text: 'Failed to load games', type: 'error' }))
+    .catch(() => toast('Failed to load games', 'error'))
     .finally(() => setLoading(false));
 
   // Another room's games are loading from the render that names the room.
@@ -148,10 +163,7 @@ export default function GameStates() {
       .catch(() => {});
   }, [room.roomId]);
 
-  const showMsg = (text: string, type: 'success' | 'error') => {
-    setMessage({ text, type });
-    setTimeout(() => setMessage(null), 4000);
-  };
+  const showMsg = (text: string, type: 'success' | 'error' | 'info') => toast(text, type);
 
   // --- iScored link check (v2.123.2) ---
 
@@ -165,8 +177,8 @@ export default function GameStates() {
       showMsg(
         res.missingCount === 0
           ? `All ${res.games.length} iScored link${res.games.length === 1 ? '' : 's'} are healthy`
-          : `${res.missingCount} game${res.missingCount === 1 ? '' : 's'} missing on iScored — use Re-create to repair`,
-        res.missingCount === 0 ? 'success' : 'error',
+          : `${res.missingCount} game${res.missingCount === 1 ? '' : 's'} missing on iScored. Use Re-create on iScored in the list to repair.`,
+        res.missingCount === 0 ? 'success' : 'info',
       );
     } catch (err) {
       showMsg((err as Error).message || 'Link check failed', 'error');
@@ -419,278 +431,177 @@ export default function GameStates() {
     });
   };
 
-  if (loading) return <LoadingState message="Loading game states..." />;
+  const sub = 'Every game in the room and where it stands. For putting right a rotation that went wrong.';
+  if (loading) {
+    return (
+      <PageShell width="admin">
+        <PageTitle title="Game States" sub={sub} />
+        <div className="mt-6"><SkeletonRows count={6} label="Loading game states" /></div>
+      </PageShell>
+    );
+  }
 
   const phantomCount = games.filter(g => g.name === '[Pending Pick]').length;
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
-        <h1 className="font-display text-2xl font-bold text-primary">Game States</h1>
-        <div className="flex gap-2 flex-wrap">
-          {phantomCount > 0 && (
-            <button
-              onClick={cleanPhantoms}
-              className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border border-neon-amber/40 text-neon-amber bg-neon-amber/10 hover:bg-neon-amber/20 transition-colors cursor-pointer"
-            >
-              <AlertTriangle size={14} />
-              Clean {phantomCount} Phantom{phantomCount > 1 ? 's' : ''}
-            </button>
-          )}
-          <button
-            onClick={runLinkCheck}
-            disabled={linkChecking}
-            title="Check every iScored link in this room and flag games whose iScored entry is gone"
-            className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border border-neon-cyan/40 text-neon-cyan bg-neon-cyan/10 hover:bg-neon-cyan/20 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait"
-          >
-            <Link2Off size={14} />
-            {linkChecking ? 'Checking...' : 'Check iScored links'}
-          </button>
-          <button
-            onClick={openReconcile}
-            title="Find games on your iScored that Arcaid has not linked, and DELETE the ones you tick (with their scores). iScored has no undo."
-            className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border border-neon-purple/40 text-neon-purple bg-neon-purple/10 hover:bg-neon-purple/20 transition-colors cursor-pointer"
-          >
-            <Recycle size={14} />
-            Reconcile iScored
-          </button>
-          <button
-            onClick={() => { setLoading(true); fetchGames(); }}
-            className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border border-border text-muted hover:text-primary hover:border-neon-cyan/40 transition-colors cursor-pointer"
-          >
-            <RefreshCw size={14} />
-            Refresh
-          </button>
-        </div>
-      </div>
-
-      {/* Message toast */}
-      {message && (
-        <div className={`mb-4 px-4 py-2 rounded text-sm ${message.type === 'success' ? 'bg-neon-green/10 text-neon-green border border-neon-green/30' : 'bg-red-500/10 text-red-400 border border-red-500/30'}`}>
-          {message.text}
-        </div>
-      )}
-
-      {/* Filter bar */}
-      <div className="flex gap-2 mb-4 flex-wrap">
-        {(['ALL', 'ACTIVE', 'SCHEDULED', 'QUEUED', 'COMPLETED', 'ARCHIVED'] as StatusFilter[]).map(f => {
-          const count = f === 'ALL'
-            ? games.filter(g => g.status !== 'ARCHIVED').length
-            : games.filter(g => g.status === f).length;
-          return (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`text-xs px-3 py-1.5 rounded border transition-colors cursor-pointer ${
-                filter === f
-                  ? 'border-neon-cyan text-neon-cyan bg-neon-cyan/10'
-                  : 'border-border text-muted hover:border-neon-cyan/40'
-              }`}
-            >
-              {f} ({count})
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Force Maintenance */}
-      {tournaments.length > 0 && (
-        <NeonCard className="mb-4">
-          <div className="flex items-center gap-3 flex-wrap">
-            <span className="text-xs text-muted font-display uppercase tracking-wider">Force Maintenance:</span>
-            {tournaments.map(t => (
-              <button
-                key={t.id}
-                onClick={() => forceMaintenance(t.id, t.name)}
-                className="flex items-center gap-1 text-xs px-3 py-1.5 rounded border border-neon-purple/40 text-neon-purple bg-neon-purple/10 hover:bg-neon-purple/20 transition-colors cursor-pointer"
-              >
-                <Zap size={12} />
-                {t.name}
-              </button>
-            ))}
-          </div>
-        </NeonCard>
-      )}
-
-      <GamesToIdentify roomId={room.roomId} />
-
-      {/* Pick on behalf of a player (v2.121.0) */}
-      <AdminPickOnBehalf
-        roomId={room.roomId}
-        tournaments={tournaments.filter(t => t.is_active !== 0 && t.is_active !== false).map(t => ({ id: t.id, name: t.name }))}
+    <PageShell width="admin">
+      <PageTitle
+        title="Game States"
+        sub={sub}
+        actions={<Button variant="secondary" size="sm" onClick={() => { setLoading(true); fetchGames(); }}>Refresh</Button>}
       />
+      <PageShell width="admin" jump={JUMP} className="mt-6">
+        <PanelGroup id="states-games" tone="cyan" title="Games" sub="Change a game's state only when the rotation did not do it for you.">
+          <GamesToIdentify roomId={room.roomId} />
+          <Panel wide title={`Games (${displayedGames.length})`}>
+            <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Show">
+              {FILTERS.map(f => {
+                const count = f === 'ALL'
+                  ? games.filter(g => g.status !== 'ARCHIVED').length
+                  : games.filter(g => g.status === f).length;
+                return (
+                  <button key={f} type="button" onClick={() => setFilter(f)} aria-pressed={filter === f} className={chipClass(filter === f)}>
+                    {f === 'ALL' ? 'All but archived' : STATUS_BADGES[f].label} ({count})
+                  </button>
+                );
+              })}
+            </div>
 
-      {/* Rotation log (v2.146.0) — who or what picked what, and what triggered
-          it. Sits under the maintenance controls because that is where an
-          admin lands when a rotation did something they did not expect. */}
-      <RotationLogPanel
-        roomId={room.roomId}
-        roomTimezone={roomTz}
-        tournaments={tournaments.map(t => ({ id: t.id, name: t.name }))}
-      />
+            {phantomCount > 0 && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded bg-neon-amber/10 px-3 py-2">
+                <p className="min-w-0 text-sm text-neon-amber">
+                  {phantomCount === 1 ? 'One slot is' : `${phantomCount} slots are`} held for a pick that has not been made. Remove {phantomCount === 1 ? 'it' : 'them'} only if nobody is about to pick.
+                </p>
+                <Button variant="danger" size="sm" className="shrink-0" onClick={cleanPhantoms}>
+                  Clean {phantomCount} Phantom{phantomCount > 1 ? 's' : ''}
+                </Button>
+              </div>
+            )}
 
-      {/* Games table */}
-      <NeonCard>
-        {displayedGames.length === 0 ? (
-          <p className="text-muted text-sm py-8 text-center">No games found.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border/50 text-xs text-faint font-display uppercase tracking-wider">
-                  <th className="text-left py-2 px-2">Status</th>
-                  <th className="text-left py-2 px-2">Game</th>
-                  <th className="text-left py-2 px-2">Tournament</th>
-                  <th className="text-left py-2 px-2">iScored</th>
-                  <th className="text-left py-2 px-2">Picker</th>
-                  <th className="text-left py-2 px-2">Date</th>
-                  <th className="text-right py-2 px-2">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
+            {displayedGames.length === 0 ? (
+              <p className="text-sm text-muted">{filter === 'ALL' ? 'No games yet.' : 'No games in this state.'}</p>
+            ) : (
+              <ul className="m-0 list-none space-y-2 p-0" aria-label="Games">
                 {displayedGames.map(game => {
                   const badge = STATUS_BADGES[game.status] || STATUS_BADGES.COMPLETED;
                   const isPhantom = game.name === '[Pending Pick]';
-                  const isLoading = actionLoading === game.id;
+                  const busy = actionLoading === game.id;
                   // Only rows the check actually covered can be "missing":
                   // an id absent from the map was never looked at.
                   const linkMissing = !!game.iscored_id && linkCheck != null && linkCheck[game.id] === false;
+                  const act = (label: string, onClick: () => void, title = label) => (
+                    <Button variant="secondary" size="xs" title={title} disabled={busy} onClick={onClick}>{label}</Button>
+                  );
 
                   return (
-                    <tr
-                      key={game.id}
-                      className={`border-b border-border/20 hover:bg-raised/50 transition-colors ${isPhantom ? 'opacity-60' : ''} ${isLoading ? 'opacity-50' : ''}`}
-                    >
-                      {/* Status */}
-                      <td className="py-2.5 px-2">
-                        <span className={`text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${badge.color}`}>
-                          {game.status}
-                        </span>
-                      </td>
-
-                      {/* Name */}
-                      <td className="py-2.5 px-2">
-                        <span className={`text-primary ${isPhantom ? 'italic text-faint' : ''}`}>
-                          {game.name}
-                        </span>
-                        {game.queue_order != null && game.status === 'QUEUED' && !isPhantom && (
-                          <span className="text-faint text-xs ml-1.5">#{game.queue_order}</span>
-                        )}
+                    <li key={game.id} className="flex min-w-0 flex-col gap-3 rounded bg-raised/60 px-3 py-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`text-sm font-semibold wrap-anywhere ${isPhantom ? 'italic text-muted' : 'text-primary'}`}>{game.name}</span>
+                          <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${badge.color}`}>{badge.label}</span>
+                          {linkMissing && (
+                            <span className="rounded border border-neon-coral/40 bg-neon-coral/10 px-2 py-0.5 text-xs font-semibold ink-danger">missing on iScored</span>
+                          )}
+                        </div>
                         {game.status === 'QUEUED' && game.queue_held_at && !isPhantom && (
                           game.cooldown_override_granted_at
-                            ? <span className="block text-xs text-neon-green">Allowed once, plays at their next turn</span>
-                            : <span className="block text-xs text-neon-amber">On hold for its cooldown</span>
+                            ? <p className="mt-1 text-[13px] text-neon-green">Allowed once, plays at their next turn</p>
+                            : <p className="mt-1 text-[13px] text-neon-amber">On hold for its cooldown</p>
                         )}
-                      </td>
-
-                      {/* Tournament */}
-                      <td className="py-2.5 px-2 text-muted text-xs">{game.tournament_name}</td>
-
-                      {/* iScored */}
-                      <td className="py-2.5 px-2">
-                        {game.iscored_id ? (
-                          <span className={`text-xs font-mono ${linkMissing ? 'text-red-400 line-through' : 'text-neon-cyan'}`}>
-                            {game.iscored_id.slice(0, 8)}...
-                          </span>
-                        ) : (
-                          <span className="text-xs text-faint">none</span>
-                        )}
-                        {linkMissing && (
-                          <span className="ml-1.5 text-xs font-bold uppercase tracking-wider px-1.5 py-0.5 rounded border bg-red-500/15 text-red-400 border-red-500/40 whitespace-nowrap">
-                            missing on iScored
-                          </span>
-                        )}
-                      </td>
-
-                      {/* Picker */}
-                      <td className="py-2.5 px-2">
-                        {game.picker_discord_id ? (
-                          <div className="flex items-center gap-1 min-w-0">
-                            <span className="text-xs text-primary break-words min-w-0" title={game.picker_discord_id}>
-                              {game.picker_name || game.picker_discord_id}
-                            </span>
-                            {game.picker_type && (
-                              <span className="text-xs text-neon-amber uppercase tracking-wider whitespace-nowrap">{game.picker_type}</span>
-                            )}
-                            <span className="text-xs text-faint whitespace-nowrap" title="Pick reminders sent">({game.reminder_count}r)</span>
-                          </div>
-                        ) : (
-                          <span className="text-faint text-xs">--</span>
-                        )}
-                      </td>
-
-                      {/* Date */}
-                      <td className="py-2.5 px-2 text-xs text-muted">
-                        {game.status === 'ACTIVE' ? formatDate(game.start_date, roomTz) :
-                         game.status === 'COMPLETED' ? formatDate(game.end_date, roomTz) :
-                         formatDate(game.picker_designated_at, roomTz)}
-                      </td>
-
-                      {/* Actions */}
-                      <td className="py-2.5 px-2">
-                        <div className="flex items-center justify-end gap-1 flex-wrap">
-                          {/* Status transitions.
-                              A SCHEDULED row is a Live Event round, and forcing
-                              it ACTIVE here would open a round whose WINDOW has
-                              not started — the submission gate would then refuse
-                              every score posted to it, which looks like the app
-                              is broken. Rounds are started from the event's own
-                              Rounds panel, which moves the window with them. */}
-                          {game.status !== 'ACTIVE' && game.status !== 'SCHEDULED' && !isPhantom && (
-                            <ActionBtn icon={<Play size={13} />} title="Force Active" onClick={() => changeStatus(game, 'ACTIVE')} color="green" />
-                          )}
-                          {game.status === 'ACTIVE' && (
-                            <ActionBtn icon={<Lock size={13} />} title="Force Complete" onClick={() => changeStatus(game, 'COMPLETED')} color="muted" />
-                          )}
-                          {game.status === 'SCHEDULED' && (
-                            <span className="text-xs text-faint mr-1" title="Live Event round — start or end it from the tournament's Rounds panel.">event round</span>
-                          )}
-
-                          {/* A6 */}
-                          {game.status === 'QUEUED' && game.queue_held_at && !game.cooldown_override_granted_at
-                            && !!game.cooldown_overrides_enabled && game.picker_discord_id && !isPhantom && (
-                            <ActionBtn icon={<TicketCheck size={13} />} title="Allow once" onClick={() => allowOnce(game)} color="green" />
-                          )}
-
-                          {/* Picker */}
+                        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-[13px] text-muted">
+                          <span className="min-w-0 wrap-anywhere">{game.tournament_name || 'No tournament'}</span>
+                          {game.queue_order != null && game.status === 'QUEUED' && !isPhantom && <span>Place in the queue: {game.queue_order}</span>}
+                          {game.status === 'ACTIVE' && game.start_date && <span>Started {formatDate(game.start_date, roomTz)}</span>}
+                          {game.status === 'COMPLETED' && game.end_date && <span>Ended {formatDate(game.end_date, roomTz)}</span>}
                           {game.picker_discord_id && (
-                            <ActionBtn icon={<XCircle size={13} />} title="Clear Picker" onClick={() => clearPicker(game)} color="amber" />
+                            <span className="min-w-0 wrap-anywhere">
+                              Picker: <span className="text-primary">{nameOrPlayer(game.picker_name, game.picker_discord_id)}</span>
+                              {game.picker_type && ` (${PICKER_LABEL[game.picker_type] ?? game.picker_type.toLowerCase()})`}
+                              {game.reminder_count > 0 && `, reminded ${game.reminder_count === 1 ? 'once' : `${game.reminder_count} times`}`}
+                            </span>
                           )}
-
-                          {/* iScored sync */}
-                          {game.iscored_id && game.status === 'ACTIVE' && (
-                            <ActionBtn icon={<Lock size={13} />} title="Lock on iScored" onClick={() => syncIScored(game, 'lock')} color="muted" />
+                          {game.status !== 'ACTIVE' && game.status !== 'COMPLETED' && game.picker_designated_at && (
+                            <span>Asked to pick {formatDate(game.picker_designated_at, roomTz)}</span>
                           )}
-                          {game.iscored_id && game.status !== 'ACTIVE' && (
-                            <ActionBtn icon={<Play size={13} />} title="Unlock on iScored" onClick={() => syncIScored(game, 'unlock')} color="cyan" />
-                          )}
-                          {game.iscored_id && (
-                            <ActionBtn icon={<EyeOff size={13} />} title="Hide on iScored" onClick={() => syncIScored(game, 'hide')} color="muted" />
-                          )}
-                          {/* Repair / create. Both go through 'recreate': it
-                              refuses to duplicate a game still on iScored and
-                              replays the Arcaid scores, which 'create' did not. */}
-                          {!isPhantom && (!game.iscored_id || linkMissing) && (
-                            <ActionBtn
-                              icon={<Plus size={13} />}
-                              title={linkMissing ? 'Re-create on iScored' : 'Create on iScored'}
-                              onClick={() => recreateOnIScored(game)}
-                              color={linkMissing ? 'amber' : 'cyan'}
-                            />
-                          )}
-
-                          {/* Delete */}
-                          <ActionBtn icon={<Trash2 size={13} />} title="Delete" onClick={() => deleteGame(game)} color="red" />
+                          <span className="min-w-0 wrap-anywhere">iScored: {game.iscored_id ?? 'not linked'}</span>
                         </div>
-                      </td>
-                    </tr>
+                        {/* A SCHEDULED row is a Live Event round: forcing it ACTIVE here would open
+                            a round whose WINDOW has not started, and the submission gate would then
+                            refuse every score. Rounds are started from the event's Rounds panel,
+                            which moves the window with them. */}
+                        {game.status === 'SCHEDULED' && (
+                          <p className="mt-1 text-[13px] text-muted">An event round. Start or end it from Rounds on the Tournaments page.</p>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2 2xl:max-w-[50%] 2xl:shrink-0 2xl:justify-end" role="group" aria-label={`Actions for ${game.name}`}>
+                        {game.status !== 'ACTIVE' && game.status !== 'SCHEDULED' && !isPhantom && act('Force Active', () => changeStatus(game, 'ACTIVE'))}
+                        {game.status === 'ACTIVE' && act('Force Complete', () => changeStatus(game, 'COMPLETED'))}
+                        {/* A6 */}
+                        {game.status === 'QUEUED' && game.queue_held_at && !game.cooldown_override_granted_at
+                          && !!game.cooldown_overrides_enabled && game.picker_discord_id && !isPhantom
+                          && act('Allow once', () => allowOnce(game))}
+                        {game.picker_discord_id && act('Clear Picker', () => clearPicker(game))}
+                        {game.iscored_id && (game.status === 'ACTIVE'
+                          ? act('Lock on iScored', () => syncIScored(game, 'lock'))
+                          : act('Unlock on iScored', () => syncIScored(game, 'unlock')))}
+                        {game.iscored_id && act('Hide on iScored', () => syncIScored(game, 'hide'))}
+                        {/* Repair / create. Both go through 'recreate': it refuses to duplicate a
+                            game still on iScored and replays the Arcaid scores, which 'create' did not. */}
+                        {!isPhantom && (!game.iscored_id || linkMissing)
+                          && act(linkMissing ? 'Re-create on iScored' : 'Create on iScored', () => recreateOnIScored(game))}
+                        <Button variant="danger" size="xs" disabled={busy} onClick={() => deleteGame(game)}>Delete</Button>
+                      </div>
+                    </li>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </NeonCard>
+              </ul>
+            )}
+          </Panel>
+        </PanelGroup>
+
+        <PanelGroup id="states-rotation" tone="pink" title="Rotation" sub="What the rotation did, and how to step in.">
+          {tournaments.length > 0 && (
+            <Panel wide title="Force Maintenance">
+              <p className="mb-4 text-sm text-muted">
+                Ends the running game now, reads its scores and starts the next one, as if the schedule had come round.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {tournaments.map(t => (
+                  <Button key={t.id} variant="secondary" size="sm" onClick={() => forceMaintenance(t.id, t.name)}>{t.name}</Button>
+                ))}
+              </div>
+            </Panel>
+          )}
+          {/* Pick on behalf of a player (v2.121.0) */}
+          <AdminPickOnBehalf
+            roomId={room.roomId}
+            tournaments={tournaments.filter(t => t.is_active !== 0 && t.is_active !== false).map(t => ({ id: t.id, name: t.name }))}
+          />
+          {/* Rotation log (v2.146.0): who or what picked what, and what triggered it. */}
+          <RotationLogPanel
+            roomId={room.roomId}
+            roomTimezone={roomTz}
+            tournaments={tournaments.map(t => ({ id: t.id, name: t.name }))}
+          />
+        </PanelGroup>
+
+        <PanelGroup id="states-iscored" tone="violet" title="iScored" sub="Only for a room that sends its games to iScored.">
+          <Panel title="Links">
+            <p className="mb-4 text-sm text-muted">
+              Looks for every linked game on iScored. One that is gone is marked in the list above, with a button to make it again.
+            </p>
+            <Button variant="secondary" size="sm" onClick={runLinkCheck} disabled={linkChecking}>
+              {linkChecking ? 'Checking...' : 'Check iScored links'}
+            </Button>
+          </Panel>
+          <Panel title="Leftover games">
+            <p className="mb-4 text-sm text-muted">
+              Finds games on your iScored that Arcaid has not linked, and deletes the ones you tick, with their scores. iScored has no undo.
+            </p>
+            <Button variant="danger" size="sm" onClick={openReconcile}>Reconcile iScored</Button>
+          </Panel>
+        </PanelGroup>
+      </PageShell>
 
       {/* Confirm Modal */}
       {confirmAction && (
@@ -716,28 +627,7 @@ export default function GameStates() {
           onCancel={() => setReconcile(null)}
         />
       )}
-    </div>
-  );
-}
-
-// Small action button component
-function ActionBtn({ icon, title, onClick, color }: { icon: React.ReactNode; title: string; onClick: () => void; color: string }) {
-  const colorMap: Record<string, string> = {
-    green: 'text-neon-green hover:bg-neon-green/10',
-    amber: 'text-neon-amber hover:bg-neon-amber/10',
-    cyan: 'text-neon-cyan hover:bg-neon-cyan/10',
-    red: 'text-red-400 hover:bg-red-500/10',
-    muted: 'text-muted hover:bg-raised',
-  };
-  return (
-    <button
-      onClick={onClick}
-      title={title}
-      aria-label={title}
-      className={`p-1.5 rounded transition-colors cursor-pointer ${colorMap[color] || colorMap.muted}`}
-    >
-      {icon}
-    </button>
+    </PageShell>
   );
 }
 

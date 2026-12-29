@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { looksLikeUserId } from '../lib/looksLikeUserId';
 import { DEFAULT_TIMEZONE, formatInZone } from '../lib/timezone';
-import NeonCard from './NeonCard';
+import Panel from './parts/Panel';
+import Button from './parts/Button';
+import { Select } from './parts/Field';
+import { SkeletonRows } from './parts/Skeleton';
 import {
   Trophy, Shuffle, Timer, Play, Bookmark, BookmarkX, Lock,
-  Trash2, Broom, TimerReset, ScrollText, RefreshCw,
+  Trash2, Broom, TimerReset, ScrollText,
 } from 'lucide-react';
 
 /**
@@ -46,17 +50,17 @@ interface RotationLogPage {
   events: RotationEvent[];
   nextCursor: string | null;
   /** Player id → label, resolved by the server at read time (v2.157.1). The
-   *  rows store raw ids; a missing entry renders the raw value. */
+   *  rows store raw ids; one with no entry reads "a member", never the id. */
   names?: Record<string, string>;
 }
 
 type Names = Record<string, string>;
 
-/** The label for a stored player id — the raw value when nothing resolved. */
+/** The label for a stored player id : "a member" when an id did not resolve, never the id. */
 function nameOf(names: Names, v: unknown, fallback = ''): string {
   const raw = txt(v, '');
   if (!raw) return fallback;
-  return names[raw] || raw;
+  return names[raw] || (looksLikeUserId(raw) ? 'a member' : raw);
 }
 
 function namesFrom(page: RotationLogPage | undefined): Names {
@@ -74,7 +78,7 @@ const TYPE_META: Record<string, { label: string; color: string; Icon: typeof Tro
   placeholder_created:  { label: 'Slot held',   color: 'text-neon-cyan',   Icon: Bookmark },
   placeholder_deleted:  { label: 'Slot removed', color: 'text-neon-amber', Icon: BookmarkX },
   game_deactivated:     { label: 'Closed',      color: 'text-muted',       Icon: Lock },
-  game_deleted:         { label: 'Deleted',     color: 'text-red-400',     Icon: Trash2 },
+  game_deleted:         { label: 'Deleted',     color: 'ink-danger',       Icon: Trash2 },
   cleanup_action:       { label: 'Cleanup',     color: 'text-muted',       Icon: Broom },
   timeout_pivot:        { label: 'Timed out',   color: 'text-neon-amber',  Icon: TimerReset },
 };
@@ -130,7 +134,7 @@ function actorLabel(actor: string, names: Names = {}): string {
   }
   const sep = actor.indexOf(':');
   const id = sep < 0 ? actor : actor.slice(sep + 1);
-  return names[id] || id;
+  return names[id] || (looksLikeUserId(id) ? (actor.startsWith('admin:') ? 'an admin' : 'a member') : id);
 }
 
 /**
@@ -255,63 +259,52 @@ export default function RotationLogPanel({ roomId, tournaments, roomTimezone: ro
   };
 
   return (
-    <NeonCard className="mb-4">
-      <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
-        <div className="flex items-center gap-2">
-          <ScrollText size={16} className="text-neon-purple" />
-          <h2 className="font-display text-sm font-bold text-primary uppercase tracking-wider">Rotation log</h2>
-        </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <select
-            value={tournamentId}
-            onChange={e => { setLoading(true); setTournamentId(e.target.value); }}
-            aria-label="Filter rotation log by tournament"
-            className="text-xs px-2 py-1.5 rounded border border-border bg-raised text-primary cursor-pointer"
-          >
-            <option value="">All tournaments</option>
-            {tournaments.map(t => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
-          </select>
-          <button
-            onClick={reload}
-            className="flex items-center gap-1.5 text-xs px-3 py-1.5 rounded border border-border text-muted hover:text-primary hover:border-neon-cyan/40 transition-colors cursor-pointer"
-          >
-            <RefreshCw size={14} />
-            Refresh
-          </button>
-        </div>
+    <Panel wide title="Rotation log">
+      <p className="mb-4 text-sm text-muted">
+        Every rotation decision, newest first: who or what picked what, and what triggered it.
+      </p>
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <Select
+          id="rotation-log-tournament"
+          label="Tournament"
+          className="min-w-0 max-w-sm flex-1"
+          value={tournamentId}
+          onChange={e => { setLoading(true); setTournamentId(e.target.value); }}
+          aria-label="Filter rotation log by tournament"
+        >
+          <option value="">All tournaments</option>
+          {tournaments.map(t => (
+            <option key={t.id} value={t.id}>{t.name}</option>
+          ))}
+        </Select>
+        <Button variant="secondary" className="min-h-11" onClick={reload}>Refresh</Button>
       </div>
 
-      <p className="text-xs text-faint mb-3">
-        Every rotation decision, newest first — who or what picked what, and what triggered it.
-      </p>
-
       {error && (
-        <div className="mb-3 px-3 py-2 rounded text-sm bg-red-500/10 text-red-400 border border-red-500/30">{error}</div>
+        <p className="mb-3 text-sm ink-danger" role="alert">{error}</p>
       )}
 
       {loading ? (
-        <p className="text-muted text-sm py-6 text-center">Loading rotation log…</p>
+        <SkeletonRows count={4} label="Loading the rotation log" />
       ) : events.length === 0 ? (
-        <p className="text-muted text-sm py-6 text-center">
+        <p className="text-sm text-muted">
           No rotation decisions recorded yet. Entries appear as tournaments rotate.
         </p>
       ) : (
-        <ul className="space-y-1.5">
+        <ul className="m-0 list-none space-y-2 p-0">
           {events.map(e => {
             const meta = TYPE_META[e.event_type] || { label: e.event_type, color: 'text-muted', Icon: ScrollText };
             const Icon = meta.Icon;
             return (
               <li
                 key={e.id}
-                className="flex items-start gap-2.5 py-1.5 px-2 rounded border border-border/20 hover:bg-raised/50 transition-colors"
+                className="flex items-start gap-3 rounded bg-raised/60 px-3 py-2"
               >
                 <Icon size={14} className={`${meta.color} mt-0.5 shrink-0`} />
                 <div className="min-w-0 flex-1">
                   {/* break-words, never truncate — a long table title wraps. */}
-                  <div className="text-sm text-primary break-words">{describe(e, names, roomTz)}</div>
-                  <div className="text-xs text-faint flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
+                  <div className="text-sm text-primary wrap-anywhere">{describe(e, names, roomTz).replace(/^a member/, 'A member')}</div>
+                  <div className="text-[13px] text-muted flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
                     <span className={meta.color}>{meta.label}</span>
                     <span>{fmtTime(e.created_at, roomTz)}</span>
                     <span>by {actorLabel(e.actor, names)}</span>
@@ -326,15 +319,11 @@ export default function RotationLogPanel({ roomId, tournaments, roomTimezone: ro
 
       {cursor && !loading && (
         <div className="flex justify-center mt-3">
-          <button
-            onClick={loadMore}
-            disabled={loadingMore}
-            className="text-xs px-4 py-1.5 rounded border border-border text-muted hover:text-primary hover:border-neon-cyan/40 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-wait"
-          >
+          <Button variant="secondary" size="sm" onClick={loadMore} disabled={loadingMore}>
             {loadingMore ? 'Loading…' : 'Load more'}
-          </button>
+          </Button>
         </div>
       )}
-    </NeonCard>
+    </Panel>
   );
 }

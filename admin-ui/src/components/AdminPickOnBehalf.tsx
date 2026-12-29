@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useDepsChanged } from '../hooks/useDepsChanged';
-import { Search, Trash2, UserCheck, X } from 'lucide-react';
-import NeonCard from './NeonCard';
-import NeonButton from './NeonButton';
+import Panel from './parts/Panel';
+import { SearchInput, Select } from './parts/Field';
 import ConfirmModal from './ConfirmModal';
 import MemberAdminPicker, { type PickableMember } from './MemberAdminPicker';
 import { PlayerAvatar } from './ScoreboardComponents';
@@ -288,25 +287,21 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
   if (tournaments.length === 0) return null;
 
   return (
-    <NeonCard className="mb-4" title="Pick on behalf of a player">
-      <p className="text-xs text-muted mb-4">
+    <Panel wide title="Pick on behalf of a player">
+      <p className="mb-4 text-sm text-muted">
         For the player who says "I won't be around to pick, but I want Medieval Madness if I win."
-        Queued games only activate if that player wins a round — nothing starts immediately.
+        Queued games only activate if that player wins a round; nothing starts immediately.
       </p>
 
-      <div className="flex flex-col sm:flex-row gap-3 mb-4">
-        <label className="flex-1 min-w-0">
-          <span className="text-xs text-faint block mb-1">Tournament</span>
-          <select
-            value={tournamentId}
-            onChange={e => setTournamentId(e.target.value)}
-            aria-label="Tournament"
-            className="w-full min-h-[44px] bg-raised border border-border rounded px-3 text-sm text-primary focus:outline-none focus:border-neon-cyan cursor-pointer"
-          >
-            {tournaments.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        </label>
-      </div>
+      <Select
+        id="on-behalf-tournament"
+        label="Tournament"
+        className="mb-5 sm:max-w-md"
+        value={tournamentId}
+        onChange={e => setTournamentId(e.target.value)}
+      >
+        {tournaments.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+      </Select>
 
       {!player ? (
         <MemberAdminPicker
@@ -319,7 +314,7 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
         />
       ) : (
         <>
-          <div className="flex items-center gap-3 mb-4 p-2 rounded border border-neon-cyan/30 bg-neon-cyan/5">
+          <div className="flex items-center gap-3 mb-4 rounded bg-raised/60 px-3 py-2">
             <PlayerAvatar
               username={playerLabel}
               discordUserId={player.userId}
@@ -327,34 +322,25 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
               avatarUrl={player.avatarUrl}
               size={28}
             />
-            <span className="text-sm text-primary truncate flex-1" data-testid="on-behalf-player">{playerLabel}</span>
-            <button
-              type="button"
-              onClick={() => { setPlayer(null); setGameQuery(''); }}
-              aria-label="Choose a different player"
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-muted hover:text-primary cursor-pointer"
-            >
-              <X size={16} />
-            </button>
+            <span className="min-w-0 flex-1 text-sm font-semibold text-primary wrap-anywhere" data-testid="on-behalf-player">{playerLabel}</span>
+            <Button variant="secondary" size="sm" className="shrink-0" onClick={() => { setPlayer(null); setGameQuery(''); }} aria-label="Choose a different player">Change</Button>
           </div>
 
           {/* --- Queue a game --- */}
           <div className="mb-6">
-            <h4 className="font-display text-xs uppercase tracking-wider text-neon-cyan mb-2">Queue a game</h4>
-            <div className="relative mb-2">
-              <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-faint pointer-events-none" />
-              <input
-                type="text"
-                value={gameQuery}
-                onChange={e => setGameQuery(e.target.value)}
-                placeholder="Search the pick list…"
-                aria-label="Search games"
-                className="w-full min-h-[44px] pl-8 pr-3 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan"
-              />
-            </div>
-            <div className="max-h-56 overflow-y-auto border border-border rounded divide-y divide-border/40" data-testid="on-behalf-game-list">
+            <h4 className="mb-2 text-sm font-semibold text-primary">Queue a game</h4>
+            <SearchInput
+              id="on-behalf-search"
+              label="Search games"
+              className="mb-3"
+              value={gameQuery}
+              onChange={e => setGameQuery(e.target.value)}
+              onClear={() => setGameQuery('')}
+              placeholder="Search the pick list…"
+            />
+            <div className="max-h-64 divide-y divide-border/40 overflow-y-auto rounded bg-raised/60" data-testid="on-behalf-game-list">
               {filteredGames.length === 0 ? (
-                <p className="text-faint text-xs px-3 py-2">
+                <p className="px-3 py-3 text-sm text-muted">
                   {games.length === 0 ? 'No games in this tournament’s pick list.' : 'No games match that search.'}
                 </p>
               ) : filteredGames.map(g => (
@@ -363,17 +349,17 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
                   type="button"
                   onClick={() => handleQueue(g)}
                   disabled={queueing !== null}
-                  className="w-full min-h-[44px] flex items-center gap-3 px-3 py-2 text-left hover:bg-border/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  className="part-focus w-full min-h-11 flex items-center gap-3 px-3 py-2 text-left hover:bg-border/20 disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   <span className="text-sm text-primary break-words min-w-0 flex-1">
                     {g.name}{g.disambiguation && <span className="text-muted"> ({g.disambiguation})</span>}
                   </span>
                   {!g.available && (
-                    <span className="text-xs text-neon-amber flex-shrink-0">
+                    <span className="text-[13px] text-neon-amber flex-shrink-0">
                       cooldown {g.daysUntilAvailable}d
                     </span>
                   )}
-                  {queueing === (g.global_game_id ?? g.name) && <span className="text-xs text-faint flex-shrink-0">Queueing…</span>}
+                  {queueing === (g.global_game_id ?? g.name) && <span className="text-[13px] text-muted flex-shrink-0">Queueing…</span>}
                 </button>
               ))}
             </div>
@@ -381,17 +367,17 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
 
           {/* --- Their current queue --- */}
           <div className="mb-6">
-            <h4 className="font-display text-xs uppercase tracking-wider text-neon-cyan mb-2">
+            <h4 className="mb-2 text-sm font-semibold text-primary">
               {playerLabel}&rsquo;s queue ({queue.length}/{queueMax})
             </h4>
             {queue.length === 0 ? (
-              <p className="text-faint text-xs">Nothing queued for this tournament.</p>
+              <p className="text-sm text-muted">Nothing queued for this tournament.</p>
             ) : (
-              <ul className="space-y-1" data-testid="on-behalf-queue">
+              <ul className="m-0 list-none space-y-2 p-0" data-testid="on-behalf-queue">
                 {queue.map((row, i) => (
-                  <li key={row.id} className="flex items-center gap-2 px-3 py-1.5 rounded border border-border bg-raised">
-                    <span className="text-xs text-faint w-5 flex-shrink-0">{i + 1}.</span>
-                    <div className="flex-1 min-w-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded bg-raised/60 px-3 py-2">
+                    <span className="text-[13px] text-muted flex-shrink-0">{i + 1}.</span>
+                    <div className="flex-1 min-w-40 flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="text-sm text-primary break-words min-w-0">{row.name}</span>
                       {row.held && (
                         <span
@@ -403,19 +389,12 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
                       )}
                     </div>
                     {exceptionsOn && row.held && row.daysUntilAvailable !== 0 && row.exception?.state !== 'allowed' && (
-                      <Button size="sm" variant="secondary" className="flex-shrink-0" disabled={allowing !== null}
+                      <Button size="xs" variant="secondary" className="flex-shrink-0" disabled={allowing !== null}
                         onClick={() => allowOnce(row)} aria-label={`Allow ${row.name} once`}>
                         Allow once
                       </Button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setRemoveTarget(row)}
-                      aria-label={`Remove ${row.name} from the queue`}
-                      className="min-h-[44px] min-w-[44px] flex items-center justify-center text-muted hover:text-red-400 transition-colors cursor-pointer"
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    <Button variant="danger" size="xs" className="shrink-0" onClick={() => setRemoveTarget(row)} aria-label={`Remove ${row.name} from the queue`}>Remove</Button>
                   </li>
                 ))}
               </ul>
@@ -424,8 +403,8 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
 
           {/* --- Disposition on behalf --- */}
           <div>
-            <h4 className="font-display text-xs uppercase tracking-wider text-neon-cyan mb-2">If they win next…</h4>
-            <p className="text-xs text-muted mb-2">
+            <h4 className="mb-2 text-sm font-semibold text-primary">If they win next…</h4>
+            <p className="mb-3 text-sm text-muted">
               {disposition === null
                 ? 'Currently: use their own queue (the default).'
                 : disposition.disposition === 'nominate'
@@ -435,25 +414,24 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
                     : 'Currently: Arcaid rolls the dice and picks for them.'}
             </p>
             <div className="flex flex-wrap gap-2">
-              <NeonButton
+              <Button
                 variant="secondary"
+                size="sm"
                 disabled={dispositionBusy}
                 onClick={() => setShowNomineePicker(v => !v)}
-                className="min-h-[44px]"
               >
-                <UserCheck size={14} className="inline mr-1.5" />
                 Give their pick to…
-              </NeonButton>
-              <NeonButton variant="secondary" disabled={dispositionBusy} onClick={() => saveDisposition('forfeit')} className="min-h-[44px]">
+              </Button>
+              <Button variant="secondary" size="sm" disabled={dispositionBusy} onClick={() => saveDisposition('forfeit')}>
                 Forfeit to runner-up
-              </NeonButton>
-              <NeonButton variant="secondary" disabled={dispositionBusy} onClick={() => saveDisposition('auto')} className="min-h-[44px]">
+              </Button>
+              <Button variant="secondary" size="sm" disabled={dispositionBusy} onClick={() => saveDisposition('auto')}>
                 Roll the dice
-              </NeonButton>
+              </Button>
               {disposition !== null && (
-                <NeonButton variant="ghost" disabled={dispositionBusy} onClick={clearDisposition} className="min-h-[44px]">
+                <Button variant="secondary" size="sm" disabled={dispositionBusy} onClick={clearDisposition}>
                   Back to their queue
-                </NeonButton>
+                </Button>
               )}
             </div>
 
@@ -510,6 +488,6 @@ export default function AdminPickOnBehalf({ roomId, tournaments }: Props) {
           onCancel={() => setRemoveTarget(null)}
         />
       )}
-    </NeonCard>
+    </Panel>
   );
 }

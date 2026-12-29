@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import type { HealthItem } from '../lib/catalogueHealth';
-import NeonCard from './NeonCard';
+import Panel from './parts/Panel';
 import RoomGameLinkChooser from './RoomGameLinkChooser';
 
 /**
@@ -38,24 +38,24 @@ export default function GamesToIdentify({ roomId, summary }: { roomId: string; s
   if (summary) {
     if (n === 0) return null;
     return (
-      <NeonCard glowColor="amber" className="mb-6" title="Which game is this?">
+      <Panel className="mb-6" title="Which game is this?">
         <p className="text-sm text-muted">
           {n === 1 ? 'One of your games shares its name' : `${n} of your games share a name`} with more than one game in
           the catalogue. New scores reach the Global Scoreboard once you say which game it is.{' '}
           <Link to={summary.to} className="text-neon-cyan hover:underline">Choose on Game States</Link>
         </p>
-      </NeonCard>
+      </Panel>
     );
   }
 
   if (!asked && lists.linked.length === 0) return null;
   return (
-    <NeonCard glowColor={n > 0 ? 'amber' : 'none'} className="mb-6" title="Which game is this?">
+    <Panel wide title="Which game is this?">
       <p className="text-sm text-muted mb-3">
         These games share a name with more than one game in the catalogue.
         {n > 0 && ' Pick the right one so new scores reach the Global Scoreboard.'}
       </p>
       <RoomGameLinkChooser tied={lists.tied} linked={lists.linked} onChanged={load} endpoint={`/rooms/${roomId}/admin/game-link`} />
-    </NeonCard>
+    </Panel>
   );
 }

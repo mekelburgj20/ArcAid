@@ -91,9 +91,9 @@ function renderPage() {
   );
 }
 
-/** The <tr> a game's name sits in. */
+/** The row a game's name sits in. */
 function rowFor(name: string): HTMLElement {
-  return screen.getByText(name).closest('tr') as HTMLElement;
+  return screen.getByText(name).closest('li') as HTMLElement;
 }
 
 describe('Game States — iScored link check + re-create', () => {
