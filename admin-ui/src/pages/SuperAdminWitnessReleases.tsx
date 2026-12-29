@@ -306,7 +306,7 @@ export default function SuperAdminWitnessReleases() {
             {releases.length > 0 && (
               <ul className={LIST} aria-label="Releases">
                 {releases.map((r, i) => (
-                  <li key={`${r.version}+${r.build}`} className={`${ROW} flex flex-wrap items-end justify-between gap-x-4 gap-y-3`}>
+                  <li key={`${r.version}+${r.build}`} className={`${ROW} flex flex-wrap items-center justify-between gap-x-4 gap-y-3`}>
                     <div className="min-w-0 flex-1 basis-60">
                       <div className="font-medium text-primary" data-testid="release-name">{label(r)}</div>
                       <div className="text-[13px] text-muted">
@@ -339,13 +339,13 @@ export default function SuperAdminWitnessReleases() {
 
           <Panel title="Upload a release">
             <form onSubmit={upload} className="space-y-4">
-              <p className="m-0 text-sm text-muted">
+              <p className="text-sm text-muted">
                 Sign the build first: <code className="font-mono text-primary wrap-anywhere">npm run witness-release -- sign --elf &lt;path&gt;</code>. The version and build are read from the file. A new release starts as Draft and is offered to nobody.
               </p>
               <FileInput key={fileInputKey} id="release-file" label="Program file (ELF)" onPick={setFile} />
               <TextArea id="release-sig" label="Signatures (both lines: AW1 and AW2)" value={sig} onChange={e => setSig(e.target.value)} rows={3} />
               <TextInput id="release-notes" label="Notes" optional value={notes} onChange={e => setNotes(e.target.value)} />
-              {uploadError && <p className="m-0 text-sm ink-danger" role="alert">{uploadError}</p>}
+              {uploadError && <p className="text-sm ink-danger" role="alert">{uploadError}</p>}
               <Button type="submit" size="sm" disabled={uploading || !file || !sig.trim()}>
                 {uploading ? 'Uploading…' : 'Upload release'}
               </Button>
@@ -411,7 +411,7 @@ export default function SuperAdminWitnessReleases() {
                 hint={`Up to ${music?.maxTracks ?? 8} tracks, ${formatMb(music?.maxBytes ?? 16 * 1024 * 1024)} each.`}
               />
               <TextInput id="music-name" label="Name" optional value={musicName} onChange={e => setMusicName(e.target.value)} hint="Leave empty to use the file's name." />
-              {musicError && <p className="m-0 text-sm ink-danger" role="alert">{musicError}</p>}
+              {musicError && <p className="text-sm ink-danger" role="alert">{musicError}</p>}
               <Button type="submit" size="sm" disabled={musicBusy || !musicFile}>{musicBusy ? 'Uploading…' : 'Upload track'}</Button>
             </form>
           </Panel>

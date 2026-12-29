@@ -496,7 +496,7 @@ describe('Settings page — ROOM_LISTED, JOIN_POLICY, AUTO_APPROVE_GUILD_MEMBERS
       renderSettings();
       await waitForLoaded();
 
-      // The NeonCard renders its title as an <h3> sibling of the body, so the
+      // The panel renders its title as an <h3> sibling of the body, so the
       // heading's parent IS the card — scoping to it proves placement.
       const iscoredCard = screen.getByRole('heading', { name: 'iScored' }).parentElement as HTMLElement;
       expect(within(iscoredCard).getByText(ALLOW_DELETE_LABEL)).toBeInTheDocument();

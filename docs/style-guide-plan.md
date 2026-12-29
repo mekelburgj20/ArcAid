@@ -158,7 +158,7 @@ Three parts, so it cannot drift the way a document alone does. As built:
   copy the kit's sizes and take their colours from the room's theme. `components/SettingsPanel.tsx` is gone.
 - Account Settings is built from them. A pixel comparison with the page as shipped (mock data; desktop,
   laptop, phone) differs only at the buttons that were brought onto the one `Button`.
-- `NeonButton` (52 files) and `NeonCard` (32) stay as they are until each page family moves in G22.
+- `NeonButton` stays until each page family moves in G22. `NeonCard` is gone (v2.353.0).
 - The live page is Super Admin -> Style Guide (`/admin/style-guide`).
 - Left for G22, on Account Settings itself: four labels under 12 px and four fields with no visible focus
   ring (the ring is a G23 part).

@@ -199,7 +199,7 @@ const FEEDBACK_FIELD_LABELS: Record<string, string> = {
   platforms: 'Platforms',
   artwork: 'Artwork',
   duplicate: 'Duplicate game',
-  not_score_eligible: 'Not score-eligible',
+  not_score_eligible: 'Not score-based',
   other: 'Other',
 };
 
@@ -621,7 +621,7 @@ export default function GlobalCatalogue() {
   const handleStripAll = async () => {
     if (!auditData || auditData.suspects.length === 0) return;
     if (!await ask({
-      title: `Remove the IPDB link from all ${auditData.suspects.length} of these games?`, message: 'The games themselves are kept. This cannot be undone.', confirmLabel: 'Remove links',
+      title: auditData.suspects.length === 1 ? 'Remove the IPDB link from this game?' : `Remove the IPDB link from all ${auditData.suspects.length} of these games?`, message: 'The games themselves are kept. This cannot be undone.', confirmLabel: 'Remove links',
     })) return;
     stripIds(auditData.suspects.map(s => s.id));
   };
@@ -844,7 +844,7 @@ export default function GlobalCatalogue() {
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <h4 id="audit-suspects" className="m-0 text-sm font-medium text-primary">Doubtful links ({auditData.suspects.length})</h4>
                   <Button variant="danger" size="xs" onClick={handleStripAll} disabled={stripping}>
-                    {stripping ? 'Removing…' : `Remove all ${auditData.suspects.length} links`}
+                    {stripping ? 'Removing…' : auditData.suspects.length === 1 ? 'Remove the link' : `Remove all ${auditData.suspects.length} links`}
                   </Button>
                 </div>
                 <ul className={LIST}>
@@ -1136,7 +1136,7 @@ function GameRow({
       {expanded && (
         <div className="space-y-3 border-t border-border px-3 py-3 text-sm sm:pl-9">
           <WizardAliasesNote names={game.wizard_aliases} />
-          <dl className="m-0 grid grid-cols-2 gap-3 md:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
             <Detail label="Platforms" value={platforms.join(', ') || 'None'} />
             <Detail label="Subtype" value={game.subtype || '-'} />
             <Detail label="OPDB ID" value={game.opdb_id || '-'} />
@@ -1158,7 +1158,7 @@ function GameRow({
               </>
             )}
           </dl>
-          {eligibilityHint && <p className="m-0 text-[13px] text-muted">{eligibilityHint}</p>}
+          {eligibilityHint && <p className="text-[13px] text-muted">{eligibilityHint}</p>}
           <SourceLinks game={game} />
           <SameNameCheck id={game.id} name={game.name} type={game.type} />
 
