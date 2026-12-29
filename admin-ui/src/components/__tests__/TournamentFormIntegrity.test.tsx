@@ -49,8 +49,8 @@ const DEFAULT_WIRE = {
 describe('TournamentForm — the midnight box (W123.2)', () => {
   it('is unticked by default and can be ticked and unticked in Open play and in Sanctioned play', () => {
     render(<Harness />);
-    const midnight = () => screen.getByRole('checkbox', { name: /Deny Midnight Madness/ }) as HTMLInputElement;
-    expect(midnight().checked).toBe(false);
+    const midnight = () => screen.getByRole('switch', { name: 'Deny Midnight Madness' });
+    expect(midnight()).not.toBeChecked();
     expect(payload()).toMatchObject({ refuse_midnight: false, integrity_mode: 'open' });
     expect(screen.getByText(/Off: Midnight Madness games count, with a mark/)).toBeInTheDocument();
 

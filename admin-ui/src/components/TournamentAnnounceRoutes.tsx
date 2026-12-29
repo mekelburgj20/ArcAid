@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Select, TextInput } from './parts/Field';
 import { ANNOUNCE_KINDS, ANNOUNCE_NONE, SNOWFLAKE_RE, type AnnounceKind, type TournamentAnnounceRoutes as Routes } from '../lib/announceRoutes';
 import { useGuildChannels, channelOptionLabel } from '../hooks/useGuildChannels';
 
@@ -44,12 +45,12 @@ export default function TournamentAnnounceRoutes({ roomId, catchAll, routes, onC
   const legacyName = legacyChannel ? channels.find(c => c.id === legacyChannel)?.name : undefined;
 
   return (
-    <div className="mb-4 rounded border border-border/60 p-3" data-testid="tournament-announce-routes">
-      <p className="text-xs text-muted mb-2">
+    <div className="mt-5 rounded bg-raised/60 p-4" data-testid="tournament-announce-routes">
+      <p className="mb-4 text-[13px] text-muted">
         Where each kind of post for this tournament goes. Room default follows the room&rsquo;s Announcement channels.
       </p>
-      {error && <p className="text-xs text-neon-coral mb-2">Could not load the server&rsquo;s channels ({error}). Paste channel IDs instead.</p>}
-      <div className="divide-y divide-border/40">
+      {error && <p className="mb-4 text-[13px] ink-danger">Could not load the server&rsquo;s channels ({error}). Paste channel IDs instead.</p>}
+      <div className="grid gap-x-8 gap-y-5 md:grid-cols-2">
         {ANNOUNCE_KINDS.map(({ kind, label, description }) => {
           const value = routes[kind] ?? '';
           const known = channels.some(c => c.id === value);
@@ -60,15 +61,12 @@ export default function TournamentAnnounceRoutes({ roomId, catchAll, routes, onC
           const selectId = `tournament-announce-${kind}`;
           const badId = isId && value !== '' && !SNOWFLAKE_RE.test(value.trim());
           return (
-            <div key={kind} className="py-2 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
-              <div className="min-w-0">
-                <label htmlFor={selectId} className="text-sm text-primary">{label}</label>
-                <p className="text-xs text-muted">{description}</p>
-              </div>
-              <div className="w-full sm:w-64 shrink-0">
-                <select
+            <div key={kind} className="min-w-0">
+                <Select
                   id={selectId}
                   data-testid={selectId}
+                  label={label}
+                  hint={description}
                   value={selectValue}
                   onChange={e => {
                     const v = e.target.value;
@@ -80,7 +78,6 @@ export default function TournamentAnnounceRoutes({ roomId, catchAll, routes, onC
                     markId(kind, false);
                     setRow(kind, v);
                   }}
-                  className="min-h-[44px] w-full rounded border border-border bg-raised px-2 text-sm text-primary"
                 >
                   <option value="">Room default</option>
                   <option value={ANNOUNCE_NONE}>Don&rsquo;t post</option>
@@ -93,28 +90,26 @@ export default function TournamentAnnounceRoutes({ roomId, catchAll, routes, onC
                     g.channels.map(c => <option key={c.id} value={c.id}>{channelOptionLabel(c)}</option>)
                   ))}
                   {(listUnavailable || isId) && <option value={ID_OPTION}>A specific channel ID…</option>}
-                </select>
+                </Select>
                 {isId && (
-                  <>
-                    <input
-                      type="text"
-                      aria-label={`${label} channel ID`}
-                      data-testid={`${selectId}-id`}
-                      placeholder="Channel ID (right-click the channel → Copy Channel ID)"
-                      value={value === ANNOUNCE_NONE ? '' : value}
-                      onChange={e => setRow(kind, e.target.value.trim())}
-                      className="mt-1.5 w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors font-mono"
-                    />
-                    {badId && <p className="text-xs text-neon-coral mt-1">That is not a channel ID (digits only); it will not be saved.</p>}
-                  </>
+                  <TextInput
+                    id={`${selectId}-id`}
+                    className="mt-3"
+                    label="Channel ID"
+                    aria-label={`${label} channel ID`}
+                    data-testid={`${selectId}-id`}
+                    hint="In Discord, right-click the channel and choose Copy Channel ID."
+                    error={badId ? 'That is not a channel ID (digits only); it will not be saved.' : undefined}
+                    value={value === ANNOUNCE_NONE ? '' : value}
+                    onChange={e => setRow(kind, e.target.value.trim())}
+                  />
                 )}
-              </div>
             </div>
           );
         })}
       </div>
       {legacyChannel && (
-        <p className="text-xs text-faint mt-2" data-testid="tournament-announce-legacy">
+        <p className="mt-4 text-[13px] text-muted" data-testid="tournament-announce-legacy">
           All categories currently go to {legacyName ? `#${legacyName}` : `channel ${legacyChannel}`} (the tournament&rsquo;s
           channel). Pick a channel per row to override it, or choose Room defaults to clear it.
         </p>
