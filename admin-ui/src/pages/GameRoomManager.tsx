@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import Switch from '../components/parts/Switch';
 import { api } from '../lib/api';
 import { useToast } from '../components/Toast';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
-import DataTable from '../components/DataTable';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel from '../components/parts/Panel';
+import { SkeletonRows } from '../components/parts/Skeleton';
+import { FormSwitch, Labelled, Segments } from '../components/tournamentFormParts';
 import ConfirmModal from '../components/ConfirmModal';
 import { Dialog } from '../components/parts/Dialog';
-import Button from '../components/parts/Button';
-import { TextInput } from '../components/parts/Field';
-import LoadingState from '../components/LoadingState';
-import { Copy, Check, ExternalLink, ShieldAlert, ShieldCheck } from 'lucide-react';
+import Button, { ButtonLink } from '../components/parts/Button';
+import { TextArea, TextInput } from '../components/parts/Field';
 
 interface Room {
   id: string;
@@ -25,12 +24,11 @@ interface Room {
   suspended_reason?: string | null;
 }
 
-const inputClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors";
-
 export default function GameRoomManager() {
   const { toast } = useToast();
   const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editTarget, setEditTarget] = useState<Room | null>(null);
@@ -54,20 +52,14 @@ export default function GameRoomManager() {
   // can branch even though GET /admin/rooms doesn't return game_room_settings.
   const [standaloneRoomIds, setStandaloneRoomIds] = useState<Set<string>>(new Set());
 
-  // The read sets state in its promise callbacks, so the mount effect (the
-  // list is already loading) starts it directly; a reload after an action
-  // shows the loading state again (X8.2).
+  // The read sets state in its promise callbacks (X8.2). A reload after an
+  // action keeps the list on screen until the answer arrives.
   const readRooms = () => {
     api.get<Room[]>('/admin/rooms')
-      .then(setRooms)
-      .catch(() => toast('Failed to load rooms', 'error'))
+      .then(list => { setRooms(list); setFailed(false); })
+      .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   };
-  const loadRooms = () => {
-    setLoading(true);
-    readRooms();
-  };
-
   useEffect(() => { readRooms(); }, []);
 
   // G6 — the "add the bot to your server" link for the onboarding message.
@@ -108,7 +100,7 @@ export default function GameRoomManager() {
       }
       toast('Room created', 'success');
       resetForm();
-      loadRooms();
+      readRooms();
     } catch (err) {
       toast((err as Error).message || 'Failed to create room', 'error');
     } finally {
@@ -129,7 +121,7 @@ export default function GameRoomManager() {
       });
       toast('Room updated', 'success');
       resetForm();
-      loadRooms();
+      readRooms();
     } catch (err) {
       toast((err as Error).message || 'Failed to update room', 'error');
     } finally {
@@ -143,7 +135,7 @@ export default function GameRoomManager() {
       await api.delete(`/admin/rooms/${deleteTarget.id}`);
       toast('Room deleted', 'success');
       setDeleteTarget(null);
-      loadRooms();
+      readRooms();
     } catch (err) {
       toast((err as Error).message || 'Failed to delete room', 'error');
     }
@@ -227,7 +219,7 @@ export default function GameRoomManager() {
       toast(`${suspendTarget.name} suspended`, 'success');
       setSuspendTarget(null);
       setSuspendReason('');
-      loadRooms();
+      readRooms();
     } catch (err) {
       toast((err as Error).message || 'Failed to suspend room', 'error');
     } finally {
@@ -241,7 +233,7 @@ export default function GameRoomManager() {
       await api.post(`/admin/rooms/${unsuspendTarget.id}/unsuspend`, {});
       toast(`${unsuspendTarget.name} unsuspended`, 'success');
       setUnsuspendTarget(null);
-      loadRooms();
+      readRooms();
     } catch (err) {
       toast((err as Error).message || 'Failed to unsuspend room', 'error');
     }
@@ -251,212 +243,110 @@ export default function GameRoomManager() {
     return name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/(^_|_$)/g, '');
   };
 
-  const columns = [
-    {
-      key: 'name',
-      header: 'Name',
-      render: (item: Room) => (
-        <a href={`/${item.slug}/admin/`} className="font-medium text-primary hover:text-neon-cyan no-underline transition-colors">
-          {item.name}
-        </a>
-      ),
-    },
-    {
-      key: 'scoreboard',
-      header: 'Leaderboard',
-      render: (item: Room) => (
-        <a
-          href={`/${item.slug}/`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-sm text-muted hover:text-neon-cyan no-underline transition-colors"
-        >
-          /{item.slug} <ExternalLink size={12} />
-        </a>
-      ),
-    },
-    {
-      key: 'is_public',
-      header: 'Visibility',
-      render: (item: Room) => (
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className={`text-xs px-2 py-0.5 rounded ${item.is_public ? 'bg-neon-green/10 text-neon-green border border-neon-green/30' : 'bg-raised text-faint border border-border'}`}>
-            {item.is_public ? 'Public' : 'Unlisted'}
-          </span>
-          {item.suspended_at && (
-            <span
-              className="text-xs px-2 py-0.5 rounded bg-neon-coral/10 text-neon-coral border border-neon-coral/30 inline-flex items-center gap-1"
-              title={item.suspended_reason || 'Suspended pending review'}
-            >
-              <ShieldAlert size={12} /> SUSPENDED
-            </span>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: 'actions',
-      header: '',
-      className: 'text-right',
-      render: (item: Room) => (
-        <div className="flex gap-2 justify-end">
-          <NeonButton
-            variant="ghost"
-            onClick={() => copyOnboardingMessage(item)}
-            className="text-xs px-2 py-1"
-            title="Copy onboarding message to clipboard"
-          >
-            {copiedRoomId === item.id ? <><Check size={14} className="text-neon-green" /> Copied</> : <><Copy size={14} /> Onboard</>}
-          </NeonButton>
-          <NeonButton variant="ghost" onClick={() => startEdit(item)}>Edit</NeonButton>
-          {item.suspended_at ? (
-            <NeonButton
-              variant="ghost"
-              className="text-xs px-2 py-1"
-              onClick={() => setUnsuspendTarget(item)}
-              title="Restore public/admin access to this room"
-            >
-              <ShieldCheck size={14} className="inline -mt-0.5 mr-1" /> Unsuspend
-            </NeonButton>
-          ) : (
-            <NeonButton
-              variant="danger"
-              className="text-xs px-2 py-1"
-              onClick={() => setSuspendTarget(item)}
-              title="Hide this room and block access pending review"
-            >
-              <ShieldAlert size={14} className="inline -mt-0.5 mr-1" /> Suspend
-            </NeonButton>
-          )}
-          <NeonButton variant="danger" onClick={() => setDeleteTarget(item)}>Delete</NeonButton>
-        </div>
-      ),
-    },
-  ];
-
   const showForm = showCreate || editTarget;
 
   return (
-    <div>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-        <h1 className="font-display text-2xl font-bold">Game Rooms</h1>
-        {!showForm && (
-          <NeonButton onClick={() => { resetForm(); setShowCreate(true); }}>
-            Create Room
-          </NeonButton>
-        )}
-      </div>
-
+    <PageShell width="admin">
+      <PageTitle
+        title="Game Rooms"
+        sub="Create, edit, suspend and delete rooms."
+        actions={!showForm && <Button size="sm" onClick={() => { resetForm(); setShowCreate(true); }}>Create room</Button>}
+      />
+      <div className="mt-6 grid gap-5">
       {showForm && (
-        <NeonCard glowColor="cyan" className="mb-6" title={editTarget ? 'Edit Room' : 'Create Room'}>
-          <div className="space-y-4">
+        // Keyed by the room, so Edit on another row brings the form into view again.
+        <Panel key={editTarget?.id ?? 'new'} title={editTarget ? `Edit ${editTarget.name}` : 'Create room'}>
+          <form
+            className="space-y-5"
+            onSubmit={e => { e.preventDefault(); void (editTarget ? handleEdit() : handleCreate()); }}
+          >
             {!editTarget && (
-              <div>
-                <label className="text-xs text-faint block mb-1">Room Type</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setFormMode('connected')}
-                    className={`text-left px-3 py-2 rounded border cursor-pointer transition-colors ${
-                      formMode === 'connected'
-                        ? 'border-neon-cyan bg-neon-cyan/10'
-                        : 'border-border bg-raised hover:border-border/80'
-                    }`}
-                  >
-                    <p className="text-sm font-medium text-primary">Connected</p>
-                    <p className="text-xs text-muted">Discord + iScored integrations</p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFormMode('standalone')}
-                    className={`text-left px-3 py-2 rounded border cursor-pointer transition-colors ${
-                      formMode === 'standalone'
-                        ? 'border-neon-cyan bg-neon-cyan/10'
-                        : 'border-border bg-raised hover:border-border/80'
-                    }`}
-                  >
-                    <p className="text-sm font-medium text-primary">Standalone</p>
-                    <p className="text-xs text-muted">Web-only — no Discord server or iScored board needed</p>
-                  </button>
-                </div>
-              </div>
+              <Labelled
+                label="Room type"
+                hint={formMode === 'connected' ? 'Set up for a Discord server and an iScored board.' : 'Web only. No Discord server or iScored board needed.'}
+              >
+                <Segments
+                  label="Room type" value={formMode} onChange={setFormMode}
+                  options={[{ value: 'connected', label: 'Connected' }, { value: 'standalone', label: 'Standalone' }]}
+                />
+              </Labelled>
             )}
-            <div>
-              <label className="text-xs text-faint block mb-1">Room Name</label>
-              <input
-                type="text"
-                value={formName}
+            <div className="grid gap-x-6 gap-y-5 lg:grid-cols-2">
+              <TextInput
+                id="room-name" label="Room name" autoFocus value={formName} placeholder="My Game Room"
                 onChange={e => {
                   setFormName(e.target.value);
                   if (!editTarget) setFormSlug(autoSlug(e.target.value));
                 }}
-                placeholder="My Game Room"
-                className={inputClass}
-                autoFocus
               />
-            </div>
-            <div>
-              <label className="text-xs text-faint block mb-1">Slug (URL path)</label>
-              <input
-                type="text"
-                value={formSlug}
+              <TextInput
+                id="room-slug" label="Web address" value={formSlug} placeholder="my_game_room"
+                hint={`The room is at /${formSlug || 'my_game_room'}. Lowercase letters, numbers and _ only.${editTarget ? ' Old links stop working when this changes.' : ''}`}
                 onChange={e => setFormSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
-                placeholder="my_game_room"
-                className={inputClass}
               />
-              <p className="text-xs text-muted mt-1">URL: /{formSlug || 'slug'}</p>
-            </div>
-            <div>
-              <label className="text-xs text-faint block mb-1">Description</label>
-              <textarea
-                value={formDescription}
-                onChange={e => setFormDescription(e.target.value)}
-                placeholder="A brief description of this game room"
-                className={`${inputClass} min-h-[60px] resize-y`}
+              <TextArea
+                id="room-description" label="Description" optional rows={2} value={formDescription}
+                placeholder="A line about this room" onChange={e => setFormDescription(e.target.value)}
               />
-            </div>
-            <div>
-              <label className="text-xs text-faint block mb-1">
-                Short tag <span className="text-faint">(optional, ≤6 chars)</span>
-              </label>
-              <input
-                type="text"
-                value={formShortTag}
-                onChange={e => setFormShortTag(e.target.value.toUpperCase().slice(0, 6))}
+              <TextInput
+                id="room-tag" label="Short tag" optional value={formShortTag} maxLength={6}
                 placeholder={formSlug ? formSlug.slice(0, 6).toUpperCase() : 'e.g. RTX'}
-                maxLength={6}
-                className={inputClass}
+                hint="Up to 6 characters, shown on the Global Scoreboard. Left empty, the web address is used."
+                onChange={e => setFormShortTag(e.target.value.toUpperCase().slice(0, 6))}
               />
-              <p className="text-xs text-muted mt-1">
-                Shown on Global Scoreboard badges. Falls back to the slug if left blank.
-              </p>
             </div>
-            <div className="flex items-center gap-3">
-              <label className="text-xs text-faint">Listed on Arcaid</label>
-              <Switch checked={formIsPublic} onChange={setFormIsPublic} label="Listed on Arcaid" />
+            <FormSwitch
+              label="Listed on Arcaid" help="Off: people reach the room only by its link."
+              checked={formIsPublic} onChange={setFormIsPublic}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" size="sm" disabled={saving || !formName.trim() || !formSlug.trim()}>
+                {saving ? 'Saving...' : editTarget ? 'Save changes' : 'Create'}
+              </Button>
+              <Button variant="secondary" size="sm" onClick={resetForm}>Cancel</Button>
             </div>
-            <div className="flex gap-2 pt-2">
-              <NeonButton onClick={editTarget ? handleEdit : handleCreate} disabled={saving || !formName.trim() || !formSlug.trim()}>
-                {saving ? 'Saving...' : editTarget ? 'Save Changes' : 'Create'}
-              </NeonButton>
-              <NeonButton variant="ghost" onClick={resetForm}>Cancel</NeonButton>
-            </div>
-          </div>
-        </NeonCard>
+          </form>
+        </Panel>
       )}
 
-      <NeonCard>
+      <Panel title="Rooms">
         {loading ? (
-          <LoadingState message="Loading rooms..." />
+          <SkeletonRows count={5} label="Loading rooms" />
+        ) : failed ? (
+          <p className="text-sm ink-danger" role="alert">Could not load the rooms. Reload the page to try again.</p>
+        ) : rooms.length === 0 ? (
+          <p className="text-sm text-muted">No game rooms yet. Press Create room to start one.</p>
         ) : (
-          <DataTable
-            columns={columns}
-            data={rooms}
-            emptyMessage="No game rooms found. Create one to get started."
-            keyExtractor={(item) => item.id}
-          />
+          <ul className="m-0 list-none space-y-2 p-0" aria-label="Rooms">
+            {rooms.map(room => (
+              <li key={room.id} className="flex min-w-0 flex-col gap-3 rounded bg-raised/60 px-3 py-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-primary wrap-anywhere">{room.name}</p>
+                  <p className="mt-0.5 text-[13px] text-muted wrap-anywhere">
+                    /{room.slug} · {room.is_public ? 'Public' : 'Unlisted'}{room.short_tag && ` · ${room.short_tag}`}
+                  </p>
+                  {room.suspended_at && (
+                    <p className="mt-0.5 text-[13px] ink-danger wrap-anywhere">Suspended{room.suspended_reason && `: ${room.suspended_reason}`}</p>
+                  )}
+                </div>
+                <div role="group" aria-label={`Actions for ${room.name}`} className="flex flex-wrap gap-2 2xl:shrink-0">
+                  <ButtonLink variant="secondary" size="xs" to={`/${room.slug}/admin/`}>Open admin</ButtonLink>
+                  <ButtonLink variant="secondary" size="xs" to={`/${room.slug}/`}>View scoreboard</ButtonLink>
+                  <Button variant="secondary" size="xs" onClick={() => copyOnboardingMessage(room)}>
+                    {copiedRoomId === room.id ? 'Copied' : 'Copy welcome message'}
+                  </Button>
+                  <Button variant="secondary" size="xs" onClick={() => startEdit(room)}>Edit</Button>
+                  {room.suspended_at
+                    ? <Button variant="secondary" size="xs" onClick={() => setUnsuspendTarget(room)}>Unsuspend</Button>
+                    : <Button variant="danger" size="xs" onClick={() => setSuspendTarget(room)}>Suspend</Button>}
+                  <Button variant="danger" size="xs" onClick={() => setDeleteTarget(room)}>Delete</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
-      </NeonCard>
+      </Panel>
+      </div>
 
       {deleteTarget && (
         <ConfirmModal
@@ -512,6 +402,6 @@ export default function GameRoomManager() {
           onCancel={() => setUnsuspendTarget(null)}
         />
       )}
-    </div>
+    </PageShell>
   );
 }

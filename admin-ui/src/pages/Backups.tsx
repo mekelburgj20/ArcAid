@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
-import DataTable from '../components/DataTable';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel, { PanelGroup } from '../components/parts/Panel';
+import type { JumpItem } from '../components/parts/JumpList';
+import { SkeletonRows } from '../components/parts/Skeleton';
+import { FormSwitch } from '../components/tournamentFormParts';
 import { ConfirmDialog, Dialog } from '../components/parts/Dialog';
 import Button from '../components/parts/Button';
 import { TextInput } from '../components/parts/Field';
-import LoadingState from '../components/LoadingState';
 import { useToast } from '../components/Toast';
 import IScoredSnapshotRestoreModal, { type SnapshotInfo } from '../components/IScoredSnapshotRestoreModal';
 
@@ -23,7 +25,13 @@ interface BackupConfig {
   retentionDays: number | null;
 }
 
-const inputClass = "w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors";
+const JUMP: JumpItem[] = [
+  { id: 'database', title: 'Database backups', tone: 'cyan' },
+  { id: 'schedule', title: 'Schedule', tone: 'violet' },
+  { id: 'snapshots', title: 'iScored snapshots', tone: 'pink' },
+];
+
+const rowClass = 'flex min-w-0 flex-col gap-3 rounded bg-raised/60 px-3 py-3 xl:flex-row xl:items-center xl:justify-between';
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return '0 B';
@@ -46,6 +54,7 @@ export default function Backups() {
   const [restoreConfirmText, setRestoreConfirmText] = useState('');
   const restoreNameRef = useRef<HTMLInputElement>(null);
   const [creating, setCreating] = useState(false);
+  const [failed, setFailed] = useState<{ backups?: boolean; config?: boolean; snapshots?: boolean }>({});
   const [verifying, setVerifying] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
@@ -66,21 +75,13 @@ export default function Backups() {
   const [configLoading, setConfigLoading] = useState(true);
   const [savingConfig, setSavingConfig] = useState(false);
 
-  // Each list has a read (state set in its promise callbacks, safe to start
-  // from the mount effect, where the list is already loading) and a reload
-  // for after an action, which shows the loading state again (X8.2).
+  // The reads set state in their promise callbacks (X8.2). A reload after an
+  // action keeps the list on screen until the answer arrives.
   const readBackups = () => {
     api.get<BackupInfo[]>('/admin/backups')
-      .then(setBackups)
-      .catch(err => {
-        toast(err.message || 'Failed to load backups', 'error');
-        setBackups([]);
-      })
+      .then(list => { setBackups(list); setFailed(f => ({ ...f, backups: false })); })
+      .catch(() => setFailed(f => ({ ...f, backups: true })))
       .finally(() => setLoading(false));
-  };
-  const loadBackups = () => {
-    setLoading(true);
-    readBackups();
   };
 
   const readConfig = () => {
@@ -93,24 +94,16 @@ export default function Backups() {
           retentionDays: cfg.retentionDays != null ? String(cfg.retentionDays) : '',
         });
       })
-      .catch(err => {
-        toast(err.message || 'Failed to load backup schedule', 'error');
-      })
+      // No form on a failed read: saving its empty fields would switch the backups off.
+      .catch(() => setFailed(f => ({ ...f, config: true })))
       .finally(() => setConfigLoading(false));
   };
 
   const readSnapshots = () => {
     api.get<SnapshotInfo[]>('/admin/iscored-snapshots')
-      .then(setSnapshots)
-      .catch(err => {
-        toast(err.message || 'Failed to load iScored snapshots', 'error');
-        setSnapshots([]);
-      })
+      .then(list => { setSnapshots(list); setFailed(f => ({ ...f, snapshots: false })); })
+      .catch(() => setFailed(f => ({ ...f, snapshots: true })))
       .finally(() => setSnapshotsLoading(false));
-  };
-  const loadSnapshots = () => {
-    setSnapshotsLoading(true);
-    readSnapshots();
   };
 
   useEffect(() => {
@@ -134,7 +127,7 @@ export default function Backups() {
       } else {
         toast(`Snapshotted ${ok} iScored account(s)`, 'success');
       }
-      loadSnapshots();
+      readSnapshots();
     } catch (err) {
       toast((err as Error).message || 'Snapshot failed', 'error');
     } finally {
@@ -159,7 +152,7 @@ export default function Backups() {
     try {
       await api.delete(`/admin/iscored-snapshots/${encodeURIComponent(snap.gameroom)}/${encodeURIComponent(snap.name)}`);
       toast('Snapshot deleted', 'success');
-      loadSnapshots();
+      readSnapshots();
     } catch (err) {
       toast((err as Error).message || 'Delete failed', 'error');
     } finally {
@@ -199,7 +192,7 @@ export default function Backups() {
     try {
       await api.post<{ success: boolean }>('/admin/backups', {});
       toast('Backup created', 'success');
-      loadBackups();
+      readBackups();
     } catch (err) {
       toast((err as Error).message || 'Backup failed', 'error');
     } finally {
@@ -262,7 +255,7 @@ export default function Backups() {
     try {
       await api.delete(`/admin/backups/${encodeURIComponent(name)}`);
       toast(`Backup "${name}" deleted`, 'success');
-      loadBackups();
+      readBackups();
     } catch (err) {
       toast((err as Error).message || 'Delete failed', 'error');
     } finally {
@@ -270,287 +263,124 @@ export default function Backups() {
     }
   };
 
-  const columns = [
-    {
-      key: 'name',
-      header: 'Backup Name',
-      render: (item: BackupInfo) => (
-        <span className="font-medium font-mono text-sm">{item.name}</span>
-      ),
-    },
-    {
-      key: 'size',
-      header: 'Size',
-      render: (item: BackupInfo) => (
-        <span className="text-muted text-sm">{formatBytes(item.size)}</span>
-      ),
-    },
-    {
-      key: 'createdAt',
-      header: 'Created',
-      render: (item: BackupInfo) => (
-        <span className="text-muted text-sm">
-          {new Date(item.createdAt).toLocaleString()}
-        </span>
-      ),
-    },
-    {
-      key: 'actions',
-      header: '',
-      className: 'text-right',
-      render: (item: BackupInfo) => (
-        <div className="flex justify-end gap-2">
-          <NeonButton
-            variant="ghost"
-            onClick={() => handleVerify(item.name)}
-            disabled={verifying !== null}
-          >
-            {verifying === item.name ? 'Verifying...' : 'Verify'}
-          </NeonButton>
-          <NeonButton
-            variant="ghost"
-            onClick={() => handleDownload(item.name)}
-          >
-            Download
-          </NeonButton>
-          <NeonButton
-            variant="danger"
-            onClick={() => openRestore(item.name)}
-            disabled={restoring !== null}
-          >
-            {restoring === item.name ? 'Restoring...' : 'Restore'}
-          </NeonButton>
-          <NeonButton
-            variant="ghost"
-            onClick={() => setConfirmDelete(item.name)}
-            disabled={deleting !== null}
-          >
-            {deleting === item.name ? 'Deleting...' : 'Delete'}
-          </NeonButton>
-        </div>
-      ),
-    },
-  ];
-
-  const snapshotColumns = [
-    {
-      key: 'gameroom',
-      header: 'Gameroom',
-      render: (item: SnapshotInfo) => (
-        <span className="font-medium font-mono text-sm">{item.gameroom}</span>
-      ),
-    },
-    {
-      key: 'capturedAt',
-      header: 'Captured',
-      render: (item: SnapshotInfo) => (
-        <span className="text-muted text-sm">{new Date(item.capturedAt).toLocaleString()}</span>
-      ),
-    },
-    {
-      key: 'reason',
-      header: 'Reason',
-      render: (item: SnapshotInfo) => (
-        <span className="text-muted text-sm">
-          {item.reason}
-          {(!item.gamesCaptured || !item.scoresCaptured) && (
-            <span
-              className="ml-2 text-xs uppercase tracking-wider text-neon-amber"
-              title={`Incomplete capture — ${!item.gamesCaptured ? 'game list' : 'scores'} could not be read`}
-            >
-              partial
-            </span>
-          )}
-        </span>
-      ),
-    },
-    {
-      key: 'games',
-      header: 'Games',
-      render: (item: SnapshotInfo) => <span className="text-muted text-sm">{item.games}</span>,
-    },
-    {
-      key: 'scores',
-      header: 'Scores',
-      render: (item: SnapshotInfo) => <span className="text-muted text-sm">{item.scores}</span>,
-    },
-    {
-      key: 'actions',
-      header: '',
-      className: 'text-right',
-      render: (item: SnapshotInfo) => (
-        <div className="flex justify-end gap-2">
-          <NeonButton variant="ghost" onClick={() => handleSnapshotDownload(item)}>
-            Download
-          </NeonButton>
-          <NeonButton onClick={() => setRestoreSnapshot(item)} disabled={restoreSnapshot !== null}>
-            Restore
-          </NeonButton>
-          <NeonButton
-            variant="ghost"
-            onClick={() => setConfirmSnapshotDelete(item)}
-            disabled={deletingSnapshot !== null}
-          >
-            {deletingSnapshot === snapKey(item) ? 'Deleting...' : 'Delete'}
-          </NeonButton>
-        </div>
-      ),
-    },
-  ];
-
   return (
-    <div>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-        <h1 className="font-display text-2xl font-bold">Backups</h1>
-        <div className="flex flex-wrap gap-2">
-          <NeonButton onClick={handleCreate} disabled={creating || loading}>
-            {creating ? 'Creating...' : 'Create Backup Now'}
-          </NeonButton>
-          <NeonButton variant="ghost" onClick={loadBackups} disabled={loading}>
-            Refresh
-          </NeonButton>
-        </div>
-      </div>
+    <PageShell width="admin">
+      <PageTitle
+        title="Backups"
+        sub="Copies of the database, and of each iScored board."
+        actions={<Button size="sm" onClick={handleCreate} disabled={creating || loading}>{creating ? 'Creating...' : 'Create backup'}</Button>}
+      />
+      <PageShell width="admin" jump={JUMP} className="mt-6">
+        <PanelGroup id="database" tone="cyan" title="Database backups" sub="Restoring one replaces the live database and restarts the server. Create a new backup first.">
+          <Panel wide title="Saved backups">
+            {loading ? (
+              <SkeletonRows count={4} label="Loading backups" />
+            ) : failed.backups ? (
+              <p className="text-sm ink-danger" role="alert">Could not load the backups. Reload the page to try again.</p>
+            ) : backups.length === 0 ? (
+              <p className="text-sm text-muted">No backups yet. Press Create backup to make one.</p>
+            ) : (
+              <ul className="m-0 list-none space-y-2 p-0" aria-label="Backups">
+                {backups.map(b => (
+                  <li key={b.name} className={rowClass}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-primary wrap-anywhere">{b.name}</p>
+                      <p className="mt-0.5 text-[13px] text-muted">{new Date(b.createdAt).toLocaleString()} · {formatBytes(b.size)}</p>
+                    </div>
+                    <div role="group" aria-label={`Actions for ${b.name}`} className="flex flex-wrap gap-2 xl:shrink-0">
+                      <Button variant="secondary" size="xs" onClick={() => handleVerify(b.name)} disabled={verifying !== null}>
+                        {verifying === b.name ? 'Checking...' : 'Check'}
+                      </Button>
+                      <Button variant="secondary" size="xs" onClick={() => handleDownload(b.name)}>Download</Button>
+                      <Button variant="danger" size="xs" onClick={() => openRestore(b.name)} disabled={restoring !== null}>
+                        {restoring === b.name ? 'Restoring...' : 'Restore'}
+                      </Button>
+                      <Button variant="danger" size="xs" onClick={() => setConfirmDelete(b.name)} disabled={deleting !== null}>
+                        {deleting === b.name ? 'Deleting...' : 'Delete'}
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </PanelGroup>
 
-      <NeonCard glowColor="amber" className="mb-6">
-        <div className="flex items-start gap-3">
-          <span className="text-neon-amber text-lg">!</span>
-          <div>
-            <p className="text-sm font-medium text-neon-amber mb-1">Restore Warning</p>
-            <p className="text-muted text-sm">
-              Restoring a backup will replace the current database and restart the server.
-              This action cannot be undone. Make sure you have a recent backup before restoring an older one.
-            </p>
-          </div>
-        </div>
-      </NeonCard>
-
-      <NeonCard title="Schedule & Retention" className="mb-6">
-        {configLoading ? (
-          <LoadingState message="Loading schedule..." />
-        ) : (
-          <div className="space-y-4">
-            <div className="flex items-center gap-3">
-              <label className="w-64 shrink-0 text-sm font-mono text-muted" title="Enable scheduled automatic backups.">
-                Automatic Backups
-              </label>
-              <select
-                value={config.enabled ?? 'false'}
-                onChange={e => handleChange('enabled', e.target.value)}
-                className={`${inputClass} flex-1`}
-              >
-                <option value="true">Enabled</option>
-                <option value="false">Disabled</option>
-              </select>
-            </div>
-
-            <div>
-              <div className="flex items-center gap-3">
-                <label className="w-64 shrink-0 text-sm font-mono text-muted" title="Cron expression controlling when scheduled backups run.">
-                  Schedule (cron)
-                </label>
-                <input
-                  type="text"
-                  value={config.cron ?? ''}
-                  onChange={e => handleChange('cron', e.target.value)}
-                  placeholder="0 3 * * *"
-                  className={`${inputClass} flex-1`}
+        <PanelGroup id="schedule" tone="violet" title="Schedule" sub="When backups are made by themselves, and how many are kept.">
+          <Panel wide title="Automatic backups">
+            {configLoading ? (
+              <SkeletonRows count={2} label="Loading the schedule" />
+            ) : failed.config ? (
+              <p className="text-sm ink-danger" role="alert">Could not load the schedule. Reload the page to try again.</p>
+            ) : (
+              <form className="space-y-5" onSubmit={e => { e.preventDefault(); void handleSaveConfig(); }}>
+                <FormSwitch
+                  label="Automatic backups" help="Makes a backup on the schedule below."
+                  checked={config.enabled === 'true'} onChange={on => handleChange('enabled', on ? 'true' : 'false')}
                 />
-              </div>
-              <p className="text-xs text-faint mt-1 ml-[16.5rem] pl-3">
-                Standard 5-field cron expression (e.g. <span className="font-mono">0 3 * * *</span> for daily at 03:00). Invalid expressions are rejected.
-              </p>
+                <div className="grid gap-x-6 gap-y-5 lg:grid-cols-3">
+                  <TextInput
+                    id="backup-cron" label="Schedule (cron)" value={config.cron ?? ''} placeholder="0 3 * * *"
+                    hint="Five parts. 0 3 * * * is every day at 03:00." onChange={e => handleChange('cron', e.target.value)}
+                  />
+                  <TextInput
+                    id="backup-count" label="Keep at most" type="number" min={0} value={config.retentionCount ?? ''} placeholder="No limit"
+                    hint="Backups. The oldest go first." onChange={e => handleChange('retentionCount', e.target.value)}
+                  />
+                  <TextInput
+                    id="backup-days" label="Delete after" type="number" min={0} value={config.retentionDays ?? ''} placeholder="Never"
+                    hint="Days." onChange={e => handleChange('retentionDays', e.target.value)}
+                  />
+                </div>
+                <Button type="submit" size="sm" disabled={savingConfig}>{savingConfig ? 'Saving...' : 'Save schedule'}</Button>
+              </form>
+            )}
+          </Panel>
+        </PanelGroup>
+
+        <PanelGroup id="snapshots" tone="pink" title="iScored snapshots" sub="Each iScored board's games and scores, copied every night and before Arcaid deletes anything there.">
+          <Panel wide title="Snapshots">
+            <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+              <Button variant="secondary" size="xs" onClick={handleSnapshotNow} disabled={snapshotting}>
+                {snapshotting ? 'Copying...' : 'Snapshot now'}
+              </Button>
+              <span className="text-[13px] text-muted">Restoring brings back a deleted game with each player's best score.</span>
             </div>
-
-            <div>
-              <div className="flex items-center gap-3">
-                <label className="w-64 shrink-0 text-sm font-mono text-muted" title="Maximum number of backups to keep; older backups beyond this count are pruned.">
-                  Retention Count
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={config.retentionCount ?? ''}
-                  onChange={e => handleChange('retentionCount', e.target.value)}
-                  placeholder="(no count limit)"
-                  className={`${inputClass} flex-1`}
-                />
-              </div>
-              <p className="text-xs text-faint mt-1 ml-[16.5rem] pl-3">
-                Keep at most this many backups. Leave blank for no count-based pruning.
-              </p>
-            </div>
-
-            <div>
-              <div className="flex items-center gap-3">
-                <label className="w-64 shrink-0 text-sm font-mono text-muted" title="Maximum age in days before a backup is pruned.">
-                  Retention Days
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={config.retentionDays ?? ''}
-                  onChange={e => handleChange('retentionDays', e.target.value)}
-                  placeholder="(no age limit)"
-                  className={`${inputClass} flex-1`}
-                />
-              </div>
-              <p className="text-xs text-faint mt-1 ml-[16.5rem] pl-3">
-                Delete backups older than this many days. Leave blank for no age-based pruning.
-              </p>
-            </div>
-
-            <div className="flex justify-end">
-              <NeonButton onClick={handleSaveConfig} disabled={savingConfig}>
-                {savingConfig ? 'Saving...' : 'Save Schedule'}
-              </NeonButton>
-            </div>
-          </div>
-        )}
-      </NeonCard>
-
-      <NeonCard>
-        {loading ? (
-          <LoadingState message="Loading backups..." />
-        ) : (
-          <DataTable
-            columns={columns}
-            data={backups}
-            emptyMessage="No backups found. Backups are created automatically during maintenance cycles."
-            keyExtractor={(item) => item.name}
-          />
-        )}
-      </NeonCard>
-
-      <NeonCard title="iScored Snapshots" className="mt-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-          <p className="text-muted text-sm">
-            A point-in-time copy of each iScored gameroom's games and scores. Captured automatically
-            just before anything destructive runs against iScored (tournament rotation, cleanup,
-            reconcile, admin delete, unpin) and nightly at 4&nbsp;AM. Restoring recreates a
-            wrongly-deleted game and replays each player's best score so the sync poller picks it
-            back up.
-          </p>
-          <div className="flex flex-wrap gap-2 shrink-0">
-            <NeonButton onClick={handleSnapshotNow} disabled={snapshotting}>
-              {snapshotting ? 'Snapshotting...' : 'Snapshot Now'}
-            </NeonButton>
-            <NeonButton variant="ghost" onClick={loadSnapshots} disabled={snapshotsLoading}>
-              Refresh
-            </NeonButton>
-          </div>
-        </div>
-        {snapshotsLoading ? (
-          <LoadingState message="Loading snapshots..." />
-        ) : (
-          <DataTable
-            columns={snapshotColumns}
-            data={snapshots}
-            emptyMessage="No iScored snapshots yet. They appear automatically before iScored deletes, or use Snapshot Now."
-            keyExtractor={(item) => snapKey(item)}
-          />
-        )}
-      </NeonCard>
+            {snapshotsLoading ? (
+              <SkeletonRows count={4} label="Loading snapshots" />
+            ) : failed.snapshots ? (
+              <p className="text-sm ink-danger" role="alert">Could not load the snapshots. Reload the page to try again.</p>
+            ) : snapshots.length === 0 ? (
+              <p className="text-sm text-muted">No snapshots yet.</p>
+            ) : (
+              <ul className="m-0 list-none space-y-2 p-0" aria-label="iScored snapshots">
+                {snapshots.map(snap => (
+                  <li key={snapKey(snap)} className={rowClass}>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-primary wrap-anywhere">{snap.gameroom}</p>
+                      <p className="mt-0.5 text-[13px] text-muted wrap-anywhere">
+                        {new Date(snap.capturedAt).toLocaleString()} · {snap.reason} · {snap.games} games · {snap.scores} scores
+                      </p>
+                      {(!snap.gamesCaptured || !snap.scoresCaptured) && (
+                        <p className="mt-0.5 text-[13px] text-neon-amber">
+                          Incomplete: the {!snap.gamesCaptured ? 'game list' : 'scores'} could not be read.
+                        </p>
+                      )}
+                    </div>
+                    <div role="group" aria-label={`Actions for ${snap.gameroom}, ${new Date(snap.capturedAt).toLocaleString()}`} className="flex flex-wrap gap-2 xl:shrink-0">
+                      <Button variant="secondary" size="xs" onClick={() => handleSnapshotDownload(snap)}>Download</Button>
+                      <Button variant="secondary" size="xs" onClick={() => setRestoreSnapshot(snap)} disabled={restoreSnapshot !== null}>Restore</Button>
+                      <Button variant="danger" size="xs" onClick={() => setConfirmSnapshotDelete(snap)} disabled={deletingSnapshot !== null}>
+                        {deletingSnapshot === snapKey(snap) ? 'Deleting...' : 'Delete'}
+                      </Button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </PanelGroup>
+      </PageShell>
 
       {restoreSnapshot && (
         <IScoredSnapshotRestoreModal
@@ -640,6 +470,6 @@ export default function Backups() {
           onCancel={() => setConfirmDelete(null)}
         />
       )}
-    </div>
+    </PageShell>
   );
 }

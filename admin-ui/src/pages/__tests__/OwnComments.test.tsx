@@ -199,7 +199,7 @@ describe('a comment report whose author changed it since', () => {
       json: () => Promise.resolve(url.includes('comment-reports?status=pending') ? [row] : []),
     })) as unknown as typeof fetch);
     wrap('/admin/reports', <Reports />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Comments' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Comments' }));
     await screen.findByText('"rude words"');
   };
 

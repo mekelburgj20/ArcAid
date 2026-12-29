@@ -174,7 +174,7 @@ describe('Reports page', () => {
     screen.getByText('Scores').click();
     await waitFor(() => expect(screen.getByText(/Some Pinball Machine/)).toBeInTheDocument());
     expect(screen.getByText(/Impossible score/)).toBeInTheDocument();
-    expect(screen.getByText('Hard Delete')).toBeInTheDocument();
+    expect(screen.getByText('Delete Score')).toBeInTheDocument();
     expect(screen.getByText('Ban Player')).toBeInTheDocument();
   });
 
