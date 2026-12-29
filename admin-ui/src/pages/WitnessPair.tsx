@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { AlertCircle, AlertTriangle, Check } from 'lucide-react';
 import { useViewerAuth } from '../contexts/ViewerAuthContext';
 import LoginButtons from '../components/LoginButtons';
-import NeonButton from '../components/NeonButton';
+import Button from '../components/parts/Button';
 import AwPageShell from '../components/AwPageShell';
 import { cleanCode } from '../lib/pairCode';
 import WitnessModelLabel from '../components/WitnessModelLabel';
@@ -146,7 +146,7 @@ export default function WitnessPair() {
             </div>
             {problem && <Problem>{problem}</Problem>}
             <div className="flex gap-2 mt-6">
-              <NeonButton onClick={approve} disabled={busy} className="flex-1">{busy ? 'Working…' : 'Pair this cabinet'}</NeonButton>
+              <Button onClick={approve} disabled={busy} className="flex-1">{busy ? 'Working…' : 'Pair this cabinet'}</Button>
               <button
                 type="button"
                 onClick={() => navigate('/account/settings#witness-devices')}

@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
-import NeonButton from './NeonButton';
+import Button from './parts/Button';
 import { drawCanvasStar } from '../assets/icons/drawCanvasStar';
 
 // --- Props ---
@@ -571,7 +571,7 @@ export default function MysteryAward({
       >
         <div className="text-center p-8">
           <p className="text-muted text-sm mb-4">No games available for Mystery Award.</p>
-          <NeonButton variant="ghost" onClick={onClose}>Close</NeonButton>
+          <Button variant="secondary" onClick={onClose}>Close</Button>
         </div>
       </div>
     );

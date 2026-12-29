@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import NeonButton from '../components/NeonButton';
+import Button from '../components/parts/Button';
 import AwPageShell from '../components/AwPageShell';
 import { cleanCode } from '../lib/pairCode';
 
@@ -29,7 +29,7 @@ export default function WitnessPairEntry() {
           autoComplete="off"
           className="w-full mb-4 px-3 py-2 rounded border border-border bg-deep text-primary text-2xl tracking-[0.3em] text-center uppercase"
         />
-        <NeonButton type="submit" disabled={code.length === 0} className="w-full">Continue</NeonButton>
+        <Button type="submit" disabled={code.length === 0} className="w-full">Continue</Button>
       </form>
     </AwPageShell>
   );

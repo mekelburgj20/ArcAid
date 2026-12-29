@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
-import NeonButton from './NeonButton';
+import Button from './parts/Button';
 import ImageCropper from './ImageCropper';
 import { resizeImageToMaxBox } from '../lib/imageResize';
 import { api } from '../lib/api';
@@ -154,12 +154,12 @@ export default function StyleUploadForm({ uploadPath, gameName, onUploaded, onCa
               className="hidden"
               onChange={e => handleFileSelect(e.target.files?.[0] || null, 'bg')}
             />
-            <span className="text-sm text-faint">Click to select background image (16:9 crop)</span>
+            <span className="text-sm text-muted">Click to select background image (16:9 crop)</span>
           </label>
         )}
       </div>
 
-      <p className="text-xs text-faint">At least one image is required. Upload both, or just a background or identifier.</p>
+      <p className="text-xs text-muted">At least one image is required. Upload both, or just a background or identifier.</p>
 
       {/* Game identifier image */}
       <div>
@@ -199,7 +199,7 @@ export default function StyleUploadForm({ uploadPath, gameName, onUploaded, onCa
               className="hidden"
               onChange={e => handleFileSelect(e.target.files?.[0] || null, 'header')}
             />
-            <span className="text-sm text-faint">Click to select game identifier image</span>
+            <span className="text-sm text-muted">Click to select game identifier image</span>
           </label>
         )}
       </div>
@@ -217,10 +217,10 @@ export default function StyleUploadForm({ uploadPath, gameName, onUploaded, onCa
 
       {/* Actions */}
       <div className="flex justify-end gap-2 pt-2">
-        <NeonButton variant="ghost" onClick={onCancel}>Cancel</NeonButton>
-        <NeonButton onClick={handleSubmit} disabled={uploading || !name.trim() || !author.trim() || (!bgFile && !headerFile)}>
+        <Button variant="secondary" onClick={onCancel}>Cancel</Button>
+        <Button onClick={handleSubmit} disabled={uploading || !name.trim() || !author.trim() || (!bgFile && !headerFile)}>
           {uploading ? 'Uploading...' : 'Upload & Select'}
-        </NeonButton>
+        </Button>
       </div>
     </div>
   );

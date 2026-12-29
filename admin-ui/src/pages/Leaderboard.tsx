@@ -9,16 +9,17 @@ import { useRoom } from '../contexts/RoomContext';
 import { useToast } from '../components/Toast';
 import { getSocket } from '../lib/websocket';
 import { useLiveRefresh } from '../hooks/useLiveRefresh';
-import LoadingState from '../components/LoadingState';
 import ConfirmModal from '../components/ConfirmModal';
 import CorrectScoreModal from '../components/CorrectScoreModal';
 import RemoveTableDialog from '../components/RemoveTableDialog';
 import RoomMessageButton from '../components/RoomMessageButton';
 import { isWitnessedScore } from '../lib/provenanceDisplay';
-import NeonButton from '../components/NeonButton';
 import { Dialog } from '../components/parts/Dialog';
 import Button from '../components/parts/Button';
+import { buttonClasses } from '../components/parts/buttonClasses';
 import { TextArea, TextInput } from '../components/parts/Field';
+import PageTitle from '../components/parts/PageTitle';
+import { SkeletonRows } from '../components/parts/Skeleton';
 import GameQuickView from '../components/GameQuickView';
 import DevicePreviewFrame from '../components/DevicePreviewFrame';
 import ScoreboardSurface from '../components/scoreboard/ScoreboardSurface';
@@ -103,6 +104,10 @@ export default function Leaderboard() {
   const [leaderboards, setLeaderboards] = useState<GameLeaderboard[]>([]);
   const [rankingGroups, setRankingGroups] = useState<RankingGroupData[]>([]);
   const [loading, setLoading] = useState(true);
+  /** The last read of the board (or of its ranking cards) failed. What was on
+   *  screen stays; an unread board never looks like an empty one. */
+  const [boardFailed, setBoardFailed] = useState(false);
+  const [rankingsFailed, setRankingsFailed] = useState(false);
   const [config, setConfig] = useState<Record<string, string>>({});
   /**
    * v2.116.0 (C1) — the room-display editing rail's DRAFT of `config`. Null
@@ -196,14 +201,14 @@ export default function Leaderboard() {
 
   const loadData = () => {
     api.get<GameLeaderboard[]>(`/rooms/${room.roomId}/leaderboard`)
-      .then(d => { if (!unmountedRef.current) setLeaderboards(d); })
-      .catch(() => { if (!unmountedRef.current) setLeaderboards([]); });
+      .then(d => { if (!unmountedRef.current) { setLeaderboards(d); setBoardFailed(false); } })
+      .catch(() => { if (!unmountedRef.current) setBoardFailed(true); });
   };
 
   const loadRankings = () => {
     api.get<RankingGroupData[]>(`/rooms/${room.roomId}/rankings`)
-      .then(d => { if (!unmountedRef.current) setRankingGroups(d); })
-      .catch(() => { if (!unmountedRef.current) setRankingGroups([]); })
+      .then(d => { if (!unmountedRef.current) { setRankingGroups(d); setRankingsFailed(false); } })
+      .catch(() => { if (!unmountedRef.current) setRankingsFailed(true); })
       .finally(() => { if (!unmountedRef.current) setLoading(false); });
   };
 
@@ -346,7 +351,12 @@ export default function Leaderboard() {
     surfaceRef,
   );
 
-  if (loading) return <LoadingState message="Loading leaderboards..." />;
+  if (loading) return (
+    <div>
+      <PageTitle title="Leaderboards" />
+      <div className="mt-6"><SkeletonRows count={6} label="Loading the leaderboards" /></div>
+    </div>
+  );
 
   // v2.86.0 — every config-driven value used to be re-derived here by hand and
   // had drifted from `deriveCardProps`/`deriveScoreboardConfig` (it ignored
@@ -678,16 +688,16 @@ export default function Leaderboard() {
   const displaySaveBar = isDisplayDirty ? (
     <div
       data-testid="display-settings-savebar"
-      className="shrink-0 flex items-center justify-between gap-3 border-t border-border bg-surface px-4 py-3"
+      className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-t border-border bg-surface px-4 py-3"
     >
-      <span className="text-xs text-neon-amber">
+      <span className="text-[13px] text-neon-amber">
         {dirtyDisplayKeys.length} unsaved change{dirtyDisplayKeys.length === 1 ? '' : 's'}
       </span>
       <div className="flex items-center gap-2">
-        <NeonButton variant="ghost" onClick={discardDisplayChanges} disabled={savingDisplay}>Discard</NeonButton>
-        <NeonButton onClick={handleDisplaySave} disabled={savingDisplay}>
+        <Button variant="secondary" onClick={discardDisplayChanges} disabled={savingDisplay}>Discard</Button>
+        <Button onClick={handleDisplaySave} disabled={savingDisplay}>
           {savingDisplay ? 'Saving...' : 'Save'}
-        </NeonButton>
+        </Button>
       </div>
     </div>
   ) : null;
@@ -695,49 +705,49 @@ export default function Leaderboard() {
   return (
     <div>
       {confirmDialog}
-      {/* flex-wrap: with the Display settings button added, the unwrapped row
-          overflows a 390px viewport and drags the whole document sideways. */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-        <h1 className="font-display text-2xl font-bold">Leaderboards</h1>
-        <div className="flex flex-wrap items-center gap-4">
+      {/* No PageShell: the board below takes the full width, as players see it. */}
+      <PageTitle title="Leaderboards" sub="The board as players see it, with controls under each card." actions={(
+        <>
           {cardOrder.active && (
             <span
               data-testid="card-order-chip"
-              className="inline-flex items-center gap-2 rounded-full border border-neon-cyan/40 bg-raised px-3 py-1 text-xs text-neon-cyan"
+              className="inline-flex items-center gap-2 text-[13px] text-muted"
               title={cardOrder.savedAt ? `Saved ${new Date(cardOrder.savedAt).toLocaleString()}` : undefined}
             >
-              <ListOrdered size={12} /> Manual order
-              <button
-                type="button"
-                onClick={() => setConfirmResetOrder(true)}
-                className="bg-transparent border-0 p-0 text-muted hover:text-primary underline cursor-pointer text-xs"
-              >
-                Reset
-              </button>
+              <ListOrdered size={14} aria-hidden="true" /> Manual order
+              <Button variant="secondary" size="xs" onClick={() => setConfirmResetOrder(true)}>Reset</Button>
             </span>
           )}
           <RoomMessageButton roomId={room.roomId} />
-          <NeonButton
-            variant={displayPanelOpen ? 'secondary' : 'ghost'}
-            className="text-xs"
+          <Button
+            variant={displayPanelOpen ? 'primary' : 'secondary'}
             onClick={() => (displayPanelOpen ? closeDisplayPanel() : openDisplayPanel())}
             aria-expanded={displayPanelOpen}
           >
-            <SlidersHorizontal size={14} /> Display settings
-          </NeonButton>
+            <SlidersHorizontal size={14} aria-hidden="true" /> Display settings
+          </Button>
           <a
             href={`/${room.roomSlug}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1.5 text-xs text-muted hover:text-neon-cyan transition-colors no-underline"
+            className={`${buttonClasses('secondary')} no-underline`}
           >
-            <ExternalLink size={14} />
-            <span>View Public Leaderboard</span>
+            <ExternalLink size={14} aria-hidden="true" /> View Public Leaderboard
           </a>
-        </div>
-      </div>
+        </>
+      )} />
 
-      <div className="flex items-start gap-4">
+      {(boardFailed || rankingsFailed) && (
+        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm ink-danger">
+          <span>
+            {boardFailed ? 'The leaderboards could not be loaded.' : 'The ranking cards could not be loaded.'}
+            {(boardFailed ? leaderboards.length : rankingGroups.length) > 0 && ' What you see is from the last time they loaded.'}
+          </span>
+          <Button variant="secondary" size="sm" onClick={() => { loadData(); loadRankings(); }}>Try again</Button>
+        </div>
+      )}
+
+      <div className="mt-6 flex items-start gap-4">
       <div className="flex-1 min-w-0" ref={surfaceRef}>
       {/* The scoreboard, rendered by the SAME component the public page uses.
           Everything below the room theme wrapper is public code — no admin
@@ -1111,7 +1121,7 @@ function DisplaySettingsSheet({ title, onClose, footer, children }: {
               onClick={() => setSnap(i)}
               aria-pressed={snap === i}
               className={`min-h-11 px-2 text-xs font-display uppercase tracking-wider cursor-pointer bg-transparent border-none transition-colors ${
-                snap === i ? 'text-neon-cyan' : 'text-faint hover:text-primary'
+                snap === i ? 'text-neon-cyan' : 'text-muted hover:text-primary'
               }`}
             >
               {label}
@@ -1131,6 +1141,11 @@ function DisplaySettingsSheet({ title, onClose, footer, children }: {
       {footer}
     </div>
   );
+}
+
+/** A dot on a card control whose thing is set (notes written, a style picked). */
+function SetDot() {
+  return <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-lead" />;
 }
 
 /** The per-card admin controls, as a contained band UNDER the card rather than
@@ -1201,29 +1216,29 @@ function AdminControlsStrip({ lb, dragHandleProps, dragging, editing, onStyleCli
           <GripHorizontal size={14} />
         </button>
       )}
-      <NeonButton variant="ghost" onClick={() => onEditDisplayName(lb)} className="text-xs px-1.5 py-0.5" title="Edit display name">
+      <Button variant="secondary" onClick={() => onEditDisplayName(lb)} size="xs" title="Edit display name">
         <Pencil size={11} /> Name
-      </NeonButton>
-      <NeonButton variant={lb.notes ? 'secondary' : 'ghost'} onClick={() => onEditNotes(lb)} className="text-xs px-1.5 py-0.5" title="Edit notes">
-        <StickyNote size={11} /> Notes
-      </NeonButton>
+      </Button>
+      <Button variant="secondary" onClick={() => onEditNotes(lb)} size="xs" title={lb.notes ? 'Edit notes (this game has notes)' : 'Edit notes'}>
+        <StickyNote size={11} aria-hidden="true" /> Notes{lb.notes && <SetDot />}
+      </Button>
       {/* v2.119.0 (C2) — relabelled from "Style": it no longer opens a style
           modal, it puts THIS card into the rail's live editor. */}
-      <NeonButton
-        variant={editing ? 'primary' : lb.catalogueStyleId ? 'secondary' : 'ghost'}
+      <Button
+        variant={editing ? 'primary' : 'secondary'}
         onClick={() => onStyleClick(lb)}
-        className="text-xs px-1.5 py-0.5"
+        size="xs"
         title="Edit this card's art, identifier and background framing"
         aria-pressed={!!editing}
       >
-        Edit card
-      </NeonButton>
-      <NeonButton variant="ghost" onClick={() => onManageScores(lb)} className="text-xs px-1.5 py-0.5" title="Manage submitted scores">
+        Edit card{lb.catalogueStyleId && <SetDot />}
+      </Button>
+      <Button variant="secondary" onClick={() => onManageScores(lb)} size="xs" title="Manage submitted scores">
         Scores
-      </NeonButton>
-      <NeonButton variant="ghost" onClick={() => onDeleteGame(lb)} className="text-xs px-1.5 py-0.5 text-red-400/60 hover:text-red-400" title="Remove game" aria-label="Remove game">
+      </Button>
+      <Button variant="danger" onClick={() => onDeleteGame(lb)} size="xs" title="Remove game" aria-label="Remove game">
         <Trash2 size={11} />
-      </NeonButton>
+      </Button>
     </div>
   );
 }
@@ -1253,15 +1268,15 @@ function RankingAdminControlsStrip({ group, editing, onStyleClick }: {
         editing ? 'border-neon-cyan' : 'border-border'
       }`}
     >
-      <NeonButton
-        variant={editing ? 'primary' : group.bg_style_id ? 'secondary' : 'ghost'}
+      <Button
+        variant={editing ? 'primary' : 'secondary'}
         onClick={() => onStyleClick(group)}
-        className="text-xs px-1.5 py-0.5"
+        size="xs"
         title="Edit this card's background"
         aria-pressed={!!editing}
       >
-        Edit card
-      </NeonButton>
+        Edit card{group.bg_style_id && <SetDot />}
+      </Button>
     </div>
   );
 }
@@ -1281,6 +1296,8 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
   const [submissions, setSubmissions] = useState<Submission[] | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [suppressions, setSuppressions] = useState<Suppression[] | null>(null);
+  /** A list that could not be read says so; it never reads as an empty one. */
+  const [failed, setFailed] = useState<{ scores?: boolean; blocked?: boolean }>({});
   const [removingSuppression, setRemovingSuppression] = useState<string | null>(null);
   // s20: confirm-before-delete for both destructive actions in this modal,
   // replacing native confirm().
@@ -1298,20 +1315,22 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
         rows.sort((a, b) => b.score - a.score);
         setSubmissions(rows);
       })
-      .catch(() => setSubmissions([]));
+      .catch(() => setFailed(f => ({ ...f, scores: true })));
     api.get<{ suppressions: Suppression[] }>(`/rooms/${roomId}/admin/games/${lb.gameId}/suppressions`)
       .then(r => setSuppressions(r.suppressions))
-      .catch(() => setSuppressions([]));
+      .catch(() => setFailed(f => ({ ...f, blocked: true })));
   };
   const load = () => {
     setSubmissions(null);
     setSuppressions(null);
+    setFailed({});
     readLists();
   };
   const gameChanged = useDepsChanged([lb.gameId]);
   if (gameChanged) {
     setSubmissions(null);
     setSuppressions(null);
+    setFailed({});
   }
 
   useEffect(() => { readLists(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [lb.gameId]);
@@ -1365,10 +1384,10 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
     setRemovingSuppression(s.username);
     try {
       await api.delete(`/rooms/${roomId}/admin/games/${lb.gameId}/suppressions/${encodeURIComponent(s.username)}`);
-      toast(`Suppression removed: ${s.username} (${s.suppressedScore.toLocaleString()})`, 'success');
+      toast(`Unblocked: ${s.username} (${s.suppressedScore.toLocaleString()})`, 'success');
       load();
     } catch (err) {
-      toast((err as Error).message || 'Failed to remove suppression', 'error');
+      toast((err as Error).message || 'The score could not be unblocked', 'error');
     } finally {
       setRemovingSuppression(null);
     }
@@ -1384,10 +1403,12 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
       description={`${lb.displayName || lb.gameName} · ${lb.tournamentName}`}
       footer={<Button variant="secondary" onClick={onClose}>Close</Button>}
     >
-      {submissions === null ? (
-        <p className="text-faint text-sm text-center py-8">Loading...</p>
+      {failed.scores ? (
+        <p role="alert" className="ink-danger text-sm text-center py-8">The scores could not be loaded. Close this and open it again.</p>
+      ) : submissions === null ? (
+        <SkeletonRows count={3} label="Loading the scores" />
       ) : submissions.length === 0 ? (
-        <p className="text-muted text-sm text-center py-8">No submissions yet.</p>
+        <p className="text-muted text-sm text-center py-8">No scores yet.</p>
       ) : (
         <div className="divide-y divide-border/30">
           {submissions.map((sub, i) => (
@@ -1400,7 +1421,7 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
               </div>
               <div className="flex items-center gap-3 flex-shrink-0 ml-auto">
                 <span className="font-display font-bold text-sm flex-shrink-0 whitespace-nowrap tabular-nums">{sub.score.toLocaleString()}</span>
-                <span className="text-faint text-xs w-20 text-right">{parseServerDate(sub.timestamp)?.toLocaleDateString() ?? ''}</span>
+                <span className="text-muted text-xs w-20 text-right">{parseServerDate(sub.timestamp)?.toLocaleDateString() ?? ''}</span>
                 {/* Correction first: on a mistyped score it is almost
                     always the right action, and the delete here is the
                     BLUNT one (it wipes the player from the game, not just
@@ -1409,7 +1430,7 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
                   <button
                     type="button"
                     onClick={() => setPendingCorrect(sub)}
-                    className="p-4 -m-2 text-muted/60 hover:text-neon-cyan transition-colors"
+                    className="p-4 -m-2 text-muted hover:text-neon-cyan transition-colors"
                     title="Correct this score"
                     aria-label="Correct this score"
                   >
@@ -1420,7 +1441,7 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
                   type="button"
                   onClick={() => setPendingConfirm({ kind: 'delete', sub })}
                   disabled={deletingId === sub.id}
-                  className="p-4 -m-2 text-red-400/60 hover:text-red-400 transition-colors disabled:opacity-30"
+                  className="p-4 -m-2 ink-danger opacity-80 hover:opacity-100 transition-opacity disabled:opacity-30"
                   title="Delete score (wipes player from this game)"
                   aria-label="Delete score (wipes player from this game)"
                 >
@@ -1433,13 +1454,15 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
       )}
 
       <div className="pt-4 pb-1 border-t border-border/50 mt-2">
-        <h3 className="font-display text-sm font-bold mb-0.5">Suppressed scores</h3>
-        <p className="text-xs text-faint">Deleted scores that iScored will not re-import until removed.</p>
+        <h3 className="font-display text-sm font-bold mb-0.5">Blocked scores</h3>
+        <p className="text-[13px] text-muted">Scores you deleted. iScored cannot bring them back until you unblock them.</p>
       </div>
-      {suppressions === null ? (
-        <p className="text-faint text-sm text-center py-6">Loading...</p>
+      {failed.blocked ? (
+        <p role="alert" className="ink-danger text-sm text-center py-6">The blocked scores could not be loaded. Close this and open it again.</p>
+      ) : suppressions === null ? (
+        <SkeletonRows count={1} label="Loading the blocked scores" />
       ) : suppressions.length === 0 ? (
-        <p className="text-muted text-sm text-center py-6">No suppressed scores</p>
+        <p className="text-muted text-sm text-center py-6">No blocked scores</p>
       ) : (
         <div className="divide-y divide-border/30">
           {suppressions.map(s => (
@@ -1450,19 +1473,18 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
               </div>
               <div className="flex items-center gap-3 flex-shrink-0 ml-auto">
                 <span className="font-display font-bold text-sm flex-shrink-0 whitespace-nowrap tabular-nums">{s.suppressedScore.toLocaleString()}</span>
-                <span className="text-faint text-xs w-28 text-right [overflow-wrap:anywhere]" title={s.deletedBy ? `Deleted by ${s.deletedBy}` : 'Deleted'}>
+                <span className="text-muted text-xs w-28 text-right [overflow-wrap:anywhere]" title={s.deletedBy ? `Deleted by ${s.deletedBy}` : 'Deleted'}>
                   {new Date(s.deletedAt).toLocaleDateString()}{s.deletedBy ? ` · ${s.deletedBy}` : ''}
                 </span>
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="xs"
                   onClick={() => setPendingConfirm({ kind: 'suppression', s })}
                   disabled={removingSuppression === s.username}
-                  className="p-4 -m-2 text-red-400/60 hover:text-red-400 transition-colors disabled:opacity-30"
-                  title="Remove suppression (allows iScored re-import)"
-                  aria-label="Remove suppression (allows iScored re-import)"
+                  aria-label={`Unblock ${s.username}'s score`}
                 >
-                  <Trash2 size={14} />
-                </button>
+                  Unblock
+                </Button>
               </div>
             </div>
           ))}
@@ -1485,7 +1507,7 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
       {pendingConfirm?.kind === 'delete' && (
         <ConfirmModal
           title="Delete score"
-          message={`Delete ${pendingConfirm.sub.iscored_username}'s score (${pendingConfirm.sub.score.toLocaleString()})? This wipes the row from the leaderboard and removes their score history for this game. Scores at or below this value that still exist on iScored will not re-import.`}
+          message={`Delete ${pendingConfirm.sub.iscored_username}'s score (${pendingConfirm.sub.score.toLocaleString()})? This takes the player off this board and deletes their score history for this game. The same score, or a lower one, will not come back from iScored.`}
           confirmLabel="Delete"
           onConfirm={() => {
             const sub = pendingConfirm.sub;
@@ -1497,9 +1519,9 @@ function ManageScoresModal({ lb, roomId, onClose, onDeleted }: {
       )}
       {pendingConfirm?.kind === 'suppression' && (
         <ConfirmModal
-          title="Remove suppression"
-          message={`Remove the suppression for ${pendingConfirm.s.username} (${pendingConfirm.s.suppressedScore.toLocaleString()})? Their iScored score for this game will re-import on the next sync cycle.`}
-          confirmLabel="Remove"
+          title="Unblock this score"
+          message={`Unblock ${pendingConfirm.s.username}'s score (${pendingConfirm.s.suppressedScore.toLocaleString()})? If it is still on iScored, it comes back at the next sync.`}
+          confirmLabel="Unblock"
           onConfirm={() => {
             const s = pendingConfirm.s;
             setPendingConfirm(null);

@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import Switch from '../parts/Switch';
 import { Smartphone } from 'lucide-react';
 import { api } from '../../lib/api';
-import NeonButton from '../NeonButton';
+import Button from '../parts/Button';
 import ImageCropper from '../ImageCropper';
 import TitleStyleSelect from '../TitleStyleSelect';
 import StyleProfiles from '../StyleProfiles';
@@ -340,18 +340,18 @@ export default function DisplaySettingsPanel({
                 }}
                 className="hidden"
               />
-              <NeonButton
+              <Button
                 variant="secondary"
-                className="text-xs"
+                size="sm"
                 disabled={uploadingBg}
                 onClick={() => document.getElementById('display-bg-upload')?.click()}
               >
                 {uploadingBg ? 'Uploading...' : bgUrl ? 'Replace Image' : 'Upload Image'}
-              </NeonButton>
+              </Button>
               {bgUrl && (
-                <NeonButton
-                  variant="ghost"
-                  className="text-xs text-neon-magenta"
+                <Button
+                  variant="danger"
+                  size="sm"
                   disabled={uploadingBg}
                   onClick={async () => {
                     setUploadingBg(true);
@@ -367,12 +367,12 @@ export default function DisplaySettingsPanel({
                   }}
                 >
                   Remove
-                </NeonButton>
+                </Button>
               )}
             </div>
-            <p className="text-xs text-faint mt-2">PNG, JPEG, or WebP. Max 5 MB. Displayed behind the leaderboard.</p>
+            <p className="text-xs text-muted mt-2">PNG, JPEG, or WebP. Max 5 MB. Displayed behind the leaderboard.</p>
             <div className="mt-3">
-              <label className="text-xs text-faint block mb-1">Background Mode</label>
+              <label className="text-xs text-muted block mb-1">Background Mode</label>
               <select
                 value={settings.SCOREBOARD_BG_MODE || 'cover'}
                 onChange={e => onChange('SCOREBOARD_BG_MODE', e.target.value)}
@@ -386,7 +386,7 @@ export default function DisplaySettingsPanel({
               </select>
             </div>
             <div className="mt-3">
-              <label className="text-xs text-faint block mb-1">Background Opacity</label>
+              <label className="text-xs text-muted block mb-1">Background Opacity</label>
               <div className="flex items-center gap-3">
                 <input
                   type="range"
@@ -409,7 +409,7 @@ export default function DisplaySettingsPanel({
               <div className="flex items-center justify-between gap-4 mb-3">
                 <div>
                   <p className="text-sm text-primary">Show on Leaderboard</p>
-                  <p className="text-xs text-faint">Toggle off to hide the logo on the leaderboard while keeping it for Mystery Award.</p>
+                  <p className="text-xs text-muted">Toggle off to hide the logo on the leaderboard while keeping it for Mystery Award.</p>
                 </div>
                 <Switch
                   checked={settings.SCOREBOARD_LOGO_ENABLED !== 'false'}
@@ -439,18 +439,18 @@ export default function DisplaySettingsPanel({
                 }}
                 className="hidden"
               />
-              <NeonButton
+              <Button
                 variant="secondary"
-                className="text-xs"
+                size="sm"
                 disabled={uploadingLogo}
                 onClick={() => document.getElementById('display-logo-upload')?.click()}
               >
                 {uploadingLogo ? 'Uploading...' : logoUrl ? 'Replace Logo' : 'Upload Logo'}
-              </NeonButton>
+              </Button>
               {logoUrl && (
-                <NeonButton
-                  variant="ghost"
-                  className="text-xs text-neon-magenta"
+                <Button
+                  variant="danger"
+                  size="sm"
                   disabled={uploadingLogo}
                   onClick={async () => {
                     setUploadingLogo(true);
@@ -466,17 +466,17 @@ export default function DisplaySettingsPanel({
                   }}
                 >
                   Remove
-                </NeonButton>
+                </Button>
               )}
             </div>
-            <p className="text-xs text-faint mt-2">
+            <p className="text-xs text-muted mt-2">
               PNG, JPEG, or WebP. Max 5 MB. Shown alongside the leaderboard title.
               Any shape works: zoom out in the crop box to keep the whole logo, or zoom in to trim it.
               The Global Scoreboard badge shows the logo's centre square.
             </p>
             <div className="grid grid-cols-2 gap-3 mt-3">
               <div>
-                <label className="text-xs text-faint block mb-1">Logo Position</label>
+                <label className="text-xs text-muted block mb-1">Logo Position</label>
                 <select
                   value={settings.LOGO_POSITION || 'left'}
                   onChange={e => onChange('LOGO_POSITION', e.target.value)}
@@ -489,7 +489,7 @@ export default function DisplaySettingsPanel({
                 </select>
               </div>
               <div>
-                <label className="text-xs text-faint block mb-1">Logo Max Height (px)</label>
+                <label className="text-xs text-muted block mb-1">Logo Max Height (px)</label>
                 <input
                   type="number"
                   value={settings.LOGO_MAX_HEIGHT || '64'}
@@ -503,7 +503,7 @@ export default function DisplaySettingsPanel({
 
             {/* Scoreboard Title */}
             <div className="mt-3">
-              <label className="text-xs text-faint block mb-1">Leaderboard Title</label>
+              <label className="text-xs text-muted block mb-1">Leaderboard Title</label>
               <input
                 type="text"
                 value={settings.SCOREBOARD_TITLE || ''}
@@ -532,7 +532,7 @@ export default function DisplaySettingsPanel({
 
             {/* Title Style picker */}
             <div className="mt-3">
-              <label className="text-xs text-faint block mb-1.5">Title Style</label>
+              <label className="text-xs text-muted block mb-1.5">Title Style</label>
               <div className="grid grid-cols-3 gap-2">
                 {TITLE_STYLE_OPTIONS.map(opt => (
                   <button
@@ -555,7 +555,7 @@ export default function DisplaySettingsPanel({
 
             {/* Title Size */}
             <div className="mt-3">
-              <label className="text-xs text-faint block mb-1">Title Size</label>
+              <label className="text-xs text-muted block mb-1">Title Size</label>
               <select
                 value={settings.SCOREBOARD_TITLE_SIZE || 'sm'}
                 onChange={e => onChange('SCOREBOARD_TITLE_SIZE', e.target.value)}

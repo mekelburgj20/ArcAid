@@ -2637,7 +2637,8 @@ select option {
   line-height: 1.15; letter-spacing: .08em; text-transform: uppercase; color: var(--color-primary);
 }
 .part-title__sub { margin: 0.25rem 0 0; font-size: 0.875rem; color: var(--color-muted); }
-.part-title__actions { margin-left: auto; display: flex; align-items: center; gap: 1.25rem; }
+.part-title__actions { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1rem; }
+@media (max-width: 640px) { .part-title__actions { margin-left: 0; } }
 
 /* ─── Shared parts, G23 (owner picks 2026-11-25): focus ring, fields, loading, empty, tabs, tiles, rows ───
    The look is option A of each G23 part-A mockup (style plan decision 8), drawn

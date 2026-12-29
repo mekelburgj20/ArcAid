@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { api, setToken, getToken } from '../lib/api';
-import NeonButton from '../components/NeonButton';
+import Button from '../components/parts/Button';
 
 function decodeJwtPayload(token: string): Record<string, unknown> | null {
   try {
@@ -185,9 +185,9 @@ export default function RoomLogin({ onLogin }: { onLogin: () => void }) {
             <p className="text-neon-coral text-sm">{error}</p>
           )}
 
-          <NeonButton type="submit" disabled={loading || !password}>
+          <Button type="submit" disabled={loading || !password}>
             {loading ? 'Authenticating...' : 'Login'}
-          </NeonButton>
+          </Button>
         </form>
       </div>
     </div>
