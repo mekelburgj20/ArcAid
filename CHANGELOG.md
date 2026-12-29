@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.349.0] - 2026-12-29 - Lobby announcements show when they should
+
+### Fixed
+- **A new Lobby announcement shows at once.** It used to stay hidden until the next day began (UTC), and one whose end had passed stayed up until then.
+- **An edit or delete of an announcement or a community shelf item reaches only the admin's own room**, and an edit changes only the fields it is meant to.
+- **Sign-in sessions, admin invites and unfinished score drafts end when they expire**, instead of at the end of that day (UTC). The same date comparison was behind all of them.
+
 ## [2.348.0] - 2026-12-29 - Game States as rows, with worded buttons
 
 ### Changed

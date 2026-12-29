@@ -112,7 +112,7 @@ export class SubmissionDraftService {
         const row = await db.get(
             `SELECT state_param, target_json, player_name, score, photo_path, exclude_from_global, platform, engine, device, created_at, expires_at
              FROM submission_drafts
-             WHERE state_param = ? AND expires_at > datetime('now')`,
+             WHERE state_param = ? AND datetime(expires_at) > datetime('now')`,
             stateParam,
         );
         if (!row) return null;
@@ -152,9 +152,9 @@ export class SubmissionDraftService {
     static async cleanup(): Promise<number> {
         const db = await getDatabase();
         const expired = await db.all<{ photo_path: string | null }[]>(
-            `SELECT photo_path FROM submission_drafts WHERE expires_at <= datetime('now')`,
+            `SELECT photo_path FROM submission_drafts WHERE datetime(expires_at) <= datetime('now')`,
         );
-        const result = await db.run(`DELETE FROM submission_drafts WHERE expires_at <= datetime('now')`);
+        const result = await db.run(`DELETE FROM submission_drafts WHERE datetime(expires_at) <= datetime('now')`);
         for (const row of expired) {
             if (row.photo_path) {
                 try { fs.unlinkSync(row.photo_path); } catch { /* best effort */ }

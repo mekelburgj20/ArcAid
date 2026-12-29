@@ -33,6 +33,12 @@ export interface CreateAnnouncementParams {
     created_by?: string;
 }
 
+/** What an edit may change. Anything else in the request is ignored. */
+const EDITABLE_FIELDS = [
+    'title', 'body', 'image_url', 'cta_url', 'cta_label', 'type',
+    'event_datetime', 'display_from', 'display_until', 'sort_order',
+] as const satisfies readonly (keyof CreateAnnouncementParams)[];
+
 export class AnnouncementService {
     static async create(gameRoomId: string, params: CreateAnnouncementParams): Promise<Announcement> {
         const db = await getDatabase();
@@ -57,39 +63,47 @@ export class AnnouncementService {
         return (await db.get('SELECT * FROM lobby_announcements WHERE id = ?', id)) as Announcement;
     }
 
-    static async update(id: string, params: Partial<CreateAnnouncementParams>): Promise<Announcement | null> {
+    /** Edits one of THIS room's rows; null when the room has no such row. */
+    static async update(gameRoomId: string, id: string, params: Partial<CreateAnnouncementParams>): Promise<Announcement | null> {
         const db = await getDatabase();
         const sets: string[] = [];
         const values: any[] = [];
-        for (const [key, val] of Object.entries(params)) {
-            sets.push(`${key} = ?`);
-            values.push(val ?? null);
+        for (const field of EDITABLE_FIELDS) {
+            if (params[field] === undefined) continue;
+            sets.push(`${field} = ?`);
+            values.push(params[field] ?? null);
         }
-        if (sets.length === 0) return this.getById(id);
+        if (sets.length === 0) return this.getById(gameRoomId, id);
         sets.push("updated_at = datetime('now')");
-        values.push(id);
-        await db.run(`UPDATE lobby_announcements SET ${sets.join(', ')} WHERE id = ?`, ...values);
-        return this.getById(id);
+        values.push(id, gameRoomId);
+        await db.run(`UPDATE lobby_announcements SET ${sets.join(', ')} WHERE id = ? AND game_room_id = ?`, ...values);
+        return this.getById(gameRoomId, id);
     }
 
-    static async delete(id: string): Promise<void> {
+    /** False when this room has no such row. */
+    static async delete(gameRoomId: string, id: string): Promise<boolean> {
         const db = await getDatabase();
-        await db.run('DELETE FROM lobby_announcements WHERE id = ?', id);
+        const result = await db.run('DELETE FROM lobby_announcements WHERE id = ? AND game_room_id = ?', id, gameRoomId);
+        return (result.changes ?? 0) > 0;
     }
 
-    static async getById(id: string): Promise<Announcement | null> {
+    static async getById(gameRoomId: string, id: string): Promise<Announcement | null> {
         const db = await getDatabase();
-        return db.get('SELECT * FROM lobby_announcements WHERE id = ?', id) as Promise<Announcement | null>;
+        return (await db.get<Announcement>('SELECT * FROM lobby_announcements WHERE id = ? AND game_room_id = ?', id, gameRoomId)) ?? null;
     }
 
-    /** Active announcements: display_from <= now AND (display_until IS NULL OR > now) */
+    /**
+     * Active announcements: display_from <= now AND (display_until IS NULL OR > now).
+     * The columns hold ISO text ("...T10:00:00.000Z"); `datetime()` puts both sides
+     * in one format, or the "T" sorts after the space until the UTC day ends.
+     */
     static async getActive(gameRoomId: string): Promise<Announcement[]> {
         const db = await getDatabase();
         return db.all(
             `SELECT * FROM lobby_announcements
              WHERE game_room_id = ?
-               AND display_from <= datetime('now')
-               AND (display_until IS NULL OR display_until > datetime('now'))
+               AND datetime(display_from) <= datetime('now')
+               AND (display_until IS NULL OR datetime(display_until) > datetime('now'))
              ORDER BY sort_order ASC, created_at DESC`,
             gameRoomId
         );

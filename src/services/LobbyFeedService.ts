@@ -161,7 +161,7 @@ export class LobbyFeedService {
         }
 
         // Exclude expired events
-        conditions.push("(expires_at IS NULL OR expires_at > datetime('now'))");
+        conditions.push("(expires_at IS NULL OR datetime(expires_at) > datetime('now'))");
 
         params.push(limit);
 
@@ -266,7 +266,7 @@ export class LobbyFeedService {
         const result = await db.run(
             `DELETE FROM lobby_feed_events
              WHERE created_at < datetime('now', ?)
-                OR (expires_at IS NOT NULL AND expires_at < datetime('now'))`,
+                OR (expires_at IS NOT NULL AND datetime(expires_at) < datetime('now'))`,
             `-${retentionDays} days`
         );
         return result.changes || 0;

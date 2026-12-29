@@ -4246,7 +4246,7 @@ router.post('/:roomId/lobby/announcements', requireAuth, requireRoomAccess('room
 router.put('/:roomId/lobby/announcements/:id', requireAuth, requireRoomAccess('roomId'), requireNotBanned, async (req, res) => {
     try {
         const { AnnouncementService } = await import('../../services/AnnouncementService.js');
-        const updated = await AnnouncementService.update(req.params.id as string, req.body);
+        const updated = await AnnouncementService.update(req.params.roomId as string, req.params.id as string, req.body ?? {});
         if (!updated) return res.status(404).json({ error: 'Not found' });
         res.json(updated);
     } catch (error) {
@@ -4259,7 +4259,8 @@ router.put('/:roomId/lobby/announcements/:id', requireAuth, requireRoomAccess('r
 router.delete('/:roomId/lobby/announcements/:id', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
     try {
         const { AnnouncementService } = await import('../../services/AnnouncementService.js');
-        await AnnouncementService.delete(req.params.id as string);
+        const removed = await AnnouncementService.delete(req.params.roomId as string, req.params.id as string);
+        if (!removed) return res.status(404).json({ error: 'Not found' });
         res.json({ ok: true });
     } catch (error) {
         logError('API Error (DELETE lobby/announcements/:id):', error);
@@ -4299,7 +4300,7 @@ router.post('/:roomId/lobby/shelf', requireAuth, requireRoomAccess('roomId'), as
 router.put('/:roomId/lobby/shelf/:id', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
     try {
         const { CommunityShelfService } = await import('../../services/CommunityShelfService.js');
-        const updated = await CommunityShelfService.update(req.params.id as string, req.body);
+        const updated = await CommunityShelfService.update(req.params.roomId as string, req.params.id as string, req.body ?? {});
         if (!updated) return res.status(404).json({ error: 'Not found' });
         res.json(updated);
     } catch (error) {
@@ -4312,7 +4313,8 @@ router.put('/:roomId/lobby/shelf/:id', requireAuth, requireRoomAccess('roomId'),
 router.delete('/:roomId/lobby/shelf/:id', requireAuth, requireRoomAccess('roomId'), async (req, res) => {
     try {
         const { CommunityShelfService } = await import('../../services/CommunityShelfService.js');
-        await CommunityShelfService.delete(req.params.id as string);
+        const removed = await CommunityShelfService.delete(req.params.roomId as string, req.params.id as string);
+        if (!removed) return res.status(404).json({ error: 'Not found' });
         res.json({ ok: true });
     } catch (error) {
         logError('API Error (DELETE lobby/shelf/:id):', error);
