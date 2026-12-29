@@ -378,7 +378,9 @@ describe('IntegrityPanel', () => {
     });
     render(<IntegrityPanel roomId={ROOM} tournament={TOURNAMENT} onClose={() => {}} toast={toast} />);
     expect(await screen.findByLabelText('Required table for Monster Bash')).toBeInTheDocument();
-    expect(screen.getByText('No witness scores with evidence yet.')).toBeInTheDocument();
+    // It says so; an unread list never reads as "none".
+    expect(screen.getByRole('alert')).toHaveTextContent('The evidence could not be loaded');
+    expect(screen.queryByText('No witness scores with evidence yet.')).toBeNull();
   });
 });
 
@@ -477,7 +479,7 @@ describe('IntegrityPanel — attempts (W68)', () => {
     expect(button.title).toBe('No score was recorded with this attempt, so there is no play to put on the board.');
     expect(within(screen.getByTestId('attempt-row-31')).queryByText('Reinstate')).toBeNull();
     // The copy no longer tells the host to delete the score instead.
-    expect(screen.getByTestId('attempts-section')).toHaveTextContent('a scored attempt can be voided too, optionally deleting its score');
+    expect(screen.getByTestId('attempts-section')).toHaveTextContent('A scored attempt can be voided too, and its score deleted if you tick that.');
     expect(screen.getByTestId('attempts-section')).not.toHaveTextContent('delete the score instead');
   });
 });

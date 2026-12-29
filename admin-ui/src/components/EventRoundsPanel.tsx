@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Dialog } from './parts/Dialog';
 import Button from './parts/Button';
+import { Select, TextInput } from './parts/Field';
+import { SkeletonRows } from './parts/Skeleton';
+import { PopupSection, Tag, popupListClass, popupRowClass } from './tournamentFormParts';
 import { LOBBY_STATUS_META, lobbyCopyFor, lobbyDeviceWord, type LobbyDeviceType, type LobbyStatus } from '../lib/lobbyStatus';
 import { api } from '../lib/api';
 import { useConfirm } from '../hooks/useConfirm';
@@ -110,6 +113,8 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
     const [ask, confirmDialog] = useConfirm();
     const [addUserId, setAddUserId] = useState('');
     const [loading, setLoading] = useState(true);
+    /** The last read failed: the lists below are the last ones read, or none. */
+    const [loadFailed, setLoadFailed] = useState(false);
     const [atgamesId, setAtgamesId] = useState(tournament.atgames_tournament_id ?? '');
     // The id the server holds: a create, a preview and a pull all store it.
     const [storedAtgamesId, setStoredAtgamesId] = useState(tournament.atgames_tournament_id ?? '');
@@ -134,11 +139,10 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
             setParticipants(people);
             setAccounts(atgamesAccounts ?? []);
             setMembers(roomMembers ?? []);
+            setLoadFailed(false);
         })
-        .catch((err: unknown) => {
-            toast((err as Error)?.message || 'Could not load event details', 'error');
-        })
-        .finally(() => setLoading(false)), [roomId, tournament.id, toast]);
+        .catch(() => setLoadFailed(true))
+        .finally(() => setLoading(false)), [roomId, tournament.id]);
 
     useEffect(() => { void refresh(); }, [refresh]);
 
@@ -339,7 +343,7 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
             label="Live event"
             title={tournament.name}
             description={finished
-                ? 'This event has finished — its standings are frozen.'
+                ? 'This event has finished, and its standings are final.'
                 : 'Rounds open and close on their own. Use these only to override the clock.'}
             footer={<Button variant="secondary" onClick={() => void requestClose()}>Close</Button>}
         >
@@ -347,13 +351,20 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                 and nothing else in the product surfaces its URL — a host who
                 can't hand out the link has an event nobody can join
                 (2026-08-25). */}
-            <div className="flex items-center gap-2 mb-4 p-2 rounded border border-border bg-raised flex-wrap">
-                <span className="text-xs font-display uppercase tracking-wider text-muted">Share</span>
-                <code className="text-xs text-primary font-mono break-all flex-1 min-w-[10rem]">{eventUrl}</code>
-                <Button variant="secondary" size="xs" onClick={copyEventUrl}>
-                    {copied ? 'Copied!' : 'Copy link'}
-                </Button>
-            </div>
+            {loadFailed && (
+                <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 text-sm ink-danger">
+                    <span>The event could not be loaded.</span>
+                    <Button variant="secondary" size="xs" onClick={() => void refresh()}>Try again</Button>
+                </div>
+            )}
+            <PopupSection title="Share" sub="Players check in and watch the standings on this page.">
+                <div className={`${popupRowClass} flex flex-wrap items-center gap-2`}>
+                    <code className="min-w-[10rem] flex-1 break-all font-mono text-[13px] text-primary">{eventUrl}</code>
+                    <Button variant="secondary" size="xs" onClick={copyEventUrl}>
+                        {copied ? 'Copied!' : 'Copy link'}
+                    </Button>
+                </div>
+            </PopupSection>
 
             {/* Cabinet reports keep arriving after an event ends — a cabinet
                 that was offline all night uploads in the morning, a player
@@ -361,41 +372,34 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                 every one of those landed after the freeze and changed
                 nothing. */}
             {finished && (
-                <div className="mb-4 p-3 rounded border border-border bg-raised">
-                    <div className="flex items-center gap-2 flex-wrap">
-                        <Button
-                            variant="secondary" size="sm"
-                            disabled={busy === 'reverify'}
-                            onClick={reverify}
-                        >{busy === 'reverify' ? 'Re-checking…' : 'Re-run verification'}</Button>
-                        <p className="text-xs text-muted flex-1 min-w-[14rem]">
-                            Re-checks every score against the cabinet reports that have come in since this
-                            event finished, and updates the badges and standings. Nothing is announced again.
-                        </p>
-                    </div>
-                </div>
+                <PopupSection
+                    title="Check the scores again"
+                    sub="Compares every score with the cabinet reports that came in after this event finished, and updates the badges and standings. Nothing is announced again."
+                >
+                    <Button
+                        variant="secondary" size="sm"
+                        disabled={busy === 'reverify'}
+                        onClick={reverify}
+                    >{busy === 'reverify' ? 'Re-checking…' : 'Re-run verification'}</Button>
+                </PopupSection>
             )}
 
-            <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-2">Rounds</h3>
-            <div className="space-y-2 mb-6">
-                {rounds.length === 0 && <p className="text-sm text-muted">No rounds configured.</p>}
+            <PopupSection title="Rounds">
+                {rounds.length === 0 && !loading && !loadFailed && <p className="text-sm text-muted">This event has no rounds. Add them on Edit.</p>}
+                <ul className={popupListClass} aria-label="Rounds">
                 {/* A21: one row per ROUND; its tables share the window, so
                     Start now / End now act on all of them together. */}
                 {groupEventRounds(rounds).map(round => {
                     const live = round.status === 'ACTIVE';
                     const scheduled = round.status === 'SCHEDULED';
                     return (
-                        <div key={round.roundNo} data-testid="event-panel-round" className="flex items-center gap-3 p-3 rounded border border-border bg-raised flex-wrap">
-                            <span className="text-xs font-display uppercase tracking-wider text-muted w-8">R{round.roundNo}</span>
-                            <span className="text-sm text-primary flex-1 min-w-[8rem] break-words">
+                        <li key={round.roundNo} data-testid="event-panel-round" className={`${popupRowClass} flex flex-wrap items-center gap-x-3 gap-y-2`}>
+                            <span className="w-8 text-[13px] text-muted">R{round.roundNo}</span>
+                            <span className="min-w-[8rem] flex-1 text-sm text-primary wrap-anywhere">
                                 {round.tables.map(t => t.name).join(' · ')}
                             </span>
-                            <span className={`text-xs px-2 py-0.5 rounded border ${
-                                live ? 'bg-neon-magenta/15 text-neon-magenta border-neon-magenta/40'
-                                    : scheduled ? 'bg-neon-cyan/15 text-neon-cyan border-neon-cyan/40'
-                                        : 'bg-border/30 text-muted border-border'
-                            }`}>{roundStatusLabel(round.status)}</span>
-                            <span className="text-xs text-muted min-w-[6rem]">
+                            <Tag tone={live ? 'pink' : scheduled ? 'cyan' : 'plain'}>{roundStatusLabel(round.status)}</Tag>
+                            <span className="min-w-[6rem] text-[13px] text-muted">
                                 {live
                                     ? `ends ${formatRelative(round.scheduled_end_at)}`
                                     : scheduled
@@ -418,25 +422,22 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                                     >End now</Button>
                                 )}
                             </div>
-                        </div>
+                        </li>
                     );
                 })}
-            </div>
+                </ul>
+            </PopupSection>
 
-            <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-2">
-                Checked in <span className="text-muted normal-case tracking-normal">({participants.length})</span>
-            </h3>
-            {tournament.checkin_required === 0 && (
-                <p className="text-xs text-muted mb-2">
-                    This event does not require check-in — anyone in the room can post a score.
-                </p>
-            )}
-            <div className="space-y-1 mb-3">
-                {loading && <p className="text-sm text-muted">Loading…</p>}
-                {!loading && participants.length === 0 && <p className="text-sm text-muted">Nobody has checked in yet.</p>}
+            <PopupSection
+                title={<>Checked in <span className="font-normal normal-case tracking-normal text-muted">({participants.length})</span></>}
+                sub={tournament.checkin_required === 0 ? 'This event does not need check-in: anyone in the room can post a score.' : undefined}
+            >
+                {loading && <SkeletonRows count={2} label="Loading the players" />}
+                {!loading && !loadFailed && participants.length === 0 && <p className="text-sm text-muted">Nobody has checked in yet.</p>}
+                <ul className={popupListClass} aria-label="Checked in">
                 {participants.map(p => (
-                    <div key={p.user_id} className="flex items-center gap-2 text-sm py-1">
-                        <span className="flex-1 min-w-0 break-words text-primary">{nameOrPlayer(p.display_name, p.user_id)}</span>
+                    <li key={p.user_id} className={`${popupRowClass} flex flex-wrap items-center gap-2 text-sm`}>
+                        <span className="min-w-0 flex-1 text-primary wrap-anywhere">{nameOrPlayer(p.display_name, p.user_id)}</span>
                         {p.witness && (
                             <span
                                 className={`inline-flex items-center gap-1.5 text-xs ${LOBBY_STATUS_META[p.witness.status].text}`}
@@ -461,58 +462,63 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                             </span>
                         )}
                         {p.source === 'admin' && (
-                            <span className="text-xs px-2 py-0.5 rounded bg-neon-amber/15 text-neon-amber border border-neon-amber/40">added</span>
+                            <Tag tone="amber">added</Tag>
                         )}
-                        <button
-                            type="button" onClick={() => removeParticipant(p.user_id)}
+                        <Button
+                            variant="danger" size="xs" onClick={() => removeParticipant(p.user_id)}
                             disabled={busy === `rm-${p.user_id}`}
-                            className="px-2 py-0.5 text-xs rounded border border-border text-muted hover:text-neon-coral hover:border-neon-coral transition-colors"
-                        >Remove</button>
-                    </div>
+                            aria-label={`Remove ${nameOrPlayer(p.display_name, p.user_id)}`}
+                        >Remove</Button>
+                    </li>
                 ))}
-            </div>
+                </ul>
 
-            <div className="flex gap-2 items-center">
-                <input
-                    type="text" placeholder="@username or Discord user ID" value={addUserId}
+                <TextInput
+                    className="mt-4 max-w-xl"
+                    id="event-add-player"
+                    label="Add a player"
+                    hint="Works after check-in has closed too."
+                    placeholder="@username or Discord user ID"
+                    value={addUserId}
                     onChange={e => setAddUserId(e.target.value)}
-                    className="flex-1 px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors font-mono"
                 />
                 <Button
+                    className="mt-2"
                     variant="secondary" size="sm"
                     disabled={!addUserId.trim() || busy === 'add'}
                     onClick={addParticipant}
                 >Add player</Button>
-            </div>
-            <p className="text-xs text-muted mt-1.5">
-                Adding a player by hand works even after check-in has closed — that is what it is for.
-            </p>
+            </PopupSection>
 
             {/* P7 — scores off an AtGames private tournament. The event clock
                 reads it every minute while a round is live (v2.231.0, every minute
                 since v2.233.0);
                 these buttons read it now. A repeat read adds nothing. */}
-            <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mt-6 mb-2">AtGames scores</h3>
-            <p className="text-xs text-muted mb-2">
-                Reads scores straight off an AtGames private tournament, so players on a cabinet
-                don't have to type anything in. While a round is live, a score shows up on its own
-                within about a minute of the player exiting the table (that is when a cabinet sends
-                it). Pull scores fetches now; Preview shows what a pull would do and changes nothing.
-            </p>
+            <PopupSection
+                title="AtGames scores"
+                sub="Reads scores from an AtGames private tournament, so cabinet players type nothing in. While a round is live, a score shows up about a minute after the player leaves the table. Pull scores reads them now. Preview shows what that would do and changes nothing."
+            >
             {inviteCode && (
-                <p className="text-xs text-neon-cyan mb-2">
-                    Players join on their cabinet with invitation code <span className="font-mono font-bold">{inviteCode}</span>.
-                    <button
-                        type="button"
+                <div className={`${popupRowClass} mb-3 flex flex-wrap items-center gap-2 text-[13px] text-primary`}>
+                    <span>Players join on their cabinet with invitation code <span className="font-mono font-bold text-neon-cyan">{inviteCode}</span></span>
+                    <Button
+                        variant="secondary" size="xs"
                         onClick={async () => {
                             try { await navigator.clipboard.writeText(inviteCode); toast('Join code copied', 'success'); }
                             catch { toast(`Could not copy — the code is ${inviteCode}`, 'error'); }
                         }}
-                        className="ml-2 px-2 py-0.5 rounded border border-neon-cyan/40 hover:bg-neon-cyan/15 transition-colors"
-                    >Copy</button>
-                </p>
+                    >Copy code</Button>
+                </div>
             )}
-            <div className="flex gap-2 items-center flex-wrap">
+            <TextInput
+                className="max-w-xl"
+                id="event-atgames-id"
+                label="AtGames tournament"
+                placeholder="AtGames tournament id or invite code"
+                value={atgamesId}
+                onChange={e => setAtgamesId(e.target.value)}
+            />
+            <div className="mt-2 flex flex-wrap gap-2">
                 {!atgamesId.trim() && (
                     <Button
                         size="sm"
@@ -520,41 +526,36 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
                         onClick={createOnAtGames}
                     >{busy === 'atg-create' ? 'Creating…' : 'Create on AtGames'}</Button>
                 )}
-                <input
-                    type="text" placeholder="AtGames tournament id or invite code" value={atgamesId}
-                    onChange={e => setAtgamesId(e.target.value)}
-                    className="flex-1 min-w-[10rem] px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan transition-colors font-mono"
-                />
                 <Button
                     variant="secondary" size="sm"
                     disabled={!atgamesId.trim() || busy === 'preview'}
                     onClick={() => runSync(true)}
                 >Preview</Button>
                 <Button
-                    size="sm"
+                    variant={atgamesId.trim() ? 'primary' : 'secondary'} size="sm"
                     disabled={!atgamesId.trim() || busy === 'sync'}
                     onClick={() => runSync(false)}
                 >Pull scores</Button>
             </div>
 
             {syncResult && (
-                <div className="mt-3 p-3 rounded border border-border bg-raised">
+                <div className={`${popupRowClass} mt-3`} role="status">
                     <p className="text-sm text-primary mb-1">
-                        {syncResult.dryRun ? 'Preview — nothing was saved. ' : ''}
+                        {syncResult.dryRun ? 'Preview, nothing was saved: ' : ''}
                         {syncResult.ingested} counted, {syncResult.duplicates} already had,{' '}
                         {syncResult.outOfWindow} outside a round window, {syncResult.unmatchedGame} not in this event.
                     </p>
                     {syncResult.unlinkedAccounts > 0 && (
-                        <p className="text-xs text-neon-amber mb-1">
+                        <p className="mb-1 text-[13px] text-neon-amber">
                             {syncResult.unlinkedAccounts} score{syncResult.unlinkedAccounts === 1 ? '' : 's'} came
-                            from an AtGames account nobody has claimed yet — say who they are below and their
-                            scores will count for them.
+                            from an AtGames account nobody is linked to yet. Say who they are below and their
+                            scores count for them.
                         </p>
                     )}
                     {syncResult.rows.length > 0 && (
                         <div className="mt-2 space-y-1 max-h-56 overflow-y-auto">
                             {syncResult.rows.map((row, i) => (
-                                <div key={`${row.atgamesAccount}-${i}`} className="flex items-baseline gap-2 text-xs flex-wrap">
+                                <div key={`${row.atgamesAccount}-${i}`} className="flex items-baseline gap-2 text-[13px] flex-wrap">
                                     <span className="text-primary font-medium min-w-[6rem]">{row.userName}</span>
                                     <span className="text-muted font-mono">{row.score.toLocaleString()}</span>
                                     <span className="text-muted">
@@ -571,57 +572,57 @@ export default function EventRoundsPanel({ roomId, roomSlug, tournament, onClose
             )}
 
             {accounts.length > 0 && (
-                <div className="mt-3">
-                    <h3 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-1">Who is who</h3>
-                    <p className="text-xs text-muted mb-2">
-                        Arcaid never guesses which player an AtGames name belongs to — two similar handles
-                        would end up owning each other's scores. Say who each one is once, and their past
-                        and future scores in this event count for them.
+                <div className="mt-5">
+                    <h4 className="text-sm font-semibold text-primary">Who is who</h4>
+                    <p className="mb-2 mt-1 text-[13px] text-muted">
+                        Arcaid never guesses which player an AtGames name belongs to. Say who each one is once, and
+                        their past and future scores in this event count for them.
                     </p>
-                    <div className="space-y-2">
+                    <ul className={popupListClass} aria-label="AtGames names">
                         {accounts.map(acc => (
-                            <div key={acc.atgamesAccountId} className="flex items-center gap-2 flex-wrap p-2 rounded border border-border bg-raised">
-                                <span className="text-sm text-primary flex-1 min-w-[7rem] break-words">
+                            <li key={acc.atgamesAccountId} className={`${popupRowClass} flex flex-wrap items-end gap-2`}>
+                                <span className="min-w-[7rem] flex-1 self-center text-sm text-primary wrap-anywhere">
                                     {acc.userName}
-                                    <span className="text-muted text-xs ml-2">
+                                    <span className="ml-2 text-[13px] text-muted">
                                         {acc.scoreCount} score{acc.scoreCount === 1 ? '' : 's'}
                                     </span>
                                 </span>
                                 {acc.linkedUserId ? (
                                     <>
-                                        <span className="text-xs px-2 py-0.5 rounded bg-neon-cyan/15 text-neon-cyan border border-neon-cyan/40">
-                                            {acc.linkedDisplayName || acc.linkedUserId}
-                                        </span>
-                                        <button
-                                            type="button" onClick={() => unlinkAccount(acc.atgamesAccountId)}
+                                        <Tag tone="cyan">{nameOrPlayer(acc.linkedDisplayName, acc.linkedUserId)}</Tag>
+                                        <Button
+                                            variant="secondary" size="xs" onClick={() => unlinkAccount(acc.atgamesAccountId)}
                                             disabled={busy === `link-${acc.atgamesAccountId}`}
-                                            className="px-2 py-0.5 text-xs rounded border border-border text-muted hover:text-neon-coral hover:border-neon-coral transition-colors"
-                                        >Unlink</button>
+                                            aria-label={`Unlink ${acc.userName}`}
+                                        >Unlink</Button>
                                     </>
                                 ) : (
                                     <>
-                                        <select
+                                        <Select
+                                            id={`event-link-${acc.atgamesAccountId}`}
+                                            label="Who is this?"
+                                            className="w-full sm:w-64"
                                             value={linkChoice[acc.atgamesAccountId] ?? ''}
                                             onChange={e => setLinkChoice(prev => ({ ...prev, [acc.atgamesAccountId]: e.target.value }))}
-                                            className="px-2 py-1 bg-surface border border-border rounded text-primary text-xs focus:outline-none focus:border-neon-cyan"
                                         >
-                                            <option value="">Who is this?</option>
+                                            <option value="">Choose a player</option>
                                             {linkOptions.map(m => (
                                                 <option key={m.userId} value={m.userId}>{m.displayName}</option>
                                             ))}
-                                        </select>
+                                        </Select>
                                         <Button
-                                            variant="secondary" size="xs"
+                                            variant="secondary" size="sm" className="mb-1"
                                             disabled={!linkChoice[acc.atgamesAccountId] || busy === `link-${acc.atgamesAccountId}`}
                                             onClick={() => linkAccount(acc.atgamesAccountId)}
                                         >Link</Button>
                                     </>
                                 )}
-                            </div>
+                            </li>
                         ))}
-                    </div>
+                    </ul>
                 </div>
             )}
+            </PopupSection>
             {confirmDialog}
         </Dialog>
     );
