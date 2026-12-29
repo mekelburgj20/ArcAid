@@ -6,6 +6,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.345.0] - 2026-12-29 - Reading a setting's help no longer changes it
+
+### Fixed
+- **Pressing the "?" beside a checkbox in the tournament form showed the help and also flipped that setting.** It now only shows the help. The same mark is used in the chat responses settings.
+
+### Changed
+- The "?" opens from the keyboard too, closes with Escape without closing the pop-up around it, and is larger and easier to tap (G22).
+
 ## [2.344.0] - 2026-12-28 - The Tournaments page, without the sideways scroll
 
 ### Changed
