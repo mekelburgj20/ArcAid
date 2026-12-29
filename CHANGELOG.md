@@ -6,6 +6,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.350.0] - 2026-12-29 - Dashboard, History, Stats, Rankings and Lobby settings
+
+### Changed
+- **Five more room admin pages are in the new look** (G22): Dashboard, History, Stats, Rankings and Lobby. Their tables are rows that wrap, so nothing runs off the side of a phone.
+- **Lobby settings use plain words** and are grouped with a jump list: Messages, Links, Activity feed.
+- Rankings: the display style is a menu below the groups, and Minimum Games shows only for Average Rank, the one method that uses it.
+- On a phone, a date and its time take two lines, so the whole date shows (the tournament form too).
+
+### Fixed
+- **Lobby: a time shows and saves in your own time zone.** It was shown in UTC but read back as local time, so an edit moved it.
+- **Lobby: a save that fails says so.** Settings that did not load can no longer be saved over with empty ones.
+- **Lobby feed: switching off games going live, tournament results or player milestones now works.**
+- Phone admin pages leave room for the top bar, which covered the top of each page title.
+- Stats says when a game is not found or could not be looked up. History, Rankings and the Dashboard say when they could not load, instead of looking empty.
+
+### Removed
+- Lobby feed switches for posts Arcaid never makes (tournaments about to end, new games, players joining, room stats) and the room stats frequency.
+
 ## [2.349.0] - 2026-12-29 - Lobby announcements show when they should
 
 ### Fixed
