@@ -290,7 +290,12 @@
   .pk-grip::after { content: ""; position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; transform: translate(-50%, -50%); }
   .pk-filters, .pk-fgroup { row-gap: 12px; }
   .pk-qacts { gap: 12px 6px; margin-top: 8px; }
-  .pk-qtoggle, .pk-opt, .pk-spin, .pk-search { min-height: 44px; }
+  .pk-qtoggle, .pk-opt, .pk-spin, .pk-search, .pk-pick--wide { min-height: 44px; }
+  /* G55: a game's name on a phone card takes a 44 px tap: up over the card's
+     padding, and down over the maker line (plain text), so the card looks the
+     same. With no maker line it stops above the rating, which is a link. */
+  .pk-mob .pk-name-trig { display: block; width: 100%; padding: 12px 0 15px; margin: -12px 0 -4px; }
+  .pk-mob .pk-name-trig:has(+ span) { position: relative; z-index: 1; margin-bottom: -15px; }
 }
 
 /* --- Widths -------------------------------------------------------------- */

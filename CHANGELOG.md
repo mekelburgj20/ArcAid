@@ -6,6 +6,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.355.1] - 2026-12-29 - Easier taps on Picks
+
+### Fixed
+- On a phone, a game's name on Picks takes a tap 44 px tall instead of 18, and so does the link back to the Scoreboard. The page looks the same (G55).
+- The main pick button on a phone is a full 44 px tall.
+
 ## [2.355.0] - 2026-12-29 - The Rounds, Season and Integrity pop-ups in the new look
 
 The last part of the admin layout pass (G22).

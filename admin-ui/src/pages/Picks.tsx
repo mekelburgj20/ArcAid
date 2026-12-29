@@ -842,7 +842,7 @@ export default function Picks() {
 
   return (
     <main className="px-4 sm:px-6 lg:px-10 py-6">
-      <Link to={`/${slug}`} className="text-muted text-xs hover:text-neon-cyan no-underline transition-colors">
+      <Link to={`/${slug}`} className="sb-hit text-muted text-xs hover:text-neon-cyan active:opacity-70 no-underline transition-colors">
         &larr; Scoreboard
       </Link>
 
