@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { useToast } from '../components/Toast';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel from '../components/parts/Panel';
+import Button from '../components/parts/Button';
+import { SearchInput } from '../components/parts/Field';
+import { SkeletonRows } from '../components/parts/Skeleton';
 import ConfirmModal from '../components/ConfirmModal';
-import LoadingState from '../components/LoadingState';
 import { parseServerDate } from '../lib/format';
 
 /**
@@ -46,9 +49,9 @@ function usage(c: Orphan['counts']): string {
 function SuggestionLabel({ s }: { s: Suggestion }) {
   const meta = [s.manufacturer, s.year].filter(Boolean).join(', ');
   return (
-    <span className="min-w-0 break-words">
+    <span className="min-w-0 wrap-anywhere">
       <span className="text-primary">{s.name}</span>
-      {meta && <span className="text-faint"> · {meta}</span>}
+      {meta && <span className="text-muted"> · {meta}</span>}
       {s.atgames && <span className="ml-2 text-xs px-1.5 py-0.5 rounded border border-neon-cyan/40 text-neon-cyan align-middle">AtGames</span>}
     </span>
   );
@@ -56,6 +59,7 @@ function SuggestionLabel({ s }: { s: Suggestion }) {
 
 function OrphanRow({ orphan, onMerged }: { orphan: Orphan; onMerged: () => void }) {
   const { toast } = useToast();
+  const searchId = useId();
   const [target, setTarget] = useState<Suggestion | null>(orphan.suggestions[0]?.sure ? orphan.suggestions[0] : null);
   const [extra, setExtra] = useState<Suggestion[]>([]);
   const [query, setQuery] = useState('');
@@ -106,45 +110,46 @@ function OrphanRow({ orphan, onMerged }: { orphan: Orphan; onMerged: () => void 
   };
 
   return (
-    <div className="p-4 rounded border border-border bg-surface" data-testid="orphan-row">
+    <li className="rounded bg-raised/60 px-3 py-3" data-testid="orphan-row">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="font-display text-base text-primary break-words">"{orphan.name}"</span>
-        {orphan.spellings.length > 1 && <span className="text-xs text-faint">also {orphan.spellings.slice(1).map(s => `"${s}"`).join(', ')}</span>}
-        <span className="text-xs text-muted">{usage(orphan.counts)}</span>
-        {orphan.lastScoreAt && <span className="text-xs text-faint">last score {parseServerDate(orphan.lastScoreAt)?.toLocaleDateString() ?? orphan.lastScoreAt}</span>}
+        <span className="font-medium text-primary wrap-anywhere">"{orphan.name}"</span>
+        {orphan.spellings.length > 1 && <span className="text-[13px] text-muted">also {orphan.spellings.slice(1).map(s => `"${s}"`).join(', ')}</span>}
+        <span className="text-[13px] text-muted">{usage(orphan.counts)}</span>
+        {orphan.lastScoreAt && <span className="text-[13px] text-muted">last score {parseServerDate(orphan.lastScoreAt)?.toLocaleDateString() ?? orphan.lastScoreAt}</span>}
       </div>
 
-      <div className="mt-3 grid gap-2">
-        <p className="text-xs text-muted">Merge into:</p>
-        {choices.length === 0 && <p className="text-xs text-faint">No close catalogue match. Search below.</p>}
+      <fieldset className="mx-0 mt-3 mb-0 min-w-0 border-0 p-0">
+        <legend className="p-0 text-[13px] text-muted">Merge into</legend>
+        {choices.length === 0 && <p className="my-1 text-[13px] text-muted">No close catalogue match. Search below.</p>}
         {choices.map(s => (
-          <label key={s.id} className="flex items-start gap-2 text-sm cursor-pointer">
+          <label key={s.id} className="flex cursor-pointer items-start gap-2 py-1 text-sm pointer-coarse:min-h-11 pointer-coarse:items-center">
             <input
-              type="radio" name={`target-${orphan.roomId}-${orphan.name}`} className="mt-1"
+              type="radio" name={`target-${orphan.roomId}-${orphan.name}`} className="mt-1 pointer-coarse:mt-0"
               checked={target?.id === s.id}
               onChange={() => { setTarget(s); setPreview(null); }}
             />
             <SuggestionLabel s={s} />
           </label>
         ))}
-        <input
-          type="search" placeholder="Search the catalogue for another game" value={query}
+      </fieldset>
+      <div className="mt-2 flex flex-wrap items-end gap-x-3 gap-y-3">
+        <SearchInput
+          id={searchId} label="Another game" placeholder="Search the catalogue" value={query}
           onChange={e => setQuery(e.target.value)}
-          className="mt-1 px-3 py-2 bg-raised border border-border rounded text-primary text-sm sm:max-w-sm focus:outline-none focus:border-neon-cyan"
+          className="min-w-0 flex-1 basis-60 sm:max-w-sm"
         />
-      </div>
-
-      <div className="mt-3 flex flex-wrap gap-2">
-        <NeonButton variant="ghost" className="text-xs px-3 py-2" disabled={!target || busy} onClick={() => runPreview()}>Preview</NeonButton>
-        <NeonButton
-          className="text-xs px-3 py-2"
-          disabled={!target || busy || !preview || preview.to.id !== target?.id || preview.blockers.length > 0}
-          onClick={() => setConfirming(true)}
-        >Merge</NeonButton>
+        <div className="flex flex-wrap gap-2 pb-1" role="group" aria-label={`Actions for ${orphan.name}`}>
+          <Button variant="secondary" size="sm" disabled={!target || busy} onClick={() => runPreview()}>Preview</Button>
+          <Button
+            size="sm"
+            disabled={!target || busy || !preview || preview.to.id !== target?.id || preview.blockers.length > 0}
+            onClick={() => setConfirming(true)}
+          >Merge</Button>
+        </div>
       </div>
 
       {preview && preview.to.id === target?.id && (
-        <div className="mt-3 p-3 rounded border border-border bg-raised text-xs grid gap-1" data-testid="reconcile-preview">
+        <div className="mt-3 grid gap-1 border-l-2 border-neon-cyan pl-3 text-[13px] *:m-0" data-testid="reconcile-preview" role="status">
           <p className="text-primary">
             In {orphan.roomName}, "{preview.spellings.join('" / "')}" becomes "{preview.to.name}":
           </p>
@@ -155,8 +160,8 @@ function OrphanRow({ orphan, onMerged }: { orphan: Orphan; onMerged: () => void 
             {preview.counts.suppressions > 0 && `, ${plural(preview.counts.suppressions, 'deleted-score marker')}`}.
           </p>
           {preview.warnings.map(w => <p key={w} className="text-neon-amber">{w}</p>)}
-          {preview.blockers.map(b => <p key={b} className="text-neon-coral">Can't merge: {b}</p>)}
-          {preview.blockers.length === 0 && <p className="text-faint">Merges can be undone below.</p>}
+          {preview.blockers.map(b => <p key={b} className="ink-danger">Can't merge: {b}</p>)}
+          {preview.blockers.length === 0 && <p className="text-muted">Merges can be undone below.</p>}
         </div>
       )}
 
@@ -169,7 +174,7 @@ function OrphanRow({ orphan, onMerged }: { orphan: Orphan; onMerged: () => void 
           onCancel={() => setConfirming(false)}
         />
       )}
-    </div>
+    </li>
   );
 }
 
@@ -192,14 +197,24 @@ export default function GameNameReconcile() {
   const [orphans, setOrphans] = useState<Orphan[] | null>(null);
   const [history, setHistory] = useState<Reconcile[]>([]);
   const [undoTarget, setUndoTarget] = useState<Reconcile | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [reading, setReading] = useState(false);
 
   const apply = useCallback((data: Loaded) => {
-    if (data.error) toast(data.error, 'error');
+    setFailed(!!data.error);
+    if (data.error) {
+      toast(data.error, 'error');
+      return;
+    }
     setOrphans(data.orphans);
     setHistory(data.history);
   }, [toast]);
 
-  const load = useCallback(async () => { apply(await fetchAll()); }, [apply]);
+  const load = useCallback(async () => {
+    setReading(true);
+    apply(await fetchAll());
+    setReading(false);
+  }, [apply]);
 
   useEffect(() => {
     let alive = true;
@@ -218,59 +233,57 @@ export default function GameNameReconcile() {
     }
   };
 
-  if (orphans === null) return <LoadingState />;
-
   const byRoom = new Map<string, Orphan[]>();
-  for (const o of orphans) byRoom.set(o.roomId, [...(byRoom.get(o.roomId) ?? []), o]);
+  for (const o of orphans ?? []) byRoom.set(o.roomId, [...(byRoom.get(o.roomId) ?? []), o]);
 
   return (
-    <div className="max-w-4xl">
-      <div className="flex flex-wrap items-center gap-3 mb-2">
-        <h1 className="font-display text-2xl font-bold">Game Names</h1>
-        <NeonButton variant="ghost" className="ml-auto" onClick={load}>Refresh</NeonButton>
-      </div>
-      <p className="text-sm text-muted mb-6">
-        Game names in room history that match no catalogue game. Their scores do not join the catalogue game, the Global
-        Scoreboard or AtGames (for example "Arkanoid", where the catalogue has "Arkanoid (Pinball)"). Merge one room at a
-        time: the same name in another room may be another game.
-      </p>
+    <PageShell width="admin">
+      <PageTitle
+        title="Game Names"
+        sub="Names in room history that match no catalogue game."
+        actions={<Button variant="secondary" size="sm" onClick={load} disabled={reading}>{reading ? 'Checking…' : 'Check again'}</Button>}
+      />
+      <div className="mt-6 grid gap-5">
+        <p className="m-0 max-w-[90ch] text-sm text-muted">
+          Scores under these names do not join the catalogue game, the Global Scoreboard or AtGames (for example
+          "Arkanoid", where the catalogue has "Arkanoid (Pinball)"). Merge one room at a time: the same name in another
+          room may be another game.
+        </p>
+        {failed && <p className="m-0 text-sm ink-danger" role="alert">Could not load the game names. Press Check again.</p>}
+        {orphans === null && !failed && <Panel title="Names to match"><SkeletonRows count={4} label="Loading game names" /></Panel>}
+        {orphans?.length === 0 && !failed && (
+          <Panel title="Names to match"><p className="m-0 text-sm text-muted">Every game name in room history matches a catalogue game.</p></Panel>
+        )}
 
-      {orphans.length === 0 ? (
-        <NeonCard><p className="text-sm text-muted">Every game name in room history matches a catalogue game.</p></NeonCard>
-      ) : (
-        <div className="grid gap-6">
-          {[...byRoom.entries()].map(([roomId, list]) => (
-            <section key={roomId}>
-              <h2 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-2">
-                {list[0]!.roomName} <span className="text-faint normal-case tracking-normal">· {plural(list.length, 'name')}</span>
-              </h2>
-              <div className="grid gap-3">
-                {list.map(o => <OrphanRow key={`${o.roomId}:${o.name}`} orphan={o} onMerged={load} />)}
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
+        {[...byRoom.entries()].map(([roomId, list]) => (
+          <Panel key={roomId} title={list[0]!.roomName}>
+            <p className="mt-0 mb-3 text-[13px] text-muted">{plural(list.length, 'name')}</p>
+            <ul className="m-0 grid list-none gap-2 p-0 2xl:grid-cols-2" aria-label={`Names in ${list[0]!.roomName}`}>
+              {list.map(o => <OrphanRow key={`${o.roomId}:${o.name}`} orphan={o} onMerged={load} />)}
+            </ul>
+          </Panel>
+        ))}
 
-      {history.length > 0 && (
-        <section className="mt-10">
-          <h2 className="font-display text-xs font-bold uppercase tracking-wider text-muted mb-2">Merged</h2>
-          <div className="grid gap-2">
-            {history.map(r => (
-              <div key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 p-3 rounded border border-border bg-surface text-sm">
-                <span className="text-primary break-words">"{r.fromName}" → "{r.toName}"</span>
-                <span className="text-xs text-muted">{r.roomName ?? r.roomId}</span>
-                <span className="text-xs text-faint">{parseServerDate(r.createdAt)?.toLocaleString() ?? r.createdAt}</span>
-                <span className="ml-auto">
+        {history.length > 0 && (
+          <Panel title="Merged">
+            <ul className="m-0 list-none space-y-2 p-0" aria-label="Merged names">
+              {history.map(r => (
+                <li key={r.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded bg-raised/60 px-3 py-3 text-sm">
+                  <div className="min-w-0">
+                    <div className="text-primary wrap-anywhere">"{r.fromName}" → "{r.toName}"</div>
+                    <div className="text-[13px] text-muted">
+                      {r.roomName ?? 'A room that is gone'} · {parseServerDate(r.createdAt)?.toLocaleString() ?? r.createdAt}
+                    </div>
+                  </div>
                   {r.undoneAt
-                    ? <span className="text-xs text-faint">Undone</span>
-                    : <NeonButton variant="ghost" className="text-xs px-3 py-1" onClick={() => setUndoTarget(r)}>Undo</NeonButton>}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+                    ? <span className="text-[13px] text-muted">Undone</span>
+                    : <Button variant="secondary" size="xs" onClick={() => setUndoTarget(r)}>Undo</Button>}
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
+      </div>
 
       {undoTarget && (
         <ConfirmModal
@@ -281,6 +294,6 @@ export default function GameNameReconcile() {
           onCancel={() => setUndoTarget(null)}
         />
       )}
-    </div>
+    </PageShell>
   );
 }

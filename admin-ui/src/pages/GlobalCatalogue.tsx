@@ -1,22 +1,27 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, type ReactNode } from 'react';
 import { useDepsChanged } from '../hooks/useDepsChanged';
 import { api } from '../lib/api';
 import { useConfirm } from '../hooks/useConfirm';
 import { useToast } from '../components/Toast';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel, { PanelGroup } from '../components/parts/Panel';
+import type { JumpItem } from '../components/parts/JumpList';
+import StatTiles from '../components/parts/StatTiles';
+import { SkeletonRows, SkeletonTiles } from '../components/parts/Skeleton';
+import { answerClass, chipClass, textButtonClass } from '../lib/chipClass';
+import { getLegacyPlatformLabel } from '../lib/scoreProvenance';
+import { catalogueTypeLabel } from '../lib/catalogueType';
 import { Dialog } from '../components/parts/Dialog';
 import Button from '../components/parts/Button';
-import { TextInput } from '../components/parts/Field';
-import LoadingState from '../components/LoadingState';
-import DataTable from '../components/DataTable';
+import { SearchInput, Select, TextInput } from '../components/parts/Field';
 import RAGameSearch from '../components/RAGameSearch';
 import EditCatalogueGameModal from '../components/EditCatalogueGameModal';
 import { SameNameCheck } from '../components/SameNameNote';
 import OldWizardRowsCard from '../components/OldWizardRowsCard';
 import CatalogueHealthCard from '../components/CatalogueHealthCard';
 import ReviewQueueCard from '../components/ReviewQueueCard';
-import { Search, RefreshCw, ChevronDown, ChevronUp, Check, X, Trash2, ExternalLink, GitMerge, AlertTriangle, Layers, Flag, Pencil } from 'lucide-react';
+import { RefreshCw, ChevronDown, ChevronRight, ExternalLink } from 'lucide-react';
 import { parseServerDate } from '../lib/format';
 import { nameOrId } from '../lib/nameOrId';
 import AvailabilityChips from '../components/AvailabilityChips';
@@ -243,15 +248,52 @@ const ELIGIBILITY_HINTS: Record<string, string> = {
   time: 'RA boards suggest this is time-based, not high-score-based',
 };
 
-const STATUS_COLORS: Record<string, string> = {
-  success: 'text-neon-green',
-  error: 'text-red-400',
-  partial: 'text-yellow-400',
-  running: 'text-neon-cyan',
-  // A run whose process died. Distinct from `error` — nothing went wrong with
-  // the data, the job just never got to finish, and re-running resumes it.
-  interrupted: 'text-orange-400',
+/** How a sync ended, in words. "Stopped early" is a run whose process died: nothing went wrong with the data. */
+const SYNC_STATUS: Record<string, { label: string; ink: string }> = {
+  success: { label: 'Done', ink: 'text-neon-green' },
+  error: { label: 'Failed', ink: 'ink-danger' },
+  partial: { label: 'Partly done', ink: 'text-neon-amber' },
+  running: { label: 'Running', ink: 'text-neon-cyan' },
+  interrupted: { label: 'Stopped early', ink: 'text-neon-amber' },
 };
+
+const GAME_STATUS: Record<string, { label: string; ink: string }> = {
+  approved: { label: 'Approved', ink: 'text-muted' },
+  pending_review: { label: 'Pending review', ink: 'text-neon-amber' },
+  rejected: { label: 'Rejected', ink: 'ink-danger' },
+};
+
+const RESOLUTION_LABEL: Record<string, string> = { fixed: 'Fixed', upstream: 'Upstream', dismissed: 'Dismissed' };
+
+const JUMP: JumpItem[] = [
+  { id: 'review', title: 'To review', tone: 'pink' },
+  { id: 'imports', title: 'Imports', tone: 'violet' },
+  { id: 'cleanup', title: 'Clean up', tone: 'ice' },
+  { id: 'games', title: 'Games', tone: 'cyan' },
+];
+
+/** The list is the last group: bring it into view for a control that just searched it. */
+const showGames = () => document.getElementById('games')?.scrollIntoView?.({ block: 'start' });
+
+/** A small word beside a name. */
+const TAG = 'rounded border border-border px-1.5 py-0.5 text-xs whitespace-nowrap';
+const ROW = 'rounded bg-raised/60 px-3 py-3';
+const LIST = 'm-0 list-none space-y-2 p-0';
+
+const makerYear = (g: { manufacturer: string | null; year: number | null }) =>
+  [g.manufacturer, g.year].filter(Boolean).join(' ') || 'maker and year unknown';
+
+const sourceName = (s: string | null) => (s ? SOURCE_LABELS[s] ?? s : 'manual');
+
+/** A stored JSON list; anything else is an empty one. */
+function storedList(raw: string | null): string[] {
+  try {
+    const v = JSON.parse(raw || '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 const PAGE_SIZE = 200;
 
@@ -260,7 +302,7 @@ export default function GlobalCatalogue() {
   const [totalMatching, setTotalMatching] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [counts, setCounts] = useState<CatalogueCounts>({ total: 0, approved: 0, pending: 0, rejected: 0 });
+  const [counts, setCounts] = useState<CatalogueCounts | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -280,6 +322,10 @@ export default function GlobalCatalogue() {
   const [feedbackView, setFeedbackView] = useState<'open' | 'resolved'>('open');
   // The open list is read as the page opens (X8.2: was set by the effect).
   const [feedbackLoading, setFeedbackLoading] = useState(true);
+  const [feedbackFailed, setFeedbackFailed] = useState(false);
+  // Open and Resolved share one list, and every search fills one list: only the newest read of each may.
+  const feedbackSeq = useRef(0);
+  const listSeq = useRef(0);
   const [resolvingId, setResolvingId] = useState<string | null>(null);
   const [ask, confirmDialog] = useConfirm();
   const { toast } = useToast();
@@ -287,8 +333,7 @@ export default function GlobalCatalogue() {
   /** §5 — narrow the queue to the "not score-eligible" flags. */
   const [eligibilityOnly, setEligibilityOnly] = useState(false);
 
-  // §4 — RA on-demand import panel (collapsed until asked for).
-  const [raPanelOpen, setRaPanelOpen] = useState(false);
+  // §4 — RA on-demand import panel .
   const [raQuery, setRaQuery] = useState('');
 
   const [auditData, setAuditData] = useState<DedupAuditResult | null>(null);
@@ -299,21 +344,23 @@ export default function GlobalCatalogue() {
   const [bulkMergeResult, setBulkMergeResult] = useState<BulkMergeResult | null>(null);
 
   // The read sets state in its promise callbacks (X8.2). Switching list is
-  // loading from the render that switches; a reload after an action shows
-  // the loading state again.
-  const readFeedback = useCallback((view: 'open' | 'resolved') => api.get<GameFeedbackItem[]>(
-    `/admin/catalogue/feedback${view === 'resolved' ? '?status=resolved' : ''}`,
-  )
-    .then(rows => setFeedbackItems(rows || []))
-    .catch((err: unknown) => {
-      console.error('Failed to load game feedback:', err);
-      setFeedbackItems([]);
-    })
-    .finally(() => setFeedbackLoading(false)), []);
-  const loadFeedback = (view: 'open' | 'resolved') => {
-    setFeedbackLoading(true);
-    return readFeedback(view);
-  };
+  // loading from the render that switches; a reload after an action keeps
+  // the list on screen.
+  const readFeedback = useCallback((view: 'open' | 'resolved') => {
+    const seq = ++feedbackSeq.current;
+    const newest = () => seq === feedbackSeq.current;
+    return api.get<GameFeedbackItem[]>(`/admin/catalogue/feedback${view === 'resolved' ? '?status=resolved' : ''}`)
+      .then(rows => {
+        if (!newest()) return;
+        setFeedbackItems(rows || []);
+        setFeedbackFailed(false);
+      })
+      .catch((err: unknown) => {
+        console.error('Failed to load game feedback:', err);
+        if (newest()) setFeedbackFailed(true);
+      })
+      .finally(() => { if (newest()) setFeedbackLoading(false); });
+  }, []);
   const feedbackViewChanged = useDepsChanged([feedbackView]);
   if (feedbackViewChanged) setFeedbackLoading(true);
 
@@ -326,7 +373,7 @@ export default function GlobalCatalogue() {
         resolution,
         note: feedbackNotes[id]?.trim() || undefined,
       });
-      await loadFeedback(feedbackView);
+      await readFeedback(feedbackView);
     } catch (err) {
       console.error('Failed to resolve feedback:', err);
       toast(err instanceof Error ? err.message : 'Resolve failed', 'error');
@@ -343,18 +390,23 @@ export default function GlobalCatalogue() {
   const handleRAImported = useCallback((result: { game: { id: string; name: string } }) => {
     setSearch(result.game?.name || '');
     setExpandedGame(result.game?.id ?? null);
+    showGames();
   }, []);
 
   // The read sets state in its promise callbacks (X8.2). A new search or
   // filter clears the last error in the render that changes it; a reload
   // after an action clears it too.
-  const readData = useCallback(() => Promise.all([
+  const readData = useCallback(() => {
+    const seq = ++listSeq.current;
+    const newest = () => seq === listSeq.current;
+    return Promise.all([
     api.get<{ data: GlobalGame[]; total?: number; hasMore: boolean }>('/admin/catalogue/games' +
       buildQuery({ search, type: filterType, status: filterStatus, source: filterSource, limit: String(PAGE_SIZE) })),
     api.get<CatalogueCounts>('/admin/catalogue/counts'),
     api.get<SyncLog[]>('/admin/catalogue/sync-status'),
   ])
     .then(([gamesRes, countsRes, syncRes]) => {
+      if (!newest()) return;
       setGames(gamesRes.data || []);
       setTotalMatching(gamesRes.total ?? gamesRes.data?.length ?? 0);
       setHasMore(Boolean(gamesRes.hasMore));
@@ -363,10 +415,12 @@ export default function GlobalCatalogue() {
     })
     .catch((err: unknown) => {
       console.error('Failed to load global catalogue:', err);
+      if (!newest()) return;
       setLoadError(err instanceof Error ? err.message : 'Failed to load catalogue data');
       setGames([]);
     })
-    .finally(() => setLoading(false)), [search, filterType, filterStatus, filterSource]);
+    .finally(() => { if (newest()) setLoading(false); });
+  }, [search, filterType, filterStatus, filterSource]);
   const loadData = () => {
     setLoadError(null);
     return readData();
@@ -377,6 +431,7 @@ export default function GlobalCatalogue() {
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
     setLoadingMore(true);
+    const seq = listSeq.current;
     try {
       const res = await api.get<{ data: GlobalGame[]; total?: number; hasMore: boolean }>(
         '/admin/catalogue/games' + buildQuery({
@@ -384,14 +439,17 @@ export default function GlobalCatalogue() {
           limit: String(PAGE_SIZE), offset: String(games.length),
         })
       );
+      // The search changed meanwhile: these rows belong to the old one.
+      if (seq !== listSeq.current) return;
       setGames(prev => [...prev, ...(res.data || [])]);
       setHasMore(Boolean(res.hasMore));
     } catch (err) {
       console.error('Failed to load more games:', err);
+      toast('Could not load more games', 'error');
     } finally {
       setLoadingMore(false);
     }
-  }, [games.length, hasMore, loadingMore, search, filterType, filterStatus, filterSource]);
+  }, [games.length, hasMore, loadingMore, search, filterType, filterStatus, filterSource, toast]);
 
   useEffect(() => { readData(); }, [readData]);
 
@@ -491,7 +549,7 @@ export default function GlobalCatalogue() {
       await loadData();
     } catch (err) {
       console.error('Failed to update game status:', err);
-      setLoadError(err instanceof Error ? err.message : 'Failed to update game status');
+      toast(err instanceof Error ? err.message : 'Failed to update game status', 'error');
     }
   };
 
@@ -502,7 +560,7 @@ export default function GlobalCatalogue() {
       await loadData();
     } catch (err) {
       console.error('Failed to delete game:', err);
-      setLoadError(err instanceof Error ? err.message : 'Failed to delete game');
+      toast(err instanceof Error ? err.message : 'Failed to delete game', 'error');
     }
   };
 
@@ -547,7 +605,7 @@ export default function GlobalCatalogue() {
       await runAudit();
       await loadData();
     } catch (err) {
-      setAuditError(err instanceof Error ? err.message : 'Failed to strip IPDB links');
+      setAuditError(err instanceof Error ? err.message : 'Could not remove the IPDB links');
     } finally {
       setStripping(false);
     }
@@ -555,7 +613,7 @@ export default function GlobalCatalogue() {
 
   const handleStripOne = async (id: string) => {
     if (!await ask({
-      title: 'Strip the IPDB link from this game?', message: 'The entry itself is kept. Only the thematic IPDB reference is removed.', confirmLabel: 'Strip link',
+      title: 'Remove the IPDB link from this game?', message: 'The game itself is kept. Only its link to IPDB is removed.', confirmLabel: 'Remove link',
     })) return;
     stripIds([id]);
   };
@@ -563,7 +621,7 @@ export default function GlobalCatalogue() {
   const handleStripAll = async () => {
     if (!auditData || auditData.suspects.length === 0) return;
     if (!await ask({
-      title: `Strip IPDB links from all ${auditData.suspects.length} suspect(s)?`, message: 'This cannot be undone.', confirmLabel: 'Strip links',
+      title: `Remove the IPDB link from all ${auditData.suspects.length} of these games?`, message: 'The games themselves are kept. This cannot be undone.', confirmLabel: 'Remove links',
     })) return;
     stripIds(auditData.suspects.map(s => s.id));
   };
@@ -574,8 +632,8 @@ export default function GlobalCatalogue() {
   // markers) and reports per-group skip reasons for the rest.
   const runBulkMerge = async (dry: boolean) => {
     if (!dry && !await ask({
-      title: 'Run the safe bulk merge?',
-      message: 'Groups passing the strict heuristic (same year, compatible manufacturers) will be merged into one catalogue entry each. Run the dry-run preview first if unsure.',
+      title: 'Merge the safe groups?',
+      message: 'Every group with the same year and the same maker becomes one game. The rest are left alone. This cannot be undone: preview it first if you are not sure.',
       confirmLabel: 'Merge',
     })) return;
     setBulkMerging(true);
@@ -600,110 +658,138 @@ export default function GlobalCatalogue() {
     item => !eligibilityOnly || item.field === 'not_score_eligible',
   );
 
-  if (loading) return <LoadingState message="Loading catalogue..." />;
-
   return (
-    <div>
+    <PageShell width="admin">
       {confirmDialog}
-      <h1 className="font-display text-2xl font-bold mb-6">Global Game Catalogue</h1>
+      <PageTitle title="Global Game Catalogue" sub="Every game Arcaid knows, for all rooms." />
+      <PageShell width="admin" jump={JUMP} className="mt-6">
+        <PanelGroup id="review" tone="pink" title="To review" sub="Games and corrections that wait for you.">
+          <Panel wide title="Catalogue overview">
+            {counts ? (
+              <StatTiles tiles={[
+                { label: 'All games', value: (counts.total ?? 0).toLocaleString() },
+                { label: 'Approved', value: (counts.approved ?? 0).toLocaleString() },
+                { label: 'Pending review', value: (counts.pending ?? 0).toLocaleString() },
+                { label: 'Rejected', value: (counts.rejected ?? 0).toLocaleString() },
+              ]} />
+            ) : loading ? (
+              <SkeletonTiles count={4} label="Loading the counts" />
+            ) : (
+              <p className="m-0 text-sm ink-danger">Could not load the counts.</p>
+            )}
+          </Panel>
 
-      {/* Overview counts */}
-      <NeonCard glowColor="cyan" className="mb-6" title="Catalogue Overview">
-        <div className="flex gap-8 flex-wrap">
-          <Stat label="Total Games" value={counts.total} color="cyan" />
-          <Stat label="Approved" value={counts.approved} color="green" />
-          <Stat label="Pending Review" value={counts.pending} color="yellow" />
-          <Stat label="Rejected" value={counts.rejected} color="red" />
-        </div>
-      </NeonCard>
+          {/* C23.3.3 (ADR 0053) — provisional games an import made: keep or merge */}
+          <ReviewQueueCard />
 
-      {/* Sync controls + health */}
-      <NeonCard glowColor="magenta" className="mb-6" title="Catalogue Sync">
-        <div className="flex flex-wrap gap-3 mb-4">
-          {['vps', 'wizard', 'opdb', 'igdb', 'steam-pinball', 'fx-vr', 'atgames', 'ra-masterlist'].map(source => (
-            <NeonButton
-              key={source}
-              variant="secondary"
-              onClick={() => handleSync(source)}
-              disabled={syncing !== null}
-              className="flex items-center gap-2"
-            >
-              <RefreshCw size={14} className={syncing === source ? 'animate-spin' : ''} />
-              Sync {SOURCE_LABELS[source]}
-            </NeonButton>
-          ))}
-        </div>
+          {/* v2.25.0 — report-a-problem review queue */}
+          <Panel wide title="Game info reports">
+            <p className="mt-0 mb-3 max-w-[90ch] text-sm text-muted">
+              What players say is wrong about a game. Correct it under Games, then press Fixed. Press Upstream when the
+              value comes from another site (VPS, OPDB, IPDB) and has to be corrected there.
+            </p>
+            {/* §5 — the eligibility flags are a different job from corrections
+                (delete or merge, not edit a field), so the queue can be
+                narrowed to them. */}
+            <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="Show reports">
+              {(['open', 'resolved'] as const).map(v => (
+                <button key={v} type="button" onClick={() => setFeedbackView(v)} aria-pressed={feedbackView === v} className={chipClass(feedbackView === v)}>
+                  {v === 'open' ? `Open${feedbackItems && feedbackView === 'open' && !feedbackLoading ? ` (${feedbackItems.length})` : ''}` : 'Resolved'}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setEligibilityOnly(o => !o)}
+                data-testid="feedback-eligibility-filter"
+                aria-pressed={eligibilityOnly}
+                className={chipClass(eligibilityOnly)}
+              >
+                Only "not score-based"
+              </button>
+            </div>
 
-        {syncResult && (
-          <div className={`text-sm mb-4 p-2 rounded ${syncResult.message.includes('failed') ? 'bg-red-900/30 text-red-300' : 'bg-green-900/30 text-green-300'}`}>
-            {syncResult.message}
-          </div>
-        )}
+            {feedbackLoading ? (
+              <SkeletonRows label="Loading reports" />
+            ) : feedbackFailed ? (
+              <p className="m-0 text-sm ink-danger" role="alert">Could not load the reports. Reload the page to try again.</p>
+            ) : visibleFeedback.length === 0 ? (
+              <p className="m-0 text-sm text-muted">
+                {eligibilityOnly
+                  ? 'No game is reported as not score-based.'
+                  : feedbackView === 'open' ? 'No open reports.' : 'No resolved reports yet.'}
+              </p>
+            ) : (
+              <ul className={LIST} aria-label="Game info reports">
+                {visibleFeedback.map(item => (
+                  <FeedbackRow
+                    key={item.id}
+                    item={item}
+                    note={feedbackNotes[item.id] || ''}
+                    busy={resolvingId === item.id}
+                    onNote={v => setFeedbackNotes(n => ({ ...n, [item.id]: v }))}
+                    onResolve={r => handleResolveFeedback(item.id, r)}
+                    onFind={() => { setSearch(item.live_name ?? item.game_name); showGames(); }}
+                  />
+                ))}
+              </ul>
+            )}
+          </Panel>
+        </PanelGroup>
 
-        {/* Last sync status per source */}
-        {syncStatus.length > 0 && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            {syncStatus.map(log => {
-              const progress = syncProgressLabel(log);
-              return (
-                <div key={log.id} className="bg-raised rounded p-3 text-sm">
-                  <div className="font-bold text-xs uppercase tracking-wider text-muted mb-1">
-                    {SOURCE_LABELS[log.source] || log.source}
-                  </div>
-                  <div className={`flex items-center gap-1.5 ${STATUS_COLORS[log.status] || 'text-muted'}`}>
-                    {log.status === 'running' && <RefreshCw size={12} className="animate-spin shrink-0" />}
-                    {log.status}
-                  </div>
-                  {progress && (
-                    <div className="text-neon-cyan text-xs mt-1">{progress}</div>
-                  )}
-                  {log.status === 'interrupted' && (
-                    <div className="text-orange-400 text-xs mt-1">
-                      stopped mid-run — sync again to resume
-                    </div>
-                  )}
-                  <div className="text-muted text-xs mt-1">
-                    {log.records_imported} new, {log.records_updated} updated
-                  </div>
-                  {log.summary && (
-                    <div className="text-muted text-xs mt-1">{log.summary}</div>
-                  )}
-                  <div className="text-muted text-xs">
-                    {formatDate(log.heartbeat_at || log.completed_at || log.started_at)}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </NeonCard>
+        <PanelGroup id="imports" tone="violet" title="Imports" sub="Bring games in from other sites.">
+          <Panel wide title="Catalogue sync">
+            <div className="flex flex-wrap gap-2">
+              {['vps', 'wizard', 'opdb', 'igdb', 'steam-pinball', 'fx-vr', 'atgames', 'ra-masterlist'].map(source => (
+                <Button key={source} variant="secondary" size="sm" onClick={() => handleSync(source)} disabled={syncing !== null}>
+                  <RefreshCw size={14} aria-hidden="true" className={syncing === source ? 'animate-spin' : ''} />
+                  Sync {SOURCE_LABELS[source]}
+                </Button>
+              ))}
+            </div>
 
-      {/* Contract §4 — the third surface of the shared RA search. Same
-          component as the room-admin add flow and the Global Scoreboard; the
-          /admin endpoint twin is the only difference. Behind a toggle because
-          this is an occasional tool, not part of the page's default reading. */}
-      <NeonCard glowColor="cyan" className="mb-6" title="RetroAchievements Import">
-        <p className="text-sm text-muted mb-3">
-          Search the synced RetroAchievements master list and import one game on demand.
-          The import is the approval — the game lands <span className="text-primary">approved</span>{' '}
-          and is immediately usable by every room.
-        </p>
-        <NeonButton
-          variant="secondary"
-          onClick={() => setRaPanelOpen(o => !o)}
-          className="flex items-center gap-2"
-        >
-          <Search size={14} />
-          {raPanelOpen ? 'Hide RA search' : 'Search RetroAchievements'}
-        </NeonButton>
-        {raPanelOpen && (
-          <div className="mt-4">
-            <input
-              type="text"
+            {syncResult && (
+              <p role="status" className={`mt-3 mb-0 text-sm ${syncResult.message.includes('failed') ? 'ink-danger' : 'text-primary'}`}>
+                {syncResult.message}
+              </p>
+            )}
+
+            {/* Last run of each source */}
+            {syncStatus.length > 0 && (
+              <ul className="mt-4 mb-0 grid list-none gap-2 p-0 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4" aria-label="Last sync of each source">
+                {syncStatus.map(log => {
+                  const progress = syncProgressLabel(log);
+                  const status = SYNC_STATUS[log.status] ?? { label: log.status, ink: 'text-muted' };
+                  return (
+                    <li key={log.id} className={`${ROW} text-[13px] text-muted`}>
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+                        <span className="font-medium text-primary">{SOURCE_LABELS[log.source] || log.source}</span>
+                        <span className={status.ink}>{status.label}</span>
+                      </div>
+                      {progress && <div className="text-neon-cyan">{progress}</div>}
+                      {log.status === 'interrupted' && <div>Sync again to carry on from there.</div>}
+                      <div>{log.records_imported} new, {log.records_updated} updated</div>
+                      {log.summary && <div className="wrap-anywhere">{log.summary}</div>}
+                      <div>{formatDate(log.heartbeat_at || log.completed_at || log.started_at)}</div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Panel>
+
+          {/* Contract §4 — the shared RA search; the /admin endpoint twin is
+              the only difference from the Global Scoreboard's. */}
+          <Panel wide title="RetroAchievements">
+            <p className="mt-0 mb-3 max-w-[90ch] text-sm text-muted">
+              Find one game on RetroAchievements and add it. It is approved at once, and every room can use it.
+            </p>
+            <SearchInput
+              id="ra-import-search"
+              label="Game title"
+              placeholder="Search RetroAchievements"
               value={raQuery}
               onChange={e => setRaQuery(e.target.value)}
-              placeholder="Search RetroAchievements by title…"
-              className="w-full px-3 py-2 bg-raised border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan mb-3"
+              className="max-w-lg"
             />
             <RAGameSearch
               basePath="/admin/ra-catalogue"
@@ -711,452 +797,177 @@ export default function GlobalCatalogue() {
               query={raQuery}
               canImport
               actionLabel="Import"
-              heading="Master-list results"
+              heading="On RetroAchievements"
               showEligibility
               showConfigHint
               onImported={handleRAImported}
+              variant="bare"
+              className="mt-3 px-0!"
             />
-          </div>
-        )}
-      </NeonCard>
+          </Panel>
+        </PanelGroup>
 
-      {/* Dedup audit — flags thematic-reference IPDB links masquerading as identity claims */}
-      <NeonCard glowColor="amber" className="mb-6" title="Dedup Audit">
-        <p className="text-sm text-muted mb-4">
-          Flags catalogue rows whose IPDB link looks like a thematic reference rather than a
-          real-machine identity claim — virtual-only manufacturers, "Original" fan tables, or a
-          missing manufacturer sharing an IPDB id with a real machine.
-        </p>
-        <div className="flex items-center gap-3 mb-4 flex-wrap">
-          <NeonButton
-            variant="secondary"
-            onClick={runAudit}
-            disabled={auditLoading}
-            className="flex items-center gap-2"
-          >
-            <RefreshCw size={14} className={auditLoading ? 'animate-spin' : ''} />
-            {auditLoading ? 'Running Audit...' : 'Run Audit'}
-          </NeonButton>
-          {auditData && (
-            <span className="text-sm text-muted">
-              {auditData.summary.suspectCount} suspect{auditData.summary.suspectCount === 1 ? '' : 's'}
-              {' · '}
-              {auditData.summary.sharedGroupCount} shared-IPDB group{auditData.summary.sharedGroupCount === 1 ? '' : 's'}
-              {' · '}
-              {auditData.summary.scannedRows.toLocaleString()} rows scanned
-            </span>
-          )}
-          {auditData && auditData.summary.sharedGroupCount > 0 && (
-            <>
-              <NeonButton
-                variant="secondary"
-                onClick={() => runBulkMerge(true)}
-                disabled={bulkMerging}
-                className="text-xs py-1 px-3"
-              >
-                {bulkMerging ? 'Working…' : 'Preview Safe Bulk-Merge'}
-              </NeonButton>
-              <NeonButton
-                variant="danger"
-                onClick={() => runBulkMerge(false)}
-                disabled={bulkMerging}
-                className="text-xs py-1 px-3"
-              >
-                Execute Safe Bulk-Merge
-              </NeonButton>
-            </>
-          )}
-        </div>
+        <PanelGroup id="cleanup" tone="ice" title="Clean up" sub="Find games listed twice, or tied to the wrong machine.">
+          {/* C23.1 (ADR 0053) — how far the catalogue is from one row per real game */}
+          <CatalogueHealthCard />
 
-        {bulkMergeResult && (
-          <div className="mb-4 p-3 rounded bg-surface border border-border text-sm">
-            <div className="font-medium mb-1">
-              Safe bulk-merge {bulkMergeResult.dryRun ? 'preview (no changes made)' : 'executed'}:
-              {' '}{bulkMergeResult.merged} group{bulkMergeResult.merged === 1 ? '' : 's'} merge{bulkMergeResult.dryRun ? 'able' : 'd'},
-              {' '}{bulkMergeResult.skipped} skipped
+          {/* Dedup audit — IPDB links that name a theme rather than the machine */}
+          <Panel wide title="IPDB links">
+            <p className="mt-0 mb-3 max-w-[90ch] text-sm text-muted">
+              Finds games whose IPDB link looks wrong: a virtual-only or fan-made table, or one with no maker, that
+              carries a real machine's link. It also lists games that share one link.
+            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <Button variant="secondary" size="sm" onClick={runAudit} disabled={auditLoading}>
+                <RefreshCw size={14} aria-hidden="true" className={auditLoading ? 'animate-spin' : ''} />
+                {auditLoading ? 'Checking…' : auditData ? 'Check again' : 'Check the links'}
+              </Button>
+              {auditData && (
+                <span className="text-sm text-muted">
+                  {auditData.summary.suspectCount} doubtful link{auditData.summary.suspectCount === 1 ? '' : 's'}
+                  {' · '}
+                  {auditData.summary.sharedGroupCount} shared link{auditData.summary.sharedGroupCount === 1 ? '' : 's'}
+                  {' · '}
+                  {auditData.summary.scannedRows.toLocaleString()} games checked
+                </span>
+              )}
             </div>
-            {bulkMergeResult.log.filter(l => l.action === 'skipped').length > 0 && (
-              <div className="text-xs text-muted space-y-0.5 max-h-48 overflow-y-auto">
-                {bulkMergeResult.log.filter(l => l.action === 'skipped').map(l => (
-                  <div key={l.ipdb}>
-                    IPDB {l.ipdb} — skipped ({l.reason}): {l.rows.map(r => `${r.name} (${r.manufacturer || '?'}${r.year ? `, ${r.year}` : ''})`).join(' · ')}
-                  </div>
-                ))}
-              </div>
+
+            {auditError && <p className="mt-3 mb-0 text-sm ink-danger" role="alert">{auditError}</p>}
+
+            {auditData && auditData.summary.suspectCount === 0 && auditData.summary.sharedGroupCount === 0 && (
+              <p className="mt-3 mb-0 text-sm text-muted">Nothing found. Every link looks right.</p>
             )}
-          </div>
-        )}
 
-        {auditError && (
-          <div className="mb-4 p-3 rounded bg-red-900/30 border border-red-700 text-red-300 text-sm">
-            <strong>Error:</strong> {auditError}
-          </div>
-        )}
-
-        {auditData && auditData.summary.suspectCount === 0 && auditData.summary.sharedGroupCount === 0 && (
-          <div className="text-muted text-center py-6 text-sm">
-            No suspects — catalogue is clean.
-          </div>
-        )}
-
-        {auditData && auditData.suspects.length > 0 && (
-          <div className="mb-6">
-            <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
-              <h4 className="text-xs font-display font-bold uppercase tracking-wider text-neon-amber flex items-center gap-1">
-                <AlertTriangle size={12} /> Suspects ({auditData.suspects.length})
-              </h4>
-              <NeonButton
-                variant="danger"
-                onClick={handleStripAll}
-                disabled={stripping}
-                className="text-xs py-1 px-3"
-              >
-                {stripping ? 'Stripping…' : `Strip All (${auditData.suspects.length})`}
-              </NeonButton>
-            </div>
-            <DataTable<DedupSuspect>
-              columns={[
-                {
-                  key: 'name',
-                  header: 'Name',
-                  render: s => (
-                    <div>
-                      <div className="font-medium">{s.name}</div>
-                      <div className="text-xs text-muted">
-                        {s.manufacturer || 'Unknown'}{s.year ? `, ${s.year}` : ''}
-                      </div>
-                    </div>
-                  ),
-                },
-                {
-                  key: 'ipdb',
-                  header: 'IPDB',
-                  render: s => s.ipdb_url ? (
-                    <a
-                      href={s.ipdb_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs text-neon-cyan hover:underline"
-                    >
-                      <ExternalLink size={12} /> View
-                    </a>
-                  ) : <span className="text-muted text-xs">-</span>,
-                },
-                {
-                  key: 'source',
-                  header: 'Source',
-                  render: s => <span className="text-xs text-muted uppercase">{s.imported_from || 'manual'}</span>,
-                },
-                {
-                  key: 'actions',
-                  header: '',
-                  className: 'text-right',
-                  render: s => (
-                    <NeonButton
-                      variant="secondary"
-                      onClick={() => handleStripOne(s.id)}
-                      disabled={stripping}
-                      className="text-xs py-1 px-3"
-                    >
-                      Strip IPDB
-                    </NeonButton>
-                  ),
-                },
-              ]}
-              data={auditData.suspects}
-              keyExtractor={s => s.id}
-            />
-          </div>
-        )}
-
-        {auditData && auditData.sharedIpdbGroups.length > 0 && (
-          <div>
-            <h4 className="text-xs font-display font-bold uppercase tracking-wider text-neon-cyan mb-2 flex items-center gap-1">
-              <Layers size={12} /> Shared-IPDB Groups ({auditData.sharedIpdbGroups.length})
-            </h4>
-            <div className="space-y-2">
-              {auditData.sharedIpdbGroups.map(group => (
-                <SharedGroupCard key={group.ipdbId} group={group} onMergeRow={handleGroupMerge} />
-              ))}
-            </div>
-          </div>
-        )}
-      </NeonCard>
-
-      {/* C23.1 (ADR 0053) — how far the catalogue is from one row per real game */}
-      <CatalogueHealthCard />
-
-      {/* C23.3.3 (ADR 0053) — provisional games an import made: keep or merge */}
-      <ReviewQueueCard />
-
-      {/* C14 (v2.257.0) — fold the README-era Wizard rows into their VPS games */}
-      <OldWizardRowsCard />
-
-      {/* v2.25.0 — report-a-problem review queue */}
-      <NeonCard className="mb-6" title="Game Info Reports">
-        <div className="flex items-center justify-between gap-3 mb-3 flex-wrap">
-          <p className="text-sm text-muted">
-            <Flag size={13} className="inline mr-1.5 -mt-0.5" />
-            User-filed reports on catalogue metadata. Fix the entry (edit it in the list below), or
-            answer "upstream" when the field comes from IPDB/VPS/OPDB (see the source badge).
-          </p>
-          <div className="flex gap-1">
-            {/* §5 — the eligibility flags are a different job from metadata
-                corrections (delete/merge vs. edit a field), so the queue can be
-                narrowed to just them rather than being read end-to-end. */}
-            <button
-              onClick={() => setEligibilityOnly(o => !o)}
-              data-testid="feedback-eligibility-filter"
-              aria-pressed={eligibilityOnly}
-              className={`px-3 py-1 rounded text-xs font-medium border transition-colors cursor-pointer ${
-                eligibilityOnly
-                  ? 'border-yellow-500/50 bg-yellow-900/30 text-yellow-300'
-                  : 'border-border text-muted hover:text-primary'
-              }`}
-            >
-              Eligibility flags
-            </button>
-            {(['open', 'resolved'] as const).map(v => (
-              <button
-                key={v}
-                onClick={() => setFeedbackView(v)}
-                className={`px-3 py-1 rounded text-xs font-medium border transition-colors cursor-pointer ${
-                  feedbackView === v
-                    ? 'border-neon-cyan/50 bg-neon-cyan/10 text-neon-cyan'
-                    : 'border-border text-muted hover:text-primary'
-                }`}
-              >
-                {v === 'open' ? `Open${feedbackItems && feedbackView === 'open' ? ` (${feedbackItems.length})` : ''}` : 'Resolved'}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {feedbackLoading ? (
-          <div className="text-muted text-sm py-4 text-center">Loading reports…</div>
-        ) : visibleFeedback.length === 0 ? (
-          <div className="text-muted text-sm py-4 text-center">
-            {eligibilityOnly
-              ? 'No score-eligibility flags here.'
-              : feedbackView === 'open' ? 'No open reports — all clear.' : 'No resolved reports yet.'}
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {visibleFeedback.map(item => {
-              const src = feedbackFieldSource(item);
-              const removed = item.live_name === null;
-              return (
-                <div key={item.id} className="bg-raised border border-border rounded-lg p-4">
-                  <div className="flex items-start justify-between gap-3 flex-wrap">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-medium text-primary">{item.live_name ?? item.game_name}</span>
-                        {removed && (
-                          <span className="px-1.5 py-0.5 text-xs uppercase rounded bg-surface border border-border text-faint">
-                            game removed
-                          </span>
-                        )}
-                        {/* §5 — the eligibility flag is not a metadata
-                            correction, so it does not wear the metadata
-                            badge's colour. Amber marks "decide whether this
-                            game belongs in the catalogue at all". */}
-                        <span
-                          data-testid="feedback-field-badge"
-                          data-field={item.field}
-                          className={`px-1.5 py-0.5 text-xs uppercase rounded border ${
-                            item.field === 'not_score_eligible'
-                              ? 'bg-yellow-900/30 border-yellow-500/40 text-yellow-300'
-                              : 'bg-neon-cyan/10 border-neon-cyan/30 text-neon-cyan'
-                          }`}
-                        >
-                          {FEEDBACK_FIELD_LABELS[item.field] || item.field}
-                        </span>
-                        <span
-                          className="px-1.5 py-0.5 text-xs uppercase rounded bg-surface border border-border text-muted"
-                          title="Which source last wrote this field (unknown for rows untouched since v2.25.0)"
-                        >
-                          {src === 'manual' ? 'Source: manual (ours)' : src ? `Source: ${SOURCE_LABELS[src] || src}` : 'Source: unknown'}
-                        </span>
-                      </div>
-                      <div className="text-sm text-muted mt-1.5">
-                        {item.field === 'not_score_eligible' ? (
-                          <>
-                            Reporter says this game isn't score-based.
-                            {' '}
-                            {item.current_value
-                              ? <>RA's verdict at import: <span className="text-primary">{item.current_value.replace('_', ' ')}</span>.</>
-                              : 'No RetroAchievements verdict on file.'}
-                          </>
-                        ) : (
-                          <>
-                            {item.current_value != null && <>Current: <span className="text-primary">{item.current_value}</span></>}
-                            {item.suggested_value && <>{item.current_value != null && ' → '}Suggested: <span className="text-neon-green">{item.suggested_value}</span></>}
-                          </>
-                        )}
-                      </div>
-                      {item.note && <p className="text-sm text-muted mt-1 whitespace-pre-wrap">{item.note}</p>}
-                      <div className="text-xs text-faint mt-1.5 flex items-center gap-3 flex-wrap">
-                        <span title={item.reporter_discord_id}>
-                          Reporter: {nameOrId(item.reporter_display_name, item.reporter_username, item.reporter_discord_id)}
-                        </span>
-                        <span>{parseServerDate(item.created_at)?.toLocaleString() ?? ''}</span>
-                        {item.ipdb_url && (
-                          <a href={item.ipdb_url} target="_blank" rel="noopener noreferrer" className="text-neon-cyan hover:underline inline-flex items-center gap-1">
-                            <ExternalLink size={10} /> IPDB
-                          </a>
-                        )}
-                        {item.opdb_id && (
-                          <a href={`https://opdb.org/machines/${item.opdb_id}`} target="_blank" rel="noopener noreferrer" className="text-neon-cyan hover:underline inline-flex items-center gap-1">
-                            <ExternalLink size={10} /> OPDB
-                          </a>
-                        )}
-                        {!removed && (
-                          <button
-                            onClick={() => { setSearch(item.live_name ?? item.game_name); window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); }}
-                            className="text-neon-cyan hover:underline cursor-pointer"
-                          >
-                            Find in list
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {item.resolved_at ? (
-                      <div className="text-xs text-muted text-right shrink-0">
-                        <span className={`px-2 py-0.5 rounded border text-xs uppercase ${
-                          item.resolution === 'fixed' ? 'border-neon-green/40 text-neon-green'
-                          : item.resolution === 'upstream' ? 'border-neon-cyan/40 text-neon-cyan'
-                          : 'border-border text-muted'
-                        }`}>{item.resolution}</span>
-                        {item.resolution_note && <p className="mt-1 max-w-[240px]">{item.resolution_note}</p>}
-                      </div>
-                    ) : (
-                      <div className="shrink-0 space-y-2 w-full sm:w-auto">
-                        <input
-                          value={feedbackNotes[item.id] || ''}
-                          onChange={e => setFeedbackNotes(n => ({ ...n, [item.id]: e.target.value }))}
-                          placeholder="Resolution note (optional)"
-                          maxLength={1000}
-                          className="w-full sm:w-64 px-2 py-1 bg-surface border border-border rounded text-xs text-primary placeholder-faint focus:outline-none focus:border-neon-cyan"
-                        />
-                        <div className="flex gap-1.5 justify-end">
-                          <NeonButton className="text-xs py-1 px-2" disabled={resolvingId === item.id} onClick={() => handleResolveFeedback(item.id, 'fixed')}>
-                            Fixed
-                          </NeonButton>
-                          <NeonButton variant="secondary" className="text-xs py-1 px-2" disabled={resolvingId === item.id} onClick={() => handleResolveFeedback(item.id, 'upstream')}>
-                            Upstream
-                          </NeonButton>
-                          <NeonButton variant="ghost" className="text-xs py-1 px-2" disabled={resolvingId === item.id} onClick={() => handleResolveFeedback(item.id, 'dismissed')}>
-                            Dismiss
-                          </NeonButton>
+            {auditData && auditData.suspects.length > 0 && (
+              <section className="mt-5" aria-labelledby="audit-suspects">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h4 id="audit-suspects" className="m-0 text-sm font-medium text-primary">Doubtful links ({auditData.suspects.length})</h4>
+                  <Button variant="danger" size="xs" onClick={handleStripAll} disabled={stripping}>
+                    {stripping ? 'Removing…' : `Remove all ${auditData.suspects.length} links`}
+                  </Button>
+                </div>
+                <ul className={LIST}>
+                  {auditData.suspects.map(s => (
+                    <li key={s.id} className={`${ROW} flex flex-wrap items-center justify-between gap-x-4 gap-y-2`}>
+                      <div className="min-w-0">
+                        <div className="font-medium text-primary wrap-anywhere">{s.name}</div>
+                        <div className="text-[13px] text-muted">
+                          {makerYear(s)} · {sourceName(s.imported_from)}
+                          {s.ipdb_url && <> · <OutLink href={s.ipdb_url}>IPDB page</OutLink></>}
                         </div>
                       </div>
-                    )}
+                      <Button variant="secondary" size="xs" onClick={() => handleStripOne(s.id)} disabled={stripping} aria-label={`Remove the IPDB link from ${s.name}`}>
+                        Remove link
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {auditData && auditData.summary.sharedGroupCount > 0 && (
+              <section className="mt-5" aria-labelledby="audit-shared">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h4 id="audit-shared" className="m-0 text-sm font-medium text-primary">Games that share a link ({auditData.summary.sharedGroupCount})</h4>
+                  <div className="flex flex-wrap gap-2" role="group" aria-label="Merge many at once">
+                    <Button variant="secondary" size="xs" onClick={() => runBulkMerge(true)} disabled={bulkMerging}>
+                      {bulkMerging ? 'Working…' : 'Preview the safe merges'}
+                    </Button>
+                    <Button variant="danger" size="xs" onClick={() => runBulkMerge(false)} disabled={bulkMerging}>
+                      Merge the safe ones
+                    </Button>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </NeonCard>
+                {bulkMergeResult && <BulkMergeOutcome result={bulkMergeResult} />}
+                <ul className={LIST}>
+                  {auditData.sharedIpdbGroups.map(group => (
+                    <SharedGroupRow key={group.ipdbId} group={group} onMergeRow={handleGroupMerge} />
+                  ))}
+                </ul>
+              </section>
+            )}
+            {bulkMergeResult && !(auditData && auditData.summary.sharedGroupCount > 0) && (
+              <div className="mt-4"><BulkMergeOutcome result={bulkMergeResult} /></div>
+            )}
+          </Panel>
 
-      {/* Search + filters */}
-      <NeonCard className="mb-6" title="Browse Games">
-        <div className="flex flex-wrap gap-3 mb-4">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-            <input
-              type="text"
-              placeholder="Search games..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="w-full bg-raised border border-border rounded pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-neon-cyan"
-            />
-          </div>
-          <select
-            value={filterType}
-            onChange={e => setFilterType(e.target.value)}
-            className="bg-raised border border-border rounded px-3 py-2 text-sm text-primary"
-          >
-            <option value="" className="bg-raised text-primary">All Types</option>
-            <option value="pinball" className="bg-raised text-primary">Pinball</option>
-            <option value="arcade" className="bg-raised text-primary">Arcade</option>
-            <option value="video_game" className="bg-raised text-primary">Video Game</option>
-          </select>
-          <select
-            value={filterStatus}
-            onChange={e => setFilterStatus(e.target.value)}
-            className="bg-raised border border-border rounded px-3 py-2 text-sm text-primary"
-          >
-            <option value="" className="bg-raised text-primary">All Status</option>
-            <option value="approved" className="bg-raised text-primary">Approved</option>
-            <option value="pending_review" className="bg-raised text-primary">Pending Review</option>
-            <option value="rejected" className="bg-raised text-primary">Rejected</option>
-          </select>
-          <select
-            value={filterSource}
-            onChange={e => setFilterSource(e.target.value)}
-            className="bg-raised border border-border rounded px-3 py-2 text-sm text-primary"
-          >
-            <option value="" className="bg-raised text-primary">All Sources</option>
-            <option value="vps" className="bg-raised text-primary">VPS</option>
-            <option value="opdb" className="bg-raised text-primary">OPDB</option>
-            <option value="igdb" className="bg-raised text-primary">IGDB</option>
-            <option value="wizard" className="bg-raised text-primary">Wizard</option>
-            <option value="mame" className="bg-raised text-primary">Arcade list (MAME)</option>
-            <option value="manual" className="bg-raised text-primary">Manual</option>
-          </select>
-        </div>
+          {/* C14 (v2.257.0) — fold the README-era Wizard rows into their VPS games */}
+          <OldWizardRowsCard />
+        </PanelGroup>
 
-        {/* Error banner */}
-        {loadError && (
-          <div className="mb-3 p-3 rounded bg-red-900/30 border border-red-700 text-red-300 text-sm">
-            <strong>Error:</strong> {loadError}
-            <button
-              onClick={() => { setLoading(true); loadData(); }}
-              className="ml-3 underline hover:text-red-200"
-            >
-              Retry
-            </button>
-          </div>
-        )}
-
-        {/* Game list */}
-        <div className="text-sm text-muted mb-2">
-          {games.length} of {totalMatching.toLocaleString()} games shown
-        </div>
-        <div className="space-y-1">
-          {games.map(game => (
-            <GameRow
-              key={game.id}
-              game={game}
-              expanded={expandedGame === game.id}
-              onToggle={() => setExpandedGame(expandedGame === game.id ? null : game.id)}
-              onStatusChange={handleStatusChange}
-              onDelete={handleDelete}
-              onMerge={handleMergeOpen}
-              onEdit={setEditGame}
-            />
-          ))}
-          {games.length === 0 && !loadError && (
-            <div className="text-muted text-center py-8">
-              No games found. Try adjusting your filters or sync a source.
+        <PanelGroup id="games" tone="cyan" title="Games" sub="Search the catalogue, approve, edit, merge or delete.">
+          <Panel wide title="Browse games">
+            <div className="mb-4 grid gap-3 sm:grid-cols-3 xl:grid-cols-[2fr_1fr_1fr_1fr]">
+              <SearchInput
+                id="catalogue-search"
+                label="Game"
+                placeholder="Search games"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                className="min-w-0 sm:col-span-3 xl:col-span-1"
+              />
+              <Select id="catalogue-type" label="Type" value={filterType} onChange={e => setFilterType(e.target.value)}>
+                <option value="">All types</option>
+                <option value="pinball">Pinball</option>
+                <option value="arcade">Arcade</option>
+                <option value="video_game">Video game</option>
+              </Select>
+              <Select id="catalogue-status" label="Status" value={filterStatus} onChange={e => setFilterStatus(e.target.value)}>
+                <option value="">Any status</option>
+                <option value="approved">Approved</option>
+                <option value="pending_review">Pending review</option>
+                <option value="rejected">Rejected</option>
+              </Select>
+              <Select id="catalogue-source" label="Source" value={filterSource} onChange={e => setFilterSource(e.target.value)}>
+                <option value="">All sources</option>
+                <option value="vps">VPS</option>
+                <option value="opdb">OPDB</option>
+                <option value="igdb">IGDB</option>
+                <option value="wizard">Wizard</option>
+                <option value="mame">Arcade list (MAME)</option>
+                <option value="manual">Manual</option>
+              </Select>
             </div>
-          )}
-        </div>
-        {hasMore && (
-          <div className="mt-4 flex justify-center">
-            <NeonButton
-              variant="secondary"
-              onClick={loadMore}
-              disabled={loadingMore}
-              className="flex items-center gap-2"
-            >
-              {loadingMore ? 'Loading...' : `Load More (${(totalMatching - games.length).toLocaleString()} remaining)`}
-            </NeonButton>
-          </div>
-        )}
-      </NeonCard>
+
+            {loading ? (
+              <SkeletonRows count={6} label="Loading games" />
+            ) : loadError ? (
+              <div role="alert" className="flex flex-wrap items-center gap-3 text-sm ink-danger">
+                <span>Could not load the games: {loadError}</span>
+                <Button variant="secondary" size="xs" onClick={() => { setLoading(true); loadData(); }}>Try again</Button>
+              </div>
+            ) : games.length === 0 ? (
+              <p className="m-0 text-sm text-muted">No games found. Change the search or the filters, or sync a source.</p>
+            ) : (<>
+              <p className="mt-0 mb-2 text-[13px] text-muted">
+                {games.length.toLocaleString()} of {totalMatching.toLocaleString()} games shown
+              </p>
+              <ul className="m-0 list-none space-y-1.5 p-0" aria-label="Games">
+                {games.map(game => (
+                  <GameRow
+                    key={game.id}
+                    game={game}
+                    expanded={expandedGame === game.id}
+                    onToggle={() => setExpandedGame(expandedGame === game.id ? null : game.id)}
+                    onStatusChange={handleStatusChange}
+                    onDelete={handleDelete}
+                    onMerge={handleMergeOpen}
+                    onEdit={setEditGame}
+                  />
+                ))}
+              </ul>
+            </>)}
+            {hasMore && !loading && !loadError && (
+              <div className="mt-4 flex justify-center">
+                <Button variant="secondary" size="sm" onClick={loadMore} disabled={loadingMore}>
+                  {loadingMore ? 'Loading…' : `Load more (${(totalMatching - games.length).toLocaleString()} left)`}
+                </Button>
+              </div>
+            )}
+          </Panel>
+        </PanelGroup>
+      </PageShell>
 
       {mergeSource && (
         <MergeModal
@@ -1183,23 +994,84 @@ export default function GlobalCatalogue() {
           }}
         />
       )}
-    </div>
+    </PageShell>
   );
 }
 
-function Stat({ label, value, color }: { label: string; value: number; color: string }) {
-  const colorClass = {
-    cyan: 'text-neon-cyan',
-    green: 'text-neon-green',
-    yellow: 'text-yellow-400',
-    red: 'text-red-400',
-  }[color] || 'text-white';
-
+function OutLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-2">
-      <span className="text-muted text-sm">{label}:</span>
-      <span className={`font-display font-bold text-lg ${colorClass}`}>{(value ?? 0).toLocaleString()}</span>
-    </div>
+    <a href={href} target="_blank" rel="noopener noreferrer" title={href} className="inline-flex items-center gap-1 text-neon-cyan hover:underline">
+      {children} <ExternalLink size={12} aria-hidden="true" />
+    </a>
+  );
+}
+
+/** One report of wrong game info, with its answer or the three ways to answer it. */
+function FeedbackRow({ item, note, busy, onNote, onResolve, onFind }: {
+  item: GameFeedbackItem;
+  note: string;
+  busy: boolean;
+  onNote: (v: string) => void;
+  onResolve: (r: 'fixed' | 'upstream' | 'dismissed') => void;
+  onFind: () => void;
+}) {
+  const src = feedbackFieldSource(item);
+  const removed = item.live_name === null;
+  const name = item.live_name ?? item.game_name;
+  const notScored = item.field === 'not_score_eligible';
+  return (
+    <li className={`${ROW} grid gap-x-6 gap-y-3 xl:grid-cols-[minmax(0,1fr)_auto]`}>
+      <div className="min-w-0 text-[13px] text-muted">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-medium text-primary wrap-anywhere">{name}</span>
+          {/* §5 — "not score-based" asks whether the game belongs here at all,
+              so it does not wear the colour of a correction. */}
+          <span data-testid="feedback-field-badge" data-field={item.field} className={`${TAG} ${notScored ? 'text-neon-amber' : 'text-neon-cyan'}`}>
+            {FEEDBACK_FIELD_LABELS[item.field] || item.field}
+          </span>
+          {removed && <span className={TAG}>Game removed</span>}
+        </div>
+        <div className="mt-1 text-sm wrap-anywhere">
+          {notScored ? (
+            <>
+              Reported as not a score game.{' '}
+              {item.current_value
+                ? <>RetroAchievements said when it was added: <span className="text-primary">{item.current_value.replace('_', ' ')}</span>.</>
+                : 'RetroAchievements has nothing on it.'}
+            </>
+          ) : (
+            <>
+              {item.current_value != null && <>Now: <span className="text-primary">{item.current_value}</span></>}
+              {item.suggested_value && <>{item.current_value != null && ' → '}Suggested: <span className="text-primary">{item.suggested_value}</span></>}
+            </>
+          )}
+        </div>
+        {item.note && <p className="mt-1 mb-0 text-sm whitespace-pre-wrap wrap-anywhere">{item.note}</p>}
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>From {nameOrId(item.reporter_display_name, item.reporter_username, item.reporter_discord_id)}</span>
+          <span>{parseServerDate(item.created_at)?.toLocaleString() ?? ''}</span>
+          {!notScored && <span>{src === 'manual' ? 'Value set by us' : src ? `Value from ${sourceName(src)}` : 'Source of the value unknown'}</span>}
+          {item.ipdb_url && <OutLink href={item.ipdb_url}>IPDB</OutLink>}
+          {item.opdb_id && <OutLink href={`https://opdb.org/machines/${item.opdb_id}`}>OPDB</OutLink>}
+          {!removed && <button type="button" onClick={onFind} className={textButtonClass}>Find in the list</button>}
+        </div>
+      </div>
+      {item.resolved_at ? (
+        <div className="min-w-0 text-[13px] text-muted xl:max-w-80 xl:text-right">
+          <span className="text-primary">{RESOLUTION_LABEL[item.resolution ?? ''] ?? item.resolution}</span>
+          {item.resolution_note && <p className="mt-1 mb-0 wrap-anywhere">{item.resolution_note}</p>}
+        </div>
+      ) : (
+        <div className="min-w-0 space-y-2 xl:w-80">
+          <TextInput id={`feedback-note-${item.id}`} label="Note" optional value={note} onChange={e => onNote(e.target.value)} maxLength={1000} />
+          <div className="flex flex-wrap gap-2" role="group" aria-label={`Actions for ${name}`}>
+            <Button size="xs" disabled={busy} onClick={() => onResolve('fixed')}>Fixed</Button>
+            <Button variant="secondary" size="xs" disabled={busy} onClick={() => onResolve('upstream')}>Upstream</Button>
+            <Button variant="secondary" size="xs" disabled={busy} onClick={() => onResolve('dismissed')}>Dismiss</Button>
+          </div>
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -1220,82 +1092,51 @@ function GameRow({
   onMerge: (game: GlobalGame) => void;
   onEdit: (game: GlobalGame) => void;
 }) {
-  const platforms: string[] = JSON.parse(game.platforms || '[]');
-  const features: string[] = (() => {
-    try { const v = JSON.parse(game.features || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
-  })();
-  const sources = deriveSources(game);
+  const platforms = storedList(game.platforms).map(p => getLegacyPlatformLabel(p));
+  const features = storedList(game.features);
+  const sources = deriveSources(game).map(sourceName);
   const eligibilityHint = game.score_eligibility
     ? ELIGIBILITY_HINTS[game.score_eligibility] || null
     : null;
-  const statusBadge = {
-    approved: 'bg-green-900/40 text-green-300',
-    pending_review: 'bg-yellow-900/40 text-yellow-300',
-    rejected: 'bg-red-900/40 text-red-300',
-  }[game.status] || 'bg-gray-800 text-gray-400';
+  const status = GAME_STATUS[game.status] ?? { label: game.status.replace('_', ' '), ink: 'text-muted' };
+  const Chevron = expanded ? ChevronDown : ChevronRight;
 
   return (
-    <div className="bg-raised rounded border border-border overflow-hidden">
+    <li className="rounded bg-raised/60">
       <button
+        type="button"
         onClick={onToggle}
-        className="w-full flex items-center gap-3 px-4 py-2.5 text-left hover:bg-white/5 transition-colors"
+        aria-expanded={expanded}
+        className="part-focus flex w-full cursor-pointer items-start gap-2 rounded border-0 bg-transparent px-3 py-2 text-left pointer-coarse:min-h-11"
       >
-        {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-        <span className="font-medium min-w-0 break-words">{game.name}</span>
-        {game.manufacturer && (
-          <span className="text-muted text-xs hidden md:inline whitespace-nowrap">
-            {game.manufacturer}{game.year ? `, ${game.year}` : ''}
+        <Chevron size={16} className="mt-0.5 shrink-0 text-muted" aria-hidden="true" />
+        <span className="flex min-w-0 flex-1 flex-col gap-x-4 gap-y-1 lg:flex-row lg:items-start lg:justify-between">
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-primary wrap-anywhere">{game.name}</span>
+            {/* The studio stands beside the maker, never instead of it: a
+                Gottlieb machine published by FarSight shows both. */}
+            <span className="block text-[13px] text-muted">
+              {[...new Set([catalogueTypeLabel(game.type), makerYear(game), game.studio && `published by ${game.studio}`, ...platforms].filter(Boolean))].join(' · ')}
+            </span>
           </span>
-        )}
-        {/* Studio sits beside the manufacturer, never instead of it — a
-            Gottlieb machine published by FarSight shows both. */}
-        {game.studio && (
-          <span
-            className="text-xs px-1.5 py-0.5 rounded bg-neon-magenta/10 text-neon-magenta hidden md:inline whitespace-nowrap"
-            title={game.atgames_id ? `Published on AtGames Legends by ${game.studio}` : `Published by ${game.studio}`}
-          >
-            {game.studio}
-          </span>
-        )}
-        {platforms.length > 0 && (
-          <div className="hidden lg:flex gap-1 flex-wrap min-w-0">
-            {platforms.map(p => (
-              <span key={p} className="text-xs px-1.5 py-0.5 rounded bg-neon-cyan/10 text-neon-cyan whitespace-nowrap">
-                {p}
+          <span className="flex min-w-0 flex-wrap items-center gap-2 text-[13px] text-muted lg:max-w-[45%] lg:justify-end">
+            <AvailabilityChips features={features} />
+            {/* §5 — the verdict at import, a quiet sign for admins only. */}
+            {eligibilityHint && (
+              <span className={`${TAG} text-neon-amber`} title={eligibilityHint} data-testid="catalogue-eligibility-hint">
+                {game.score_eligibility === 'time' ? 'Time-based?' : 'Not score-based?'}
               </span>
-            ))}
-          </div>
-        )}
-        <span className="hidden lg:inline-flex min-w-0"><AvailabilityChips features={features} /></span>
-        <span className="text-xs px-2 py-0.5 rounded bg-surface capitalize ml-auto whitespace-nowrap">
-          {game.type.replace('_', ' ')}
-        </span>
-        <span className={`text-xs px-2 py-0.5 rounded ${statusBadge} whitespace-nowrap`}>
-          {game.status.replace('_', ' ')}
-        </span>
-        {sources.length > 0 && (
-          <span className="text-xs text-muted uppercase whitespace-nowrap">
-            {sources.join(', ')}
+            )}
+            {sources.length > 0 && <span>{sources.join(', ')}</span>}
+            <span className={status.ink}>{status.label}</span>
           </span>
-        )}
-        {/* §5 — the import-time verdict as a MUTED admin signal, so a
-            "not score-eligible" report is corroborated rather than being the
-            only evidence. Never shown to players. */}
-        {eligibilityHint && (
-          <span
-            className="text-xs px-1.5 py-0.5 rounded bg-yellow-900/30 text-yellow-300 whitespace-nowrap hidden xl:inline"
-            title={eligibilityHint}
-            data-testid="catalogue-eligibility-hint"
-          >
-            {game.score_eligibility === 'time' ? 'time-based?' : 'not score-based?'}
-          </span>
-        )}
+        </span>
       </button>
 
       {expanded && (
-        <div className="border-t border-border px-4 py-3 space-y-3 text-sm">
+        <div className="space-y-3 border-t border-border px-3 py-3 text-sm sm:pl-9">
           <WizardAliasesNote names={game.wizard_aliases} />
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <dl className="m-0 grid grid-cols-2 gap-3 md:grid-cols-4">
             <Detail label="Platforms" value={platforms.join(', ') || 'None'} />
             <Detail label="Subtype" value={game.subtype || '-'} />
             <Detail label="OPDB ID" value={game.opdb_id || '-'} />
@@ -1304,9 +1145,9 @@ function GameRow({
             <Detail label="Source" value={sources.length > 0 ? sources.join(', ') : 'manual'} />
             {game.ra_id != null && (
               <>
-                <Detail label="RA ID" value={String(game.ra_id)} />
+                <Detail label="RetroAchievements ID" value={String(game.ra_id)} />
                 <Detail
-                  label="Score Eligibility"
+                  label="Score game"
                   value={
                     (game.score_eligibility || 'unknown').replace('_', ' ') +
                     (game.ra_leaderboard_count != null
@@ -1316,97 +1157,91 @@ function GameRow({
                 />
               </>
             )}
-          </div>
-          {eligibilityHint && (
-            <p className="text-xs text-muted">{eligibilityHint}</p>
-          )}
-
-          {(() => {
-            // v2.13.0: surface all source links rather than just external_url.
-            // Multi-source rows (vps + wizard) carry the second source's URL
-            // in table_download_urls with a `format` label set by the merge
-            // primitive — show them all here.
-            type DownloadEntry = { format?: string; url: string; version?: string };
-            let entries: DownloadEntry[] = [];
-            try {
-              const parsed = JSON.parse(game.table_download_urls || '[]');
-              if (Array.isArray(parsed)) entries = parsed.filter((e): e is DownloadEntry => !!e?.url);
-            } catch { /* ignore malformed JSON */ }
-            // Add external_url as a separate entry only if not already in the list.
-            const seen = new Set(entries.map(e => e.url));
-            if (game.external_url && !seen.has(game.external_url)) {
-              entries.push({ format: 'source', url: game.external_url });
-            }
-            if (entries.length === 0) return null;
-            return (
-              <div>
-                <div className="text-muted text-xs uppercase tracking-wider mb-1">Sources</div>
-                <div className="flex flex-wrap gap-2">
-                  {entries.map((e, i) => (
-                    <a
-                      key={`${e.url}-${i}`}
-                      href={e.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded border border-border text-neon-cyan hover:bg-neon-cyan/10 no-underline"
-                      title={e.url}
-                    >
-                      <ExternalLink size={12} />
-                      {(e.format || 'source').toUpperCase()}{e.version ? ` v${e.version}` : ''}
-                    </a>
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
-
+          </dl>
+          {eligibilityHint && <p className="m-0 text-[13px] text-muted">{eligibilityHint}</p>}
+          <SourceLinks game={game} />
           <SameNameCheck id={game.id} name={game.name} type={game.type} />
 
-          <div className="flex gap-2 pt-2 flex-wrap">
-            {game.status !== 'approved' && (
-              <NeonButton variant="primary" onClick={() => onStatusChange(game.id, 'approved')} className="text-xs py-1 px-3 flex items-center gap-1">
-                <Check size={12} /> Approve
-              </NeonButton>
-            )}
-            {game.status !== 'rejected' && (
-              <NeonButton variant="secondary" onClick={() => onStatusChange(game.id, 'rejected')} className="text-xs py-1 px-3 flex items-center gap-1">
-                <X size={12} /> Reject
-              </NeonButton>
-            )}
-            <NeonButton variant="secondary" onClick={() => onEdit(game)} className="text-xs py-1 px-3 flex items-center gap-1">
-              <Pencil size={12} /> Edit
-            </NeonButton>
-            <NeonButton variant="secondary" onClick={() => onMerge(game)} className="text-xs py-1 px-3 flex items-center gap-1">
-              <GitMerge size={12} /> Merge into…
-            </NeonButton>
-            <NeonButton variant="danger" onClick={() => onDelete(game.id)} className="text-xs py-1 px-3 flex items-center gap-1">
-              <Trash2 size={12} /> Delete
-            </NeonButton>
+          <div className="flex flex-wrap gap-2 pt-1" role="group" aria-label={`Actions for ${game.name}`}>
+            {game.status !== 'approved' && <Button size="xs" onClick={() => onStatusChange(game.id, 'approved')}>Approve</Button>}
+            {game.status !== 'rejected' && <Button variant="secondary" size="xs" onClick={() => onStatusChange(game.id, 'rejected')}>Reject</Button>}
+            <Button variant="secondary" size="xs" onClick={() => onEdit(game)}>Edit</Button>
+            <Button variant="secondary" size="xs" onClick={() => onMerge(game)}>Merge into…</Button>
+            <Button variant="danger" size="xs" onClick={() => onDelete(game.id)}>Delete</Button>
           </div>
         </div>
       )}
+    </li>
+  );
+}
+
+/** Every page this game came from: the stored downloads, then its own link when that is not among them. */
+function SourceLinks({ game }: { game: GlobalGame }) {
+  type DownloadEntry = { format?: string; url: string; version?: string };
+  let entries: DownloadEntry[] = [];
+  try {
+    const parsed = JSON.parse(game.table_download_urls || '[]');
+    if (Array.isArray(parsed)) entries = parsed.filter((e): e is DownloadEntry => !!e?.url);
+  } catch { /* ignore malformed JSON */ }
+  if (game.external_url && !entries.some(e => e.url === game.external_url)) {
+    entries.push({ format: 'source', url: game.external_url });
+  }
+  if (entries.length === 0) return null;
+  return (
+    <div>
+      <div className="text-[13px] text-muted">Links</div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
+        {entries.map((e, i) => (
+          <OutLink key={`${e.url}-${i}`} href={e.url}>
+            {(e.format || 'source').toUpperCase()}{e.version ? ` v${e.version}` : ''}
+          </OutLink>
+        ))}
+      </div>
     </div>
   );
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <div className="text-muted text-xs uppercase tracking-wider">{label}</div>
-      <div className="truncate">{value}</div>
+    <div className="min-w-0">
+      <dt className="text-[13px] text-muted">{label}</dt>
+      <dd className="m-0 wrap-anywhere">{value}</dd>
     </div>
   );
 }
 
-const GROUP_ACTION_BADGES: Record<string, string> = {
-  merge: 'bg-yellow-900/40 text-yellow-300',
-  'strip-virtual-side': 'bg-purple-900/40 text-purple-300',
-  review: 'bg-blue-900/40 text-blue-300',
+/** What the "merge the safe ones" run did, or would do. */
+function BulkMergeOutcome({ result }: { result: BulkMergeResult }) {
+  const skipped = result.log.filter(l => l.action === 'skipped');
+  const groups = (n: number) => `${n} group${n === 1 ? '' : 's'}`;
+  return (
+    <div className={`${ROW} mb-2 text-sm`} role="status">
+      <div className="font-medium text-primary">
+        {result.dryRun
+          ? `Preview: ${groups(result.merged)} would merge, ${result.skipped} would be left alone. Nothing has changed.`
+          : `Merged ${groups(result.merged)}, left ${result.skipped} alone.`}
+      </div>
+      {skipped.length > 0 && (
+        <ul className="mt-2 mb-0 max-h-48 list-none space-y-1 overflow-y-auto p-0 text-[13px] text-muted">
+          {skipped.map(l => (
+            <li key={l.ipdb} className="wrap-anywhere">
+              IPDB {l.ipdb}, left alone ({l.reason}): {l.rows.map(r => `${r.name} (${makerYear(r)})`).join(' · ')}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const GROUP_ADVICE: Record<string, string> = {
+  merge: 'Looks like one game: merge them',
+  'strip-virtual-side': 'Remove the link from the virtual table',
+  review: 'Look closer before changing anything',
 };
 
-/** One shared-IPDB group from the dedup audit. Rows sharing the same real-machine
- *  IPDB id are candidates to merge into a single catalogue entry. */
-function SharedGroupCard({
+/** Games that carry the same IPDB id. One real machine should be one catalogue game. */
+function SharedGroupRow({
   group,
   onMergeRow,
 }: {
@@ -1414,40 +1249,29 @@ function SharedGroupCard({
   onMergeRow: (group: SharedIpdbGroup, rowId: string) => void;
 }) {
   return (
-    <div className="bg-raised rounded border border-border p-3">
-      <div className="flex items-center gap-2 flex-wrap mb-2">
-        <a
-          href={`https://www.ipdb.org/machine.cgi?id=${encodeURIComponent(group.ipdbId)}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1 text-xs text-neon-cyan hover:underline"
-        >
-          <ExternalLink size={12} /> IPDB #{group.ipdbId}
-        </a>
-        <span className={`text-xs px-2 py-0.5 rounded whitespace-nowrap ${GROUP_ACTION_BADGES[group.suggestedAction] || 'bg-gray-800 text-gray-400'}`}>
-          {group.suggestedAction}
-        </span>
+    <li className={ROW}>
+      <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+        <OutLink href={`https://www.ipdb.org/machine.cgi?id=${encodeURIComponent(group.ipdbId)}`}>IPDB {group.ipdbId}</OutLink>
+        <span className="text-primary">{GROUP_ADVICE[group.suggestedAction] ?? group.suggestedAction}</span>
       </div>
-      <div className="space-y-1">
+      <ul className="m-0 list-none divide-y divide-border p-0">
         {group.rows.map(row => (
-          <div key={row.id} className="flex items-center gap-2 flex-wrap text-xs bg-surface rounded px-2 py-1.5">
-            <span className="font-medium">{row.name}</span>
-            <span className="text-muted">{row.manufacturer || 'Unknown'}{row.year ? `, ${row.year}` : ''}</span>
-            <span className="text-muted uppercase">{row.imported_from || 'manual'}</span>
-            <span className="text-muted">{row.status.replace('_', ' ')}</span>
+          <li key={row.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-primary wrap-anywhere">{row.name}</div>
+              <div className="text-[13px] text-muted">
+                {makerYear(row)} · {sourceName(row.imported_from)} · {GAME_STATUS[row.status]?.label ?? row.status}
+              </div>
+            </div>
             {group.suggestedAction === 'merge' && group.rows.length > 1 && (
-              <NeonButton
-                variant="secondary"
-                onClick={() => onMergeRow(group, row.id)}
-                className="text-xs py-0.5 px-2 ml-auto flex items-center gap-1"
-              >
-                <GitMerge size={11} /> Merge via tool
-              </NeonButton>
+              <Button variant="secondary" size="xs" onClick={() => onMergeRow(group, row.id)} aria-label={`Merge ${row.name} into…`}>
+                Merge into…
+              </Button>
             )}
-          </div>
+          </li>
         ))}
-      </div>
-    </div>
+      </ul>
+    </li>
   );
 }
 
@@ -1630,22 +1454,17 @@ function MergeModal({
       initialFocusRef={searchRef}
     >
       <div className="space-y-4">
-        <div className="text-xs text-muted bg-raised/40 border border-border rounded p-3">
-          <p className="mb-1">
-            <span className="text-neon-amber font-medium">Pick the row WITH external IDs (vps_id, opdb_id, ipdb_url) as the target.</span>
-          </p>
-          <p>
-            The source is deleted; its data is unioned onto target. Platforms,
-            themes, designers, table authors, download/tutorial/rules URLs all
-            merge. Target keeps its name, manufacturer, year, and existing IDs.
-          </p>
-        </div>
+        <p className="m-0 text-sm text-muted">
+          <span className="font-medium text-neon-amber">Pick the game that has the VPS, OPDB or IPDB id.</span>{' '}
+          It keeps its name, maker, year and ids, and takes the platforms, themes, credits and links this one has. This
+          one is then deleted.
+        </p>
 
         {restrictToIds ? (
-          <div className="text-xs text-muted bg-raised border border-border rounded p-2">
-            Showing the other row(s) sharing this IPDB link. Pick the target to merge{' '}
+          <p className="m-0 text-sm text-muted">
+            These games share its IPDB link. Pick the one to merge{' '}
             <span className="text-primary">{source.name}</span> into.
-          </div>
+          </p>
         ) : (
           <TextInput
             ref={searchRef}
@@ -1659,18 +1478,16 @@ function MergeModal({
         )}
 
         {error && !confirmTarget && (
-          <div className="text-sm p-2 rounded bg-red-900/30 text-red-300 border border-red-700">
-            {error}
-          </div>
+          <p role="alert" className="m-0 text-sm ink-danger">{error}</p>
         )}
 
-        <div className="space-y-1">
-          {searching && <p className="text-muted text-xs">Searching…</p>}
+        <div className="space-y-2">
+          {searching && <p className="m-0 text-[13px] text-muted">Searching…</p>}
           {!searching && candidates.length === 0 && search.trim() && (
-            <p className="text-muted text-xs">No other rows match.</p>
+            <p className="m-0 text-[13px] text-muted">No other games match.</p>
           )}
           {candidates.map(c => {
-            const platforms: string[] = JSON.parse(c.platforms || '[]');
+            const platforms = storedList(c.platforms);
             const ids = [
               c.vps_id ? `vps:${c.vps_id.slice(0, 6)}…` : null,
               c.opdb_id ? `opdb:${c.opdb_id.slice(0, 6)}…` : null,
@@ -1680,22 +1497,23 @@ function MergeModal({
             return (
               <button
                 key={c.id}
+                type="button"
                 onClick={() => { setError(null); setConfirmTarget(c); }}
-                className="w-full text-left bg-raised rounded border border-border p-3 hover:border-neon-cyan/40 transition-colors cursor-pointer"
+                className={answerClass}
               >
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-medium">{c.name}</span>
+                  <span className="font-medium text-primary">{c.name}</span>
                   {c.manufacturer && (
-                    <span className="text-muted text-xs">
+                    <span>
                       ({c.manufacturer}{c.year ? `, ${c.year}` : ''})
                     </span>
                   )}
-                  <span className="text-xs px-1.5 py-0.5 rounded bg-surface text-muted ml-auto">
-                    {candidateSources.length > 0 ? candidateSources.join(', ') : 'manual'}
+                  <span className="ml-auto">
+                    {candidateSources.length > 0 ? candidateSources.map(sourceName).join(', ') : 'manual'}
                   </span>
                 </div>
-                <div className="text-xs text-muted mt-1 flex gap-3 flex-wrap">
-                  {platforms.length > 0 && <span>platforms: {platforms.join(', ')}</span>}
+                <div className="mt-1 flex flex-wrap gap-x-3">
+                  {platforms.length > 0 && <span>{platforms.map(p => getLegacyPlatformLabel(p)).join(', ')}</span>}
                   {ids.length > 0 && (
                     <span className="text-neon-cyan">{ids.join(' · ')}</span>
                   )}
@@ -1733,9 +1551,8 @@ function MergeModal({
           )}
         >
           <p className="text-sm text-muted">
-            Source row will be deleted. Scores, library links, ratings,
-            comments, and tags move to target. Target's external IDs are
-            preserved; gaps fill from source.
+            Its scores, room links, ratings, comments and tags move to{' '}
+            {confirmTarget.name}, and it is then deleted. This cannot be undone.
           </p>
           {error && <p role="alert" className="text-sm ink-danger mt-3">{error}</p>}
         </Dialog>

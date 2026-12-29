@@ -1,8 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { api } from '../lib/api';
 import { useConfirm } from '../hooks/useConfirm';
-import NeonCard from './NeonCard';
-import NeonButton from './NeonButton';
+import Panel from './parts/Panel';
+import Button from './parts/Button';
+import { SearchInput } from './parts/Field';
+import { SkeletonRows } from './parts/Skeleton';
+import { answerClass, textButtonClass } from '../lib/chipClass';
 import { ArrowRight, Check, GitMerge, RefreshCw, Search } from 'lucide-react';
 import { catalogueImageFor } from '../lib/catalogueImage';
 import { catalogueTypeLabel } from '../lib/catalogueType';
@@ -149,33 +152,35 @@ export default function ReviewQueueCard() {
   };
 
   return (
-    <NeonCard glowColor="cyan" className="mb-6" title="New games to review">
+    <Panel wide title="New games to review">
       {confirmDialog}
-      <p className="text-sm text-muted mb-3">
+      <p className="mt-0 mb-3 max-w-[90ch] text-sm text-muted">
         Pinball tables an import (Steam, AtGames, the Wizard, FX) could not match to a game already in the catalogue,
         and video or arcade games a room admin added by hand. Players can use them already. Keep one if it really is
         a new game, or merge it into the right game: its scores, ratings and room links move there, and the next
         import of a merged table lands there too.
       </p>
       <div className="flex items-center gap-3 flex-wrap mb-3">
-        <NeonButton variant="secondary" onClick={load} disabled={loading || !!busy} className="flex items-center gap-2">
-          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+        <Button variant="secondary" size="sm" onClick={load} disabled={loading || !!busy}>
+          <RefreshCw size={14} aria-hidden="true" className={loading ? 'animate-spin' : ''} />
           Reload
-        </NeonButton>
+        </Button>
         {items && <span className="text-sm text-muted" data-testid="review-count">{items.length} waiting</span>}
       </div>
 
       {error && (
-        <div role="alert" className="mb-3 p-3 rounded bg-red-900/30 border border-red-700 text-red-300 text-sm">{error}</div>
+        <p role="alert" className="mt-0 mb-3 text-sm ink-danger">{error}</p>
       )}
-      {note && <div className="mb-3 p-3 rounded bg-raised border border-border text-sm" role="status">{note}</div>}
+      {note && <p className="mt-0 mb-3 text-sm text-primary" role="status">{note}</p>}
+
+      {!items && loading && <SkeletonRows label="Loading the games to review" />}
 
       {items && items.length === 0 && (
-        <div className="text-muted text-center py-6 text-sm">Nothing waiting. New tables an import cannot match, and games rooms add by hand, show up here.</div>
+        <p className="m-0 text-sm text-muted">Nothing waiting. New tables an import cannot match, and games rooms add by hand, show up here.</p>
       )}
 
       {items && items.length > 0 && (
-        <ul className="space-y-2">
+        <ul className="m-0 list-none space-y-2 p-0" aria-label="Games to review">
           {items.map(item => (
             <ReviewRow
               key={item.id}
@@ -188,7 +193,7 @@ export default function ReviewQueueCard() {
           ))}
         </ul>
       )}
-    </NeonCard>
+    </Panel>
   );
 }
 
@@ -206,35 +211,32 @@ function ReviewRow({ item, busy, disabled, onKeep, onMerge }: {
   const picture = catalogueImageFor(item);
 
   return (
-    <li className="border border-border rounded p-3 bg-raised" data-testid={`review-${item.id}`}>
-      <div className="flex flex-col sm:flex-row items-start gap-3">
-        {picture && <img src={picture} alt="" className="h-16 w-16 shrink-0 rounded object-cover border border-border" />}
-        <div className="min-w-0 flex-1">
-          <div className="font-medium break-words">{item.name}</div>
-          <div className="text-xs text-muted">{facts(item)}</div>
-          <div className="text-xs text-muted">
+    <li className="rounded bg-raised/60 px-3 py-3" data-testid={`review-${item.id}`}>
+      <div className="flex flex-col items-stretch gap-3 lg:flex-row lg:items-start">
+        <div className="flex min-w-0 flex-1 items-start gap-3">
+          {picture && <img src={picture} alt="" className="h-16 w-16 shrink-0 rounded border border-border object-cover" />}
+          <div className="min-w-0 flex-1">
+          <div className="font-medium text-primary wrap-anywhere">{item.name}</div>
+          <div className="text-[13px] text-muted">{facts(item)}</div>
+          <div className="text-[13px] text-muted">
             {from}, {since(item.provisional_since)}
             {item.globalScores > 0 ? ` · ${item.globalScores} Global score${item.globalScores === 1 ? '' : 's'}` : ''}
           </div>
           {item.records.length > 0 && (
-            <div className="text-xs text-faint break-all">
+            <div className="text-[13px] text-muted wrap-anywhere">
               {item.records.map(r => `${SOURCE_NAME[r.source] ?? r.source} ${r.key}`).join(' · ')}
             </div>
           )}
           <SameNameNote game={item} others={item.same_name} className="mt-1.5" />
-          <NeonButton
-            variant="secondary"
-            onClick={onKeep}
-            disabled={disabled}
-            className="mt-2 text-xs py-1 px-3 inline-flex items-center gap-1.5"
-          >
+          <Button variant="secondary" size="xs" onClick={onKeep} disabled={disabled} className="mt-2">
             <Check size={13} aria-hidden="true" /> {busy ? 'Working…' : 'Keep as a new game'}
-          </NeonButton>
+          </Button>
+          </div>
         </div>
-        <ArrowRight size={16} className="mt-1 shrink-0 text-muted hidden sm:block" aria-hidden="true" />
+        <ArrowRight size={16} className="mt-1 hidden shrink-0 text-muted lg:block" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           {item.candidates.length > 0 ? (
-            <div className="text-xs text-muted">
+            <div className="text-[13px] text-muted">
               <div className="mb-1">Games with this name:</div>
               <div className="flex flex-col gap-1.5">
                 {item.candidates.map(c => (
@@ -243,26 +245,25 @@ function ReviewRow({ item, busy, disabled, onKeep, onMerge }: {
                     type="button"
                     disabled={disabled}
                     onClick={() => onMerge(c)}
-                    className="px-2 py-1 rounded border border-border hover:border-neon-cyan text-primary text-left inline-flex items-start gap-1.5"
+                    className={answerClass}
                   >
-                    <GitMerge size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-                    <span>
-                      Merge into <span className="break-words">{c.name}</span>
-                      <span className="text-muted"> · {facts(c)}{c.vps_id ? ` · VPS ${c.vps_id}` : ''}</span>
-                    </span>
+                    <GitMerge size={13} className="mr-1.5 inline align-[-2px]" aria-hidden="true" />
+                    <span className="text-primary">Merge into {c.name}</span>
+                    {' '}· {facts(c)}{c.vps_id ? ` · VPS ${c.vps_id}` : ''}
                   </button>
                 ))}
               </div>
             </div>
           ) : (
-            <div className="text-xs text-muted">No other {item.type === 'pinball' ? 'pinball table' : 'video or arcade game'} in the catalogue has this name. Search if it is one under another name.</div>
+            <div className="text-[13px] text-muted">No other {item.type === 'pinball' ? 'pinball table' : 'video or arcade game'} in the catalogue has this name. Search if it is one under another name.</div>
           )}
           <button
             type="button"
             onClick={() => setSearching(v => !v)}
-            className="text-xs text-neon-cyan hover:underline mt-1 inline-flex items-center gap-1"
+            aria-expanded={searching}
+            className={`mt-1 ${textButtonClass}`}
           >
-            <Search size={12} aria-hidden="true" /> {searching ? 'Close search' : 'Find another game'}
+            <Search size={13} aria-hidden="true" /> {searching ? 'Close search' : 'Find another game'}
           </button>
           {searching && (
             <GameSearch
@@ -287,6 +288,7 @@ function GameSearch({ initial, excludeId, type, disabled, onPick }: {
   disabled: boolean;
   onPick: (t: Candidate) => void;
 }) {
+  const id = useId();
   const [q, setQ] = useState(initial.replace(/\s*[-,(].*$/, ''));
   const [found, setFound] = useState<Candidate[] | null>(null);
   const hits = q.trim().length >= 2 ? found?.filter(h => h.id !== excludeId) ?? null : null;
@@ -305,27 +307,26 @@ function GameSearch({ initial, excludeId, type, disabled, onPick }: {
 
   return (
     <div className="mt-2">
-      <input
-        type="text"
+      <SearchInput
+        id={id}
+        label="Merge into"
+        placeholder="Search the catalogue"
         value={q}
         onChange={e => setQ(e.target.value)}
-        placeholder="Search the catalogue…"
-        aria-label="Search the catalogue for the game to merge into"
-        className="w-full px-3 py-1.5 bg-surface border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan"
       />
-      {hits && hits.length === 0 && <div className="text-xs text-muted mt-1">No catalogue game matches.</div>}
+      {hits && hits.length === 0 && <p className="mt-2 mb-0 text-[13px] text-muted">No catalogue game matches.</p>}
       {hits && hits.length > 0 && (
-        <ul className="mt-1 space-y-1">
+        <ul className="mt-2 mb-0 list-none space-y-1.5 p-0">
           {hits.map(h => (
             <li key={h.id}>
               <button
                 type="button"
                 disabled={disabled}
                 onClick={() => onPick(h)}
-                className="w-full text-left text-xs px-2 py-1 rounded border border-border hover:border-neon-cyan"
+                className={answerClass}
               >
-                <span className="text-primary break-words">Merge into {h.name}</span>
-                <span className="text-muted"> · {facts(h)}{h.vps_id ? ` · VPS ${h.vps_id}` : h.type === 'pinball' ? ' · no VPS id' : ''}</span>
+                <span className="text-primary">Merge into {h.name}</span>
+                <span> · {facts(h)}{h.vps_id ? ` · VPS ${h.vps_id}` : h.type === 'pinball' ? ' · no VPS id' : ''}</span>
               </button>
             </li>
           ))}

@@ -25,7 +25,7 @@ import { BAN_DELETE_TEXT, BAN_HIDE_TEXT, banLiftedText, type LiftResult } from '
  * content_reports table via ContentReportService) | Scores (the
  * pre-existing score_reports admin endpoints, wired to a UI for the first
  * time). Modeled on JoinRequests.tsx's structure (pending list + resolved
- * history, NeonCard/NeonButton) plus GlobalCatalogue.tsx's feedback-queue
+ * history) plus GlobalCatalogue.tsx's feedback-queue
  * pattern (open/resolved toggle, per-row resolution note).
  *
  * Phase 2 (v2.44.0) adds the remediation "teeth": a fourth Bans tab (list +

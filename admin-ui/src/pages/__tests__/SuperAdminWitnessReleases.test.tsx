@@ -43,7 +43,7 @@ describe('SuperAdminWitnessReleases', () => {
   it('lists newest first and labels never-reported cabinets', async () => {
     render(<SuperAdminWitnessReleases />);
     await screen.findByText('1.2.0');
-    const versions = screen.getAllByRole('row').slice(1, 3).map(r => r.querySelector('td')!.textContent);
+    const versions = screen.getAllByTestId('release-name').map(e => e.textContent);
     expect(versions).toEqual(['1.2.0', '1.1.0']);
     expect(screen.getAllByText('abcdef012345')).toHaveLength(2);
     expect(screen.getByText('never reported')).toBeTruthy();
@@ -127,7 +127,7 @@ describe('SuperAdminWitnessReleases', () => {
       : before(path));
     render(<SuperAdminWitnessReleases />);
     const sel = await screen.findByLabelText('Channel for 1.4.0 build 10');
-    const versions = screen.getAllByRole('row').slice(1, 4).map(r => r.querySelector('td')!.textContent);
+    const versions = screen.getAllByTestId('release-name').map(e => e.textContent);
     expect(versions).toEqual(['1.4.0 build 10', '1.4.0 build 9', '1.3.0']);
     expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual(expect.arrayContaining(['1.4.0 build 9: 1', '1.3.0: 4']));
 

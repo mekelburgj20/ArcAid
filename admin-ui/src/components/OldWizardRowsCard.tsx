@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { api } from '../lib/api';
 import { useConfirm } from '../hooks/useConfirm';
-import NeonCard from './NeonCard';
-import NeonButton from './NeonButton';
+import Panel from './parts/Panel';
+import Button from './parts/Button';
+import { SearchInput } from './parts/Field';
+import { answerClass, chipClass, textButtonClass } from '../lib/chipClass';
 import { AlertTriangle, ArrowRight, GitMerge, RefreshCw, Search } from 'lucide-react';
 
 /**
@@ -95,10 +97,10 @@ function WizardMark({ target, oldFolder, showFolders = false }: {
   const sameFolder = !!oldFolder && folders.some(f => f.toLowerCase() === oldFolder.toLowerCase());
   return (
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5" title={`Wizard folders: ${folders.join(', ')}`}>
-      <span className="text-xs px-1.5 rounded border border-neon-green text-neon-green whitespace-nowrap">
+      <span className="rounded border border-neon-green/60 px-1.5 text-xs whitespace-nowrap text-neon-green">
         On the Wizard{sameFolder ? ' · same folder' : ''}
       </span>
-      {showFolders && <span className="text-xs text-muted break-all">{folders.join(', ')}</span>}
+      {showFolders && <span className="text-[13px] text-muted wrap-anywhere">{folders.join(', ')}</span>}
     </span>
   );
 }
@@ -187,9 +189,9 @@ export default function OldWizardRowsCard() {
   };
 
   return (
-    <NeonCard glowColor="amber" className="mb-6" title="Old Wizard Rows">
+    <Panel wide title="Old Wizard Rows">
       {confirmDialog}
-      <p className="text-sm text-muted mb-3">
+      <p className="mt-0 mb-3 max-w-[90ch] text-sm text-muted">
         Rows the old Wizard README import created, with no VPS id. Most are a second copy of a VPS game
         under the README's spelling. Merging moves each row's scores, ratings, My Tables entries and room links
         onto the game shown and keeps the old name as a search alias. The old row's Wizard tags and dead
@@ -197,10 +199,10 @@ export default function OldWizardRowsCard() {
         "On the Wizard" marks a game Legends Unchained's Wizard installs today.
       </p>
       <div className="flex items-center gap-3 flex-wrap mb-3">
-        <NeonButton variant="secondary" onClick={load} disabled={loading || merging} className="flex items-center gap-2">
-          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+        <Button variant="secondary" size="sm" onClick={load} disabled={loading || merging}>
+          <RefreshCw size={14} aria-hidden="true" className={loading ? 'animate-spin' : ''} />
           {preview ? 'Reload' : 'Find old Wizard rows'}
-        </NeonButton>
+        </Button>
         {preview && (
           <span className="text-sm text-muted">
             {preview.summary.total} rows · {preview.summary.suggested} with a suggested game · {preview.summary.ambiguous} with
@@ -210,22 +212,22 @@ export default function OldWizardRowsCard() {
       </div>
 
       {error && (
-        <div role="alert" className="mb-3 p-3 rounded bg-red-900/30 border border-red-700 text-red-300 text-sm">{error}</div>
+        <p role="alert" className="mt-0 mb-3 text-sm ink-danger">{error}</p>
       )}
 
       {result && (
-        <div className="mb-3 p-3 rounded bg-raised border border-border text-sm">
-          <div className="font-medium">
+        <div className="mb-3 rounded bg-raised/60 px-3 py-3 text-sm" role="status">
+          <div className="font-medium text-primary">
             Merged {result.merged.length} row{result.merged.length === 1 ? '' : 's'}
             {result.failed.length > 0 && `, ${result.failed.length} refused`}.
           </div>
           {result.failed.length > 0 && (
-            <ul className="text-xs text-muted mt-1 space-y-0.5">
+            <ul className="mt-1 mb-0 list-none space-y-0.5 p-0 text-[13px] text-muted">
               {result.failed.map(f => <li key={f.sourceId}>{f.error}</li>)}
             </ul>
           )}
           {result.merged.length > 0 && (
-            <div className="text-xs text-muted mt-1">
+            <div className="mt-1 text-[13px] text-muted">
               Room games still named the old way are listed under Game Names, which renames them room by room.
             </div>
           )}
@@ -233,7 +235,7 @@ export default function OldWizardRowsCard() {
       )}
 
       {preview && preview.rows.length === 0 && (
-        <div className="text-muted text-center py-6 text-sm">No old Wizard rows are left.</div>
+        <p className="m-0 text-sm text-muted">No old Wizard rows are left.</p>
       )}
 
       {preview && preview.rows.length > 0 && (
@@ -250,23 +252,18 @@ export default function OldWizardRowsCard() {
                 type="button"
                 onClick={() => setFilter(f)}
                 aria-pressed={filter === f}
-                className={`text-xs px-3 py-1 rounded border ${filter === f ? 'border-neon-cyan text-neon-cyan' : 'border-border text-muted hover:text-primary'}`}
+                className={chipClass(filter === f)}
               >
                 {label}
               </button>
             ))}
-            <NeonButton
-              variant="danger"
-              onClick={runMerge}
-              disabled={merging || pairs.length === 0}
-              className="ml-auto text-xs py-1 px-3 flex items-center gap-1.5"
-            >
-              <GitMerge size={13} />
+            <Button variant="danger" size="sm" onClick={runMerge} disabled={merging || pairs.length === 0} className="sm:ml-auto">
+              <GitMerge size={13} aria-hidden="true" />
               {merging ? 'Merging…' : `Merge ${pairs.length} ticked`}
-            </NeonButton>
+            </Button>
           </div>
 
-          <ul className="space-y-2">
+          <ul className="m-0 list-none space-y-2 p-0" aria-label="Old Wizard rows">
             {visible.map(r => (
               <OldRow
                 key={r.id}
@@ -281,7 +278,7 @@ export default function OldWizardRowsCard() {
           </ul>
         </>
       )}
-    </NeonCard>
+    </Panel>
   );
 }
 
@@ -303,69 +300,73 @@ function OldRow({ row, target, chosenByYou, ticked, onToggle, onChoose }: {
   const conflict = !chosenByYou ? s?.conflict ?? null : null;
 
   return (
-    <li className="border border-border rounded p-3 bg-raised">
-      <div className="flex items-start gap-3 flex-wrap sm:flex-nowrap">
-        <input
-          type="checkbox"
-          className="mt-1 shrink-0"
-          checked={ticked}
-          disabled={!target}
-          onChange={onToggle}
-          aria-label={`Merge ${row.name}`}
-        />
+    <li className="rounded bg-raised/60 px-3 py-3">
+      <div className="flex flex-col items-stretch gap-3 lg:flex-row lg:items-start">
+        <div className="flex min-w-0 flex-1 items-start gap-1">
+        <label className="-mt-2.5 -ml-3 grid h-11 w-11 shrink-0 cursor-pointer place-items-center">
+          <input
+            type="checkbox"
+            checked={ticked}
+            disabled={!target}
+            onChange={onToggle}
+            aria-label={`Merge ${row.name}`}
+          />
+        </label>
         <div className="min-w-0 flex-1">
-          <div className="font-medium break-words">{row.name}</div>
-          <div className="text-xs text-muted">
+          <div className="font-medium text-primary wrap-anywhere">{row.name}</div>
+          <div className="text-[13px] text-muted wrap-anywhere">
             {makerYear(row)}{row.folder ? ` · folder ${row.folder}` : ''}{row.status !== 'approved' ? ` · ${row.status}` : ''}
           </div>
-          <div className="text-xs text-muted">{holdings(row.counts)}</div>
+          <div className="text-[13px] text-muted">{holdings(row.counts)}</div>
         </div>
-        <ArrowRight size={16} className="mt-1 shrink-0 text-muted hidden sm:block" aria-hidden="true" />
+        </div>
+        <ArrowRight size={16} className="mt-1 hidden shrink-0 text-muted lg:block" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           {target ? (
             <>
-              <div className="font-medium break-words">{target.name}</div>
-              <div className="text-xs text-muted">
+              <div className="font-medium text-primary wrap-anywhere">{target.name}</div>
+              <div className="text-[13px] text-muted">
                 {makerYear(target)}{target.vps_id ? ` · VPS ${target.vps_id}` : ' · no VPS id'}
               </div>
               <WizardMark target={target} oldFolder={row.folder} showFolders />
-              <div className="text-xs text-neon-cyan">{chosenByYou ? 'Chosen by you' : s ? TIER_LABEL[s.tier] : ''}</div>
+              <div className="text-[13px] text-neon-cyan">{chosenByYou ? 'Chosen by you' : s ? TIER_LABEL[s.tier] : ''}</div>
             </>
           ) : row.alternatives.length > 0 ? (
-            <div className="text-xs text-muted">
+            <div className="text-[13px] text-muted">
               <div className="mb-1">Several games fit. Pick one:</div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="grid gap-1.5">
                 {row.alternatives.map(a => (
                   <button
                     key={a.id}
                     type="button"
                     onClick={() => onChoose(a)}
-                    className="px-2 py-0.5 rounded border border-border hover:border-neon-cyan text-primary text-left"
+                    className={answerClass}
                   >
-                    {a.name} ({makerYear(a)}) <WizardMark target={a} oldFolder={row.folder} />
+                    <span className="text-primary">{a.name} ({makerYear(a)})</span> <WizardMark target={a} oldFolder={row.folder} />
                   </button>
                 ))}
               </div>
             </div>
           ) : (
-            <div className="text-xs text-muted">No matching game found. Search for one.</div>
+            <div className="text-[13px] text-muted">No matching game found. Search for one.</div>
           )}
           {warnings.length > 0 && (
-            <div className="text-xs text-neon-amber mt-1 flex items-center gap-1">
-              <AlertTriangle size={12} aria-hidden="true" /> {warnings.join('; ')}. Check before ticking.
+            <div className="mt-1 flex items-start gap-1.5 text-[13px] text-neon-amber">
+              <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> {warnings.join('; ')}. Check before ticking.
             </div>
           )}
           {conflict && (
-            <div className="text-xs text-red-300 mt-1 flex items-start gap-1">
-              <AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden="true" /> {conflict}
+            <div className="mt-1 flex items-start gap-1.5 text-[13px] ink-danger">
+              <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" /> {conflict}
             </div>
           )}
           <button
             type="button"
             onClick={() => setSearching(v => !v)}
-            className="text-xs text-neon-cyan hover:underline mt-1 inline-flex items-center gap-1"
+            aria-expanded={searching}
+            className={`mt-1 ${textButtonClass}`}
           >
-            <Search size={12} aria-hidden="true" /> {searching ? 'Close search' : 'Choose another game'}
+            <Search size={13} aria-hidden="true" /> {searching ? 'Close search' : 'Choose another game'}
           </button>
           {searching && (
             <TargetSearch
@@ -385,6 +386,7 @@ function TargetSearch({ initial, oldFolder, onPick }: {
   oldFolder: string | null;
   onPick: (t: OldWizardTarget) => void;
 }) {
+  const id = useId();
   const [q, setQ] = useState(initial.replace(/\s*[-,(].*$/, ''));
   const [found, setFound] = useState<OldWizardTarget[] | null>(null);
   // A term too short to search shows no list (the last answer is kept, unshown).
@@ -404,26 +406,25 @@ function TargetSearch({ initial, oldFolder, onPick }: {
 
   return (
     <div className="mt-2">
-      <input
-        type="text"
+      <SearchInput
+        id={id}
+        label="Game to keep"
+        placeholder="Search the catalogue"
         value={q}
         onChange={e => setQ(e.target.value)}
-        placeholder="Search the catalogue…"
-        aria-label="Search the catalogue for the game to keep"
-        className="w-full px-3 py-1.5 bg-surface border border-border rounded text-primary placeholder-faint text-sm focus:outline-none focus:border-neon-cyan"
       />
-      {hits && hits.length === 0 && <div className="text-xs text-muted mt-1">No catalogue game matches.</div>}
+      {hits && hits.length === 0 && <p className="mt-2 mb-0 text-[13px] text-muted">No catalogue game matches.</p>}
       {hits && hits.length > 0 && (
-        <ul className="mt-1 space-y-1">
+        <ul className="mt-2 mb-0 list-none space-y-1.5 p-0">
           {hits.map(h => (
             <li key={h.id}>
               <button
                 type="button"
                 onClick={() => onPick(h)}
-                className="w-full text-left text-xs px-2 py-1 rounded border border-border hover:border-neon-cyan"
+                className={answerClass}
               >
-                <span className="text-primary break-words">{h.name}</span>
-                <span className="text-muted"> · {makerYear(h)}{h.vps_id ? ` · VPS ${h.vps_id}` : ' · no VPS id'}</span>
+                <span className="text-primary">{h.name}</span>
+                <span> · {makerYear(h)}{h.vps_id ? ` · VPS ${h.vps_id}` : ' · no VPS id'}</span>
                 {' '}<WizardMark target={h} oldFolder={oldFolder} />
               </button>
             </li>
