@@ -6,6 +6,17 @@ Format follows [Keep a Changelog](https://keepachangelog.com/). Versioning follo
 
 ---
 
+## [2.351.0] - 2026-12-29 - Style Catalogue, Activity and Help in the new look
+
+### Changed
+- **Activity.** The filters and the list are two panels. Each event is a row that opens for its details, a problem has a red edge, and the text is larger. The words "Refresh" and "Download CSV" stand on their buttons.
+- **Style Catalogue.** Each style shows its whole name with "Apply to game" (or "Delete" for the super admin) written under it, in place of icons that appeared when the mouse was over the picture. The upload form uses the same fields as every other form.
+- **Help.** On a phone the contents open from the bottom of the screen. The search says which match you are on, with Previous and Next. The guide's words for the Dashboard, Stats and History match those pages as they are now.
+
+### Fixed
+- A list of styles that could not be loaded said there were none. It now says it could not be loaded.
+- "Load older" on the Activity page did nothing, without a word, when it failed.
+
 ## [2.350.0] - 2026-12-29 - Dashboard, History, Stats, Rankings and Lobby settings
 
 ### Changed
