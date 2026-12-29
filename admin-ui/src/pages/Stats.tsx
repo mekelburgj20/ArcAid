@@ -1,11 +1,17 @@
 import { useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { useRoom } from '../contexts/RoomContext';
-import NeonCard from '../components/NeonCard';
-import NeonButton from '../components/NeonButton';
-import DataTable from '../components/DataTable';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel from '../components/parts/Panel';
+import Button from '../components/parts/Button';
+import { TextInput } from '../components/parts/Field';
+import { ListRow, ListRows } from '../components/parts/ListRow';
+import StatTiles from '../components/parts/StatTiles';
+import { SkeletonRows } from '../components/parts/Skeleton';
+import { useToast } from '../components/Toast';
+import { parseServerDate } from '../lib/format';
 import ScoreDisplay from '../components/ScoreDisplay';
-import LoadingState from '../components/LoadingState';
 import { nameOrPlayer } from '../lib/nameOrId';
 
 interface PlayerSummary {
@@ -40,10 +46,27 @@ interface GameDetail {
   recentResults: Array<{ tournament_name: string; winner_name: string; winner_score: number; end_date: string }>;
 }
 
+/** One line of a result list: who or what, a smaller line under it, the score and the day. */
+function ResultRow({ name, note, score, date }: { name: string; note?: string; score: number | null; date: string | null }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded bg-raised/60 px-3 py-2">
+      <div className="min-w-0 wrap-anywhere">
+        <span className="text-sm font-semibold text-primary">{name}</span>
+        {note && <span className="block text-[13px] text-muted">{note}</span>}
+      </div>
+      <div className="flex items-center gap-3">
+        {score != null && <ScoreDisplay score={score} size="sm" />}
+        {date && <span className="text-[13px] text-muted">{parseServerDate(date)?.toLocaleDateString()}</span>}
+      </div>
+    </li>
+  );
+}
+
 type View = 'players' | 'player-detail' | 'game-detail';
 
 export default function Stats() {
   const room = useRoom();
+  const { toast } = useToast();
   const [view, setView] = useState<View>('players');
   const [players, setPlayers] = useState<PlayerSummary[]>([]);
   const [playerDetail, setPlayerDetail] = useState<PlayerDetail | null>(null);
@@ -64,7 +87,7 @@ export default function Stats() {
       const detail = await api.get<PlayerDetail>(`/rooms/${room.roomId}/stats/player/${discordUserId}`);
       setPlayerDetail(detail);
       setView('player-detail');
-    } catch { /* ignore */ }
+    } catch { toast('Could not load that player. Try again.', 'error'); }
     setLoading(false);
   };
 
@@ -75,191 +98,125 @@ export default function Stats() {
       const detail = await api.get<GameDetail>(`/rooms/${room.roomId}/stats/game/${encodeURIComponent(gameSearch.trim())}`);
       setGameDetail(detail);
       setView('game-detail');
-    } catch { setGameDetail(null); }
+    } catch (err) {
+      // An unknown name is an answer (404); anything else is a failed read.
+      if (err instanceof ApiError && err.status === 404) {
+        setGameDetail(null);
+        setView('game-detail');
+      } else toast('Could not look that game up. Try again.', 'error');
+    }
     setLoading(false);
   };
 
-  const playerColumns = [
-    {
-      key: 'iscored_username',
-      header: 'Player',
-      render: (item: PlayerSummary) => (
-        <button
-          onClick={() => viewPlayer(item.discord_user_id)}
-          className="text-neon-cyan hover:underline bg-transparent border-none cursor-pointer font-medium"
-        >
-          {nameOrPlayer(item.display_name || item.iscored_username, item.discord_user_id)}
-        </button>
-      ),
-    },
-    {
-      key: 'games_played',
-      header: 'Games Played',
-      render: (item: PlayerSummary) => <span className="text-muted">{item.games_played}</span>,
-    },
-    {
-      key: 'best_score',
-      header: 'Best Score',
-      render: (item: PlayerSummary) => <ScoreDisplay score={item.best_score} size="sm" />,
-    },
-    {
-      key: 'avg_score',
-      header: 'Avg Score',
-      render: (item: PlayerSummary) => <span className="text-muted">{item.avg_score.toLocaleString()}</span>,
-    },
-  ];
-
-  if (loading) return <LoadingState message="Loading stats..." />;
+  const playerName = (p: { display_name?: string | null; iscored_username: string | null; discord_user_id: string }) =>
+    nameOrPlayer(p.display_name || p.iscored_username, p.discord_user_id);
+  const detailPlayer = playerDetail && players.find(p => p.discord_user_id === playerDetail.discordUserId);
+  const title = view === 'players' ? 'Stats' : view === 'player-detail' ? 'Player Detail' : 'Game Stats';
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="font-display text-2xl font-bold">
-          {view === 'players' ? 'Player Stats' : view === 'player-detail' ? 'Player Detail' : 'Game Stats'}
-        </h1>
-        {view !== 'players' && (
-          <NeonButton variant="ghost" onClick={() => setView('players')}>
-            Back to Players
-          </NeonButton>
+    <PageShell width="admin">
+      <PageTitle
+        title={title}
+        sub={view === 'players' ? "How this room's players and games have done." : undefined}
+        actions={view !== 'players' && <Button variant="secondary" size="sm" onClick={() => setView('players')}>Back to Players</Button>}
+      />
+      <div className="mt-6 grid gap-5">
+        {loading ? (
+          <SkeletonRows count={6} label="Loading stats" />
+        ) : view === 'players' ? (
+          <>
+            <Panel title="Look up a game">
+              <form className="flex flex-wrap items-end gap-3" role="search" onSubmit={e => { e.preventDefault(); searchGame(); }}>
+                <TextInput
+                  id="stats-game"
+                  label="Game name"
+                  className="min-w-0 max-w-md flex-1"
+                  placeholder="Enter game name..."
+                  value={gameSearch}
+                  onChange={e => setGameSearch(e.target.value)}
+                />
+                <Button type="submit" className="min-h-11" disabled={!gameSearch.trim()}>Search</Button>
+              </form>
+            </Panel>
+            <Panel title={`Players (${players.length})`}>
+              {players.length === 0 ? (
+                <p className="text-sm text-muted">No players yet. They show here once they post a score.</p>
+              ) : (
+                <ListRows label="Players">
+                  {players.map(p => (
+                    <ListRow
+                      key={p.discord_user_id}
+                      name={playerName(p)}
+                      caption={`${p.games_played} game${p.games_played === 1 ? '' : 's'} · average ${p.avg_score.toLocaleString()}`}
+                      value={<ScoreDisplay score={p.best_score} size="sm" />}
+                      onClick={() => viewPlayer(p.discord_user_id)}
+                    />
+                  ))}
+                </ListRows>
+              )}
+            </Panel>
+          </>
+        ) : view === 'player-detail' && playerDetail ? (
+          <>
+            <Panel title={detailPlayer ? playerName(detailPlayer) : nameOrPlayer(playerDetail.iscoredUsername, playerDetail.discordUserId)}>
+              <StatTiles tiles={[
+                { label: 'Games played', value: playerDetail.totalGamesPlayed },
+                { label: 'Wins', value: playerDetail.totalWins },
+                { label: 'Win rate', value: `${playerDetail.winPercentage}%` },
+              ]} />
+              <dl className="mt-5 grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-[13px] text-muted">Best score</dt>
+                  <dd className="m-0 wrap-anywhere"><ScoreDisplay score={playerDetail.bestScore} size="sm" />{playerDetail.bestGame && <span className="block text-primary">{playerDetail.bestGame}</span>}</dd>
+                </div>
+                <div>
+                  <dt className="text-[13px] text-muted">Average score</dt>
+                  <dd className="m-0"><ScoreDisplay score={playerDetail.averageScore} size="sm" /></dd>
+                </div>
+              </dl>
+            </Panel>
+            {playerDetail.recentScores.length > 0 && (
+              <Panel title="Recent scores">
+                <ul className="m-0 list-none space-y-2 p-0">
+                  {playerDetail.recentScores.map((s, i) => <ResultRow key={i} name={s.game_name} score={s.score} date={s.date} />)}
+                </ul>
+              </Panel>
+            )}
+          </>
+        ) : gameDetail ? (
+          <>
+            <Panel title={gameDetail.gameName}>
+              <StatTiles tiles={[
+                { label: 'Times played', value: gameDetail.timesPlayed },
+                { label: 'Players', value: gameDetail.uniquePlayers },
+              ]} />
+              <dl className="mt-5 grid gap-x-8 gap-y-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-[13px] text-muted">All-time high</dt>
+                  <dd className="m-0 wrap-anywhere"><ScoreDisplay score={gameDetail.allTimeHigh} size="sm" /><span className="block text-primary">{gameDetail.allTimeHighPlayer ?? 'Unknown'}</span></dd>
+                </div>
+                <div>
+                  <dt className="text-[13px] text-muted">Average score</dt>
+                  <dd className="m-0"><ScoreDisplay score={gameDetail.avgScore} size="sm" /></dd>
+                </div>
+              </dl>
+            </Panel>
+            {gameDetail.recentResults.length > 0 && (
+              <Panel title="Recent results">
+                <ul className="m-0 list-none space-y-2 p-0">
+                  {gameDetail.recentResults.map((r, i) => (
+                    <ResultRow key={i} name={r.winner_name || 'No winner'} note={r.tournament_name} score={r.winner_score || null} date={r.end_date} />
+                  ))}
+                </ul>
+              </Panel>
+            )}
+          </>
+        ) : (
+          <Panel title="Game not found">
+            <p className="text-sm text-muted">No game called "{gameSearch.trim()}" has been played here. Check the name and try again.</p>
+          </Panel>
         )}
       </div>
-
-      {/* Game search */}
-      {view === 'players' && (
-        <NeonCard className="mb-6">
-          <div className="flex gap-3 items-end">
-            <div className="flex-1">
-              <label className="block text-xs font-display uppercase tracking-wider text-muted mb-1">Game Lookup</label>
-              <input
-                type="text"
-                placeholder="Enter game name..."
-                value={gameSearch}
-                onChange={e => setGameSearch(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && searchGame()}
-                className="w-full px-3 py-2 bg-raised border border-border rounded text-primary text-sm focus:outline-none focus:border-neon-cyan/60"
-              />
-            </div>
-            <NeonButton onClick={searchGame} disabled={!gameSearch.trim()}>Search</NeonButton>
-          </div>
-        </NeonCard>
-      )}
-
-      {/* Players list */}
-      {view === 'players' && (
-        <NeonCard>
-          <DataTable
-            columns={playerColumns}
-            data={players}
-            emptyMessage="No player data available yet. Scores will appear after players submit via Discord."
-            keyExtractor={(item) => item.discord_user_id}
-          />
-        </NeonCard>
-      )}
-
-      {/* Player detail */}
-      {view === 'player-detail' && playerDetail && (
-        <div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-            <NeonCard glowColor="cyan">
-              <p className="text-xs font-display uppercase tracking-wider text-muted mb-1">Games Played</p>
-              <p className="font-display text-2xl font-bold text-neon-cyan">{playerDetail.totalGamesPlayed}</p>
-            </NeonCard>
-            <NeonCard glowColor="green">
-              <p className="text-xs font-display uppercase tracking-wider text-muted mb-1">Wins</p>
-              <p className="font-display text-2xl font-bold text-neon-green">{playerDetail.totalWins}</p>
-            </NeonCard>
-            <NeonCard glowColor="amber">
-              <p className="text-xs font-display uppercase tracking-wider text-muted mb-1">Win Rate</p>
-              <p className="font-display text-2xl font-bold text-neon-amber">{playerDetail.winPercentage}%</p>
-            </NeonCard>
-            <NeonCard glowColor="magenta">
-              <p className="text-xs font-display uppercase tracking-wider text-muted mb-1">Best Score</p>
-              <ScoreDisplay score={playerDetail.bestScore} size="md" />
-            </NeonCard>
-          </div>
-
-          {playerDetail.bestGame && (
-            <NeonCard className="mb-6">
-              <p className="text-muted text-sm">
-                Best game: <span className="text-primary font-medium">{playerDetail.bestGame}</span>
-                {' | '}Average score: <span className="text-primary font-medium">{playerDetail.averageScore.toLocaleString()}</span>
-              </p>
-            </NeonCard>
-          )}
-
-          {playerDetail.recentScores.length > 0 && (
-            <NeonCard title="Recent Scores">
-              <div className="space-y-2">
-                {playerDetail.recentScores.map((s, i) => (
-                  <div key={i} className="flex items-center justify-between gap-3 py-2 border-b border-border/50 last:border-0">
-                    <span className="text-sm truncate min-w-0">{s.game_name}</span>
-                    <div className="flex items-center gap-4 flex-shrink-0">
-                      <ScoreDisplay score={s.score} size="sm" />
-                      <span className="text-faint text-xs">{new Date(s.date).toLocaleDateString()}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </NeonCard>
-          )}
-        </div>
-      )}
-
-      {/* Game detail */}
-      {view === 'game-detail' && gameDetail && (
-        <div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-            <NeonCard glowColor="cyan">
-              <p className="text-xs font-display uppercase tracking-wider text-muted mb-1">Times Played</p>
-              <p className="font-display text-2xl font-bold text-neon-cyan">{gameDetail.timesPlayed}</p>
-            </NeonCard>
-            <NeonCard glowColor="amber">
-              <p className="text-xs font-display uppercase tracking-wider text-muted mb-1">All-Time High</p>
-              <ScoreDisplay score={gameDetail.allTimeHigh} size="md" />
-            </NeonCard>
-            <NeonCard glowColor="green">
-              <p className="text-xs font-display uppercase tracking-wider text-muted mb-1">Record Holder</p>
-              <p className="font-display text-lg font-bold text-neon-green">{gameDetail.allTimeHighPlayer ?? 'Unknown'}</p>
-            </NeonCard>
-            <NeonCard glowColor="magenta">
-              <p className="text-xs font-display uppercase tracking-wider text-muted mb-1">Avg Score</p>
-              {/* Length-aware ramp (same idea as GameDetail's StatCard): an
-                  average can be 12+ digits and this card is half-width on
-                  phones — shrink the type rather than overflow the card. */}
-              <p className={`font-display font-bold text-neon-magenta whitespace-nowrap tabular-nums ${
-                gameDetail.avgScore.toLocaleString().length > 13 ? 'text-sm'
-                  : gameDetail.avgScore.toLocaleString().length > 10 ? 'text-base'
-                  : gameDetail.avgScore.toLocaleString().length > 7 ? 'text-xl' : 'text-2xl'
-              }`}>{gameDetail.avgScore.toLocaleString()}</p>
-            </NeonCard>
-          </div>
-
-          {gameDetail.recentResults.length > 0 && (
-            <NeonCard title="Recent Results">
-              <div className="space-y-2">
-                {gameDetail.recentResults.map((r, i) => (
-                  <div key={i} className="flex items-center justify-between py-2 border-b border-border/50 last:border-0">
-                    <div>
-                      <span className="text-sm font-medium">{r.winner_name || 'No winner'}</span>
-                      <span className="text-faint text-xs ml-2">{r.tournament_name}</span>
-                    </div>
-                    <div className="flex items-center gap-4">
-                      {r.winner_score && <ScoreDisplay score={r.winner_score} size="sm" />}
-                      <span className="text-faint text-xs">{r.end_date ? new Date(r.end_date).toLocaleDateString() : '—'}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </NeonCard>
-          )}
-        </div>
-      )}
-
-      {view === 'game-detail' && !gameDetail && (
-        <NeonCard className="text-center py-8">
-          <p className="text-muted">Game not found. Check the name and try again.</p>
-        </NeonCard>
-      )}
-    </div>
+    </PageShell>
   );
 }

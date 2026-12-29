@@ -2,11 +2,16 @@ import { useEffect, useState } from 'react';
 import { api } from '../lib/api';
 import { useRoom } from '../contexts/RoomContext';
 import GamesToIdentify from '../components/GamesToIdentify';
-import NeonCard from '../components/NeonCard';
+import PageShell from '../components/parts/PageShell';
+import PageTitle from '../components/parts/PageTitle';
+import Panel from '../components/parts/Panel';
+import StatTiles from '../components/parts/StatTiles';
+import { SkeletonRows } from '../components/parts/Skeleton';
+import { ButtonLink } from '../components/parts/Button';
+import { parseServerDate } from '../lib/format';
 import StatusBadge from '../components/StatusBadge';
 import TournamentBadge from '../components/TournamentBadge';
 import ScoreDisplay from '../components/ScoreDisplay';
-import LoadingState from '../components/LoadingState';
 import SetupChecklist from '../components/SetupChecklist';
 import { useRoomTimezone } from '../hooks/useRoomTimezone';
 import { formatInZone } from '../lib/timezone';
@@ -85,6 +90,7 @@ function formatCountdown(targetIso: string | null | undefined, now: number): str
   const minutes = Math.floor(diff / 60000);
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
+  if (days >= 100) return `${days}d`;
   if (days > 0) return `${days}d ${hours % 24}h`;
   if (hours > 0) return `${hours}h ${minutes % 60}m`;
   if (minutes > 0) return `${minutes}m`;
@@ -155,26 +161,30 @@ export default function Dashboard() {
     return () => { cancelled = true; clearInterval(id); };
   }, [room.roomId]);
 
-  if (!data && !error) return <LoadingState message="Loading dashboard..." />;
+  const sub = 'What is running in this room right now.';
+  if (!data && !error) {
+    return (
+      <PageShell width="admin">
+        <PageTitle title="Dashboard" sub={sub} />
+        <div className="mt-6"><SkeletonRows count={5} label="Loading the dashboard" /></div>
+      </PageShell>
+    );
+  }
 
   return (
-    <div>
-      <h1 className="font-display text-2xl font-bold mb-6">Dashboard</h1>
-
-      {/* Setup Progress Checklist */}
+    <PageShell width="admin">
+      <PageTitle title="Dashboard" sub={sub} />
+      <div className="mt-6 grid gap-5">
       <SetupChecklist roomId={room.roomId} roomSlug={room.roomSlug} />
       <GamesToIdentify roomId={room.roomId} summary={{ to: `/${room.roomSlug}/admin/games` }} />
 
       {error && (
-        <NeonCard glowColor="magenta" className="mb-6">
-          <h3 className="text-neon-coral font-bold mb-1">Connection Error</h3>
-          <p className="text-muted text-sm">Could not load dashboard data. The backend may not support the dashboard endpoint yet.</p>
-        </NeonCard>
+        <p className="text-sm ink-danger" role="alert">Could not load the tournaments and winners. Reload the page to try again.</p>
       )}
 
       {/* System Status — real health (S10): Discord gateway readiness, iScored
           sync status, active counts, and running version. */}
-      <NeonCard glowColor="cyan" className="mb-6" title="System Status">
+      <Panel title="System status">
         <div className="flex gap-x-8 gap-y-3 flex-wrap items-center">
           {/* Discord gateway */}
           <div className="flex items-center gap-2">
@@ -187,7 +197,7 @@ export default function Dashboard() {
                   <span className={`w-2.5 h-2.5 rounded-full ${dot}`} />
                   <span className="text-sm font-medium">{!enabled ? 'Discord disabled' : ready ? 'Bot Online' : 'Bot Offline'}</span>
                   {enabled && ready && health?.discord.guildId && (
-                    <span className={`text-xs ${health.discord.inGuild ? 'text-faint' : 'text-neon-amber'}`}>
+                    <span className={`text-[13px] ${health.discord.inGuild ? 'text-muted' : 'text-neon-amber'}`}>
                       {health.discord.inGuild ? '· in server' : '· not in server'}
                     </span>
                   )}
@@ -217,24 +227,24 @@ export default function Dashboard() {
               <div className="flex items-center gap-2">
                 <span className={`w-2.5 h-2.5 rounded-full ${dot}`} />
                 <span className="text-sm font-medium">{p.paused ? 'Sync paused' : ok ? 'iScored Sync' : degraded ? 'Sync degraded' : 'Sync idle'}</span>
-                <span className="text-xs text-faint">· last {formatAgo(p.lastSuccessAt, now)}</span>
+                <span className="text-[13px] text-muted">· last {formatAgo(p.lastSuccessAt, now)}</span>
               </div>
             );
           })() : null}
 
           <div className="flex items-center gap-2">
-            <span className="text-muted text-sm">Active Tournaments:</span>
+            <span className="text-muted text-sm">Active tournaments:</span>
             <span className="font-display font-bold text-neon-cyan">{data?.activeTournaments.length ?? 0}</span>
           </div>
           <div className="flex items-center gap-2">
-            <span className="text-muted text-sm">Active Players:</span>
+            <span className="text-muted text-sm">Active players:</span>
             <span className="font-display font-bold text-neon-green">{data?.uniquePlayersAcrossTournaments ?? 0}</span>
           </div>
 
           {/* Running version */}
           {health?.version && (
             <span
-              className="text-xs text-faint ml-auto font-mono"
+              className="font-mono text-[13px] text-muted lg:ml-auto"
               title={health.version.builtAt ? `Built ${new Date(health.version.builtAt).toLocaleString()}` : undefined}
             >
               v{health.version.version}{health.version.commit ? ` · ${health.version.commit.slice(0, 7)}` : ''}
@@ -244,107 +254,83 @@ export default function Dashboard() {
 
         {/* Poller failure detail, if any */}
         {health && health.poller.accounts.some(a => a.consecutiveErrors > 0) && (
-          <div className="mt-3 pt-3 border-t border-border text-xs text-neon-coral space-y-0.5">
+          <div className="mt-3 pt-3 border-t border-border text-[13px] ink-danger space-y-0.5 wrap-anywhere">
             {health.poller.accounts.filter(a => a.consecutiveErrors > 0).map(a => (
               <div key={a.name}>
-                iScored “{a.name}”: {a.consecutiveErrors} consecutive failure(s){a.lastError ? ` — ${a.lastError}` : ''}
+                iScored “{a.name}”: failed {a.consecutiveErrors === 1 ? 'once' : `${a.consecutiveErrors} times in a row`}{a.lastError ? `: ${a.lastError}` : ''}
               </div>
             ))}
           </div>
         )}
-      </NeonCard>
+      </Panel>
 
-      {/* Active Games */}
       {data && data.activeTournaments.length > 0 && (
-        <div className="mb-6">
-          <h2 className="font-display text-sm font-bold uppercase tracking-wider text-muted mb-3">Active Now</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <section aria-labelledby="dashboard-active" className="grid gap-3">
+          <h2 id="dashboard-active" className="part-group__title">Active now</h2>
+          <div className="grid gap-5 md:grid-cols-2 2xl:grid-cols-3">
             {data.activeTournaments.map((t, i) => {
               const isEvent = t.format === 'event';
               const countdown = isEvent
                 ? (t.round_status === 'ACTIVE' ? formatCountdown(t.round_end_at, now) : null)
                 : formatCountdown(t.next_rotation_at, now);
               return (
-                <NeonCard key={i} glowColor="cyan">
-                  <div className="flex items-center justify-between mb-3">
+                <Panel key={i} title={t.tournament_name}>
+                  <div className="mb-3 flex flex-wrap items-center gap-2">
                     <TournamentBadge type={t.tournament_type} />
                     {isEvent
-                      ? <span className="text-xs font-bold uppercase tracking-wider text-neon-amber">{EVENT_STATE_LABEL[t.event_state ?? ''] ?? 'Event'}</span>
+                      ? <span className="text-[13px] font-semibold text-neon-amber">{EVENT_STATE_LABEL[t.event_state ?? ''] ?? 'Event'}</span>
                       : <StatusBadge status="ACTIVE" />}
                   </div>
-                  <div className="flex items-start gap-2 mb-1 min-w-0">
-                    {t.game_image_url && (
-                      <img
-                        src={t.game_image_url}
-                        alt=""
-                        className="w-8 h-8 rounded object-cover flex-shrink-0"
-                      />
-                    )}
-                    <h3 className="font-bold text-lg break-words min-w-0">
-                      {t.game_name ?? (isEvent ? 'No round scheduled' : '')}
-                    </h3>
+                  <div className="mb-3 flex min-w-0 items-center gap-3">
+                    {t.game_image_url && <img src={t.game_image_url} alt="" className="h-10 w-10 flex-shrink-0 rounded object-cover" />}
+                    <h4 className="min-w-0 text-lg font-bold wrap-anywhere">{t.game_name ?? (isEvent ? 'No round scheduled' : '')}</h4>
                   </div>
-                  <p className="text-muted text-sm mb-3">{t.tournament_name}</p>
                   {isEvent && t.round_no != null && (
-                    <p className="text-sm mb-3" data-testid="event-round-line">{eventRoundLine(t, roomTz)}</p>
+                    <p className="mb-3 text-sm" data-testid="event-round-line">{eventRoundLine(t, roomTz)}</p>
                   )}
-                  <div className="grid grid-cols-2 gap-2 mb-3 text-xs">
-                    <div className="bg-raised border border-border rounded px-2 py-1.5">
-                      <div className="text-faint uppercase tracking-wider mb-0.5">Players</div>
-                      <div className="font-display font-bold text-neon-green text-base">{t.participants ?? 0}</div>
-                    </div>
-                    <div className="bg-raised border border-border rounded px-2 py-1.5">
-                      <div className="text-faint uppercase tracking-wider mb-0.5">Time Left</div>
-                      <div className="font-display font-bold text-neon-amber text-base">
-                        {countdown ?? <span className="text-faint font-normal">—</span>}
-                      </div>
-                    </div>
-                  </div>
+                  <StatTiles tiles={[
+                    { label: 'Players', value: t.participants ?? 0 },
+                    { label: 'Time left', value: countdown ?? '—' },
+                  ]} />
                   {t.leader_name && (
-                    <div className="pt-3 border-t border-border">
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-muted text-sm flex-shrink-0">Leader:</span>
-                        <span className="text-primary text-sm text-right min-w-0 break-words">{t.leader_name}</span>
-                      </div>
-                      {t.leader_score != null && (
-                        <div className="flex justify-end mt-1">
-                          <ScoreDisplay score={t.leader_score} size="sm" />
-                        </div>
-                      )}
+                    <div className="mt-4 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded bg-raised/60 px-3 py-2 text-sm">
+                      <span className="min-w-0 text-muted wrap-anywhere">Leader: <span className="text-primary">{t.leader_name}</span></span>
+                      {t.leader_score != null && <ScoreDisplay score={t.leader_score} size="sm" />}
                     </div>
                   )}
-                </NeonCard>
+                </Panel>
               );
             })}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* Recent Winners */}
       {data && data.recentWinners.length > 0 && (
-        <NeonCard title="Recent Winners">
-          <div className="space-y-3">
+        <Panel title="Recent winners">
+          <ul className="m-0 list-none space-y-2 p-0">
             {data.recentWinners.slice(0, 5).map((w, i) => (
-              <div key={i} className="flex items-center justify-between py-2 border-b border-border/50 last:border-0">
-                <div>
-                  <span className="font-medium">{w.winner_name}</span>
-                  <span className="text-muted text-sm ml-2">{w.game_name}</span>
+              <li key={i} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded bg-raised/60 px-3 py-2">
+                <div className="min-w-0 wrap-anywhere">
+                  <span className="text-sm font-semibold text-primary">{w.winner_name}</span>
+                  <span className="block text-[13px] text-muted">{w.game_name}</span>
                 </div>
                 <div className="flex items-center gap-3">
                   <ScoreDisplay score={w.winner_score} size="sm" />
-                  <span className="text-faint text-xs">{new Date(w.end_date).toLocaleDateString()}</span>
+                  <span className="text-[13px] text-muted">{parseServerDate(w.end_date)?.toLocaleDateString()}</span>
                 </div>
-              </div>
+              </li>
             ))}
-          </div>
-        </NeonCard>
+          </ul>
+        </Panel>
       )}
 
       {data && data.activeTournaments.length === 0 && !error && (
-        <NeonCard className="text-center py-8">
-          <p className="text-muted">No active tournaments. Create one in the Tournaments page.</p>
-        </NeonCard>
+        <Panel title="Nothing is running">
+          <p className="mb-4 text-sm text-muted">Set up a tournament and it shows here while it runs.</p>
+          <ButtonLink to={`/${room.roomSlug}/admin/tournaments`} size="sm">Go to Tournaments</ButtonLink>
+        </Panel>
       )}
-    </div>
+      </div>
+    </PageShell>
   );
 }
